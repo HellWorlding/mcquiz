@@ -67,6 +67,7 @@ export async function listNotes(deps: LearningDeps, subjectId: string | null): P
         explanation: q.explanation,
         sourceQuote: q.source_quote,
         sourcePage: q.source_page,
+        format: q.format,
         _sort: u ? (u.no ?? u.sort) : 9999,
       };
     })

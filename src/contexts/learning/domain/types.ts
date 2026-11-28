@@ -116,6 +116,8 @@ export type QuizQuestion = {
   source_page: number | null;
   /** 웹 자료 출처 (있으면 내보내기에 실린다) */
   source_url?: string | null;
+  /** 본문 형식 (catalog C8, D-022): markdown 이면 마크다운으로, plain 이면 글자 그대로 그린다 */
+  format: "markdown" | "plain";
   choices: QuizChoice[];
 };
 
@@ -175,6 +177,8 @@ export type NoteItem = {
   explanation: string | null;
   sourceQuote: string | null;
   sourcePage: number | null;
+  /** 문항 본문 형식 (prompt·정답 선지·해설에 적용) */
+  format: "markdown" | "plain";
 };
 
 /** 이어서 풀기일 때 풀이 화면에 넘기는 저장된 진행 상태 */

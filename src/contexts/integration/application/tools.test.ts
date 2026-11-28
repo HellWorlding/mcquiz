@@ -43,6 +43,7 @@ const question = (n: number, patch: Partial<Question> = {}): Question => ({
   unitConfidence: null,
   sourceQuote: null,
   sourcePage: null,
+  format: "markdown",
   ...patch,
 });
 
@@ -88,7 +89,7 @@ describe("도구 목록", () => {
   });
   it("M8 도구 집합 스냅숏: 이름 목록이 바뀌면 이 테스트가 깨진다 → SERVER_VERSION 을 올리고 여기 둘 다 고친다", () => {
     expect({ version: SERVER_VERSION, names: TOOL_NAMES.join(",") }).toEqual({
-      version: "2.1.0",
+      version: "2.2.0",
       names: "list_subjects,list_units,list_questions,get_question,search_questions,get_learning_summary,get_authoring_guide,import_questions,create_subject,grant_member,list_sources,search_sources,get_source",
     });
   });
@@ -143,6 +144,7 @@ describe("list_questions", () => {
       prompt: "문제 1",
       correct_choice: 1,
       trap_types: ["scope_change"],
+      format: "markdown",
       choices: [{ ord: 1, text: "선지 1", explanation: "정답 해설" }, { ord: 2, text: "선지 2", explanation: null }, { ord: 3, text: "선지 3", explanation: null }, { ord: 4, text: "선지 4", explanation: null }],
       my_record: { attempts: 3, wrong_count: 2, confused_count: 0, last_result: "wrong", last_solved_at: "2026-11-01T00:00:00.000Z", wrong_picks: [], avg_seconds: null, saved_by_me: false, note: "메모 1" },
     });
@@ -164,13 +166,13 @@ describe("list_questions", () => {
 });
 
 describe("get_question", () => {
-  it("문항 하나 = id + v2 문항 모양, 없으면 isError", async () => {
+  it("문항 하나 = id + v2 문항 모양 (+ 본문 형식 format), 없으면 isError", async () => {
     const c = ctx({
-      catalog: { questionsByIds: async (ids) => (ids[0] === qid(1) ? [question(1)] : []), getSubject: async () => ({ id: SUBJECT, name: "과목", visibility: "public", createdAt: "" }), listUnits: async () => units },
+      catalog: { questionsByIds: async (ids) => (ids[0] === qid(1) ? [question(1, { format: "plain" })] : []), getSubject: async () => ({ id: SUBJECT, name: "과목", visibility: "public", createdAt: "" }), listUnits: async () => units },
       learning: { questionStats: async () => [stat(1, { attemptCount: 1, wrongCount: 0, lastCorrect: true })], notesFor: async () => new Map([[qid(1), "메모"]]) },
     });
     const out = parse(await tools.get_question.run(c, { question_id: qid(1) }));
-    expect(out).toMatchObject({ id: qid(1), subject: "과목", unit_path: ["Learning", "1강 - 학교 경영"], my_record: { attempts: 1, last_result: "correct", note: "메모" } });
+    expect(out).toMatchObject({ id: qid(1), subject: "과목", unit_path: ["Learning", "1강 - 학교 경영"], format: "plain", my_record: { attempts: 1, last_result: "correct", note: "메모" } });
     expect((await tools.get_question.run(c, { question_id: qid(9) })).isError).toBe(true);
   });
 });

@@ -29,6 +29,8 @@ export type ExportQuestion = {
   source_page: number | null;
   /** 웹 자료 출처. 있으면 JSON·Markdown 에 실린다 */
   source_url?: string | null;
+  /** 본문 형식 (catalog C8, D-022). 있으면 JSON 에 실린다 (MCP get_question / list_questions) */
+  format?: "markdown" | "plain";
   choices: { ord: number; text: string; explanation: string | null }[];
 };
 
@@ -145,6 +147,7 @@ export function exportQuestionJson(subjectName: string, units: readonly ExportUn
     source_quote: q.source_quote,
     source_page: q.source_page,
     ...(q.source_url ? { source_url: q.source_url } : {}),
+    ...(q.format ? { format: q.format } : {}),
     choices: q.choices.map((c) => ({ ord: c.ord, text: c.text, explanation: c.explanation })),
     my_record: {
       attempts: r.attempts,

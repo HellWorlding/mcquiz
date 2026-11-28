@@ -1,3 +1,5 @@
+import type { QuestionFormat } from "../types";
+
 /** 단원 신뢰도가 이 값보다 낮으면 "단원 확인 필요" (클라이언트에서도 쓰므로 여기 둔다) */
 export const LOW_CONFIDENCE = 0.4;
 
@@ -32,6 +34,8 @@ export type ParsedQuestion = {
   points: number | null;
   /** 파일(JSON)의 needs_review. 저장 때 정답이 없으면 이 값과 상관없이 검토 필요 (M6) */
   needsReview?: boolean;
+  /** 파일(JSON)의 format (C8). 없으면 undefined — 새 문항은 markdown, 덮어쓰기는 기존 값 유지 */
+  format?: QuestionFormat;
   warnings: string[];
 };
 

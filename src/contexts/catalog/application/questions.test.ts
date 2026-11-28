@@ -5,7 +5,7 @@ import type { Question } from "../domain/types";
 
 const q = (id: string, unitId: string | null, setId: string, ord: number): Question => ({
   id, subjectId: "s", unitId, setId, ord, prompt: `질문 ${id}`, choices: [{ ord: 1, text: "가", explanation: null }, { ord: 2, text: "나", explanation: "나 해설" }, { ord: 3, text: "다", explanation: null }, { ord: 4, text: "라", explanation: null }],
-  correctChoice: 2, explanation: "해설", hint: null, topic: null, difficulty: null, trapTypes: [], tags: [], points: null, needsReview: false, unitConfidence: 1, sourceQuote: null, sourcePage: null,
+  correctChoice: 2, explanation: "해설", hint: null, topic: null, difficulty: null, trapTypes: [], tags: [], points: null, needsReview: false, unitConfidence: 1, sourceQuote: null, sourcePage: null, format: "markdown",
 });
 const units = [unit("top", "s", null, 1, "T"), unit("a", "s", "top", 1, "A"), unit("b", "s", "top", 2, "B")];
 const questions = [q("q3", "b", "set1", 3), q("q1", "a", "set1", 1), q("q2", "a", "set2", 1), q("q4", null, "set2", 2)];
@@ -41,5 +41,15 @@ describe("questions use cases", () => {
     expect(f.questions.find((x) => x.id === "q1")).toMatchObject({ unitId: null, unitConfidence: null });
     await updateChoice(f.deps, "q1", 2, { text: " 나2 ", explanation: "" });
     expect(f.questions.find((x) => x.id === "q1")!.choices[1]).toEqual({ ord: 2, text: "나2", explanation: null });
+  });
+  it("C8 updateQuestion: format 을 plain ↔ markdown 으로 바꾼다, 모르는 값은 err", async () => {
+    const f = fakeDeps(admin, { questions });
+    expect(await updateQuestion(f.deps, { id: "q1", format: "plain" })).toEqual({ ok: true, data: undefined });
+    expect(f.questions.find((x) => x.id === "q1")!.format).toBe("plain");
+    expect((await updateQuestion(f.deps, { id: "q1", format: "html" as never })).ok).toBe(false);
+    expect(f.questions.find((x) => x.id === "q1")!.format).toBe("plain");
+    await updateQuestion(f.deps, { id: "q1", format: "markdown" });
+    expect(f.questions.find((x) => x.id === "q1")!.format).toBe("markdown");
+    expect((await updateQuestion(fakeDeps(user, { questions }).deps, { id: "q1", format: "plain" })).ok).toBe(false);
   });
 });

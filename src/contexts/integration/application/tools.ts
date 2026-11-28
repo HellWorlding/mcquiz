@@ -12,7 +12,7 @@ import type { KnowledgeApi } from "@/contexts/knowledge";
  */
 
 /** 도구 집합(이름)이나 응답 모양이 바뀌면 반드시 올린다 (M8 — tools.test.ts 의 스냅숏이 이름 목록과 함께 고정한다) */
-export const SERVER_VERSION = "2.1.0";
+export const SERVER_VERSION = "2.2.0";
 
 /** MCP import_questions 한 번에 받는 문항 수 상한 (D-020). 넘으면 저장하지 않고 나눠 보내라고 안내한다 */
 export const IMPORT_BATCH_LIMIT = 100;
@@ -71,6 +71,7 @@ const toExportQuestion = (q: Question): ExportQuestion => ({
   hint: q.hint,
   source_quote: q.sourceQuote,
   source_page: q.sourcePage,
+  format: q.format,
   choices: q.choices.map((c) => ({ ord: c.ord, text: c.text, explanation: c.explanation })),
 });
 

@@ -1,6 +1,6 @@
 import type { Db } from "@/shared/db/types";
 import type { CurrentUser } from "@/contexts/access";
-import type { AiParser, CatalogDeps, TextExtractor } from "../application/ports";
+import type { AiParser, CatalogDeps, MarkdownProbe, TextExtractor } from "../application/ports";
 import { makeApi, type CatalogApi } from "../application/api";
 import { subjectRepo } from "./supabase/subject.repo";
 import { unitRepo } from "./supabase/unit.repo";
@@ -9,6 +9,7 @@ import { setRepo } from "./supabase/set.repo";
 import { collectionRepo } from "./supabase/collection.repo";
 import { openAiParser, type UnitExcerptProvider } from "./openai";
 import { extractText } from "./text-extract";
+import { remarkProbe } from "./markdown-probe";
 
 export type CatalogExtra = {
   /** 기본은 OPENAI_API_KEY 가 있으면 OpenAI 어댑터, 없으면 null. 테스트·스크립트(--no-ai)는 null 을 넘긴다 */
@@ -16,6 +17,8 @@ export type CatalogExtra = {
   /** AI 단원 분류에 줄 후보 단원 자료 발췌 (Knowledge 공개 API 어댑터, 선택) */
   excerpts?: UnitExcerptProvider;
   extractText?: TextExtractor;
+  /** 본문 점검용 마크다운 파서. 기본은 remark (화면 렌더러와 같은 설정) */
+  markdownProbe?: MarkdownProbe;
 };
 
 /**
@@ -32,6 +35,7 @@ export function makeCatalogDeps(db: Db, user: CurrentUser | null, extra: Catalog
     collections: collectionRepo(db),
     ai: extra.ai === undefined ? openAiParser({ excerpts: extra.excerpts }) : extra.ai,
     extractText: extra.extractText ?? extractText,
+    markdownProbe: extra.markdownProbe ?? remarkProbe,
   };
 }
 

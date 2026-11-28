@@ -1,0 +1,127 @@
+import type { Nodes, Parents, Root } from "mdast";
+import type { MarkdownProbe } from "../application/ports";
+
+/**
+ * MarkdownProbe 구현 (D-022 본문 점검). 화면 렌더러(src/shared/ui/Markdown.tsx)와 같은 파서 설정:
+ * remark(remark-parse) + remark-gfm(singleTilde: false) + remark-math(singleDollarTextMath: false). raw HTML 은 글자로 본다.
+ *
+ * 판정: mdast 를 "화면에 보이는 글자" 로 이어 붙여 원문과 비교한다 (공백은 모두 지우고 비교 — 줄바꿈·띄어쓰기 차이는 보지 않는다).
+ *  - text 노드는 value (이스케이프·엔티티가 풀린 글자)
+ *  - 의도한 마크다운으로 보는 것은 원문 그대로 센다: 코드(울타리·인라인), 수식($$), raw HTML(글자로 보임), 표(파이프),
+ *    목록 머리(-, *, 1.) — 이것들은 글자가 사라지지 않거나 사라져도 모양으로 그대로 보인다
+ *  - 그 밖의 문법 기호(강조 *, _, 제목 #, 인용 >, 구분선 ---, 링크 []() 등)가 사라지면 "깨짐" 이고 이유를 붙인다
+ * 표 안의 강조처럼 원문 그대로 센 덩어리 안의 문제도 이유로 잡는다.
+ */
+
+type Processor = { parse(text: string): Root };
+let processor: Promise<Processor> | null = null;
+
+async function load(): Promise<Processor> {
+  const [{ remark }, { default: remarkGfm }, { default: remarkMath }] = await Promise.all([import("remark"), import("remark-gfm"), import("remark-math")]);
+  return remark().use(remarkGfm, { singleTilde: false }).use(remarkMath, { singleDollarTextMath: false });
+}
+
+const squash = (s: string) => s.replace(/\s+/g, "");
+
+/** 원문 그대로 세는 노드 (의도한 마크다운이거나 글자로 보이는 것) */
+const VERBATIM = new Set(["code", "inlineCode", "math", "inlineMath", "html", "table"]);
+
+export function probeTree(text: string, tree: Root): { changed: boolean; reasons: string[] } {
+  const reasons = new Set<string>();
+  const src = (n: Nodes) => (n.position?.start.offset !== undefined && n.position.end.offset !== undefined ? text.slice(n.position.start.offset, n.position.end.offset) : "");
+  const childrenText = (n: Parents): string => n.children.map((c) => visible(c as Nodes)).join("");
+
+  const inspect = (n: Nodes): void => {
+    switch (n.type) {
+      case "emphasis":
+      case "strong":
+        reasons.add("* 또는 _ 가 기울임·굵게로 바뀌어 기호가 사라짐");
+        break;
+      case "delete":
+        reasons.add("~~ 가 취소선으로 바뀜");
+        break;
+      case "heading":
+        reasons.add(src(n).trimStart().startsWith("#") ? "줄 머리 # 가 제목으로 바뀜" : "다음 줄의 === / --- 때문에 제목으로 바뀜");
+        break;
+      case "thematicBreak":
+        reasons.add("--- / *** / ___ 줄이 구분선으로 바뀜");
+        break;
+      case "blockquote":
+        reasons.add("줄 머리 > 가 인용으로 바뀜");
+        break;
+      case "link": {
+        const label = n.children.map((c) => visible(c as Nodes)).join("");
+        if (squash(label) !== squash(src(n))) reasons.add("[글](주소) 가 링크로 바뀌어 주소가 사라짐");
+        break;
+      }
+      case "linkReference":
+      case "imageReference":
+      case "definition":
+        reasons.add("[글] / [이름]: 참조 문법으로 해석됨");
+        break;
+      case "image":
+        reasons.add("![글](주소) 가 그림으로 바뀜");
+        break;
+      case "footnoteReference":
+      case "footnoteDefinition":
+        reasons.add("[^이름] 이 각주로 바뀜");
+        break;
+      case "break":
+        if (src(n).startsWith("\\")) reasons.add("줄 끝 \\ 가 줄바꿈으로 바뀌어 사라짐");
+        break;
+      case "text":
+        if (squash(n.value) !== squash(src(n))) reasons.add("\\ 이스케이프 또는 &…; 엔티티가 풀려 글자가 바뀜");
+        break;
+      case "math":
+        if (!src(n).trimEnd().endsWith("$$")) reasons.add("닫히지 않은 $$ 뒤가 모두 수식이 됨");
+        break;
+      case "code": {
+        const lines = src(n).split("\n");
+        const open = /^ {0,3}(`{3,}|~{3,})/.exec(lines[0]);
+        const last = lines.length > 1 ? lines[lines.length - 1].trim() : "";
+        if (open && !(last.length >= open[1].length && last === open[1][0].repeat(last.length))) reasons.add("닫히지 않은 ``` 뒤가 모두 코드가 됨");
+        break;
+      }
+      case "list":
+        if (n.ordered) {
+          const start = n.start ?? 1;
+          n.children.forEach((item, i) => {
+            const m = /^\s*(\d+)[.)]/.exec(src(item as Nodes));
+            if (m && Number(m[1]) !== start + i) reasons.add(`번호 목록 번호가 바뀜 (원문 ${m[1]} → 화면 ${start + i})`);
+          });
+        }
+        break;
+      case "listItem":
+        if (n.children[0]?.type === "list") reasons.add("줄 머리 번호·기호가 겹쳐 목록 안의 목록이 됨");
+        break;
+    }
+    if ("children" in n) for (const c of n.children) inspect(c as Nodes);
+  };
+
+  /** 화면에 보이는 글자 (공백 비교용) */
+  const visible = (n: Nodes): string => {
+    if (VERBATIM.has(n.type)) return src(n);
+    if (n.type === "text") return n.value;
+    if (n.type === "listItem") {
+      // 목록 머리(-, *, 1.)는 모양으로 보이므로 원문 그대로 센다
+      const first = n.children[0];
+      const head = first?.position?.start.offset !== undefined && n.position?.start.offset !== undefined ? text.slice(n.position.start.offset, first.position.start.offset) : "";
+      return head + childrenText(n);
+    }
+    if (n.type === "break") return "";
+    if ("children" in n) return childrenText(n);
+    return "";
+  };
+
+  inspect(tree);
+  const changed = squash(visible(tree)) !== squash(text) || reasons.size > 0;
+  if (changed && reasons.size === 0) reasons.add("글자가 달라짐");
+  return { changed, reasons: [...reasons] };
+}
+
+/** 렌더러와 같은 설정으로 파싱해 판정한다. 파서는 처음 부를 때 한 번 읽는다 */
+export const remarkProbe: MarkdownProbe = async (text) => {
+  processor ??= load();
+  const p = await processor;
+  return probeTree(text, p.parse(text));
+};

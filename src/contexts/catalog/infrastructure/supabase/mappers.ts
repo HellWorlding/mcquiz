@@ -27,6 +27,7 @@ export const toQuestion = (r: Row<"catalog", "questions"> & { choices?: Pick<Row
   unitConfidence: r.unit_confidence,
   sourceQuote: r.source_quote,
   sourcePage: r.source_page,
+  format: r.format === "plain" ? "plain" : "markdown",
 });
 
 export const toSet = (r: Row<"catalog", "question_sets"> & { questions?: { count: number }[] | null }): QuestionSet => ({

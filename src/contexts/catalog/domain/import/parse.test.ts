@@ -212,6 +212,35 @@ describe("JSON: needs_review (M6)", () => {
   });
 });
 
+describe("JSON: format (C8 본문 형식)", () => {
+  const four = ["가", "나", "다", "라"];
+  it("markdown / plain 을 읽고, 없거나 null·빈 값이면 비워 둔다 (새 문항은 DB 기본 markdown, 덮어쓰기는 기존 값 유지)", () => {
+    const r = parseJsonQuestions(
+      JSON.stringify([
+        { prompt: "a", correct_choice: 1, choices: four, format: "markdown" },
+        { prompt: "b", correct_choice: 1, choices: four, format: " Plain " },
+        { prompt: "c", correct_choice: 1, choices: four },
+        { prompt: "d", correct_choice: 1, choices: four, format: null },
+        { prompt: "e", correct_choice: 1, choices: four, format: "" },
+      ]),
+    );
+    expect(r.questions.map((q) => q.format)).toEqual(["markdown", "plain", undefined, undefined, undefined]);
+    expect(r.questions.every((q) => q.warnings.length === 0)).toBe(true);
+  });
+  it("모르는 format 은 무시하고 경고 (파일은 그대로 읽는다)", () => {
+    const r = parseJsonQuestions(JSON.stringify([{ prompt: "q", correct_choice: 1, choices: four, format: "html" }, { prompt: "q2", correct_choice: 1, choices: four, format: 3 }]));
+    expect(r.questions).toHaveLength(2);
+    expect(r.questions.map((q) => q.format)).toEqual([undefined, undefined]);
+    expect(r.questions[0].warnings.join(" ")).toContain("format");
+    expect(r.questions[1].warnings.join(" ")).toContain("format");
+  });
+  it("v2 파일의 format: \"mcquiz-questions\" 은 파일 표지이지 본문 형식이 아니다", () => {
+    const r = parseJsonQuestions(JSON.stringify({ format: "mcquiz-questions", version: 2, questions: [{ prompt: "q", correct_choice: 1, choices: four }] }));
+    expect(r.questions[0].format).toBeUndefined();
+    expect(r.questions[0].warnings).toEqual([]);
+  });
+});
+
 describe("JSON: 주제·단원 경로·Claude 퀴즈 형식", () => {
   it("subject / unit_path 를 문항에 싣는다 (파일 수준 + 문항 수준)", () => {
     const r = parseJsonQuestions(

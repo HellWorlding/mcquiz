@@ -187,6 +187,41 @@ describe("import use cases", () => {
     expect(c.ok).toBe(true);
     expect(f.questions.map((q) => [q.prompt, q.needsReview])).toEqual([["표시", true], ["표시 없음", false], ["false", false]]);
   });
+  it("C9 importQuestions(MCP) check: 마크다운 경고는 problems 에 싣되 저장은 막지 않는다 · plain 문항은 보지 않는다", async () => {
+    const f = fakeDeps(admin, { subjects: [subjectA], units });
+    const base = { subject: "교직실무", unit_path: ["학교 경영"], correct_choice: 1, choices: ["a", "b", "c", "d"] };
+    const qs = [
+      { ...base, prompt: "| a | b |\n| c | d |" },
+      { ...base, prompt: "SELECT * FROM t", format: "plain" },
+      { ...base, prompt: "바른 질문", explanation: "```sql\nSELECT 1;" },
+    ];
+    const r = await importQuestions(f.deps, { mode: "check", questions: qs });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data.problems).toEqual([expect.stringMatching(/^#1: 마크다운 질문: 표에 머리 구분선/), expect.stringMatching(/^#3: 마크다운 해설: 코드 울타리/)]);
+    expect(r.data.valid).toBe(3);
+    expect(r.data.next).toContain("저장을 막지 않습니다");
+    const c = await importQuestions(f.deps, { mode: "commit", questions: qs });
+    expect(c.ok && c.data.results).toEqual([{ subject: "교직실무", inserted: 3, updated: 0 }]);
+  });
+  it("C8 반입 format: 지정한 값으로 저장, 없으면 새 문항은 markdown · 덮어쓰기는 기존 값 유지", async () => {
+    const f = fakeDeps(admin, { subjects: [subjectA], units });
+    const base = { subject: "교직실무", unit_path: ["학교 경영"], correct_choice: 1, choices: ["a", "b", "c", "d"] };
+    await importQuestions(f.deps, { mode: "commit", questions: [{ ...base, prompt: "가", format: "plain" }, { ...base, prompt: "나" }] });
+    expect(f.questions.map((q) => [q.prompt, q.format])).toEqual([["가", "plain"], ["나", "markdown"]]);
+    // 다시 반입(같은 단원·같은 질문 → 덮어쓰기): format 이 없으면 plain 이 유지되고, 주면 바뀐다
+    await importQuestions(f.deps, { mode: "commit", questions: [{ ...base, prompt: "가" }, { ...base, prompt: "나", format: "plain" }] });
+    expect(f.questions.map((q) => [q.prompt, q.format])).toEqual([["가", "plain"], ["나", "plain"]]);
+  });
+  it("C9 previewImport: 문항별 경고 + 요약 한 줄", async () => {
+    const f = fakeDeps(admin, { subjects: [subjectA], units });
+    const r = await previewImport(f.deps, { subjectId: "s", json: [{ prompt: "# 머리", correct_choice: 1, choices: ["a", "b", "c", "d"] }, { prompt: "평범", correct_choice: 1, choices: ["a", "b", "c", "d"] }] });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data.questions[0].warnings.some((w) => w.startsWith("마크다운 질문: 줄 머리의 #"))).toBe(true);
+    expect(r.data.questions[1].warnings).toEqual([]);
+    expect(r.data.warnings.filter((w) => w.startsWith("마크다운 경고"))).toEqual([expect.stringContaining("문항 1개 (#1)")]);
+  });
   it("M6 commitImport(화면·CLI): 정답 없음은 needs_review 가 false 여도 검토 필요", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });
     const p = await previewImport(f.deps, { subjectId: "s", text: TEXT });

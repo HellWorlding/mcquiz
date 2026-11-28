@@ -20,6 +20,14 @@ export type Choice = { ord: number; text: string; explanation: string | null };
 
 export type Difficulty = "easy" | "medium" | "hard" | "very_hard";
 
+/**
+ * 본문 형식 (D-022). 질문·선지·해설 모두에 적용된다.
+ * markdown: GFM 표·목록·굵게, 코드 울타리, $$수식$$, mermaid 로 그린다 (기본). plain: 글자 그대로 (C8)
+ */
+export type QuestionFormat = "markdown" | "plain";
+export const QUESTION_FORMATS: readonly QuestionFormat[] = ["markdown", "plain"];
+export const DEFAULT_QUESTION_FORMAT: QuestionFormat = "markdown";
+
 export type Question = {
   id: string;
   subjectId: string;
@@ -40,6 +48,8 @@ export type Question = {
   unitConfidence: number | null;
   sourceQuote: string | null;
   sourcePage: number | null;
+  /** 본문 형식 (C8, 기본 markdown) */
+  format: QuestionFormat;
 };
 
 export type QuestionSet = {

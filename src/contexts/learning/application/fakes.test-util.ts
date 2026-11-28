@@ -25,6 +25,7 @@ export const makeQuestion = (id: string, over: Partial<QuizQuestion> = {}): Quiz
   needs_review: false,
   source_quote: null,
   source_page: null,
+  format: "markdown",
   choices: [
     { ord: 1, text: "가", explanation: null },
     { ord: 2, text: "나", explanation: null },

@@ -34,4 +34,12 @@ describe("importPayload — catalog.apply_import 봉투 내용", () => {
     expect(p.updates[0]).not.toHaveProperty("ord");
     expect(decodeEnvelope(encodeEnvelope(p))).toEqual(JSON.parse(JSON.stringify(p)));
   });
+
+  it("C8 format: 지정하면 싣고, 없으면 싣지 않는다 (새 문항은 DB 기본 markdown, 덮어쓰기는 기존 값 유지)", () => {
+    const p = importPayload({ subjectId: "s", set: { id: null, title: "세트", sourceFilename: null, createdBy: null }, inserts: [{ ...q("a", { format: "plain" }), ord: 1 }, { ...q("b"), ord: 2 }], updates: [{ id: "q1", q: q("c", { format: "markdown" }) }, { id: "q2", q: q("d") }] });
+    expect(p.inserts[0]).toMatchObject({ format: "plain" });
+    expect(p.inserts[1]).not.toHaveProperty("format");
+    expect(p.updates[0]).toMatchObject({ format: "markdown" });
+    expect(p.updates[1]).not.toHaveProperty("format");
+  });
 });
