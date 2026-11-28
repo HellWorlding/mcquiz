@@ -52,4 +52,14 @@ describe("normalizeLooseTables", () => {
     const src = "- 항목\n\n    ```\n    | a | b |\n    | 1 | 2 |\n    ```\n";
     expect(normalizeLooseTables(src)).toBe(src);
   });
+
+  it("칸 수가 들쭉날쭉하면 가장 많은 칸 수로 머리·구분선을 맞춰 내용이 사라지지 않게 한다", () => {
+    const out = normalizeLooseTables("| 구분 |\n| A | B | C |");
+    expect(out).toBe("| 구분 | | |\n| --- | --- | --- |\n| A | B | C |");
+  });
+
+  it("절댓값·연산자 표기는 표로 보정하지 않는다", () => {
+    const src = "|x| ≥ |y|\n|a| + |b|";
+    expect(normalizeLooseTables(src)).toBe(src);
+  });
 });

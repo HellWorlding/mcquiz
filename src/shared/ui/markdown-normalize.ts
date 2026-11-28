@@ -9,7 +9,8 @@
 
 const PIPE_ROW = /^ {0,3}\|.*\|\s*$/; // 4칸 이상 들여쓴 파이프 줄은 들여쓴 코드 블록일 수 있어 보정하지 않는다
 const DELIMITER_ROW = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
-const FENCE = /^\s*(`{3,}|~{3,})/; // 목록 항목 안(4칸 이상 들여쓴) 울타리도 코드 범위로 본다
+const FENCE = /^\s*(`{3,}|~{3,})/;
+const MATH_CELL = /\|\s*[≥≤<>=≠+\-×÷∪∩⋈]+\s*\|/; // 목록 항목 안(4칸 이상 들여쓴) 울타리도 코드 범위로 본다
 
 /** `| a | b \| c |` → 2 (이스케이프된 `\|` 는 칸 구분이 아니다) */
 export function countCells(row: string): number {
@@ -52,13 +53,18 @@ export function normalizeLooseTables(text: string): string {
     let j = i;
     while (j < lines.length && PIPE_ROW.test(lines[j])) j++;
     const run = lines.slice(i, j);
-    const loose = run.length >= 2 && !DELIMITER_ROW.test(run[1]);
+    // `|x| ≥ |y|` 같은 절댓값·연산자 표기는 표가 아니다: 파이프 사이에 연산자만 있는 칸이 있으면 보정하지 않는다
+    const mathy = run.some((r) => MATH_CELL.test(r));
+    const loose = !mathy && run.length >= 2 && !DELIMITER_ROW.test(run[1]);
     const proper = run.length >= 2 && DELIMITER_ROW.test(run[1]);
     if (loose || proper) {
       if (out.length > 0 && out[out.length - 1].trim() !== "") out.push("");
       if (loose) {
+        // 구분선 칸 수는 묶음에서 가장 많은 칸 수로: GFM 은 머리보다 많은 칸을 버리므로 첫 줄 기준이면 내용이 사라진다
         const indent = /^\s*/.exec(run[0])?.[0] ?? "";
-        out.push(run[0], `${indent}|${" --- |".repeat(countCells(run[0]))}`, ...run.slice(1));
+        const cells = Math.max(...run.map(countCells));
+        const head = countCells(run[0]) < cells ? `${run[0].trimEnd().replace(/\s*\|\s*$/, "")} |${" |".repeat(cells - countCells(run[0]))}` : run[0];
+        out.push(head, `${indent}|${" --- |".repeat(cells)}`, ...run.slice(1));
       } else {
         out.push(...run);
       }
