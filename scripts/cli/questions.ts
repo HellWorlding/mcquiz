@@ -73,6 +73,10 @@ export async function run(argv: string[]): Promise<void> {
       const md = questions.flatMap((q, i) => q.warnings.filter((w) => w.startsWith("마크다운 ")).map((w) => `#${i + 1} ${w}`));
       for (const w of md.slice(0, 10)) console.log(`      - ${short(w, 140)}`);
       if (md.length > 10) console.log(`      - … 마크다운 경고 ${md.length - 10}개 더`);
+      // 문항 마크다운 문서(D-023)의 줄 단위 오류 (정답 체크 둘 이상·선지 없음 등)
+      const doc = questions.flatMap((q, i) => q.warnings.filter((w) => /^\d+번째 줄: /.test(w)).map((w) => `#${i + 1} ${w}`));
+      for (const w of doc.slice(0, 10)) console.log(`      - ${short(w, 140)}`);
+      if (doc.length > 10) console.log(`      - … 문서 오류 ${doc.length - 10}개 더`);
       total.files++;
       total.questions += questions.length;
       total.noAnswer += noAnswer;

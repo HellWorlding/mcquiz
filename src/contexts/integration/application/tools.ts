@@ -1,8 +1,8 @@
 import { z } from "zod";
 import type { Result } from "@/shared/result";
 import type { CurrentUser } from "@/contexts/access";
-import { unitPathOf, type CatalogApi, type Question, type Unit } from "@/contexts/catalog";
-import { buildSavedExport, exportQuestionJson, recordFromStat, LEARNING_FILTERS, type ExportQuestion, type ExportRow, type ExportUnit, type LearningApi, type QuestionStat } from "@/contexts/learning";
+import { parseQuestionDoc, unitPathOf, type CatalogApi, type Question, type Unit } from "@/contexts/catalog";
+import { buildSavedExport, exportQuestionJson, questionDocWriter, recordFromStat, LEARNING_FILTERS, type ExportQuestion, type ExportRow, type ExportUnit, type LearningApi, type QuestionStat } from "@/contexts/learning";
 import type { KnowledgeApi } from "@/contexts/knowledge";
 
 /**
@@ -12,13 +12,13 @@ import type { KnowledgeApi } from "@/contexts/knowledge";
  */
 
 /** 도구 집합(이름)이나 응답 모양이 바뀌면 반드시 올린다 (M8 — tools.test.ts 의 스냅숏이 이름 목록과 함께 고정한다) */
-export const SERVER_VERSION = "2.2.0";
+export const SERVER_VERSION = "2.3.0";
 
 /** MCP import_questions 한 번에 받는 문항 수 상한 (D-020). 넘으면 저장하지 않고 나눠 보내라고 안내한다 */
 export const IMPORT_BATCH_LIMIT = 100;
 
 export const SERVER_INSTRUCTIONS =
-  `mcquiz 는 객관식 퀴즈 앱입니다. 먼저 list_subjects 로 과목 id 를 얻고, list_units / list_questions / get_learning_summary 로 문항과 학습 기록을 읽으세요. 자료가 올라온 과목은 list_sources / search_sources(하이브리드 검색) / get_source 로 원자료 조각을 읽고 근거로 삼으세요. 새 과목이 필요하면 create_subject(관리자, 1시간 5개) 로 만들고 제한 과목은 grant_member 로 사용자를 추가하세요. 새 문항을 만들 때는 get_authoring_guide 를 읽고 import_questions(mode=check) 로 검사한 뒤 commit 하세요. import_questions 는 한 번에 ${IMPORT_BATCH_LIMIT}문항까지이니 더 많으면 나눠서 check→commit 을 반복하세요. list_subjects 응답의 tool_count·tool_names 가 지금 보이는 도구 목록과 다르면 도구 목록이 낡은 것이니, 사용자에게 커넥터를 제거한 뒤 다시 추가하라고 알리세요. 응답 형식은 v2 (저장함 내보내기 mcquiz-saved-export v2 와 같은 문항 모양) 입니다.`;
+  `mcquiz 는 객관식 퀴즈 앱입니다. 먼저 list_subjects 로 과목 id 를 얻고, list_units / list_questions / get_learning_summary 로 문항과 학습 기록을 읽으세요. 자료가 올라온 과목은 list_sources / search_sources(하이브리드 검색) / get_source 로 원자료 조각을 읽고 근거로 삼으세요. 새 과목이 필요하면 create_subject(관리자, 1시간 5개) 로 만들고 제한 과목은 grant_member 로 사용자를 추가하세요. 새 문항을 만들 때는 get_authoring_guide 를 읽고 import_questions(mode=check) 로 검사한 뒤 commit 하세요. 문항은 JSON(questions) 또는 노션·옵시디언에서 쓴 그대로의 문항 마크다운 문서(markdown + subject_id)로 보낼 수 있고, list_questions·get_question 의 format=markdown 응답이 같은 문서 형식입니다. import_questions 는 한 번에 ${IMPORT_BATCH_LIMIT}문항까지이니 더 많으면 나눠서 check→commit 을 반복하세요. list_subjects 응답의 tool_count·tool_names 가 지금 보이는 도구 목록과 다르면 도구 목록이 낡은 것이니, 사용자에게 커넥터를 제거한 뒤 다시 추가하라고 알리세요. 응답 형식은 v2 (저장함 내보내기 mcquiz-saved-export v2 와 같은 문항 모양) 입니다.`;
 
 /** 도구가 받는 것: 토큰 사용자와 세 컨텍스트의 공개 API. appHost 는 app_link 를 만들 때 쓴다 */
 /** Access 공개 API 중 도구가 쓰는 부분 */
@@ -72,6 +72,7 @@ const toExportQuestion = (q: Question): ExportQuestion => ({
   source_quote: q.sourceQuote,
   source_page: q.sourcePage,
   format: q.format,
+  needs_review: q.needsReview,
   choices: q.choices.map((c) => ({ ord: c.ord, text: c.text, explanation: c.explanation })),
 });
 
@@ -129,7 +130,7 @@ const listQuestions = defineTool({
   name: "list_questions",
   title: "문항 목록",
   description:
-    "문항 원문(질문·선지·정답·해설·근거)과 내 기록(my_record). filter: all | unsolved(안 푼 것) | wrong(틀림) | repeat(2회 이상 틀림) | confused(헷갈림) | saved(직접 저장) | weak(틀림·헷갈림·저장 중 하나). unit_id 를 주면 그 단원과 하위 단원만. 많이 틀린 순. (응답 형식 v2: 저장함 내보내기와 같은 문항 모양)",
+    "문항 원문(질문·선지·정답·해설·근거)과 내 기록(my_record). filter: all | unsolved(안 푼 것) | wrong(틀림) | repeat(2회 이상 틀림) | confused(헷갈림) | saved(직접 저장) | weak(틀림·헷갈림·저장 중 하나). unit_id 를 주면 그 단원과 하위 단원만. 많이 틀린 순. format=markdown 은 문항 마크다운 문서(고쳐서 import_questions 의 markdown 으로 그대로 다시 넣을 수 있다) + 끝에 '## 풀이 기록' 절. (응답 형식 v2: 저장함 내보내기와 같은 문항 모양)",
   inputSchema: z.object({
     subject_id: z.string().uuid(),
     unit_id: z.string().uuid().optional(),
@@ -151,7 +152,7 @@ const listQuestions = defineTool({
     const [questions, notes] = await Promise.all([ctx.catalog.questionsByIds(page), ctx.learning.notesFor(page)]);
     const byId = statMap(stats);
     const rows: ExportRow[] = questions.map((q) => ({ q: toExportQuestion(q), r: recordFromStat(byId.get(q.id), notes.get(q.id) ?? null) }));
-    const built = buildSavedExport({ subjectName: subject.name, exportedAt: new Date().toISOString(), filterLabel: filter === "all" ? null : filter, units: units.map(toExportUnit), rows });
+    const built = buildSavedExport({ subjectName: subject.name, exportedAt: new Date().toISOString(), filterLabel: filter === "all" ? null : filter, units: units.map(toExportUnit), rows }, questionDocWriter);
     if (format === "markdown") return text(`total=${total} offset=${offset} returned=${rows.length}\n\n${built.markdown}`);
     const j = built.json as { questions: unknown[] };
     return json({ total, offset, returned: rows.length, questions: j.questions });
@@ -161,13 +162,15 @@ const listQuestions = defineTool({
 const getQuestion = defineTool({
   name: "get_question",
   title: "문항 하나",
-  description: "문항 id 로 원문과 내 기록을 본다. (응답 형식 v2)",
-  inputSchema: z.object({ question_id: z.string().uuid() }),
-  async run(ctx, { question_id }) {
+  description: "문항 id 로 원문과 내 기록을 본다. format=markdown 은 문항 마크다운 문서(list_questions 의 markdown 과 같은 모양). (응답 형식 v2)",
+  inputSchema: z.object({ question_id: z.string().uuid(), format: z.enum(["json", "markdown"]).default("json") }),
+  async run(ctx, { question_id, format }) {
     const [q] = await ctx.catalog.questionsByIds([question_id]);
     if (!q) return fail("문항을 찾을 수 없거나 볼 권한이 없습니다.");
     const [subject, units, stats, notes] = await Promise.all([ctx.catalog.getSubject(q.subjectId), ctx.catalog.listUnits(q.subjectId), ctx.learning.questionStats(q.subjectId), ctx.learning.notesFor([question_id])]);
     const row: ExportRow = { q: toExportQuestion(q), r: recordFromStat(statMap(stats).get(question_id), notes.get(question_id) ?? null) };
+    if (format === "markdown")
+      return text(buildSavedExport({ subjectName: subject?.name ?? "", exportedAt: new Date().toISOString(), filterLabel: null, units: units.map(toExportUnit), rows: [row] }, questionDocWriter).markdown);
     return json({ id: q.id, ...exportQuestionJson(subject?.name ?? "", units.map(toExportUnit), row) });
   },
 });
@@ -197,7 +200,7 @@ const getLearningSummary = defineTool({
 const getAuthoringGuide = defineTool({
   name: "get_authoring_guide",
   title: "출제 형식 안내",
-  description: "새 문항을 만들 때 지켜야 할 JSON 형식과 규칙, 그리고 과목의 기존 단원 경로 목록. 출제 전에 한 번 읽는다. (반입 형식 v2)",
+  description: "새 문항을 만들 때 지켜야 할 형식(JSON, 또는 노션·옵시디언에서 쓴 그대로 보내는 문항 마크다운 문서)과 규칙, 그리고 과목의 기존 단원 경로 목록. 출제 전에 한 번 읽는다. (반입 형식 v2)",
   inputSchema: z.object({ subject_id: z.string().uuid().optional() }),
   async run(ctx, { subject_id }) {
     return text(await ctx.catalog.authoringGuide(subject_id));
@@ -216,17 +219,26 @@ const importQuestions = defineTool({
   name: "import_questions",
   title: "문항 넣기",
   description:
-    `문항 JSON 을 과목에 넣는다 (관리자만). questions 는 문항 배열(v1) 또는 { format: \"mcquiz-questions\", version: 2, questions: [...] } (v2). mode=check 는 형식 검사·중복 확인 결과만 돌려주고 아무것도 바꾸지 않는다. mode=commit 은 실제로 넣는다. 항상 check 를 먼저 하라. 한 번에 ${IMPORT_BATCH_LIMIT}문항까지 — 더 많으면 나눠서 여러 번 check→commit 한다 (넘으면 check·commit 모두 아무것도 하지 않고 오류). 각 문항의 subject 와 unit_path 로 과목·단원이 정해지고, 없는 소단원은 만들어진다.`,
+    `문항을 과목에 넣는다 (관리자만). 둘 중 하나로 보낸다: questions = 문항 JSON 배열(v1) 또는 { format: \"mcquiz-questions\", version: 2, questions: [...] } (v2) — 각 문항의 subject 와 unit_path 로 과목·단원이 정해진다. 또는 markdown = 문항 마크다운 문서(노션·옵시디언에서 쓴 그대로, get_authoring_guide 참고) + subject_id — 단원은 문서의 '## 단원 > 소단원' 줄로 정해진다. 둘 다 보내면 오류. mode=check 는 형식 검사·중복 확인 결과만 돌려주고 아무것도 바꾸지 않는다(문서 오류는 problems 에 '#문항번호: N번째 줄: …'). mode=commit 은 실제로 넣는다. 항상 check 를 먼저 하라. 한 번에 ${IMPORT_BATCH_LIMIT}문항까지 — 더 많으면 나눠서 여러 번 check→commit 한다 (넘으면 check·commit 모두 아무것도 하지 않고 오류). 없는 소단원은 만들어진다.`,
   inputSchema: z.object({
-    questions: importInput,
+    questions: importInput.optional(),
+    markdown: z.string().min(1).max(2_000_000).optional().describe("문항 마크다운 문서 (questions 대신). subject_id 가 필요하다"),
+    subject_id: z.string().uuid().optional().describe("markdown 으로 넣을 과목 (list_subjects 의 id). questions(JSON) 는 문항마다 subject 를 쓴다"),
     mode: z.enum(["check", "commit"]).default("check"),
     set_title: z.string().max(120).optional(),
   }),
-  async run(ctx, { questions, mode, set_title }) {
+  async run(ctx, { questions, markdown, subject_id, mode, set_title }) {
     if (!ctx.user.isAdmin) return fail("문항 넣기는 관리자 계정만 할 수 있습니다.");
-    const list = Array.isArray(questions) ? questions : questions.questions;
-    if (list.length > IMPORT_BATCH_LIMIT) return fail(`${list.length}문항은 한 번에 ${IMPORT_BATCH_LIMIT}개까지. 나눠 보내세요 (예: ${IMPORT_BATCH_LIMIT}문항씩 ${Math.ceil(list.length / IMPORT_BATCH_LIMIT)}번 check → commit). 아무것도 저장하지 않았습니다.`);
-    const r = await ctx.catalog.importQuestions({ questions: list, mode, setTitle: set_title });
+    if (questions !== undefined && markdown !== undefined) return fail("questions(JSON) 와 markdown(문서) 중 하나만 보내세요. 아무것도 저장하지 않았습니다.");
+    if (questions === undefined && markdown === undefined) return fail("questions(JSON 문항 배열) 또는 markdown(문항 마크다운 문서) 중 하나가 필요합니다.");
+    if (markdown !== undefined && !subject_id) return fail("markdown 으로 넣을 때는 subject_id(list_subjects 의 id)가 필요합니다. 문서의 # 과목 줄은 쓰지 않습니다.");
+    const count = markdown !== undefined ? parseQuestionDoc(markdown).questions.length : Array.isArray(questions) ? questions.length : questions!.questions.length;
+    if (count > IMPORT_BATCH_LIMIT) return fail(`${count}문항은 한 번에 ${IMPORT_BATCH_LIMIT}개까지. 나눠 보내세요 (예: ${IMPORT_BATCH_LIMIT}문항씩 ${Math.ceil(count / IMPORT_BATCH_LIMIT)}번 check → commit). 아무것도 저장하지 않았습니다.`);
+    const input =
+      markdown !== undefined
+        ? { markdown, subjectId: subject_id, mode, setTitle: set_title }
+        : { questions: Array.isArray(questions) ? questions : questions!.questions, mode, setTitle: set_title };
+    const r = await ctx.catalog.importQuestions(input);
     return r.ok ? json(r.data) : fail(r.error);
   },
 });

@@ -3,6 +3,7 @@ import type { CurrentUser } from "@/contexts/access";
 import type { CatalogApi, Question, Unit } from "@/contexts/catalog";
 import type { LearningApi, QuestionStat } from "@/contexts/learning";
 import type { KnowledgeApi, SearchHit } from "@/contexts/knowledge";
+import { parseQuestionDoc } from "@/contexts/catalog";
 import { IMPORT_BATCH_LIMIT, SERVER_INSTRUCTIONS, SERVER_VERSION, serverInfo, tools, TOOL_LIST, TOOL_NAMES, type ToolContext } from "./tools";
 
 /**
@@ -89,7 +90,7 @@ describe("도구 목록", () => {
   });
   it("M8 도구 집합 스냅숏: 이름 목록이 바뀌면 이 테스트가 깨진다 → SERVER_VERSION 을 올리고 여기 둘 다 고친다", () => {
     expect({ version: SERVER_VERSION, names: TOOL_NAMES.join(",") }).toEqual({
-      version: "2.2.0",
+      version: "2.3.0",
       names: "list_subjects,list_units,list_questions,get_question,search_questions,get_learning_summary,get_authoring_guide,import_questions,create_subject,grant_member,list_sources,search_sources,get_source",
     });
   });
@@ -157,8 +158,16 @@ describe("list_questions", () => {
   it("markdown 형식은 머리말 + 내보내기 Markdown, 과목이 없으면 isError", async () => {
     const { c } = fakes();
     const r = await tools.list_questions.run(c, { subject_id: SUBJECT, filter: "wrong", limit: 50, offset: 0, format: "markdown" });
-    expect(r.content[0].text.startsWith("total=3 offset=0 returned=3\n\n# 저장함 내보내기: 과목")).toBe(true);
-    expect(r.content[0].text).toContain("조건: wrong.");
+    const md = r.content[0].text;
+    expect(md.startsWith("total=3 offset=0 returned=3\n\n# 과목\n")).toBe(true);
+    expect(md).toContain("조건: wrong.");
+    // D-023 문항 마크다운 문서 + 끝의 풀이 기록 절 — 그대로 다시 읽힌다
+    expect(md).toContain("## Learning > 1강 - 학교 경영\n\n### 1.\n\n문제 1\n\n- [x] 선지 1\n- [ ] 선지 2");
+    expect(md).toContain("\n## 풀이 기록\n");
+    const back = parseQuestionDoc(md);
+    expect(back.questions.map((x) => [x.no, x.prompt, x.correct, x.unitPath, x.difficulty])).toEqual([1, 2, 3].map((n) => [n, `문제 ${n}`, 1, ["Learning", "1강 - 학교 경영"], "medium"]));
+    expect(back.questions[0].choices[0].explanation).toBe("정답 해설");
+    expect(back.questions.every((x) => x.warnings.length === 0)).toBe(true);
     const none = ctx({ catalog: { getSubject: async () => null, listUnits: async () => [] }, learning: { savedBoxIds: async () => [], questionStats: async () => [] } });
     const e = await tools.list_questions.run(none, { subject_id: SUBJECT, filter: "all", limit: 50, offset: 0, format: "json" });
     expect(e.isError).toBe(true);
@@ -171,9 +180,17 @@ describe("get_question", () => {
       catalog: { questionsByIds: async (ids) => (ids[0] === qid(1) ? [question(1, { format: "plain" })] : []), getSubject: async () => ({ id: SUBJECT, name: "과목", visibility: "public", createdAt: "" }), listUnits: async () => units },
       learning: { questionStats: async () => [stat(1, { attemptCount: 1, wrongCount: 0, lastCorrect: true })], notesFor: async () => new Map([[qid(1), "메모"]]) },
     });
-    const out = parse(await tools.get_question.run(c, { question_id: qid(1) }));
+    expect(tools.get_question.inputSchema.parse({ question_id: qid(1) })).toEqual({ question_id: qid(1), format: "json" });
+    const out = parse(await tools.get_question.run(c, { question_id: qid(1), format: "json" }));
     expect(out).toMatchObject({ id: qid(1), subject: "과목", unit_path: ["Learning", "1강 - 학교 경영"], format: "plain", my_record: { attempts: 1, last_result: "correct", note: "메모" } });
-    expect((await tools.get_question.run(c, { question_id: qid(9) })).isError).toBe(true);
+    expect(out).not.toHaveProperty("needs_review"); // JSON 모양은 그대로
+    expect((await tools.get_question.run(c, { question_id: qid(9), format: "json" })).isError).toBe(true);
+    // D-023 markdown: 문항 마크다운 문서 한 문항 + 풀이 기록
+    const md = (await tools.get_question.run(c, { question_id: qid(1), format: "markdown" })).content[0].text;
+    expect(md).toContain("### 1.\n\n문제 1\n\n- [x] 선지 1");
+    expect(md).toContain("> 메타: 난이도 2 · format plain");
+    expect(md).toContain("내 메모: 메모");
+    expect(parseQuestionDoc(md).questions).toHaveLength(1);
   });
 });
 
@@ -285,6 +302,37 @@ describe("import_questions", () => {
     }
     expect(importQuestions).toHaveBeenCalledTimes(2);
     expect(tools.import_questions.description).toContain(`${IMPORT_BATCH_LIMIT}문항까지`);
+  });
+
+  const doc = (n: number) => Array.from({ length: n }, (_, i) => `## Learning > 1강 - 학교 경영\n### ${i + 1}.\n문제 ${i}\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n`).join("\n");
+
+  it("D-023 markdown: 문서 + subject_id 를 catalog.importQuestions 에 넘긴다 (도구 수·이름 불변)", async () => {
+    const importQuestions = vi.fn(async () => ({ ok: true as const, data: report }));
+    const args = tools.import_questions.inputSchema.parse({ markdown: doc(2), subject_id: SUBJECT });
+    expect(args.mode).toBe("check");
+    expect((await tools.import_questions.run(ctx({ user: admin, catalog: { importQuestions } }), args)).isError).toBeFalsy();
+    expect(importQuestions).toHaveBeenCalledWith({ markdown: doc(2), subjectId: SUBJECT, mode: "check", setTitle: undefined });
+    expect(tools.import_questions.description).toContain("markdown");
+  });
+
+  it("D-023 markdown: questions 와 둘 다 / 둘 다 없음 / subject_id 없음은 catalog 를 부르지 않고 오류", async () => {
+    const importQuestions = vi.fn();
+    const c = ctx({ user: admin, catalog: { importQuestions } });
+    const both = await tools.import_questions.run(c, { questions: [q], markdown: doc(1), subject_id: SUBJECT, mode: "check" });
+    expect(both.isError && both.content[0].text).toContain("하나만");
+    expect((await tools.import_questions.run(c, { mode: "check" })).isError).toBe(true);
+    const noSubject = await tools.import_questions.run(c, { markdown: doc(1), mode: "check" });
+    expect(noSubject.isError && noSubject.content[0].text).toContain("subject_id");
+    expect(importQuestions).not.toHaveBeenCalled();
+  });
+
+  it(`D-023 markdown 도 ${IMPORT_BATCH_LIMIT}문항 상한 (파싱한 문항 수로)`, async () => {
+    const importQuestions = vi.fn(async () => ({ ok: true as const, data: report }));
+    const c = ctx({ user: admin, catalog: { importQuestions } });
+    expect((await tools.import_questions.run(c, { markdown: doc(100), subject_id: SUBJECT, mode: "check" })).isError).toBeFalsy();
+    const r = await tools.import_questions.run(c, { markdown: doc(101), subject_id: SUBJECT, mode: "commit" });
+    expect(r.isError && r.content[0].text).toContain("101문항은 한 번에 100개까지");
+    expect(importQuestions).toHaveBeenCalledTimes(1);
   });
 
   it("잘못된 format 값·빈 배열은 입력 단계에서 거부", () => {

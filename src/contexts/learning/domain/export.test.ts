@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { buildRecord, buildSavedExport, exportFileBase, recordFromStat, unitPathOf, type ExportQuestion, type ExportRecord } from "./export";
+import { buildRecord, buildSavedExport, docQuestionOf, exportFileBase, recordFromStat, unitPathOf, type DocQuestion, type ExportQuestion, type ExportRecord, type QuestionDocWriter } from "./export";
+
+/** 가짜 문서 출력기: domain 은 catalog 를 import 하지 않으므로 받은 문항을 그대로 적는다 (실제 출력기는 application 테스트에서) */
+const seen: DocQuestion[][] = [];
+const writer: QuestionDocWriter = {
+  recordHeading: "풀이 기록",
+  toQuestionDoc: (subject, qs) => {
+    seen.push([...qs]);
+    return qs.map((x) => `### ${x.no}.\n\n${x.prompt}`).join("\n\n") + "\n";
+  },
+};
 
 const units = [
   { id: "top", no: null, title: "작업형 3유형 통계 검정", parent_id: null },
@@ -62,7 +72,7 @@ describe("내보내기 형식 v2 (buildSavedExport)", () => {
       { q: q(), r: r() },
       { q: q({ id: "q2", ord: 1, prompt: "두 번째", unit_id: "k1", source_url: "https://example.org/a" }), r: r({ wrong: 0, confused: 0, saved: true, wrongPicks: {}, note: null }) },
     ],
-  });
+  }, writer);
   const json = out.json as { format: string; version: number; count: number; questions: Record<string, unknown>[] };
 
   it("format 과 version 2", () => {
@@ -80,24 +90,39 @@ describe("내보내기 형식 v2 (buildSavedExport)", () => {
     expect((first.my_record as { wrong_picks: { ord: number; text: string; count: number }[] }).wrong_picks).toEqual([{ ord: 2, text: "평균 ≠ 70", count: 2 }]);
     expect(json.questions[1].my_record).toMatchObject({ wrong_count: 0, saved_by_me: true, last_result: "wrong" });
   });
-  it("source_url 은 있을 때만 들어간다", () => {
+  it("source_url 은 있을 때만 들어간다 (Markdown 은 풀이 기록 절에)", () => {
     expect("source_url" in json.questions[0]).toBe(false);
     expect(json.questions[1].source_url).toBe("https://example.org/a");
-    expect(out.markdown).toContain("- 출처: https://example.org/a");
+    expect(out.markdown).toContain("출처: https://example.org/a");
   });
-  it("Markdown 에 머리말·요약·문항·정답 표시·오답 선택이 들어간다", () => {
+  it("D-023 Markdown = # 과목 + 머리말 + 문항 마크다운 문서(단원→번호 순) + 끝의 ## 풀이 기록", () => {
     const md = out.markdown;
-    expect(md).toContain("# 저장함 내보내기: 빅데이터분석기사 실기");
-    expect(md).toContain("## 이 자료로 해 주었으면 하는 것");
-    expect(md).toContain("2회 이상 틀림 1개");
-    expect(md).toContain("### 작업형 3유형 통계 검정 › 핵심 개념 정리 · 3번");
-    expect(md).toContain("- 문제: 귀무가설은? (두 줄)");
-    expect(md).toContain("1) 평균 = 70  ← 정답");
-    expect(md).toContain("2) 평균 ≠ 70  ← 오답으로 2회 고름");
-    expect(md).toContain("- 내 메모: 다시 보기");
-    expect(md).toContain("조건: 틀림.");
-    expect(md).toContain("## 단원별");
+    expect(md).toMatch(/^# 빅데이터분석기사 실기\n\nmcquiz 저장함 내보내기 · 기준 2026\.11\.27\.? \(KST\) · 문항 2개 · 조건: 틀림\. /);
+    // 문서는 출력기에 맡기고 과목 이름은 넘기지 않는다 (# 과목 줄은 내보내기가 머리말과 함께 쓴다)
+    const docQs = seen[seen.length - 1];
+    expect(docQs.map((x) => x.no)).toEqual([1, 3]); // 1강 - 학교 경영 < 작업형… (단원 경로 순)
+    const iDoc = md.indexOf("### 1.");
+    const iRecord = md.indexOf("\n## 풀이 기록\n");
+    expect(iDoc).toBeGreaterThan(0);
+    expect(iRecord).toBeGreaterThan(iDoc);
+    const record = md.slice(iRecord);
+    expect(record).toContain("### 이 자료로 해 주었으면 하는 것");
+    expect(record).toContain("2회 이상 틀림 1개");
+    expect(record).toContain("### 단원별");
+    expect(record).toContain("- 작업형 3유형 통계 검정 › 핵심 개념 정리 · 3번 (귀무가설은? (두 줄)): 2회 틀림 / 3회 풀이 · 헷갈림 1회");
+    expect(record).toContain('오답으로 고른 선지: "평균 ≠ 70" 2회');
+    expect(record).toContain("주제: 가설 · 난이도: 하 · 함정: 범위 확대·축소");
+    expect(record).toContain("내 메모: 다시 보기");
+    expect(record).toContain("조건: 틀림.");
     expect(md).not.toContain("undefined");
+    // 문서 앞부분(풀이 기록 앞)에는 기록이 없다
+    expect(md.slice(0, iRecord)).not.toContain("다시 보기");
+  });
+  it("docQuestionOf: 선지는 ord 순, 정답은 위치, 모르는 난이도는 null, 검토 필요·형식", () => {
+    const d = docQuestionOf(units, q({ correct_choice: 2, difficulty: "weird", needs_review: true, format: "plain", choices: [{ ord: 2, text: "B", explanation: "b" }, { ord: 1, text: "A", explanation: null }] }));
+    expect(d).toEqual({ no: 3, unitPath: ["작업형 3유형 통계 검정", "핵심 개념 정리"], prompt: "귀무가설은?\n(두 줄)", choices: [{ text: "A", explanation: null }, { text: "B", explanation: "b" }], correct: 2, explanation: "H0 는 같다.", difficulty: null, tags: [], needsReview: true, format: "plain" });
+    expect(docQuestionOf(units, q({ unit_id: null, correct_choice: null })).unitPath).toBeNull();
+    expect(docQuestionOf(units, q({ correct_choice: null })).correct).toBeNull();
   });
   it("파일 이름은 과목과 날짜로", () => {
     expect(exportFileBase("English - Oxford Word Skills", "2026-11-27T01:02:03Z")).toBe("mcquiz_English_-_Oxford_Word_Skills_saved_2026-11-27");

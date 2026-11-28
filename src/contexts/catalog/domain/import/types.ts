@@ -43,7 +43,7 @@ export type ParseResult = {
   questions: ParsedQuestion[];
   warnings: string[];
   /** 어떤 파서가 처리했는지 */
-  format: "json" | "text" | "ai" | "none";
+  format: "json" | "text" | "markdown" | "ai" | "none";
   /** 파일 수준 제목 (Claude 퀴즈 형식의 title 등) */
   title?: string | null;
 };

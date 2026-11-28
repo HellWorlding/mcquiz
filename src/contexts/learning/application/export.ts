@@ -1,5 +1,6 @@
 import { err, ok, type Result } from "@/shared/result";
-import { buildRecord, buildSavedExport, exportFileBase, type ExportRow } from "../domain/export";
+import { QUESTION_DOC_RECORD_HEADING, toQuestionDoc } from "@/contexts/catalog";
+import { buildRecord, buildSavedExport, exportFileBase, type ExportRow, type QuestionDocWriter } from "../domain/export";
 import { savedBoxFilter } from "../domain/saved-box";
 import { buildLearningSummary } from "../domain/summary";
 import { unitPathOf } from "../domain/export";
@@ -8,6 +9,9 @@ import type { LearningDeps } from "./ports";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const LOGIN = "로그인이 필요합니다.";
+
+/** 문항 마크다운 문서 출력기 (catalog 공개 API, D-023) */
+export const questionDocWriter: QuestionDocWriter = { toQuestionDoc, recordHeading: QUESTION_DOC_RECORD_HEADING };
 
 export type SavedExportResult = { json: string; markdown: string; fileBase: string; count: number };
 
@@ -36,7 +40,7 @@ export async function exportSavedBox(deps: LearningDeps, input: ExportSavedBoxIn
     if (!subject) return err("과목을 찾을 수 없습니다.");
     const rows = await rowsFor(deps, deps.user.id, questions.filter((q) => q.subject_id === input.subjectId));
     const exportedAt = deps.clock.now();
-    const out = buildSavedExport({ subjectName: subject.name, exportedAt, filterLabel: input.filterLabel, units, rows });
+    const out = buildSavedExport({ subjectName: subject.name, exportedAt, filterLabel: input.filterLabel, units, rows }, questionDocWriter);
     return ok({ json: JSON.stringify(out.json, null, 2), markdown: out.markdown, fileBase: exportFileBase(subject.name, exportedAt), count: rows.length });
   } catch (e) {
     return err(msg(e));

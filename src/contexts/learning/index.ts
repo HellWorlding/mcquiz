@@ -45,6 +45,10 @@ export {
   type ExportRow,
   type ExportUnit,
   type SavedExportInput,
+  type DocQuestion,
+  type QuestionDocWriter,
+  docQuestionOf,
+  recordLine,
 } from "./domain/export";
 export { buildLearningSummary, type LearningSummaryInput } from "./domain/summary";
 
@@ -55,4 +59,4 @@ export { assembleQuiz, resolveQuizIds, scopeTitle, recordAttempt, toggleConfused
 export { markSaved, dismiss, undismiss, savedIdsFor, savedBox, savedBoxIds, savedBoxQuestions, savedBoxSummary, type SavedBoxRow, type SavedBoxOptions } from "./application/saved-box";
 export { saveNote, notesFor, listNotes } from "./application/notes";
 export { questionStats, attemptCounts, unitRoundScores, unitRoundScoreMap, unitAttemptCounts, unitAttemptCountMap, unitProgress, subjectActivity } from "./application/stats";
-export { exportSavedBox, learningSummary, type ExportSavedBoxInput, type SavedExportResult } from "./application/export";
+export { exportSavedBox, learningSummary, questionDocWriter, type ExportSavedBoxInput, type SavedExportResult } from "./application/export";

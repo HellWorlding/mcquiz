@@ -2,10 +2,12 @@
  * 저장함 내보내기 v2: 문항 원문 + 내 풀이 기록을 JSON 과 Markdown 으로 만든다.
  * JSON 은 문항 반입 형식(subject, unit_path, prompt, choices…)을 그대로 따르고 my_record 만 덧붙여서,
  * 다른 AI 가 같은 형식으로 보충 문항을 돌려주면 그대로 다시 반입할 수 있다.
+ * Markdown 은 문항 마크다운 문서(QuestionDoc, D-023) — 그대로 다시 반입되고, 풀이 기록은 끝의 `## 풀이 기록` 절(반입 때 무시)에 둔다.
+ * 문서 출력기는 catalog 것이라 domain 은 import 하지 않고 인자(QuestionDocWriter)로 받는다.
  * v1 → v2: version 2, unit_path 는 배열(최상위 → 말단), source_url 은 있을 때만 실린다.
  * 순수 함수라 use case 와 테스트에서 함께 쓴다.
  */
-import { difficultyLabel, trapLabel, unitLabel } from "@/shared/labels";
+import { DIFFICULTIES, difficultyLabel, trapLabel, unitLabel, type Difficulty } from "@/shared/labels";
 import type { Attempt } from "./types";
 
 export const SAVED_EXPORT_FORMAT = "mcquiz-saved-export";
@@ -31,6 +33,8 @@ export type ExportQuestion = {
   source_url?: string | null;
   /** 본문 형식 (catalog C8, D-022). 있으면 JSON 에 실린다 (MCP get_question / list_questions) */
   format?: "markdown" | "plain";
+  /** 검토 필요 (catalog M6). Markdown 문서의 `> 메타: 검토필요` 로만 실린다 (JSON 은 그대로) */
+  needs_review?: boolean;
   choices: { ord: number; text: string; explanation: string | null }[];
 };
 
@@ -202,7 +206,7 @@ export function questionMarkdownLines(units: readonly ExportUnit[], { q, r }: Ex
 }
 
 /** 단원별 표 (문항·오답·헷갈림). 단원이 둘 이상일 때만 */
-export function unitTableLines(units: readonly ExportUnit[], sorted: readonly ExportRow[]): string[] {
+export function unitTableLines(units: readonly ExportUnit[], sorted: readonly ExportRow[], heading: "##" | "###" = "##"): string[] {
   const byUnit = new Map<string, { n: number; wrong: number; confused: number }>();
   for (const { q, r } of sorted) {
     const k = q.unit_id ?? "__none__";
@@ -213,7 +217,7 @@ export function unitTableLines(units: readonly ExportUnit[], sorted: readonly Ex
     byUnit.set(k, s);
   }
   if (byUnit.size <= 1) return [];
-  const L = [`## 단원별`, ``, `| 단원 | 문항 | 오답 | 헷갈림 |`, `|---|---:|---:|---:|`];
+  const L = [`${heading} 단원별`, ``, `| 단원 | 문항 | 오답 | 헷갈림 |`, `|---|---:|---:|---:|`];
   for (const [k, s] of [...byUnit.entries()].sort((a, b) => b[1].wrong - a[1].wrong || b[1].n - a[1].n)) {
     const name = k === "__none__" ? "단원 미지정" : unitPathOf(units, k).join(" › ");
     L.push(`| ${name} | ${s.n} | ${s.wrong} | ${s.confused} |`);
@@ -222,7 +226,80 @@ export function unitTableLines(units: readonly ExportUnit[], sorted: readonly Ex
   return L;
 }
 
-export function buildSavedExport(input: SavedExportInput): { json: unknown; markdown: string } {
+/** 문항 마크다운 문서 한 문항 (catalog QuestionDocItem 과 같은 모양) */
+export type DocQuestion = {
+  no: number | null;
+  unitPath: string[] | null;
+  prompt: string;
+  choices: { text: string; explanation: string | null }[];
+  /** 정답 선지 위치 (1부터) */
+  correct: number | null;
+  explanation: string | null;
+  difficulty: Difficulty | null;
+  tags: string[];
+  needsReview?: boolean;
+  format?: "markdown" | "plain";
+};
+
+/** 문항 마크다운 문서 출력기 (catalog toQuestionDoc + 풀이 기록 절 이름). application 이 주입한다 */
+export type QuestionDocWriter = {
+  toQuestionDoc(subjectName: string | null, questions: readonly DocQuestion[]): string;
+  recordHeading: string;
+};
+
+const isDifficulty = (d: string | null): d is Difficulty => d !== null && (DIFFICULTIES as readonly string[]).includes(d);
+
+/** 내보내기 문항 → 문서 문항. 선지는 ord 순, 정답은 그 순서의 위치 */
+export function docQuestionOf(units: readonly ExportUnit[], q: ExportQuestion): DocQuestion {
+  const choices = [...q.choices].sort((a, b) => a.ord - b.ord);
+  const at = choices.findIndex((c) => c.ord === q.correct_choice);
+  const path = unitPathOf(units, q.unit_id);
+  return {
+    no: q.ord,
+    unitPath: path.length ? path : null,
+    prompt: q.prompt,
+    choices: choices.map((c) => ({ text: c.text, explanation: c.explanation })),
+    correct: at >= 0 ? at + 1 : null,
+    explanation: q.explanation,
+    difficulty: isDifficulty(q.difficulty) ? q.difficulty : null,
+    tags: q.tags ?? [],
+    needsReview: q.needs_review ?? false,
+    format: q.format ?? "markdown",
+  };
+}
+
+/** 문서의 문항 순서: 단원 경로 → 번호 (같은 단원은 `##` 한 번) */
+function docOrder(units: readonly ExportUnit[], rows: readonly ExportRow[]): ExportRow[] {
+  const key = (r: ExportRow) => unitPathOf(units, r.q.unit_id).join("\u0000");
+  return [...rows].sort((x, y) => key(x).localeCompare(key(y), "ko", { numeric: true }) || x.q.ord - y.q.ord);
+}
+
+/** 풀이 기록 절의 문항 한 줄: 어느 문항인지 + 상태 + 분석용 정보(주제·함정·근거·메모) */
+export function recordLine(units: readonly ExportUnit[], { q, r }: ExportRow): string {
+  const path = unitPathOf(units, q.unit_id);
+  const parts: string[] = [];
+  if (r.wrong) parts.push(`${r.wrong}회 틀림 / ${r.attempts}회 풀이`);
+  else if (r.attempts) parts.push(`${r.attempts}회 풀이, 틀린 적 없음`);
+  else parts.push(`아직 안 풂`);
+  if (r.confused) parts.push(`헷갈림 ${r.confused}회`);
+  if (r.saved) parts.push(`직접 저장`);
+  if (r.last !== null) parts.push(`최근 ${r.last ? "정답" : "오답"}${r.lastAt ? ` (${fmtKstTime(r.lastAt)})` : ""}`);
+  if (r.avgSec) parts.push(`평균 ${r.avgSec}초`);
+  const picks = Object.entries(r.wrongPicks)
+    .map(([ord, n]) => ({ ord: Number(ord), n }))
+    .sort((a, b) => b.n - a.n)
+    .map(({ ord, n }) => `"${oneLine(q.choices.find((c) => c.ord === ord)?.text ?? "").slice(0, 60)}" ${n}회`);
+  if (picks.length) parts.push(`오답으로 고른 선지: ${picks.join(", ")}`);
+  if (q.topic) parts.push(`주제: ${q.topic}`);
+  if (q.difficulty) parts.push(`난이도: ${difficultyLabel(q.difficulty) ?? q.difficulty}`);
+  if (q.trap_types?.length) parts.push(`함정: ${q.trap_types.map((t) => trapLabel(t)).join(", ")}`);
+  if (q.source_quote) parts.push(`근거: ${oneLine(q.source_quote).slice(0, 200)}`);
+  if (q.source_url) parts.push(`출처: ${q.source_url}`);
+  if (r.note) parts.push(`내 메모: ${oneLine(r.note).slice(0, 300)}`);
+  return `- ${path.length ? path.join(" › ") : "단원 미지정"} · ${q.ord}번 (${oneLine(q.prompt).slice(0, 40)}): ${parts.join(" · ")}`;
+}
+
+export function buildSavedExport(input: SavedExportInput, writer: QuestionDocWriter): { json: unknown; markdown: string } {
   const { subjectName, exportedAt, filterLabel, units } = input;
   const sorted = sortExportRows(input.rows);
 
@@ -237,29 +314,37 @@ export function buildSavedExport(input: SavedExportInput): { json: unknown; mark
   };
 
   const L: string[] = [];
-  L.push(`# 저장함 내보내기: ${subjectName}`);
+  const stamp = `기준 ${fmtKstDate(exportedAt)} (KST)`;
+  L.push(`# ${oneLine(subjectName)}`);
   L.push(``);
-  L.push(`기준 ${fmtKstDate(exportedAt)} (KST). 한 학습자가 퀴즈 앱에서 틀리거나 헷갈리거나 직접 저장한 문항 ${sorted.length}개와 풀이 기록입니다.${filterLabel ? ` 조건: ${filterLabel}.` : ""}`);
+  L.push(`mcquiz 저장함 내보내기 · ${stamp} · 문항 ${sorted.length}개${filterLabel ? ` · 조건: ${filterLabel}` : ""}. 문항은 문항 마크다운 문서 형식이라 고쳐서 그대로 다시 반입할 수 있고, 내 풀이 기록은 맨 끝 "${writer.recordHeading}" 절에 있습니다 (반입 때 무시).`);
   L.push(``);
-  L.push(`## 이 자료로 해 주었으면 하는 것`);
-  L.push(``);
-  L.push(`1. 아래 문항들의 공통점을 찾아 주세요: 자주 틀리는 단원·세부 주제, 함정 유형, 오답으로 고른 선지에서 보이는 개념 혼동.`);
-  L.push(`2. 그 분석을 바탕으로 보충 학습 순서와 다음 출제에서 비중을 높일 주제를 제안해 주세요.`);
-  L.push(`3. 새 문항을 만든다면 같은 문항을 다시 내지 말고, 같은 개념을 다른 각도(정의·비교·적용·계산)로 물어 주세요. 형식은 함께 받은 JSON 과 같게(subject, unit_path, prompt, choices[ord,text], correct_choice, explanation), 해설에 선지 번호를 쓰지 마세요.`);
-  L.push(``);
+  const doc = writer.toQuestionDoc(null, docOrder(units, sorted).map((row) => docQuestionOf(units, row.q))).trimEnd();
+  if (doc) L.push(doc, ``);
 
   const wrongTotal = sorted.reduce((s, x) => s + x.r.wrong, 0);
   const repeat = sorted.filter((x) => x.r.wrong >= 2).length;
   const confusedN = sorted.filter((x) => x.r.confused > 0).length;
   const savedN = sorted.filter((x) => x.r.saved).length;
-  L.push(`## 요약`);
+  L.push(`## ${writer.recordHeading}`);
+  L.push(``);
+  L.push(`${stamp}. 한 학습자가 퀴즈 앱에서 틀리거나 헷갈리거나 직접 저장한 문항 ${sorted.length}개의 풀이 기록입니다.${filterLabel ? ` 조건: ${filterLabel}.` : ""}`);
+  L.push(``);
+  L.push(`### 이 자료로 해 주었으면 하는 것`);
+  L.push(``);
+  L.push(`1. 위 문항들의 공통점을 찾아 주세요: 자주 틀리는 단원·세부 주제, 함정 유형, 오답으로 고른 선지에서 보이는 개념 혼동.`);
+  L.push(`2. 그 분석을 바탕으로 보충 학습 순서와 다음 출제에서 비중을 높일 주제를 제안해 주세요.`);
+  L.push(`3. 새 문항을 만든다면 같은 문항을 다시 내지 말고, 같은 개념을 다른 각도(정의·비교·적용·계산)로 물어 주세요. 형식은 위 문항들과 같은 문항 마크다운 문서(\`## 단원\`, \`### 번호.\`, 질문, \`- [ ]\`/\`- [x]\` 선지, 해설)로, 해설에 선지 번호를 쓰지 마세요 (\`n)\` 선지 해설 줄은 괜찮습니다).`);
+  L.push(``);
+  L.push(`### 요약`);
   L.push(``);
   L.push(`- 문항 ${sorted.length}개, 오답 합계 ${wrongTotal}회. 2회 이상 틀림 ${repeat}개, 헷갈림 표시 ${confusedN}개, 직접 저장 ${savedN}개.`);
   L.push(``);
-  L.push(...unitTableLines(units, sorted));
-  L.push(`## 문항 (많이 틀린 순)`);
+  L.push(...unitTableLines(units, sorted, "###"));
+  L.push(`### 문항별 기록 (많이 틀린 순)`);
   L.push(``);
-  for (const row of sorted) L.push(...questionMarkdownLines(units, row));
+  for (const row of sorted) L.push(recordLine(units, row));
+  L.push(``);
   return { json, markdown: L.join("\n") };
 }
 
