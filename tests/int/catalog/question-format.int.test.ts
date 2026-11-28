@@ -107,10 +107,37 @@ describe("catalog.questions.format", () => {
     if (!r.ok) throw new Error(r.error);
     const ids = new Map((await rowsOf()).map((x) => [x.prompt.split("\n")[0], x.id]));
     expect(r.data.probed).toBe(true);
-    expect(r.data.brokenQuestionIds).toEqual([ids.get("2*3*4 의 값은?")]);
+    // 울타리 없는 코드의 줄 머리 들여쓰기("  return 0;")는 화면에서 사라지므로 깨짐이기도 하다 (리뷰 I-4b)
+    expect(r.data.brokenQuestionIds.sort()).toEqual([ids.get("2*3*4 의 값은?"), ids.get("다음 코드의 출력은?")].sort());
     expect(r.data.codeUnfencedQuestionIds).toEqual([ids.get("다음 코드의 출력은?")]);
     expect(r.data.subjects).toHaveLength(1);
-    expect(r.data.subjects[0]).toMatchObject({ subjectId: subject.id, questions: 6, plain: 3, brokenQuestions: 1, codeUnfencedQuestions: 1 });
+    expect(r.data.subjects[0]).toMatchObject({ subjectId: subject.id, questions: 6, plain: 3, brokenQuestions: 2, codeUnfencedQuestions: 1 });
     expect((await userApi.auditMarkdown({ subjectId: subject.id })).ok).toBe(false);
+  });
+
+  it("D-022 auditMarkdown: 500개 넘는 문항도 id 키셋으로 끝까지 읽고(빠짐·겹침 없음), 힌트도 보며, 결과는 세트·순번 순", async () => {
+    const big = await tempSubject("restricted");
+    try {
+      const { data: set, error: se } = await serviceDb().schema("catalog").from("question_sets").insert({ subject_id: big.id, title: "많은 문항" }).select("id").single();
+      if (se) throw se;
+      const n = 520;
+      // 순번을 거꾸로 넣어 id 순과 순번 순이 다르게 한다. 순번 1·2 문항만 경고가 있다 (힌트 · 질문)
+      const rows = Array.from({ length: n }, (_, i) => ({
+        subject_id: big.id, set_id: set.id, ord: n - i, choice_count: 4, correct_choice: 1,
+        prompt: n - i === 2 ? "# 둘째" : `평범한 질문 ${i}`,
+        hint: n - i === 1 ? "* 단, 예외" : null,
+      }));
+      const { error } = await serviceDb().schema("catalog").from("questions").insert(rows);
+      if (error) throw error;
+      const r = await api.auditMarkdown({ subjectId: big.id });
+      if (!r.ok) throw new Error(r.error);
+      expect(r.data.subjects[0]).toMatchObject({ questions: n, plain: 0 });
+      const places = r.data.findings.map((f) => [f.place, f.kind, f.excerpt]);
+      expect(places[0]).toEqual(["힌트", "broken", "* 단, 예외"]); // 순번 1 이 먼저
+      expect(places.filter((x) => x[0] === "질문" && x[2] === "# 둘째").length).toBeGreaterThan(0);
+      expect(r.data.brokenQuestionIds).toHaveLength(2);
+    } finally {
+      await big.cleanup();
+    }
   });
 });

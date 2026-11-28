@@ -1,4 +1,5 @@
 import type { Nodes, Parents, Root } from "mdast";
+import { normalizeLooseTables } from "@/shared/ui/markdown-normalize";
 import type { MarkdownProbe } from "../application/ports";
 
 /**
@@ -11,6 +12,10 @@ import type { MarkdownProbe } from "../application/ports";
  *    목록 머리(-, *, 1.) — 이것들은 글자가 사라지지 않거나 사라져도 모양으로 그대로 보인다
  *  - 그 밖의 문법 기호(강조 *, _, 제목 #, 인용 >, 구분선 ---, 링크 []() 등)가 사라지면 "깨짐" 이고 이유를 붙인다
  * 표 안의 강조처럼 원문 그대로 센 덩어리 안의 문제도 이유로 잡는다.
+ * 글자가 남아도 모양이 크게 달라지는 것도 깨짐으로 본다: 4칸 들여쓴 줄이 코드 블록이 됨, 문단 줄 머리 공백 2칸 이상이 사라짐,
+ * 줄 머리 `* ` / `+ ` 가 글머리표(•)로 바뀜, 표 머리보다 많은 칸의 글자가 사라짐. 연속 공백·여러 빈 줄이 접히는 것은
+ * 깨짐이 아니다 (lintMarkdown 의 whitespace 경고).
+ * 판정 전에 화면과 같은 전처리(normalizeLooseTables: 구분선 없는 파이프 표 보정)를 한다.
  */
 
 type Processor = { parse(text: string): Root };
@@ -26,12 +31,28 @@ const squash = (s: string) => s.replace(/\s+/g, "");
 /** 원문 그대로 세는 노드 (의도한 마크다운이거나 글자로 보이는 것) */
 const VERBATIM = new Set(["code", "inlineCode", "math", "inlineMath", "html", "table"]);
 
+/** 줄 머리 공백 폭 (탭은 다음 4의 배수까지) */
+function indentWidth(line: string): number {
+  let w = 0;
+  for (const ch of line) {
+    if (ch === " ") w++;
+    else if (ch === "\t") w += 4 - (w % 4);
+    else break;
+  }
+  return w;
+}
+
+/** base: 감싼 블록(루트·목록 항목)의 내용이 시작하는 열(0부터) · inCell: 표 칸 안 */
+type Ctx = { base: number; inCell: boolean };
+
 export function probeTree(text: string, tree: Root): { changed: boolean; reasons: string[] } {
   const reasons = new Set<string>();
+  const lines = text.split("\n");
   const src = (n: Nodes) => (n.position?.start.offset !== undefined && n.position.end.offset !== undefined ? text.slice(n.position.start.offset, n.position.end.offset) : "");
   const childrenText = (n: Parents): string => n.children.map((c) => visible(c as Nodes)).join("");
 
-  const inspect = (n: Nodes): void => {
+  const inspect = (n: Nodes, ctx: Ctx): void => {
+    let next = ctx;
     switch (n.type) {
       case "emphasis":
       case "strong":
@@ -69,17 +90,43 @@ export function probeTree(text: string, tree: Root): { changed: boolean; reasons
       case "break":
         if (src(n).startsWith("\\")) reasons.add("줄 끝 \\ 가 줄바꿈으로 바뀌어 사라짐");
         break;
-      case "text":
-        if (squash(n.value) !== squash(src(n))) reasons.add("\\ 이스케이프 또는 &…; 엔티티가 풀려 글자가 바뀜");
+      case "text": {
+        // 표 칸 안의 \| 는 칸 구분이 아닌 글자 | 를 쓰는 정식 방법이다
+        const raw = ctx.inCell ? src(n).replace(/\\\|/g, "|") : src(n);
+        if (squash(n.value) !== squash(raw)) reasons.add("\\ 이스케이프 또는 &…; 엔티티가 풀려 글자가 바뀜");
+        break;
+      }
+      case "paragraph": {
+        // 문단의 줄 머리 공백은 화면에서 사라진다 (목록 항목 안이면 항목 내용 열을 기준으로)
+        const [a, b] = [n.position?.start.line, n.position?.end.line];
+        if (a !== undefined && b !== undefined)
+          for (let l = a; l <= b; l++) if (indentWidth(lines[l - 1] ?? "") - ctx.base >= 2) reasons.add("줄 머리 공백(들여쓰기)이 사라짐");
+        break;
+      }
+      case "table": {
+        const head = n.children[0]?.children.length ?? 0;
+        for (const row of n.children.slice(1))
+          if (row.children.slice(head).some((c) => squash(visible(c as Nodes)) !== "")) reasons.add("표 머리보다 칸이 많은 줄의 남는 칸 글자가 사라짐");
+        break;
+      }
+      case "tableCell":
+        next = { ...ctx, inCell: true };
         break;
       case "math":
         if (!src(n).trimEnd().endsWith("$$")) reasons.add("닫히지 않은 $$ 뒤가 모두 수식이 됨");
         break;
       case "code": {
-        const lines = src(n).split("\n");
-        const open = /^ {0,3}(`{3,}|~{3,})/.exec(lines[0]);
-        const last = lines.length > 1 ? lines[lines.length - 1].trim() : "";
-        if (open && !(last.length >= open[1].length && last === open[1][0].repeat(last.length))) reasons.add("닫히지 않은 ``` 뒤가 모두 코드가 됨");
+        const open = /^(`{3,}|~{3,})/.exec(src(n));
+        if (!open) {
+          reasons.add("4칸 이상 들여쓴 줄이 코드 블록으로 바뀜");
+          break;
+        }
+        // 닫는 울타리는 원본 줄로 본다: 감싼 블록 기준 3칸까지만 들여쓸 수 있다 (4칸 이상이면 코드 내용)
+        const [a, b] = [n.position?.start.line, n.position?.end.line];
+        const last = a !== undefined && b !== undefined && b > a ? (lines[b - 1] ?? "") : "";
+        const close = /^(\s*)(`{3,}|~{3,})\s*$/.exec(last);
+        const closed = close !== null && indentWidth(close[1]) - ctx.base <= 3 && close[2][0] === open[1][0] && close[2].length >= open[1].length;
+        if (!closed) reasons.add("닫히지 않은 ``` 뒤가 모두 코드가 됨");
         break;
       }
       case "list":
@@ -89,13 +136,18 @@ export function probeTree(text: string, tree: Root): { changed: boolean; reasons
             const m = /^\s*(\d+)[.)]/.exec(src(item as Nodes));
             if (m && Number(m[1]) !== start + i) reasons.add(`번호 목록 번호가 바뀜 (원문 ${m[1]} → 화면 ${start + i})`);
           });
+        } else {
+          for (const item of n.children) if (/^[*+]/.test(src(item as Nodes).trimStart())) reasons.add("줄 머리 * / + 가 글머리표(•)로 바뀌어 기호가 사라짐");
         }
         break;
-      case "listItem":
+      case "listItem": {
         if (n.children[0]?.type === "list") reasons.add("줄 머리 번호·기호가 겹쳐 목록 안의 목록이 됨");
+        const col = n.children[0]?.position?.start.column;
+        if (col !== undefined) next = { ...ctx, base: col - 1 };
         break;
+      }
     }
-    if ("children" in n) for (const c of n.children) inspect(c as Nodes);
+    if ("children" in n) for (const c of n.children) inspect(c as Nodes, next);
   };
 
   /** 화면에 보이는 글자 (공백 비교용) */
@@ -113,15 +165,16 @@ export function probeTree(text: string, tree: Root): { changed: boolean; reasons
     return "";
   };
 
-  inspect(tree);
+  inspect(tree, { base: 0, inCell: false });
   const changed = squash(visible(tree)) !== squash(text) || reasons.size > 0;
   if (changed && reasons.size === 0) reasons.add("글자가 달라짐");
   return { changed, reasons: [...reasons] };
 }
 
-/** 렌더러와 같은 설정으로 파싱해 판정한다. 파서는 처음 부를 때 한 번 읽는다 */
+/** 렌더러와 같은 전처리·설정으로 파싱해 판정한다. 파서는 처음 부를 때 한 번 읽는다 */
 export const remarkProbe: MarkdownProbe = async (text) => {
   processor ??= load();
   const p = await processor;
-  return probeTree(text, p.parse(text));
+  const src = normalizeLooseTables(text);
+  return probeTree(src, p.parse(src));
 };

@@ -117,3 +117,34 @@ describe("looksLikeUnfencedCode (D-022 점검 code_unfenced)", () => {
     expect(looksLikeUnfencedCode("")).toBe(false);
   });
 });
+
+describe("D-022 리뷰 반영 — whitespace 경고 · 힌트 · SQL 머리 주석", () => {
+  const WS = W.whitespace;
+  it("I-4c 글자 사이 연속 공백·빈 줄 2줄 이상은 whitespace 경고 (깨짐 아님)", () => {
+    expect(lintMarkdown("가  나")).toContain(WS);
+    expect(lintMarkdown("가\n\n\n나")).toContain(WS);
+    expect(lintMarkdown("가\n \n\t\n나")).toContain(WS);
+  });
+  it("코드·수식·표·4칸 들여쓴 줄·목록 머리 뒤·줄 끝 공백은 보지 않는다", () => {
+    for (const t of [
+      "가 나\n\n다",
+      "```\na  b\n\n\nc\n```",
+      "인라인 `a  b` 코드",
+      "$$a  b$$",
+      "| a  | b |\n|---|---|\n| 1  | 2 |",
+      "    a  b",
+      "1.  가\n-   나",
+      "줄 끝  \n다음 줄",
+    ]) expect({ t, w: lintMarkdown(t).includes(WS) }).toEqual({ t, w: false });
+  });
+  it("S-2 힌트도 본문 자리 (해설 다음)", () => {
+    expect(bodyPlaces({ prompt: "p", choices: [], explanation: "e", hint: "h" }).map((x) => x.place)).toEqual(["질문", "해설", "힌트"]);
+    expect(lintQuestionMarkdown({ prompt: "p", choices: [], explanation: null, hint: "# 제목" })).toEqual([`힌트: ${W.heading}`]);
+  });
+  it("plainFormatSql 머리 줄의 줄바꿈은 공백으로 — SQL 이 주석 밖으로 나가지 않는다", () => {
+    const sql = plainFormatSql(["11111111-1111-4111-8111-111111111111"], ["과목: A\nupdate catalog.questions set prompt = 'x';", "만든 때\r\n2026"])!;
+    expect(sql).toContain("-- 과목: A update catalog.questions set prompt = 'x';");
+    expect(sql).toContain("-- 만든 때 2026");
+    expect(sql.split("\n").filter((l) => l.startsWith("update"))).toHaveLength(1); // 진짜 update 한 줄뿐
+  });
+});

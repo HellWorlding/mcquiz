@@ -1,4 +1,4 @@
-import { err, type Result } from "@/shared/result";
+import { err, ok, type Result } from "@/shared/result";
 import type { Unit } from "../domain/types";
 import { AUTHORING_GUIDE } from "../domain/import/authoring-guide";
 import { confidenceFromScores, questionTokens, restrictCandidates, type UnitAssignment } from "../domain/import/classify";
@@ -8,7 +8,7 @@ import { parseJsonQuestions } from "../domain/import/parse-json";
 import { mergeAnswerKey, unitNoFromFilename } from "../domain/import/parse-text";
 import { normalizeTarget, targetFromFilename, unitNoFromTitle, walkUnitPath, normalizeSubjectName } from "../domain/import/targets";
 import { LOW_CONFIDENCE, type ParsedQuestion, type ParseResult, type PreviewQuestion } from "../domain/import/types";
-import { needsReviewOf, validateQuestions, type FailedQuestion } from "../domain/question";
+import { needsReviewOf, parseQuestionFormat, validateQuestions, type FailedQuestion } from "../domain/question";
 import { lintQuestionMarkdown } from "../domain/markdown-lint";
 import { descendantIds, findUnitByNo, leafUnits, unitPathOf } from "../domain/unit";
 import { attempt, requireAdmin } from "./guards";
@@ -43,6 +43,10 @@ const MAX_FILES = 60;
 
 /** 마크다운 경고 머리 (C9). 저장은 막지 않는다 */
 const MD_PREFIX = "마크다운 ";
+
+/** S-10. MCP check problems 에 싣는 마크다운 경고 상한: 문항당 · 전체. 넘친 것은 "… 외 N건" 한 줄로 */
+export const MD_PROBLEMS_PER_QUESTION = 2;
+export const MD_PROBLEMS_TOTAL = 20;
 
 /**
  * C9. 문항별 마크다운 경고를 q.warnings 에 덧붙이고 경고가 생긴 문항 번호(1부터)를 돌려준다.
@@ -337,6 +341,28 @@ export async function saveQuestionSet(
   return { setId: r.setId ?? "", count: r.inserted + r.updated, inserted: r.inserted, updated: r.updated };
 }
 
+/**
+ * S-9. 화면(클라이언트)이 돌려보낸 미리보기 문항의 format 을 다시 읽는다. 없거나 빈 값이면 지정 없음(새 문항 markdown,
+ * 덮어쓰기는 기존 값 유지), 대소문자·공백은 정리, 알 수 없는 값이면 err.
+ */
+function checkPreviewFormats(questions: PreviewQuestion[]): Result<PreviewQuestion[]> {
+  const out: PreviewQuestion[] = [];
+  for (let i = 0; i < questions.length; i++) {
+    const q = questions[i];
+    const raw: unknown = q.format;
+    if (raw === undefined || raw === null || raw === "") {
+      const rest = { ...q };
+      delete rest.format;
+      out.push(rest);
+      continue;
+    }
+    const f = parseQuestionFormat(raw);
+    if (!f.ok) return err(`#${i + 1}: 본문 형식(format)은 markdown 또는 plain 이어야 합니다 (받은 값: ${JSON.stringify(raw)?.slice(0, 40) ?? String(raw)}).`);
+    out.push({ ...q, format: f.value });
+  }
+  return ok(out);
+}
+
 /** 반입 2단계: 검증 → 통과한 문항 저장(같은 단원·질문은 덮어쓰기) → 실패 목록 (관리자) */
 export async function commitImport(
   deps: CatalogDeps,
@@ -346,7 +372,9 @@ export async function commitImport(
   if (!g.ok) return g;
   const title = input.title.trim();
   if (!title) return err("세트 이름을 입력하세요.");
-  const { valid, failed } = validateQuestions(input.questions);
+  const checked = checkPreviewFormats(input.questions);
+  if (!checked.ok) return checked;
+  const { valid, failed } = validateQuestions(checked.data);
   if (valid.length === 0) return err(`저장할 수 있는 문항이 없습니다. ${failed.map((f) => `#${f.index + 1} ${f.reason}`).join(" / ")}`);
   return attempt(async () => {
     // 파일이 과목을 지정한 문항은 그 과목으로, 나머지는 화면에서 고른 과목으로. 서로 섞이지 않는다.
@@ -419,11 +447,27 @@ export async function importQuestions(deps: CatalogDeps, input: { questions: unk
     }
     // 정답이 없거나 파서 경고가 있는 문항은 넣지 않는다
     const noAnswer = new Set(preview.filter((q) => q.correct === null).map((q) => q.key));
+    // 마크다운 경고는 저장을 막지 않으므로 응답이 길어지지 않게 문항당·전체 상한을 둔다 (다른 문제는 모두 싣는다)
+    let mdShown = 0;
+    let mdHidden = 0;
     for (const q of preview) {
       const i = Number(q.key.slice(1)) + 1;
       if (noAnswer.has(q.key)) problems.push(`#${i}: 정답(correct_choice)이 없거나 선지 범위를 벗어납니다 — ${q.prompt.slice(0, 40)}`);
-      for (const w of q.warnings) if (!w.startsWith("정답이 없습니다")) problems.push(`#${i}: ${w}`);
+      let mdHere = 0;
+      for (const w of q.warnings) {
+        if (w.startsWith("정답이 없습니다")) continue;
+        if (w.startsWith(MD_PREFIX)) {
+          if (mdHere >= MD_PROBLEMS_PER_QUESTION || mdShown >= MD_PROBLEMS_TOTAL) {
+            mdHidden++;
+            continue;
+          }
+          mdHere++;
+          mdShown++;
+        }
+        problems.push(`#${i}: ${w}`);
+      }
     }
+    const mdOverflow = mdHidden > 0 ? `… 외 ${mdHidden}건 (마크다운 경고, 저장은 막지 않음)` : null;
     const { valid, failed } = validateQuestions(preview.filter((q) => !noAnswer.has(q.key)));
     for (const f of failed) problems.push(`#${f.index + 1}: ${f.reason} — ${f.prompt.slice(0, 40)}`);
     // 중복: 같은 과목에 질문문이 같은 문항 (C7)
@@ -435,7 +479,8 @@ export async function importQuestions(deps: CatalogDeps, input: { questions: unk
       duplicates.push(...findDuplicatePrompts(mine, existing));
     }
     // 마크다운 경고(C9)는 저장을 막지 않는다 — 그것만 있으면 commit 해도 된다고 안내한다
-    const markdownOnly = problems.length > 0 && problems.every((p) => p.includes(`: ${MD_PREFIX}`));
+    const markdownOnly = (problems.length > 0 || mdOverflow !== null) && problems.every((p) => p.includes(`: ${MD_PREFIX}`));
+    if (mdOverflow) problems.push(mdOverflow);
     const report: ImportReport = { mode: input.mode, received: input.questions.length, valid: valid.length, failed: failed.length + noAnswer.size, duplicates_with_existing: duplicates.length, problems, duplicates };
     if (input.mode === "check") {
       if (markdownOnly && duplicates.length === 0)

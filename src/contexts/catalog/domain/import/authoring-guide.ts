@@ -30,7 +30,7 @@ export const AUTHORING_GUIDE = `# mcquiz 출제 형식 안내
 - 넣기 전 import_questions 를 mode="check" 로 먼저 불러 형식·중복을 확인하고, 문제 없으면 mode="commit".
 - import_questions 는 한 번에 100문항까지. 더 많으면 100문항 이하로 나눠 check → commit 을 반복한다.
 
-## 본문 표기 (prompt · choices[].text · explanation)
+## 본문 표기 (prompt · choices[].text · explanation · hint)
 
 본문은 GFM 마크다운으로 그려진다 (format 을 "plain" 으로 주면 글자 그대로). JSON 문자열 안에서는 줄바꿈을 \\n, 백슬래시를 \\\\ 로 쓴다.
 

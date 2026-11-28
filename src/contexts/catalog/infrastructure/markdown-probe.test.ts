@@ -48,3 +48,54 @@ describe("D-022 remarkProbe — 마크다운으로 그리면 글자가 달라지
     expect(await reasons("3. 셋\n5. 다섯")).toContain("번호 목록");
   });
 });
+
+describe("D-022 remarkProbe — 리뷰 반영 (I-3·I-4)", () => {
+  it("I-3 화면과 같은 전처리: 구분선 없는 파이프 표는 보정한 뒤 판정한다", async () => {
+    // 보정 전에는 문단 안의 글자, 보정 후에는 표 — 어느 쪽이든 글자는 그대로
+    expect(await changed("앞 글\n| a | b |\n| c | d |")).toBe(false);
+    // 보정 뒤 표 머리보다 칸이 많은 줄은 머리를 늘리므로 글자가 사라지지 않는다
+    expect(await changed("| a | b |\n| c | d | e |")).toBe(false);
+  });
+
+  it("I-4a 4칸 들여쓴 줄이 코드 블록이 되면 깨짐", async () => {
+    expect(await reasons("    보기 ㄱ. 가\n    ㄴ. 나")).toContain("코드 블록");
+    expect(await reasons("다음 보기\n\n    ㄱ. 가")).toContain("코드 블록");
+  });
+
+  it("I-4b 문단 줄 머리 공백 2칸 이상이 사라지면 깨짐 (목록 항목 안은 항목 내용 열 기준)", async () => {
+    expect(await reasons("다음 보기\n  ㄱ. 가\n  ㄴ. 나")).toContain("줄 머리 공백");
+    expect(await reasons("  보기")).toContain("줄 머리 공백");
+    expect(await changed("다음 보기\n ㄱ. 가")).toBe(false); // 1칸은 보지 않는다
+    expect(await changed("1. 가\n   나")).toBe(false);
+    expect(await changed("- 가\n  - 나")).toBe(false);
+    expect(await reasons("1. 가\n     나")).toContain("줄 머리 공백");
+  });
+
+  it("I-4c 연속 공백·여러 빈 줄이 접히는 것은 깨짐이 아니다", async () => {
+    expect(await changed("가  나   다")).toBe(false);
+    expect(await changed("가\n\n\n\n나")).toBe(false);
+  });
+
+  it("I-4d 줄 머리 * / + 가 글머리표가 되면 깨짐 (- 와 번호 목록은 그대로)", async () => {
+    expect(await reasons("* 단, 예외")).toContain("글머리표");
+    expect(await reasons("+ 덧붙임")).toContain("글머리표");
+    expect(await changed("- 가\n- 나")).toBe(false);
+  });
+
+  it("표 칸의 \\| 이스케이프는 깨짐이 아니다", async () => {
+    expect(await changed("| a\\|b |\n|---|\n| c |")).toBe(false);
+    expect(await changed("| a\\|b | x |\n| c | d |")).toBe(false);
+  });
+
+  it("4칸 이상 들여쓴 닫는 울타리는 닫힘이 아니다 (원본 줄로 검사)", async () => {
+    expect(await reasons("```\nx\n    ```")).toContain("닫히지 않은 ```");
+    expect(await changed("```\nx\n   ```")).toBe(false);
+    expect(await changed("  ```\n  x\n  ```")).toBe(false);
+    expect(await changed("- 가\n  ```\n  x\n  ```")).toBe(false);
+  });
+
+  it("정식 표에서 머리보다 많은 칸의 글자가 사라지면 깨짐", async () => {
+    expect(await reasons("| a | b |\n|---|---|\n| 1 | 2 | 3 |")).toContain("칸이 많은");
+    expect(await changed("| a | b |\n|---|---|\n| 1 | 2 |")).toBe(false);
+  });
+});

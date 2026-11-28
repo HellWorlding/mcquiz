@@ -1,8 +1,8 @@
 /**
  * questions audit "<과목>"|--all [--fix-sql <파일>] [--kind broken|lint|code_unfenced] [--limit N]
- *   D-022 문항 본문 점검. service role 로 질문·선지·선지 해설·해설을 모두 읽어
+ *   D-022 문항 본문 점검. service role 로 질문·선지·선지 해설·해설·힌트를 모두 읽어
  *   - broken: 마크다운으로 그리면 글자가 달라지는 항목 (화면 렌더러와 같은 remark 설정으로 판정)
- *   - lint: 닫히지 않은 ``` · 짝 안 맞는 $$ · 구분선 없는 표 · 홀수 개 * · 줄 머리 #
+ *   - lint: 닫히지 않은 ``` · 짝 안 맞는 $$ · 구분선 없는 표 · 홀수 개 * · 줄 머리 # · 접히는 공백(whitespace)
  *   - code_unfenced: 코드처럼 보이는데 ``` 울타리가 없는 본문 (목록만, 자동 수정 없음)
  *   를 과목별 건수와 항목(id, 종류, 자리, 첫 80자, 이유)으로 보고한다. 아무것도 바꾸지 않는다.
  *   --fix-sql: broken 문항을 format='plain'(글자 그대로)으로 바꾸는 UPDATE 파일을 쓴다 (실행은 사람이 psql/SQL Editor 로).
@@ -27,6 +27,9 @@ export async function runAudit(argv: string[]): Promise<void> {
   const kind = p.options.kind as MarkdownFindingKind | undefined;
   if (kind && !KINDS.includes(kind)) fail(`--kind 는 ${KINDS.join(" | ")} 중 하나입니다.`);
   const limit = intOption(p, "limit", 500) ?? 500;
+  // --fix-sql= (빈 값)을 "안 씀" 으로 넘기면 SQL 파일이 생긴 줄 알 수 있으므로 오류로 멈춘다 (DB 를 읽기 전에)
+  const fixSql = "fix-sql" in p.options ? p.options["fix-sql"].trim() : null;
+  if (fixSql === "") fail(`--fix-sql 에 파일 경로가 필요합니다.\n${AUDIT_USAGE}`);
 
   const cli = await cliDeps({ ai: false });
   const subject = all ? null : await findSubject(cli, subjectName);
@@ -55,12 +58,12 @@ export async function runAudit(argv: string[]): Promise<void> {
     console.log(`        이유: ${f.reason}`);
   }
 
-  if (p.options["fix-sql"]) {
+  if (fixSql) {
     const sql = plainFormatSql(a.brokenQuestionIds, [`과목: ${subject?.name ?? "전체"}`, `만든 때: ${new Date().toISOString()}`, "code_unfenced·경고만 있는 문항은 넣지 않았다 (MCP·관리자 화면으로 고친다)"]);
     if (sql === null) fail("문항 id 가 UUID 가 아니어서 SQL 을 만들지 않았습니다.");
-    writeFileSync(p.options["fix-sql"], sql);
+    writeFileSync(fixSql, sql);
     console.log("");
-    console.log(`SQL 파일: ${p.options["fix-sql"]} (format='plain' 전환 ${a.brokenQuestionIds.length}문항, 실행하지 않음)`);
+    console.log(`SQL 파일: ${fixSql} (format='plain' 전환 ${a.brokenQuestionIds.length}문항, 실행하지 않음)`);
   }
 
   const n = (k: MarkdownFindingKind) => a.findings.filter((f) => f.kind === k).length;

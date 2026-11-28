@@ -73,4 +73,20 @@ describe("D-022 auditMarkdown", () => {
     const r = await auditMarkdown(f.deps, { subjectId: "s1" });
     expect(r.ok && r.data.findings[0].excerpt).toBe(`${"가".repeat(80)}…`);
   });
+
+  it("S-2 힌트도 본다 · 리포지토리가 id 순으로 줘도 결과는 과목 → 세트(없으면 뒤) → 순번 순", async () => {
+    const f = fakeDeps(admin, {
+      subjects,
+      questions: [
+        q("a", "s1", "# 셋", { setId: "set2", ord: 1 }),
+        q("b", "s1", "# 둘", { setId: "set1", ord: 2 }),
+        q("c", "s1", "# 넷", { setId: null, ord: 0 }),
+        q("d", "s1", "# 하나", { setId: "set1", ord: 1 }),
+        q("e", "s1", "평범", { setId: "set1", ord: 3, hint: "# 힌트 제목" }),
+      ],
+    });
+    const r = await auditMarkdown(f.deps, { subjectId: "s1" });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.data.findings.map((x) => [x.questionId, x.place])).toEqual([["d", "질문"], ["b", "질문"], ["e", "힌트"], ["a", "질문"], ["c", "질문"]]);
+  });
 });

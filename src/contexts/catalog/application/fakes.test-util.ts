@@ -114,7 +114,8 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
       listBodies: async (sid) =>
         questions
           .filter((q) => sid === null || q.subjectId === sid)
-          .map((q) => ({ id: q.id, subjectId: q.subjectId, format: q.format, prompt: q.prompt, explanation: q.explanation, choices: q.choices })),
+          .map((q) => ({ id: q.id, subjectId: q.subjectId, setId: q.setId, ord: q.ord, format: q.format, prompt: q.prompt, explanation: q.explanation, hint: q.hint, choices: q.choices }))
+          .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), // 실제 리포지토리처럼 id 순 (점검이 다시 정렬한다)
       applyImport: async (w) => {
         // 원자적: 먼저 모두 확인하고, 하나라도 안 되면 아무것도 바꾸지 않는다 (DB 함수 catalog.apply_import 처럼)
         if (current?.isAdmin !== true) throw new Error("관리자만 문항을 넣을 수 있습니다");

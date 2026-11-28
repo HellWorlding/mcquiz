@@ -1,7 +1,7 @@
 import { err, type Result } from "@/shared/result";
 import { bodyPlaces, excerpt, lintMarkdown, looksLikeUnfencedCode } from "../domain/markdown-lint";
 import { attempt, requireAdmin } from "./guards";
-import type { CatalogDeps } from "./ports";
+import type { CatalogDeps, QuestionBodies } from "./ports";
 
 /**
  * broken: 마크다운으로 그리면 글자가 달라진다 (markdownProbe 판정) · lint: 글자 규칙 경고 (lintMarkdown)
@@ -12,7 +12,7 @@ export type MarkdownFindingKind = "broken" | "lint" | "code_unfenced";
 export type MarkdownFinding = {
   questionId: string;
   subjectId: string;
-  /** "질문" | "선지 n" | "선지 n 해설" | "해설" */
+  /** "질문" | "선지 n" | "선지 n 해설" | "해설" | "힌트" */
   place: string;
   kind: MarkdownFindingKind;
   /** 본문 앞 80자 (한 줄) */
@@ -47,8 +47,17 @@ export type MarkdownAudit = {
   probed: boolean;
 };
 
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** 과목 → 세트(없는 것은 뒤) → 순번 → id. 리포지토리는 id 키셋으로 읽으므로 여기서 정렬한다 */
+function bodyOrder(a: QuestionBodies, b: QuestionBodies): number {
+  if (a.subjectId !== b.subjectId) return cmp(a.subjectId, b.subjectId);
+  if (a.setId !== b.setId) return a.setId === null ? 1 : b.setId === null ? -1 : cmp(a.setId, b.setId);
+  return a.ord - b.ord || cmp(a.id, b.id);
+}
+
 /**
- * D-022 본문 점검 (관리자). 과목(null 이면 읽을 수 있는 전체)의 모든 질문·선지·선지 해설·해설에 대해
+ * D-022 본문 점검 (관리자). 과목(null 이면 읽을 수 있는 전체)의 모든 질문·선지·선지 해설·해설·힌트에 대해
  * lintMarkdown 경고와 "마크다운으로 해석하면 글자가 달라지는 항목"(markdownProbe)을 모은다. 아무것도 바꾸지 않는다.
  * format 이 이미 plain 인 문항은 글자 그대로 보이므로 보지 않는다.
  */
@@ -57,7 +66,8 @@ export async function auditMarkdown(deps: CatalogDeps, input: { subjectId: strin
   if (!g.ok) return g;
   if (input.subjectId !== null && !input.subjectId) return err("과목을 선택하세요.");
   return attempt(async () => {
-    const [subjects, rows] = await Promise.all([deps.subjects.list({ publicOnly: false }), deps.questions.listBodies(input.subjectId)]);
+    const [subjects, loaded] = await Promise.all([deps.subjects.list({ publicOnly: false }), deps.questions.listBodies(input.subjectId)]);
+    const rows = [...loaded].sort(bodyOrder);
     const names = new Map(subjects.map((s) => [s.id, s.name]));
     const probe = deps.markdownProbe ?? null;
     const findings: MarkdownFinding[] = [];

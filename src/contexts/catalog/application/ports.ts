@@ -94,8 +94,8 @@ export type QuestionRepo = {
   listBodies(subjectId: string | null): Promise<QuestionBodies[]>;
 };
 
-/** 본문 점검(auditMarkdown)이 읽는 문항 본문 */
-export type QuestionBodies = Pick<Question, "id" | "subjectId" | "format" | "prompt" | "explanation" | "choices">;
+/** 본문 점검(auditMarkdown)이 읽는 문항 본문. 순서는 보장하지 않는다 (점검이 과목·세트·순번으로 정렬) */
+export type QuestionBodies = Pick<Question, "id" | "subjectId" | "setId" | "ord" | "format" | "prompt" | "explanation" | "hint" | "choices">;
 
 /**
  * 마크다운으로 그리면 글자가 달라지는지 (D-022). 구현은 화면 렌더러와 같은 설정의 마크다운 파서
