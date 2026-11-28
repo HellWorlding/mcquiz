@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { Post } from "../../domain/post";
+import { Markdown } from "@/shared/ui/Markdown";
 import { adminUpdatePostAction, createPostAction, deletePostAction } from "../actions";
 import { useT } from "@/shared/i18n/client";
 
@@ -124,11 +125,11 @@ export function BoardView({
                 )}
               </div>
               <h2 className="mt-1 font-bold">{p.title}</h2>
-              <p className="mt-1 whitespace-pre-wrap text-sm">{p.body}</p>
+              <Markdown text={p.body} className="mt-1 text-sm" />
               {p.adminReply && (
                 <div className="mt-2 rounded-lg bg-background p-2 text-sm">
                   <span className="mr-1 text-xs font-semibold text-muted">{t("board.admin_reply")}</span>
-                  <span className="whitespace-pre-wrap">{p.adminReply}</span>
+                  <Markdown text={p.adminReply} className="mt-1" />
                 </div>
               )}
               {isAdmin && (

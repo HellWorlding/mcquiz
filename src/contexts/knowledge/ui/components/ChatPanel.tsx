@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useT } from "@/shared/i18n/client";
+import { Markdown, type TextFormat } from "@/shared/ui/Markdown";
 import type { AiMode } from "../../domain/ai-mode";
 import type { ChatMessage } from "../../domain/chat";
 import type { AiQuota } from "../../domain/quota";
@@ -16,6 +17,8 @@ export type ChatQuestion = {
   prompt: string;
   explanation: string | null;
   choices: { ord: number; text: string; correct: boolean }[];
+  /** 문항 본문 형식 (없으면 markdown) */
+  format?: TextFormat;
 };
 
 const FOLLOWUPS_AFTER = ["chat.q_why", "chat.q_others", "chat.q_similar", "chat.q_examples", "chat.q_mistakes"] as const;
@@ -114,12 +117,12 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
       {question && (
         <div className="card text-sm">
           <div className="mb-1 text-xs font-semibold text-muted">{t("chat.context")}</div>
-          <p className="whitespace-pre-wrap font-semibold">{question.prompt}</p>
+          <Markdown text={question.prompt} format={question.format} className="font-semibold" />
           <ol className="mt-2 flex flex-col gap-1">
             {question.choices.map((c) => (
               <li key={c.ord} className={`flex gap-2 rounded-lg px-2 py-1 ${revealed && c.correct ? "bg-ok-soft text-ok" : ""}`}>
                 <span className="shrink-0 tabular-nums">{c.ord})</span>
-                <span className="whitespace-pre-wrap">{c.text}</span>
+                <Markdown text={c.text} format={question.format} inline className="min-w-0" />
                 {revealed && c.correct && <span className="ml-auto shrink-0 text-xs font-semibold">✓ {t("chat.correct_mark")}</span>}
               </li>
             ))}
@@ -127,7 +130,7 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
           {revealed && question.explanation && (
             <details className="mt-2">
               <summary className="cursor-pointer text-xs text-muted">{t("common.explanation")}</summary>
-              <p className="mt-1 whitespace-pre-wrap text-muted">{question.explanation}</p>
+              <Markdown text={question.explanation} format={question.format} className="mt-1 text-muted" />
             </details>
           )}
           {!revealed && <p className="mt-2 text-xs text-warn">{t("chat.hint_mode")}</p>}
@@ -143,7 +146,8 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
             ref={i === turns.length - 1 ? lastRef : undefined}
             className={`max-w-[92%] scroll-mt-2 rounded-2xl px-4 py-3 ${turn.role === "user" ? "self-end bg-accent text-white" : "self-start bg-card border border-border"} ${turn.saved ? "opacity-80" : ""}`}
           >
-            <p className="whitespace-pre-wrap leading-relaxed">{turn.content}</p>
+            {/* 내 질문은 글자 그대로, AI 답은 마크다운 */}
+            <Markdown text={turn.content} format={turn.role === "user" ? "plain" : "markdown"} className="leading-relaxed" />
             {turn.sources && turn.sources.length > 0 && (
               <details className="mt-2 text-sm">
                 <summary className="cursor-pointer text-muted">{t("chat.sources", { n: turn.sources.length })}</summary>

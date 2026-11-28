@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useT } from "@/shared/i18n/client";
+import { Markdown } from "@/shared/ui/Markdown";
 import type { Evidence } from "../../domain/search";
 import { findEvidenceAction } from "../actions";
 
@@ -67,7 +68,7 @@ export function EvidencePanel({ questionId, subjectId, isAdmin = false, showChat
                       </Link>
                     )}
                   </div>
-                  <p className="whitespace-pre-wrap leading-relaxed">{open === h.id ? h.content : h.snippet}</p>
+                  <Markdown text={open === h.id ? h.content : h.snippet} className="leading-relaxed" />
                 </li>
               ))}
             </ul>

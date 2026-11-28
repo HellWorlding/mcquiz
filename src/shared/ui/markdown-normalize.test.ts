@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { countCells, normalizeLooseTables } from "./markdown-normalize";
+
+describe("normalizeLooseTables", () => {
+  it("구분선 없는 파이프 표에 첫 줄 뒤 구분선을 넣는다", () => {
+    const src = "| 이름 | 값 |\n| a | 1 |\n| b | 2 |";
+    expect(normalizeLooseTables(src)).toBe("| 이름 | 값 |\n| --- | --- |\n| a | 1 |\n| b | 2 |");
+  });
+
+  it("이미 구분선이 있으면 그대로 둔다", () => {
+    const src = "| a | b |\n|---|:--:|\n| 1 | 2 |";
+    expect(normalizeLooseTables(src)).toBe(src);
+  });
+
+  it("앞뒤 문단과 붙어 있으면 빈 줄로 떼어 낸다", () => {
+    const src = "다음 표를 보고 답하시오.\n| x | y |\n| 1 | 2 |\n위 표에서 옳은 것은?";
+    expect(normalizeLooseTables(src)).toBe("다음 표를 보고 답하시오.\n\n| x | y |\n| --- | --- |\n| 1 | 2 |\n\n위 표에서 옳은 것은?");
+  });
+
+  it("파이프 줄이 한 줄뿐이면 표로 만들지 않는다", () => {
+    const src = "앞\n| 혼자 |\n뒤";
+    expect(normalizeLooseTables(src)).toBe(src);
+  });
+
+  it("코드 울타리 안의 파이프 줄은 건드리지 않는다", () => {
+    const src = "```\n| a | b |\n| 1 | 2 |\n```\n| c | d |\n| 3 | 4 |";
+    expect(normalizeLooseTables(src)).toBe("```\n| a | b |\n| 1 | 2 |\n```\n\n| c | d |\n| --- | --- |\n| 3 | 4 |");
+  });
+
+  it("~~~ 울타리와 긴 ``` 울타리도 닫힐 때까지 건너뛴다", () => {
+    const src = "~~~sql\n| a | b |\n| 1 | 2 |\n~~~";
+    expect(normalizeLooseTables(src)).toBe(src);
+    const src2 = "````md\n```\n| a | b |\n| 1 | 2 |\n```\n````";
+    expect(normalizeLooseTables(src2)).toBe(src2);
+  });
+
+  it("파이프가 없는 글은 그대로 (빠른 길)", () => {
+    expect(normalizeLooseTables("그냥 글\n둘째 줄")).toBe("그냥 글\n둘째 줄");
+  });
+
+  it("열 개수는 이스케이프된 \\| 를 칸으로 세지 않는다", () => {
+    expect(countCells("| a | b \\| c |")).toBe(2);
+    expect(countCells("|a|b|c|")).toBe(3);
+  });
+});

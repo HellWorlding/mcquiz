@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useT } from "@/shared/i18n/client";
+import type { TextFormat } from "@/shared/ui/Markdown";
 import type { ChatContext } from "../../application/chat";
 import { openChatAction } from "../actions";
 import { ChatThread, type ChatQuestion } from "./ChatPanel";
 
 /** 채팅에 깔 문항 (Catalog 의 Question 과 구조가 같다: 선지 해설은 쓰지 않는다) */
-export type ChatDockQuestion = { id: string; prompt: string; explanation: string | null; correctChoice: number | null; choices: { ord: number; text: string }[] };
+export type ChatDockQuestion = { id: string; prompt: string; explanation: string | null; correctChoice: number | null; choices: { ord: number; text: string }[]; format?: TextFormat };
 
 /** 화면에 보인 순서(displayOrder)대로 1번부터 다시 번호를 매긴다. 없으면 원본 순서 */
 function toChatQuestion(q: ChatDockQuestion, displayOrder?: number[]): ChatQuestion {
@@ -17,6 +18,7 @@ function toChatQuestion(q: ChatDockQuestion, displayOrder?: number[]): ChatQuest
   return {
     prompt: q.prompt,
     explanation: q.explanation,
+    format: q.format,
     choices: ordered.map((c, i) => ({ ord: i + 1, text: c.text, correct: c.ord === q.correctChoice })),
   };
 }

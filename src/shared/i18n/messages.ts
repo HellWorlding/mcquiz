@@ -344,6 +344,9 @@ const M = {
   "board.status_progress": ["진행 중", "In progress"],
   "board.status_done": ["완료", "Done"],
   "chat.quota": ["남은 질문 {remaining}/{limit} (최근 {hours}시간 기준)", "{remaining}/{limit} questions left (rolling {hours}h)"],
+  "editor.preview": ["미리보기", "Preview"],
+  "editor.preview_hide": ["미리보기 닫기", "Hide preview"],
+  "editor.preview_empty": ["(비어 있음)", "(empty)"],
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type MsgKey = keyof typeof M;

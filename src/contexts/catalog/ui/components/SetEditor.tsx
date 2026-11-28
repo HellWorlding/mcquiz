@@ -8,6 +8,8 @@ import { deleteQuestionAction, deleteSetAction, updateChoiceAction, updateQuesti
 import { LOW_CONFIDENCE } from "../../domain/import/types";
 import { QuestionBadges, SourceQuote } from "@/shared/ui/QuestionMeta";
 import { metaOf } from "./meta";
+import { Markdown, formatOf, type TextFormat } from "@/shared/ui/Markdown";
+import { useT } from "@/shared/i18n/client";
 
 type Outcome = { ok: true } | { ok: false; error: string };
 
@@ -57,7 +59,7 @@ export function SetEditor({ set, questions, unitTree }: { set: QuestionSet; ques
               </div>
             </div>
             <QuestionBadges q={metaOf(q)} />
-            <EditableText value={q.prompt} className="font-semibold" onSave={(v) => run(() => updateQuestionAction({ id: q.id, prompt: v }))} />
+            <EditableText value={q.prompt} format={formatOf(q)} className="font-semibold" onSave={(v) => run(() => updateQuestionAction({ id: q.id, prompt: v }))} />
             <SourceQuote q={metaOf(q)} />
             <ul className="flex flex-col gap-1">
               {q.choices.map((c) => (
@@ -70,9 +72,10 @@ export function SetEditor({ set, questions, unitTree }: { set: QuestionSet; ques
                     {c.ord}
                   </button>
                   <div className="flex-1">
-                    <EditableText value={c.text} onSave={(v) => run(() => updateChoiceAction({ questionId: q.id, ord: c.ord, text: v }))} />
+                    <EditableText value={c.text} format={formatOf(q)} onSave={(v) => run(() => updateChoiceAction({ questionId: q.id, ord: c.ord, text: v }))} />
                     <EditableText
                       value={c.explanation ?? ""}
+                      format={formatOf(q)}
                       placeholder="해설 없음 (눌러서 입력)"
                       className="text-sm text-muted"
                       onSave={(v) => run(() => updateChoiceAction({ questionId: q.id, ord: c.ord, explanation: v || null }))}
@@ -83,11 +86,12 @@ export function SetEditor({ set, questions, unitTree }: { set: QuestionSet; ques
             </ul>
             <EditableText
               value={q.explanation ?? ""}
+              format={formatOf(q)}
               placeholder="문항 해설 없음 (눌러서 입력)"
               className="text-sm"
               onSave={(v) => run(() => updateQuestionAction({ id: q.id, explanation: v || null }))}
             />
-            <EditableText value={q.hint ?? ""} placeholder="힌트 없음" className="text-sm" onSave={(v) => run(() => updateQuestionAction({ id: q.id, hint: v || null }))} />
+            <EditableText value={q.hint ?? ""} format={formatOf(q)} placeholder="힌트 없음" className="text-sm" onSave={(v) => run(() => updateQuestionAction({ id: q.id, hint: v || null }))} />
             <div className="flex flex-wrap items-center gap-2">
               <select
                 className={`input w-auto py-1 text-sm ${low ? "border-warn" : ""}`}
@@ -144,9 +148,23 @@ export function SetEditor({ set, questions, unitTree }: { set: QuestionSet; ques
   );
 }
 
-function EditableText({ value, onSave, className = "", placeholder }: { value: string; onSave: (v: string) => Promise<boolean>; className?: string; placeholder?: string }) {
+function EditableText({
+  value,
+  onSave,
+  className = "",
+  placeholder,
+  format = "markdown",
+}: {
+  value: string;
+  onSave: (v: string) => Promise<boolean>;
+  className?: string;
+  placeholder?: string;
+  format?: TextFormat;
+}) {
+  const t = useT();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
+  const [preview, setPreview] = useState(false);
   if (!editing) {
     return (
       <button
@@ -163,6 +181,12 @@ function EditableText({ value, onSave, className = "", placeholder }: { value: s
   return (
     <div className="flex flex-col gap-1">
       <textarea className="input text-sm" value={draft} onChange={(e) => setDraft(e.target.value)} rows={2} autoFocus />
+      {/* 학습자 화면과 같은 렌더러로 그린 모양 (표·수식·코드 확인용) */}
+      {preview && (
+        <div className="rounded-lg border border-dashed border-border px-2 py-1">
+          {draft ? <Markdown text={draft} format={format} className={className} /> : <span className="text-sm text-muted">{t("editor.preview_empty")}</span>}
+        </div>
+      )}
       <div className="flex gap-1">
         <button
           className="btn-primary btn-sm"
@@ -175,6 +199,9 @@ function EditableText({ value, onSave, className = "", placeholder }: { value: s
         </button>
         <button className="btn-ghost btn-sm" onClick={() => setEditing(false)}>
           취소
+        </button>
+        <button type="button" className="btn-ghost btn-sm ml-auto" aria-pressed={preview} onClick={() => setPreview(!preview)}>
+          {preview ? t("editor.preview_hide") : t("editor.preview")}
         </button>
       </div>
     </div>

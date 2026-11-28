@@ -15,6 +15,8 @@ export type Seed = {
   /** ord 순서 (1..8) */
   questions: { id: string; ord: number; prompt: string }[];
   sourceId: string;
+  /** 마크다운 렌더 확인용 공개 과목 (문항 2개, 다른 테스트의 문항 수에 섞이지 않게 따로 둔다) */
+  markdown: { subjectId: string; questionIds: string[] };
   users: { admin: { id: string; email: string }; user: { id: string; email: string } };
 };
 
@@ -25,6 +27,21 @@ export const EVIDENCE_WORD = "자기효능감";
 export const promptOf = (i: number) => `E2E 문항 ${i}: ${EVIDENCE_WORD} 이론의 핵심 ${i}번`;
 export const correctText = (i: number) => `정답선지 ${i}`;
 export const wrongText = (i: number) => `오답선지 ${i}A`;
+
+/** 마크다운 문항 1: 구분선 없는 파이프 표 + $$수식$$ + sql 코드 울타리 + HTML 처럼 보이는 글자 + 단일 $ 금액 */
+export const MD_PROMPT_1 = [
+  "가격은 $200 이고 <요구사항> 을 지킨다. 다음 표를 보시오.",
+  "| 열A | 열B |",
+  "| 가1 | 나1 |",
+  "| 가2 | 나2 |",
+  "$$a^2$$",
+  "```sql",
+  "SELECT name FROM t WHERE id = 1;",
+  "```",
+].join("\n");
+/** 마크다운 문항 2: 소프트 줄바꿈 + python 코드 울타리 (구문 색·들여쓰기 확인) */
+export const MD_PROMPT_2 = ["마크다운 문항 2: 둘째 줄이", "줄바꿈으로 보인다", "", "```python", "def add(a, b):", "    return a + b  # 합", "```"].join("\n");
+export const MD_CORRECT = "**굵게** 정답 $$x_1$$";
 
 export function serviceDb() {
   assertLocal();
@@ -111,10 +128,25 @@ export async function createSeed(): Promise<Seed> {
   const { error: chErr } = await kn.from("chunks").insert(chunks.map((content, i) => ({ source_id: source.id, subject_id: pub.id, unit_id: unit.id, ord: i + 1, content, heading: `조각 ${i + 1}` })));
   if (chErr) throw chErr;
 
+  const md = must(await cat.from("subjects").insert({ name: `${PREFIX}마크다운과목_${stamp}`, visibility: "public" }).select("id").single());
+  const mdSet = must(await cat.from("question_sets").insert({ subject_id: md.id, title: `${PREFIX}마크다운세트` }).select("id").single());
+  const mdIds: string[] = [];
+  for (const [i, prompt] of [MD_PROMPT_1, MD_PROMPT_2].entries()) {
+    const q = must(await cat.from("questions").insert({ subject_id: md.id, set_id: mdSet.id, ord: i + 1, prompt, correct_choice: 1, choice_count: 4, explanation: "해설 **강조**" }).select("id").single());
+    const { error } = await cat.from("choices").insert([
+      { question_id: q.id, ord: 1, text: MD_CORRECT, explanation: null },
+      { question_id: q.id, ord: 2, text: "오답 `코드` B", explanation: null },
+      { question_id: q.id, ord: 3, text: "오답 C", explanation: null },
+      { question_id: q.id, ord: 4, text: "오답 D", explanation: null },
+    ]);
+    if (error) throw error;
+    mdIds.push(q.id);
+  }
+
   const admin = await ensureUser(ADMIN_EMAIL, true);
   const user = await ensureUser(USER_EMAIL, false);
 
-  return { publicSubject: pub, restrictedSubject: res, unitId: unit.id, setId: set.id, questions, sourceId: source.id, users: { admin, user } };
+  return { publicSubject: pub, restrictedSubject: res, unitId: unit.id, setId: set.id, questions, sourceId: source.id, markdown: { subjectId: md.id, questionIds: mdIds }, users: { admin, user } };
 }
 
 /** 워커에서 시드 읽기 (globalSetup 이 process.env.E2E_SEED 에 넣는다) */
