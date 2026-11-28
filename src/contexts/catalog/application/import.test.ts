@@ -237,6 +237,19 @@ describe("import use cases", () => {
     const e = await importQuestions(f.deps, { mode: "check", markdown: "## Unit 3\n### 1.\nq\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d", subjectId: "s2" });
     expect(e.ok && e.data.problems).toEqual(['#1: 단원 ["Unit 3"] 은 새로 만들어집니다 (기존 단원이면 이름을 글자까지 맞추세요).']);
   });
+  it("C10 덮어쓰기는 보낸 열만 바꾼다: JSON 에 키가 없으면 유지, null 이면 지움 · 문서는 메타에 없는 열 유지", async () => {
+    const f = fakeDeps(admin, { subjects: [subjectA], units });
+    const base = { subject: "교직실무", unit_path: ["학교 경영"], prompt: "같은 질문", correct_choice: 1, choices: ["a", "b", "c", "d"] };
+    await importQuestions(f.deps, { mode: "commit", questions: [{ ...base, hint: "힌트", topic: "주제", source_page: 7, trap_types: ["reversal"], difficulty: "hard" }] });
+    await importQuestions(f.deps, { mode: "commit", questions: [{ ...base, explanation: "새 해설" }] });
+    expect(f.questions[0]).toMatchObject({ hint: "힌트", topic: "주제", sourcePage: 7, trapTypes: ["reversal"], difficulty: "hard", explanation: "새 해설" });
+    await importQuestions(f.deps, { mode: "commit", questions: [{ ...base, hint: null, trap_types: [] }] });
+    expect(f.questions[0]).toMatchObject({ hint: null, trapTypes: [], topic: "주제", explanation: null });
+    const doc = "## 학교 경영\n### 1.\n같은 질문\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n> 메타: 주제 바뀐 주제";
+    const r = await importQuestions(f.deps, { mode: "commit", markdown: doc, subjectId: "s" });
+    expect(r.ok && r.data.results).toEqual([{ subject: "교직실무", inserted: 0, updated: 1 }]);
+    expect(f.questions[0]).toMatchObject({ topic: "바뀐 주제", sourcePage: 7, difficulty: "hard" });
+  });
   it("D-023 importQuestions 입력: questions·markdown 둘 다/둘 다 없음/과목 없음/없는 과목/단원 없음은 거부·문제", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });
     const doc = "### 1.\nq\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d";

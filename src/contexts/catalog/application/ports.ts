@@ -1,3 +1,4 @@
+import type { OptionalField } from "../domain/import/types";
 import type { CurrentUser } from "@/contexts/access";
 import type { Choice, Collection, CollectionScope, Question, QuestionFormat, QuestionSet, Subject, Unit, Visibility } from "../domain/types";
 import type { ParsedQuestion, ParseResult } from "../domain/import/types";
@@ -53,6 +54,8 @@ export type QuestionInsert = {
   needsReview: boolean;
   /** 본문 형식 (C8). 없으면 새 문항은 markdown, 덮어쓰기는 기존 값 유지 */
   format?: QuestionFormat;
+  /** 덮어쓰기 때 기존 값을 그대로 둘 선택 열 (C10: 파일이 적지 않은 열). 새 문항에는 영향 없음 (빈 값) */
+  keep?: OptionalField[];
 };
 
 /**

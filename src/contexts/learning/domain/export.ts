@@ -239,6 +239,9 @@ export type DocQuestion = {
   tags: string[];
   needsReview?: boolean;
   format?: "markdown" | "plain";
+  topic?: string | null;
+  hint?: string | null;
+  trapTypes?: string[];
 };
 
 /** 문항 마크다운 문서 출력기 (catalog toQuestionDoc + 풀이 기록 절 이름). application 이 주입한다 */
@@ -265,6 +268,9 @@ export function docQuestionOf(units: readonly ExportUnit[], q: ExportQuestion): 
     tags: q.tags ?? [],
     needsReview: q.needs_review ?? false,
     format: q.format ?? "markdown",
+    topic: q.topic,
+    hint: q.hint,
+    trapTypes: q.trap_types ?? [],
   };
 }
 

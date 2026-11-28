@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { parseQuestionFormat } from "../question";
-import { emptyQuestion, type ParsedQuestion, type ParseResult } from "./types";
+import { emptyQuestion, type OptionalField, type ParsedQuestion, type ParseResult } from "./types";
+
+/** JSON 키 → 선택 열 (키가 있으면 null 이어도 "적은 것" — 덮어쓰기 때 지운다) */
+const GIVEN_KEYS: [string, OptionalField][] = [
+  ["hint", "hint"], ["topic", "topic"], ["tags", "tags"], ["trap_types", "trapTypes"],
+  ["source_quote", "sourceQuote"], ["source_page", "sourcePage"], ["points", "points"], ["difficulty", "difficulty"],
+];
 
 const choiceSchema = z.union([
   z.string(),
@@ -86,6 +92,7 @@ export function parseJsonQuestions(text: string): ParseResult {
   const questions: ParsedQuestion[] = list.map((item, i) => {
     const q = emptyQuestion(item.no ?? i + 1);
     q.prompt = (item.prompt ?? item.question ?? "").trim();
+    q.given = GIVEN_KEYS.filter(([k]) => k in item).map(([, f]) => f);
     let correctFromOptions: number | null = null;
     let choices: { ord: number; text: string; explanation: string | null }[];
     if (item.options && item.options.length) {

@@ -130,7 +130,11 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
         for (const r of w.inserts) questions.push(fromInsert(id("q"), setId, r.ord, r));
         for (const u of w.updates) {
           const i = questions.findIndex((x) => x.id === u.id);
-          questions[i] = fromInsert(u.id, questions[i].setId, questions[i].ord, u.q, questions[i].format);
+          const prev = questions[i];
+          const next = fromInsert(u.id, prev.setId, prev.ord, u.q, prev.format);
+          // C10: keep 열은 기존 값 유지 (catalog.apply_import 처럼)
+          for (const f of u.q.keep ?? []) (next as Record<string, unknown>)[f] = (prev as Record<string, unknown>)[f];
+          questions[i] = next;
         }
         if (!setId && w.updates.length) setId = questions.find((x) => x.id === w.updates[0].id)?.setId ?? null;
         return { setId, inserted: w.inserts.length, updated: w.updates.length };

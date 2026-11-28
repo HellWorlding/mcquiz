@@ -27,7 +27,7 @@ describe("출제 안내 (get_authoring_guide)", () => {
     expect(r.questions).toHaveLength(1);
     const q = r.questions[0];
     expect(q.warnings).toEqual([]);
-    expect(q).toMatchObject({ no: 1, unitPath: ["관계 데이터 모델", "관계 대수"], correct: 2, difficulty: "easy", tags: ["선택 연산"] });
+    expect(q).toMatchObject({ no: 1, unitPath: ["관계 데이터 모델", "관계 대수"], correct: 2, difficulty: "easy", tags: ["선택 연산"], topic: "선택 연산", hint: "WHERE 조건을 만족하는 행만 남긴다." });
     expect(q.prompt).toContain("```sql");
     expect(q.choices[3].explanation).toBe("조건을 만족하는 행이 있으므로 0 은 아니다.");
     expect(lintQuestionMarkdown(q)).toEqual([]);

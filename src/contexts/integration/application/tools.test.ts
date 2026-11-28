@@ -188,7 +188,7 @@ describe("get_question", () => {
     // D-023 markdown: 문항 마크다운 문서 한 문항 + 풀이 기록
     const md = (await tools.get_question.run(c, { question_id: qid(1), format: "markdown" })).content[0].text;
     expect(md).toContain("### 1.\n\n문제 1\n\n- [x] 선지 1");
-    expect(md).toContain("> 메타: 난이도 2 · format plain");
+    expect(md).toContain("> 메타: 난이도 2 · 주제 주제 · 함정 scope_change · format plain");
     expect(md).toContain("내 메모: 메모");
     expect(parseQuestionDoc(md).questions).toHaveLength(1);
   });

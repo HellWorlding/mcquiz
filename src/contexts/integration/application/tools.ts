@@ -219,11 +219,11 @@ const importQuestions = defineTool({
   name: "import_questions",
   title: "문항 넣기",
   description:
-    `문항을 과목에 넣는다 (관리자만). 둘 중 하나로 보낸다: questions = 문항 JSON 배열(v1) 또는 { format: \"mcquiz-questions\", version: 2, questions: [...] } (v2) — 각 문항의 subject 와 unit_path 로 과목·단원이 정해진다. 또는 markdown = 문항 마크다운 문서(노션·옵시디언에서 쓴 그대로, get_authoring_guide 참고) + subject_id — 단원은 문서의 '## 단원 > 소단원' 줄로 정해진다. 둘 다 보내면 오류. mode=check 는 형식 검사·중복 확인 결과만 돌려주고 아무것도 바꾸지 않는다(문서 오류는 problems 에 '#문항번호: N번째 줄: …'). mode=commit 은 실제로 넣는다. 항상 check 를 먼저 하라. 한 번에 ${IMPORT_BATCH_LIMIT}문항까지 — 더 많으면 나눠서 여러 번 check→commit 한다 (넘으면 check·commit 모두 아무것도 하지 않고 오류). 없는 소단원은 만들어진다.`,
+    `문항을 과목에 넣는다 (관리자만). 둘 중 하나로 보낸다: questions = 문항 JSON 배열(v1) 또는 { format: \"mcquiz-questions\", version: 2, questions: [...] } (v2) — 각 문항의 subject 와 unit_path 로 과목·단원이 정해진다. 또는 markdown = 문항 마크다운 문서(노션·옵시디언에서 쓴 그대로, get_authoring_guide 참고) + subject_id(list_subjects 로 id 를 먼저 얻는다) — 단원은 문서의 '## 단원 > 소단원' 줄로 정해진다. 둘 다 보내면 오류. mode=check 는 형식 검사·중복 확인 결과만 돌려주고 아무것도 바꾸지 않는다(문서 오류는 problems 에 '#문항번호: N번째 줄: …'). mode=commit 은 실제로 넣는다. 항상 check 를 먼저 하라. 한 번에 ${IMPORT_BATCH_LIMIT}문항까지 — 더 많으면 나눠서 여러 번 check→commit 한다 (넘으면 check·commit 모두 아무것도 하지 않고 오류). 없는 소단원은 만들어진다. 같은 단원·같은 질문문이면 덮어쓰는데, 보내지 않은 선택 항목(JSON 에 키가 없는 hint·topic·tags·trap_types·source_quote·source_page·points·difficulty, 문서의 메타에 없는 항목)은 기존 값을 그대로 둔다 (null 을 보내면 지운다).`,
   inputSchema: z.object({
     questions: importInput.optional(),
     markdown: z.string().min(1).max(2_000_000).optional().describe("문항 마크다운 문서 (questions 대신). subject_id 가 필요하다"),
-    subject_id: z.string().uuid().optional().describe("markdown 으로 넣을 과목 (list_subjects 의 id). questions(JSON) 는 문항마다 subject 를 쓴다"),
+    subject_id: z.string().uuid().optional().describe("markdown 으로 넣을 과목의 id — list_subjects 로 id 를 먼저 얻는다. questions(JSON) 는 문항마다 subject 를 쓴다"),
     mode: z.enum(["check", "commit"]).default("check"),
     set_title: z.string().max(120).optional(),
   }),

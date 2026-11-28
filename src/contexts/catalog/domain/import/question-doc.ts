@@ -8,7 +8,8 @@
  *   - [ ] 선지 / - [x] 정답  ← 줄 머리의 연속한 체크박스 목록 = 선지. 이어 줄은 들여쓴다
  *   문항 해설 (선지 목록 다음부터 첫 `n)` 줄까지)
  *   n) 선지 n 해설
- *   > 메타: 난이도 3 · 태그 a, b · 검토필요 · format plain
+ *   > 메타: 난이도 3 · 태그 #a #b · 주제 … · 함정 scope_change · 검토필요 · format plain
+ *   > 힌트: 첫 줄          ← 선택. 이어지는 `>` 줄까지 여러 줄
  *   ## 풀이 기록             ← 이 절부터 끝까지는 읽지 않는다 (내보내기의 학습 기록)
  *
  * 코드 울타리(``` · ~~~)와 `$$` 블록 안은 해석하지 않는다. 본문 줄이 구조 표시와 겹치면 출력기가 앞에 `\` 를 붙이고
@@ -16,7 +17,8 @@
  */
 import { parseQuestionFormat } from "../question";
 import type { QuestionFormat } from "../types";
-import { emptyQuestion, type ParsedChoice, type ParsedQuestion, type ParseResult } from "./types";
+import { TRAP_LABELS, TRAP_TYPES } from "@/shared/labels";
+import { emptyQuestion, type OptionalField, type ParsedChoice, type ParsedQuestion, type ParseResult } from "./types";
 
 /** 내보내기 끝의 학습 기록 절 이름. 파서는 `## 풀이 기록` 부터 끝까지 무시한다 (learning 내보내기와 공유) */
 export const QUESTION_DOC_RECORD_HEADING = "풀이 기록";
@@ -36,6 +38,12 @@ export type QuestionDocItem = {
   tags: string[];
   needsReview?: boolean;
   format?: QuestionFormat;
+  /** 세부 주제 (메타 `주제`) */
+  topic?: string | null;
+  /** 힌트 (`> 힌트:` 블록, 여러 줄) */
+  hint?: string | null;
+  /** 함정 유형 코드 (메타 `함정`) */
+  trapTypes?: string[];
 };
 
 export type QuestionDocResult = ParseResult & {
@@ -49,6 +57,8 @@ const ITEM = /^[-*+] \[( |x|X)\](?:[ \t]+(.*)|[ \t]*)$/;
 const HEADING = /^(#{1,3})(?:[ \t]+(.*))?$/;
 const CHOICE_EXPL = /^(\d{1,2})\)(?:[ \t]+(.*)|[ \t]*)$/;
 const META = /^>[ \t]*메타[ \t]*[:：](.*)$/;
+const HINT = /^>[ \t]*힌트[ \t]*[:：][ \t]?(.*)$/;
+const QUOTE = /^>[ \t]?(.*)$/;
 const RECORD = new RegExp(`^##[ \\t]+${QUESTION_DOC_RECORD_HEADING}[ \\t]*$`);
 const RULE = /^(?:-{3,}|\*{3,}|_{3,})[ \t]*$/;
 
@@ -101,7 +111,9 @@ const leading = (re: string): Escape => ({
 });
 const ESC_HEADING = leading("#{1,3}(?:[ \\t]|$)");
 const ESC_ITEM = leading("[-*+] \\[[ xX]\\](?:[ \\t]|$)");
-const ESC_META = leading(">[ \\t]*메타[ \\t]*[:：]");
+const ESC_META = leading(">[ \\t]*(?:메타|힌트)[ \\t]*[:：]");
+/** 힌트 블록의 이어 줄(`> ` 뒤)이 메타·힌트 표시처럼 보일 때 */
+const ESC_HINT_BODY = leading("(?:메타|힌트)[ \\t]*[:：]");
 const ESC_CHOICE_EXPL: Escape = {
   test: /^\d{1,2}\\*\)(?:[ \t]|$)/,
   add: (l) => l.replace(/^(\d{1,2})/, "$1\\"),
@@ -163,36 +175,95 @@ function parseNumberHeading(text: string): { no: number | null; title: string } 
   return { no: +m[1], title: (m[2] ?? "").trim() };
 }
 
-/** `> 메타:` 뒤. 항목은 `·` 또는 `,` 로 나뉘고 `키 값` 쌍. 아는 키가 아닌 조각은 바로 앞 태그에 붙는다 */
+const TRAP_BY_LABEL = new Map(Object.entries(TRAP_LABELS).map(([code, label]) => [label, code]));
+
+/** 따옴표 밖의 구분자로 나눈다 */
+function splitOutsideQuotes(s: string, sep: RegExp): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let quoted = false;
+  for (const ch of s) {
+    if (ch === '"') quoted = !quoted;
+    if (!quoted && sep.test(ch)) {
+      out.push(cur);
+      cur = "";
+    } else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+
+const META_KEYS = new Set(["난이도", "difficulty", "태그", "tags", "tag", "format", "형식", "주제", "topic", "함정", "traps", "trap_types", "힌트", "hint"]);
+const REVIEW = /^(?:검토[ \t]*필요|needs_review)(?:[ \t]+(.*))?$/i;
+const startsWithKey = (frag: string) => REVIEW.test(frag) || META_KEYS.has((/^(\S+)/.exec(frag)?.[1] ?? "").toLowerCase());
+
+/** 태그 값: `#a #"b, c"` (# 가 있으면 # 기준) 또는 `a, b` */
+export function parseTags(value: string): string[] {
+  if (value.includes("#")) return [...value.matchAll(/#"([^"]*)"|#([^\s#,]+)/g)].map((m) => (m[1] ?? m[2]).trim()).filter(Boolean);
+  return value.split(",").map((t) => t.trim()).filter(Boolean);
+}
+
+/** 태그를 문서에 쓰는 모양: `#태그`, 공백·쉼표·#·· 가 있으면 `#"태그"` */
+export const formatTags = (tags: readonly string[]) => tags.map((t) => (/[\s,#·"]/.test(t) ? `#"${t.replace(/"/g, "'")}"` : `#${t}`)).join(" ");
+
+const given = (q: ParsedQuestion, f: OptionalField) => {
+  q.given ??= [];
+  if (!q.given.includes(f)) q.given.push(f);
+};
+
+/**
+ * `> 메타:` 뒤. 항목은 `·` 로 나뉘고 `키 값` 쌍 (`,` 뒤가 아는 키면 거기서도 나뉜다). 순서 무관.
+ * 키: 난이도 · 태그 · 주제 · 함정 · 힌트(한 줄) · 검토필요 · format
+ */
 function applyMeta(q: ParsedQuestion, content: string, lineNo: number) {
-  let lastKey: string | null = null;
-  for (const frag of content.split(/[·,]/).map((s) => s.trim()).filter(Boolean)) {
-    if (/^(?:검토[ \t]*필요|needs_review)(?:[ \t]+(.*))?$/i.test(frag)) {
-      const v = /^(?:검토[ \t]*필요|needs_review)(?:[ \t]+(.*))?$/i.exec(frag)![1]?.trim().toLowerCase();
+  const items: string[] = [];
+  for (const part of splitOutsideQuotes(content, /·/)) {
+    for (const frag of splitOutsideQuotes(part, /,/)) {
+      const t = frag.trim();
+      if (items.length && !startsWithKey(t)) items[items.length - 1] += `,${frag}`;
+      else if (t) items.push(t);
+    }
+  }
+  for (const raw of items.map((i) => i.trim()).filter(Boolean)) {
+    const rv = REVIEW.exec(raw);
+    if (rv) {
+      const v = rv[1]?.trim().toLowerCase();
       q.needsReview = !v || !["false", "no", "아니오", "아니요", "없음", "0"].includes(v);
-      lastKey = "review";
       continue;
     }
-    const m = /^(\S+)(?:[ \t]+(.*))?$/.exec(frag)!;
+    const m = /^(\S+)(?:[ \t]+([\s\S]*))?$/.exec(raw)!;
     const key = m[1].toLowerCase();
     const value = (m[2] ?? "").trim();
     if (key === "난이도" || key === "difficulty") {
       const d = difficultyFromDoc(value);
       if (d) q.difficulty = d;
       else q.warnings.push(`${lineNo}번째 줄: 난이도 "${value}" 를 알 수 없어 비웠습니다 (1~4, easy/medium/hard/very_hard, 하/중/상/최상).`);
-      lastKey = "difficulty";
+      given(q, "difficulty");
     } else if (key === "태그" || key === "tags" || key === "tag") {
-      if (value) q.tags.push(value.replace(/^#/, ""));
-      lastKey = "tags";
+      q.tags.push(...parseTags(value));
+      given(q, "tags");
+    } else if (key === "주제" || key === "topic") {
+      q.topic = value.replace(/^"([\s\S]*)"$/, "$1").trim() || null;
+      given(q, "topic");
+    } else if (key === "힌트" || key === "hint") {
+      q.hint = value || null;
+      given(q, "hint");
+    } else if (key === "함정" || key === "traps" || key === "trap_types") {
+      for (const t of value.split(",").map((x) => x.trim()).filter(Boolean)) {
+        const code = TRAP_TYPES.includes(t) ? t : TRAP_BY_LABEL.get(t);
+        if (code) q.trapTypes.push(code);
+        else {
+          q.trapTypes.push(t);
+          q.warnings.push(`${lineNo}번째 줄: 함정 유형 "${t}" 는 알려진 코드가 아닙니다 (그대로 저장).`);
+        }
+      }
+      given(q, "trapTypes");
     } else if (key === "format" || key === "형식") {
       const f = parseQuestionFormat(value);
       if (f.ok) q.format = f.value;
       else q.warnings.push(`${lineNo}번째 줄: format 은 "markdown" 또는 "plain" 이어야 합니다 ("${value}" 는 무시, 기본 markdown).`);
-      lastKey = "format";
-    } else if (lastKey === "tags") {
-      q.tags.push(frag.replace(/^#/, ""));
     } else {
-      q.warnings.push(`${lineNo}번째 줄: 메타 항목 "${frag}" 를 알 수 없어 무시했습니다 (난이도·태그·검토필요·format).`);
+      q.warnings.push(`${lineNo}번째 줄: 메타 항목 "${raw}" 를 알 수 없어 무시했습니다 (난이도·태그·주제·함정·힌트·검토필요·format).`);
     }
   }
 }
@@ -210,6 +281,7 @@ function parseRegion(lines: readonly string[], opaque: readonly boolean[], r: Re
   q.unitPath = r.unitPath;
   q.needsReview = false;
   q.format = "markdown";
+  q.given = [];
   const promptEnd = first < 0 ? r.end : first;
   q.prompt = block(lines.slice(r.start, promptEnd).map((l, k) => (opaque[r.start + k] ? l : unescapeLine(l, PROMPT_ESC))));
   if (!q.prompt && r.title) q.prompt = r.title;
@@ -262,6 +334,18 @@ function parseRegion(lines: readonly string[], opaque: readonly boolean[], r: Re
       const mm = META.exec(line);
       if (mm) {
         applyMeta(q, mm[1], at(k));
+        continue;
+      }
+      const hm = HINT.exec(line);
+      if (hm) {
+        // `> 힌트:` 블록: 이어지는 `>` 줄(메타·새 힌트 줄 제외)까지 여러 줄
+        const hl = [hm[1]];
+        while (k + 1 < end && !opaque[k + 1] && QUOTE.test(lines[k + 1]) && !META.test(lines[k + 1]) && !HINT.test(lines[k + 1])) {
+          k++;
+          hl.push(unescapeLine(QUOTE.exec(lines[k])![1], [ESC_HINT_BODY]));
+        }
+        q.hint = block(hl) || null;
+        given(q, "hint");
         continue;
       }
       const cm = CHOICE_EXPL.exec(line);
@@ -401,11 +485,17 @@ export function toQuestionDoc(subjectName: string | null, questions: readonly Qu
     });
     const meta = [
       q.difficulty ? `난이도 ${difficultyToDoc(q.difficulty)}` : null,
-      q.tags.length ? `태그 ${q.tags.join(", ")}` : null,
+      q.tags.length ? `태그 ${formatTags(q.tags)}` : null,
+      q.topic?.trim() ? `주제 ${/[·,"]/.test(oneLine(q.topic)) ? `"${oneLine(q.topic).replace(/"/g, "'")}"` : oneLine(q.topic)}` : null,
+      q.trapTypes?.length ? `함정 ${q.trapTypes.join(", ")}` : null,
       q.needsReview ? "검토필요" : null,
       q.format === "plain" ? "format plain" : null,
     ].filter(Boolean);
     if (meta.length) L.push(`> 메타: ${meta.join(" · ")}`, "");
+    if (q.hint?.trim()) {
+      const hl = toLines(block(toLines(q.hint)));
+      L.push(`> 힌트: ${hl[0]}`, ...hl.slice(1).map((l) => (l ? `> ${ESC_HINT_BODY.test.test(l) ? ESC_HINT_BODY.add(l) : l}` : ">")), "");
+    }
   }
   return L.join("\n").trimEnd() + "\n";
 }

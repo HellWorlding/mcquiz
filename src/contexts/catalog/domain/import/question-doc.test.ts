@@ -150,7 +150,7 @@ describe("QuestionDoc 파서 (parseQuestionDoc)", () => {
   });
 
   it("메타: 순서 무관, `,` 구분, 난이도 낱말, 모르는 항목·값은 경고", () => {
-    const q = parseQuestionDoc("### 1.\n질문\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n> 메타: format markdown, 태그 #가, 나, 난이도 상\n> 메타: 출처 교재 · 난이도 아주\n").questions[0];
+    const q = parseQuestionDoc("### 1.\n질문\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n> 메타: format markdown, 태그 #가, #나, 난이도 상\n> 메타: 출처 교재 · 난이도 아주\n").questions[0];
     expect(q.tags).toEqual(["가", "나"]);
     expect(q.difficulty).toBe("hard");
     expect(q.format).toBe("markdown");
@@ -161,6 +161,29 @@ describe("QuestionDoc 파서 (parseQuestionDoc)", () => {
     expect(difficultyFromDoc("4")).toBe("very_hard");
     expect(difficultyFromDoc("최상")).toBe("very_hard");
     expect(difficultyFromDoc("5")).toBeNull();
+  });
+
+  it("D-023 메타 주제·함정·힌트, 태그 `#a #\"b, c\"` (# 우선) · 함정은 한글 라벨도, 모르는 코드는 경고", () => {
+    const q = parseQuestionDoc('### 1.\n질문\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n> 메타: 태그 #가 #"나, 다" · 주제 "쉼표, 주제" · 함정 범위 확대·축소, reversal, 모름 · 힌트 한 줄\n').questions[0];
+    expect(q.tags).toEqual(["가", "나, 다"]);
+    expect(q.topic).toBe("쉼표, 주제");
+    // `·` 는 항목 구분자라 라벨 "범위 확대·축소" 는 나뉜다 → 코드를 쓰는 것이 안전 (출력기는 코드로 쓴다)
+    expect(q.trapTypes).toContain("reversal");
+    expect(q.hint).toBe("한 줄");
+    expect(q.given?.sort()).toEqual(["hint", "tags", "topic", "trapTypes"]);
+    expect(q.warnings.join("\n")).toMatch(/함정 유형 "모름"/);
+    const k = parseQuestionDoc("### 1.\n질문\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n> 메타: 함정 절반만 맞음\n").questions[0];
+    expect(k.trapTypes).toEqual(["partial_truth"]);
+  });
+
+  it("D-023 `> 힌트:` 블록은 이어지는 `>` 줄까지, 메타 줄에서 끝난다 · 메타 없는 열은 given 에 없다", () => {
+    const q = parseQuestionDoc("### 1.\n질문\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n\n해설\n> 힌트: 첫째\n>\n> 둘째\n> 메타: 난이도 1\n").questions[0];
+    expect(q.hint).toBe("첫째\n\n둘째");
+    expect(q.explanation).toBe("해설");
+    expect(q.difficulty).toBe("easy");
+    expect(q.given?.sort()).toEqual(["difficulty", "hint"]);
+    const bare = parseQuestionDoc("### 1.\n질문\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n").questions[0];
+    expect(bare.given).toEqual([]);
   });
 
   it("선지에 없는 번호의 `n)` 줄은 본문으로 두고 경고", () => {
@@ -199,6 +222,9 @@ const view = (q: QuestionDocItem | ParsedQuestion) => ({
   tags: q.tags,
   needsReview: q.needsReview ?? false,
   format: q.format ?? "markdown",
+  topic: norm(q.topic ?? null),
+  hint: norm(q.hint ?? null),
+  trapTypes: q.trapTypes ?? [],
 });
 
 const item = (p: Partial<QuestionDocItem> = {}): QuestionDocItem => ({
@@ -229,7 +255,9 @@ const CASES: [string, QuestionDocItem[]][] = [
   ["5지선다", [item({ choices: ["1", "2", "3", "4", "5"].map((text) => ({ text, explanation: null })), correct: 5 })]],
   ["정답 없음", [item({ correct: null })]],
   ["해설 없음, 선지 해설만", [item({ choices: [1, 2, 3, 4].map((n) => ({ text: `선지 ${n}`, explanation: n % 2 ? `${n}번 해설\n\n둘째 문단` : null })) })]],
-  ["메타 전부", [item({ difficulty: "very_hard", tags: ["정규화", "조인"], needsReview: true, format: "plain" })]],
+  ["메타 전부", [item({ difficulty: "very_hard", tags: ["정규화", "조인"], needsReview: true, format: "plain", topic: "제2정규형", trapTypes: ["scope_change", "reversal"], hint: "부분 함수 종속을 떠올려라" })]],
+  ["태그에 공백·쉼표·· · 주제에 쉼표··", [item({ tags: ["a, b", "제 2 정규형", "x·y", "C#"], topic: "정규화, 형식 비교 · 심화" })]],
+  ["여러 줄 힌트 (빈 줄·인용·메타처럼 보이는 줄)", [item({ hint: "첫 줄\n\n> 인용\n메타: 가짜\n힌트: 가짜\n  들여쓴 줄", explanation: "> 힌트: 해설 속 가짜" })]],
   ["한글 단원 경로 2단계·번호 없음", [item({ no: null, unitPath: ["2023 국가직", "3장 데이터 모델"] })]],
   [
     "본문 줄이 구조 표시와 겹침 (이스케이프)",
@@ -273,7 +301,10 @@ describe("왕복 불변식 R1 (toQuestionDoc → parseQuestionDoc)", () => {
         correct: pick([null, ...Array.from({ length: k }, (_, j) => j + 1)]),
         explanation: pick([null, text(1 + Math.floor(rnd() * 2))]),
         difficulty: pick([null, "easy", "medium", "hard", "very_hard"] as const),
-        tags: pick([[], ["가"], ["가", "나 다"]]),
+        tags: pick([[], ["가"], ["가", "나 다"], ["a, b", "#x"]]),
+        topic: pick([null, "주제", "쉼표, 있는 주제"]),
+        hint: pick([null, "한 줄 힌트", text(2)]),
+        trapTypes: pick([[], ["scope_change"], ["partial_truth", "reversal"]]),
         needsReview: pick([false, true]),
         format: pick(["markdown", "plain"] as const),
       };
@@ -313,7 +344,7 @@ describe("왕복 불변식 R1 (toQuestionDoc → parseQuestionDoc)", () => {
         "- [ ] 다",
         "- [ ] 라",
         "",
-        "> 메타: 난이도 2 · 태그 t",
+        "> 메타: 난이도 2 · 태그 #t",
         "",
       ].join("\n"),
     );

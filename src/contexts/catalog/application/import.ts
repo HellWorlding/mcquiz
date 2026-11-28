@@ -8,7 +8,7 @@ import { parseJsonQuestions } from "../domain/import/parse-json";
 import { mergeAnswerKey, unitNoFromFilename } from "../domain/import/parse-text";
 import { normalizeTarget, normalizeUnitTitle, targetFromFilename, unitNoFromTitle, walkUnitPath, normalizeSubjectName } from "../domain/import/targets";
 import { parseQuestionDoc } from "../domain/import/question-doc";
-import { LOW_CONFIDENCE, type ParsedQuestion, type ParseResult, type PreviewQuestion } from "../domain/import/types";
+import { LOW_CONFIDENCE, OPTIONAL_FIELDS, type OptionalField, type ParsedQuestion, type ParseResult, type PreviewQuestion } from "../domain/import/types";
 import { needsReviewOf, parseQuestionFormat, validateQuestions, type FailedQuestion } from "../domain/question";
 import { lintQuestionMarkdown } from "../domain/markdown-lint";
 import { descendantIds, findUnitByNo, leafUnits, unitPathOf } from "../domain/unit";
@@ -288,6 +288,17 @@ export async function previewImport(deps: CatalogDeps, input: PreviewImportInput
   });
 }
 
+const isEmpty = (v: unknown) => v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
+
+/**
+ * C10. 덮어쓰기 때 그대로 둘 열: 파일이 적지 않았고(given 에 없음) 값도 빈 선택 열.
+ * given 이 없으면(시험지 텍스트·AI·옛 화면) 예전처럼 모두 바꾼다. 미리보기에서 값을 채웠으면 바꾼다.
+ */
+export function keepFields(q: Pick<ParsedQuestion, OptionalField | "given">): OptionalField[] {
+  if (!q.given) return [];
+  return OPTIONAL_FIELDS.filter((f) => !q.given!.includes(f) && isEmpty(q[f]));
+}
+
 const toInsert = (sid: string, q: PreviewQuestion): QuestionInsert => ({
   subjectId: sid,
   unitId: q.unitId,
@@ -306,6 +317,7 @@ const toInsert = (sid: string, q: PreviewQuestion): QuestionInsert => ({
   sourcePage: q.sourcePage,
   needsReview: needsReviewOf(q),
   ...(q.format ? { format: q.format } : {}),
+  keep: keepFields(q),
 });
 
 export type SaveResult = { setId: string; count: number; inserted: number; updated: number };

@@ -120,7 +120,7 @@ describe("내보내기 형식 v2 (buildSavedExport)", () => {
   });
   it("docQuestionOf: 선지는 ord 순, 정답은 위치, 모르는 난이도는 null, 검토 필요·형식", () => {
     const d = docQuestionOf(units, q({ correct_choice: 2, difficulty: "weird", needs_review: true, format: "plain", choices: [{ ord: 2, text: "B", explanation: "b" }, { ord: 1, text: "A", explanation: null }] }));
-    expect(d).toEqual({ no: 3, unitPath: ["작업형 3유형 통계 검정", "핵심 개념 정리"], prompt: "귀무가설은?\n(두 줄)", choices: [{ text: "A", explanation: null }, { text: "B", explanation: "b" }], correct: 2, explanation: "H0 는 같다.", difficulty: null, tags: [], needsReview: true, format: "plain" });
+    expect(d).toEqual({ no: 3, unitPath: ["작업형 3유형 통계 검정", "핵심 개념 정리"], prompt: "귀무가설은?\n(두 줄)", choices: [{ text: "A", explanation: null }, { text: "B", explanation: "b" }], correct: 2, explanation: "H0 는 같다.", difficulty: null, tags: [], needsReview: true, format: "plain", topic: "가설", hint: null, trapTypes: ["scope_change"] });
     expect(docQuestionOf(units, q({ unit_id: null, correct_choice: null })).unitPath).toBeNull();
     expect(docQuestionOf(units, q({ correct_choice: null })).correct).toBeNull();
   });

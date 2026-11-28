@@ -5,6 +5,13 @@ export const LOW_CONFIDENCE = 0.4;
 
 export type ParsedChoice = { text: string; explanation: string | null };
 
+/**
+ * 덮어쓰기 때 "보낸 것만 바꾸는" 선택 열 (D-023 후속). 파일이 이 열을 적지 않았으면(given 에 없고 값도 비었으면)
+ * 기존 문항의 값을 그대로 둔다. given 이 없으면(시험지 텍스트·AI 파서) 예전처럼 모두 적은 것으로 본다.
+ */
+export const OPTIONAL_FIELDS = ["hint", "topic", "tags", "trapTypes", "sourceQuote", "sourcePage", "points", "difficulty"] as const;
+export type OptionalField = (typeof OPTIONAL_FIELDS)[number];
+
 export type ParsedQuestion = {
   /** 원문 문항 번호 */
   no: number | null;
@@ -36,6 +43,8 @@ export type ParsedQuestion = {
   needsReview?: boolean;
   /** 파일(JSON)의 format (C8). 없으면 undefined — 새 문항은 markdown, 덮어쓰기는 기존 값 유지 */
   format?: QuestionFormat;
+  /** 파일이 적은 선택 열 (JSON 의 키, 문서의 메타 항목). 없으면 모두 적은 것으로 본다 */
+  given?: OptionalField[];
   warnings: string[];
 };
 
