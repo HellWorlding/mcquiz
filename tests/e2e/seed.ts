@@ -17,6 +17,8 @@ export type Seed = {
   sourceId: string;
   /** 마크다운 렌더 확인용 공개 과목 (문항 2개, 다른 테스트의 문항 수에 섞이지 않게 따로 둔다) */
   markdown: { subjectId: string; questionIds: string[] };
+  /** format=plain 문항 1개와 긴 수식 선지 문항 1개를 담은 공개 과목 (마크다운 기호가 글자 그대로 남는지·수식 넘침 확인) */
+  plain: { subjectId: string; questionId: string; longMathQuestionId: string };
   users: { admin: { id: string; email: string }; user: { id: string; email: string } };
 };
 
@@ -42,6 +44,11 @@ export const MD_PROMPT_1 = [
 /** 마크다운 문항 2: 소프트 줄바꿈 + python 코드 울타리 (구문 색·들여쓰기 확인) */
 export const MD_PROMPT_2 = ["마크다운 문항 2: 둘째 줄이", "줄바꿈으로 보인다", "", "```python", "def add(a, b):", "    return a + b  # 합", "```"].join("\n");
 export const MD_CORRECT = "**굵게** 정답 $$x_1$$";
+/** plain 문항: 마크다운이었다면 *기울임*·# 제목·들여쓴 코드 블록이 됐을 글 */
+export const PLAIN_PROMPT = ["평문 문항: 2*3*4 = 24 이고 a*b*c 도 곱이다.", "# 제목 아님", "", "    네 칸 들여쓴 줄"].join("\n");
+export const PLAIN_CORRECT = "평문 정답 *별표* 그대로";
+/** 긴 인라인 수식 선지. KaTeX 가 줄을 바꿀 자리(+·= 등)가 없어 390px 폭에서는 그 자리 가로 스크롤이어야 한다 */
+export const LONG_MATH_CHOICE = "긴수식 $$\\sum_{i=1}^{n} a_{i} b_{i} c_{i} d_{i} e_{i} f_{i} g_{i} h_{i} p_{i} q_{i} r_{i} s_{i} t_{i} u_{i} v_{i} w_{i}$$";
 
 export function serviceDb() {
   assertLocal();
@@ -143,10 +150,30 @@ export async function createSeed(): Promise<Seed> {
     mdIds.push(q.id);
   }
 
+  const pl = must(await cat.from("subjects").insert({ name: `${PREFIX}평문과목_${stamp}`, visibility: "public" }).select("id").single());
+  const plSet = must(await cat.from("question_sets").insert({ subject_id: pl.id, title: `${PREFIX}평문세트` }).select("id").single());
+  const plainQ = must(
+    await cat
+      .from("questions")
+      .insert({ subject_id: pl.id, set_id: plSet.id, ord: 1, prompt: PLAIN_PROMPT, format: "plain", correct_choice: 1, choice_count: 4, explanation: "평문 해설 # 그대로\n    들여쓴 해설" })
+      .select("id")
+      .single(),
+  );
+  const mathQ = must(await cat.from("questions").insert({ subject_id: pl.id, set_id: plSet.id, ord: 2, prompt: "긴 수식 선지 문항", correct_choice: 1, choice_count: 4, explanation: null }).select("id").single());
+  for (const [qid, first] of [[plainQ.id, PLAIN_CORRECT], [mathQ.id, LONG_MATH_CHOICE]] as const) {
+    const { error } = await cat.from("choices").insert([
+      { question_id: qid, ord: 1, text: first, explanation: null },
+      { question_id: qid, ord: 2, text: "평문 오답 B", explanation: null },
+      { question_id: qid, ord: 3, text: "평문 오답 C", explanation: null },
+      { question_id: qid, ord: 4, text: "평문 오답 D", explanation: null },
+    ]);
+    if (error) throw error;
+  }
+
   const admin = await ensureUser(ADMIN_EMAIL, true);
   const user = await ensureUser(USER_EMAIL, false);
 
-  return { publicSubject: pub, restrictedSubject: res, unitId: unit.id, setId: set.id, questions, sourceId: source.id, markdown: { subjectId: md.id, questionIds: mdIds }, users: { admin, user } };
+  return { publicSubject: pub, restrictedSubject: res, unitId: unit.id, setId: set.id, questions, sourceId: source.id, markdown: { subjectId: md.id, questionIds: mdIds }, plain: { subjectId: pl.id, questionId: plainQ.id, longMathQuestionId: mathQ.id }, users: { admin, user } };
 }
 
 /** 워커에서 시드 읽기 (globalSetup 이 process.env.E2E_SEED 에 넣는다) */

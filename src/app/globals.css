@@ -293,6 +293,15 @@ pre {
   .md .katex {
     overflow-wrap: normal;
   }
+  /* 글 안 수식: 긴 수식이 선지·문단 폭을 넘지 않게 그 자리에서 가로 스크롤 (블록 수식 안의 .katex 는 위 규칙이 맡는다) */
+  .md :not(.katex-display) > .katex {
+    display: inline-block;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    vertical-align: middle;
+    padding: 0.1em 0;
+  }
   /* 선지·한 줄 안: 문단 여백 없이 이어서 (첫 문단은 번호 옆에, 다음 문단부터 줄을 바꾼다) */
   .md-inline .md-p {
     display: inline;

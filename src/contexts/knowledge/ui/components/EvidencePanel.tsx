@@ -68,7 +68,8 @@ export function EvidencePanel({ questionId, subjectId, isAdmin = false, showChat
                       </Link>
                     )}
                   </div>
-                  <Markdown text={open === h.id ? h.content : h.snippet} className="leading-relaxed" />
+                  {/* 조각 미리보기(snippet)는 잘린 글이라 글자 그대로, 펼친 원문만 마크다운 */}
+                  {open === h.id ? <Markdown text={h.content} className="leading-relaxed" /> : <Markdown text={h.snippet} format="plain" className="leading-relaxed" />}
                 </li>
               ))}
             </ul>

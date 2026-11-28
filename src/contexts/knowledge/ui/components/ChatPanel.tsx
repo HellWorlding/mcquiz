@@ -17,8 +17,8 @@ export type ChatQuestion = {
   prompt: string;
   explanation: string | null;
   choices: { ord: number; text: string; correct: boolean }[];
-  /** 문항 본문 형식 (없으면 markdown) */
-  format?: TextFormat;
+  /** 문항 본문 형식. 질문문·선지·해설만 이 형식으로 그린다 (AI 답은 늘 plain) */
+  format: TextFormat;
 };
 
 const FOLLOWUPS_AFTER = ["chat.q_why", "chat.q_others", "chat.q_similar", "chat.q_examples", "chat.q_mistakes"] as const;
@@ -146,8 +146,8 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
             ref={i === turns.length - 1 ? lastRef : undefined}
             className={`max-w-[92%] scroll-mt-2 rounded-2xl px-4 py-3 ${turn.role === "user" ? "self-end bg-accent text-white" : "self-start bg-card border border-border"} ${turn.saved ? "opacity-80" : ""}`}
           >
-            {/* 내 질문은 글자 그대로, AI 답은 마크다운 */}
-            <Markdown text={turn.content} format={turn.role === "user" ? "plain" : "markdown"} className="leading-relaxed" />
+            {/* 내 질문도 AI 답도 글자 그대로: 서버가 plainText 로 마크다운을 걷어 낸 답이라 다시 해석하면 들여쓰기가 사라진다 */}
+            <Markdown text={turn.content} format="plain" className="leading-relaxed" />
             {turn.sources && turn.sources.length > 0 && (
               <details className="mt-2 text-sm">
                 <summary className="cursor-pointer text-muted">{t("chat.sources", { n: turn.sources.length })}</summary>
