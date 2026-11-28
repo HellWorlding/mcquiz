@@ -4,11 +4,13 @@ import type { MarkdownProbe } from "../application/ports";
 
 /**
  * MarkdownProbe 구현 (D-022 본문 점검). 화면 렌더러(src/shared/ui/Markdown.tsx)와 같은 파서 설정:
- * remark(remark-parse) + remark-gfm(singleTilde: false) + remark-math(singleDollarTextMath: false). raw HTML 은 글자로 본다.
+ * remark(remark-parse) + remark-gfm(singleTilde: false) + remark-math(singleDollarTextMath: false). raw HTML 은 글자로 본다 —
+ * 화면은 허용 인라인 HTML(속성 없는 `<u>`·`<mark>`·`<sub>`·`<sup>`·`<ins>` 짝, @/shared/markdown-inline-html)만 요소로 그리는데,
+ * 그 태그도 여기서는 html 노드(원문 그대로)로 세므로 "깨짐" 이 아니다. 나머지 HTML 은 화면에서도 글자다.
  *
  * 판정: mdast 를 "화면에 보이는 글자" 로 이어 붙여 원문과 비교한다 (공백은 모두 지우고 비교 — 줄바꿈·띄어쓰기 차이는 보지 않는다).
  *  - text 노드는 value (이스케이프·엔티티가 풀린 글자)
- *  - 의도한 마크다운으로 보는 것은 원문 그대로 센다: 코드(울타리·인라인), 수식($$), raw HTML(글자로 보임), 표(파이프),
+ *  - 의도한 마크다운으로 보는 것은 원문 그대로 센다: 코드(울타리·인라인), 수식($$), raw HTML(글자 또는 허용 인라인 요소), 표(파이프),
  *    목록 머리(-, *, 1.) — 이것들은 글자가 사라지지 않거나 사라져도 모양으로 그대로 보인다
  *  - 그 밖의 문법 기호(강조 *, _, 제목 #, 인용 >, 구분선 ---, 링크 []() 등)가 사라지면 "깨짐" 이고 이유를 붙인다
  * 표 안의 강조처럼 원문 그대로 센 덩어리 안의 문제도 이유로 잡는다.

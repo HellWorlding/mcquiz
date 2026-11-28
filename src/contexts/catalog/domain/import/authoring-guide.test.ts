@@ -8,6 +8,9 @@ describe("출제 안내 (get_authoring_guide)", () => {
   it("본문 표기 절: 표 구분선·코드 울타리·$$ 수식·행렬·mermaid·raw HTML·이스케이프", () => {
     for (const s of ["## 본문 표기", "|---|---|", "```sql", "$$…$$", "\\begin{pmatrix}", "```mermaid", "raw HTML", "\\*", '"format"']) expect(AUTHORING_GUIDE).toContain(s);
   });
+  it("S12 허용 인라인 HTML 절: 속성 없는 <u>·<mark>·<sub>·<sup>·<ins> 만 요소, 나머지는 글자", () => {
+    for (const s of ["허용 인라인 HTML", "<u>…</u>", "기본키", "<mark>…</mark>", "<sub>…</sub>", "<sup>…</sup>", "<ins>…</ins>", "속성", "그 밖의 raw HTML"]) expect(AUTHORING_GUIDE).toContain(s);
+  });
   it("C8·C9 예시 문항 JSON 은 그대로 읽히고 마크다운 경고가 없다", () => {
     const json = /```json\n([\s\S]*?)\n```\n/.exec(AUTHORING_GUIDE)?.[1];
     expect(json).toBeTruthy();
