@@ -15,6 +15,7 @@
 | 단원 | Unit | 과목 안의 계층 목차(트리) | units | |
 | 대단원 | TopUnit (parent_id null) | 트리 최상위 단원 | group, top_level | 코드 통일 |
 | 문항 | Question | 객관식 한 개 | questions, UI "문항/문제" 혼용 | UI 라벨 "문제" → "문항" ("저장된 문항", "문항 신고") |
+| 본문 형식 | QuestionFormat | 질문문·선지·해설을 어떻게 그릴지 — `markdown`(GFM 표·코드 울타리·`$$수식$$`·mermaid, 기본) / `plain`(글자 그대로) | questions.format | 반입 JSON 선택 필드 `format`, 점검 `questions audit` |
 | 선지 | Choice | 문항의 보기 4~5개 | choices | |
 | 정답 | CorrectChoice | 정답 선지 번호(ord) | correct_choice | |
 | 해설 | Explanation | 문항·선지 해설 | explanation | |
