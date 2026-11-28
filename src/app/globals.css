@@ -127,7 +127,10 @@ pre {
   .md > * + * {
     margin-top: 0.6em;
   }
-  .md :where(p, ul, ol, blockquote, /* 허용 인라인 HTML: 기본키 밑줄·형광펜·첨자 */
+  .md :where(p, ul, ol, blockquote, .md-table, .md-code, .katex-display, .md-mermaid) + :where(p, ul, ol, blockquote, .md-table, .md-code, .katex-display, .md-mermaid) {
+    margin-top: 0.6em;
+  }
+  /* 허용 인라인 HTML: 기본키 밑줄·형광펜·첨자 */
   .md u,
   .md ins {
     text-decoration: underline;
@@ -144,9 +147,6 @@ pre {
   .md sup {
     font-size: 0.75em;
     line-height: 0;
-  }
-  .md-table, .md-code, .katex-display, .md-mermaid) + :where(p, ul, ol, blockquote, .md-table, .md-code, .katex-display, .md-mermaid) {
-    margin-top: 0.6em;
   }
   .md :where(h1, h2, h3, h4, h5, h6) {
     font-weight: 700;
