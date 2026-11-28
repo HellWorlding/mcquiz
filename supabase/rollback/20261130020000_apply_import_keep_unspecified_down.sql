@@ -1,6 +1,9 @@
 -- 롤백: 20261130020000_apply_import_keep_unspecified 를 되돌린다. 한 트랜잭션.
 -- apply_import 를 20261130010000_question_format 의 본문으로 되돌린다 (덮어쓰기 때 선택 열을 늘 봉투 값으로 바꿈 — 키가 없으면 null).
 -- 데이터는 바뀌지 않는다.
+-- 주의 (순서): 앱을 먼저 이 마이그레이션 이전 버전으로 되돌린(배포한) 뒤 실행한다.
+--   새 앱은 보내지 않은 선택 열의 키를 봉투에서 빼는데, 옛 함수는 빠진 키를 null 로 읽는다 —
+--   새 앱 + 옛 함수 조합이면 덮어쓰기 때 hint·topic·tags·trap_types·source_quote·source_page·points·difficulty 가 null(빈 값)로 지워진다.
 -- 실행: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/rollback/20261130020000_apply_import_keep_unspecified_down.sql
 begin;
 
