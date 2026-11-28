@@ -1,17 +1,18 @@
 import { looksLikeJson, parseJsonQuestions } from "./parse-json";
 import { mergeAnswerKey, parseQuestionText } from "./parse-text";
-import { looksLikeQuestionDoc, parseQuestionDoc } from "./question-doc";
+import { looksLikeQuestionDoc, parseQuestionDoc, type QuestionDocOptions } from "./question-doc";
 import type { ParseResult } from "./types";
 
 /**
  * 형식을 자동 감지해 규칙 파서로 파싱한다 (순수). AI 보조는 application 의 parseWithFallback 이 맡는다.
- * JSON → 문항 마크다운 문서(줄 머리 체크박스 선지 목록이 있으면, D-023) → 시험지 텍스트 순.
+ * JSON → 문항 마크다운 문서(체크박스 선지 4개 이상 연속 또는 `###` + 체크박스, D-023) → 시험지 텍스트 순.
+ * 문서의 문항 상한(opts.maxQuestions, 기본 500)을 넘으면 error 가 붙는다.
  */
-export function parseRules(text: string): ParseResult {
+export function parseRules(text: string, opts: QuestionDocOptions = {}): ParseResult {
   if (looksLikeJson(text)) return parseJsonQuestions(text);
   if (looksLikeQuestionDoc(text)) {
-    const r = parseQuestionDoc(text);
-    return { questions: r.questions, warnings: r.warnings, format: r.format };
+    const r = parseQuestionDoc(text, opts);
+    return { questions: r.questions, warnings: r.warnings, format: r.format, ...(r.error ? { error: r.error } : {}) };
   }
   return parseQuestionText(text);
 }

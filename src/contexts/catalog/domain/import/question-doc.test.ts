@@ -133,8 +133,9 @@ describe("QuestionDoc 파서 (parseQuestionDoc)", () => {
     const a = parseQuestionDoc("## 3장 > 2절\n질문 A\n\n- [x] 1\n- [ ] 2\n- [ ] 3\n- [ ] 4\n").questions;
     expect(a).toHaveLength(1);
     expect(a[0]).toMatchObject({ no: null, prompt: "질문 A", unitPath: ["3장", "2절"], correct: 1 });
-    const b = parseQuestionDoc("### 9) 제목은 무시\n질문 B\n- [ ] 1\n- [x] 2\n- [ ] 3\n- [ ] 4\n").questions;
-    expect(b[0]).toMatchObject({ no: 9, prompt: "질문 B", unitPath: null, correct: 2 });
+    const b = parseQuestionDoc("### 9) 제목은 첫 문단\n질문 B\n- [ ] 1\n- [x] 2\n- [ ] 3\n- [ ] 4\n").questions;
+    // I5. 제목은 버리지 않고 질문문 첫 문단으로
+    expect(b[0]).toMatchObject({ no: 9, prompt: "제목은 첫 문단\n\n질문 B", unitPath: null, correct: 2 });
   });
 
   it("제목만 있고 본문이 없으면 제목이 질문, 머리말(체크박스 없는 글)은 버린다", () => {
@@ -167,8 +168,8 @@ describe("QuestionDoc 파서 (parseQuestionDoc)", () => {
     const q = parseQuestionDoc('### 1.\n질문\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n> 메타: 태그 #가 #"나, 다" · 주제 "쉼표, 주제" · 함정 범위 확대·축소, reversal, 모름 · 힌트 한 줄\n').questions[0];
     expect(q.tags).toEqual(["가", "나, 다"]);
     expect(q.topic).toBe("쉼표, 주제");
-    // `·` 는 항목 구분자라 라벨 "범위 확대·축소" 는 나뉜다 → 코드를 쓰는 것이 안전 (출력기는 코드로 쓴다)
-    expect(q.trapTypes).toContain("reversal");
+    // `·` 는 항목 구분자지만 함정 라벨 자체의 `·`(범위 확대·축소)는 다시 붙인다. 출력기는 코드로 쓴다
+    expect(q.trapTypes).toEqual(["scope_change", "reversal", "모름"]);
     expect(q.hint).toBe("한 줄");
     expect(q.given?.sort()).toEqual(["hint", "tags", "topic", "trapTypes"]);
     expect(q.warnings.join("\n")).toMatch(/함정 유형 "모름"/);
@@ -192,8 +193,14 @@ describe("QuestionDoc 파서 (parseQuestionDoc)", () => {
     expect(q.warnings[0]).toBe("8번째 줄: 7) 에 해당하는 선지가 없어 본문으로 둡니다.");
   });
 
-  it("looksLikeQuestionDoc: 블록 밖 줄 머리 체크박스만 센다", () => {
-    expect(looksLikeQuestionDoc("질문\n- [ ] a")).toBe(true);
+  it("I6 looksLikeQuestionDoc: 블록 밖 줄 머리 체크박스 4개 이상 연속, 또는 ### + 체크박스", () => {
+    expect(looksLikeQuestionDoc("질문\n- [ ] a")).toBe(false);
+    expect(looksLikeQuestionDoc("질문\n- [ ] a\n- [ ] b\n- [x] c")).toBe(false);
+    expect(looksLikeQuestionDoc("질문\n- [ ] a\n  이어 줄\n\n- [ ] b\n- [x] c\n- [ ] d")).toBe(true);
+    expect(looksLikeQuestionDoc("- [ ] a\n- [ ] b\n중간 글\n- [x] c\n- [ ] d")).toBe(false);
+    expect(looksLikeQuestionDoc("### 1.\n질문\n- [ ] a")).toBe(true);
+    expect(looksLikeQuestionDoc("### 1.\n질문\n① 가 ② 나")).toBe(false);
+    expect(looksLikeQuestionDoc(`- [ ] a\n- [ ] b\n- [ ] c\n- [ ] d\n`.replace(/^/, `## ${QUESTION_DOC_RECORD_HEADING}\n`))).toBe(false);
     expect(looksLikeQuestionDoc(`${FENCE}\n- [ ] a\n${FENCE}`)).toBe(false);
     expect(looksLikeQuestionDoc("  - [ ] 들여쓴 것")).toBe(false);
     expect(looksLikeQuestionDoc("1. 질문\n1) 가\n2) 나")).toBe(false);
@@ -285,24 +292,29 @@ describe("왕복 불변식 R1 (toQuestionDoc → parseQuestionDoc)", () => {
     expect(r.subject).toBe("과목");
   });
 
-  it("R1 무작위 문항 200개 (고정 씨앗)", () => {
+  it("R1 무작위 문항 500개 (고정 씨앗, 리뷰 반례 조각 포함) · 출력 문서에는 줄 경고가 없다", () => {
     let seed = 20261129;
     const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
     const pick = <T,>(xs: readonly T[]) => xs[Math.floor(rnd() * xs.length)];
-    const FRAGS = ["평문", "**굵게**", TABLE, CODE_WITH_MARKERS, MATH, "### 제목 같은 줄", "- [ ] 목록 같은 줄", "1) 번호 줄", "> 메타: 메타 같은 줄", "> 인용", "여러\n줄", "$200 은 글자", "`- [ ] 인라인`", "~~~\n## 가짜\n~~~"];
+    const FRAGS = [
+      "평문", "**굵게**", TABLE, CODE_WITH_MARKERS, MATH, "### 제목 같은 줄", "- [ ] 목록 같은 줄", "1) 번호 줄", "> 메타: 메타 같은 줄", "> 인용", "여러\n줄", "$200 은 글자", "`- [ ] 인라인`", "~~~\n## 가짜\n~~~",
+      // 리뷰 반례 (B1·I2·S1·S2): 표시 뒤에 블록을 여는 줄, 들여쓴·탭 줄, 끝 구분선, 기록 절 제목, 이미 막은 줄
+      `2) ${FENCE}\n- [ ] 가짜\n${FENCE}`, `- [ ] ${FENCE}\n### 가짜\n${FENCE}`, `- [x] 3) $$\nx\n$$`, "    들여쓴 코드\n    둘째", "\t탭 줄", "끝 줄\n---", "***", "\\---", "\\ 막은 공백",
+      `## ${QUESTION_DOC_RECORD_HEADING}`, '따옴표 "인용" 글',
+    ];
     const text = (n: number) => Array.from({ length: n }, () => pick(FRAGS)).join(pick(["\n", "\n\n"]));
-    const items: QuestionDocItem[] = Array.from({ length: 200 }, (_, i) => {
+    const items: QuestionDocItem[] = Array.from({ length: 500 }, (_, i) => {
       const k = pick([4, 4, 5]);
       return {
-        no: pick([i + 1, null]),
-        unitPath: pick([null, ["단원 가"], ["단원 가", "소단원 나"], ["Part 3"]]),
+        no: pick([i + 1, null, 10000 + i, 123456789]),
+        unitPath: pick([null, ["단원 가"], ["단원 가", "소단원 나"], ["Part 3"], [QUESTION_DOC_RECORD_HEADING], ["\\역슬래시", "a > b"]]),
         prompt: text(1 + Math.floor(rnd() * 3)),
         choices: Array.from({ length: k }, () => ({ text: text(1 + Math.floor(rnd() * 2)), explanation: pick([null, null, text(1)]) })),
         correct: pick([null, ...Array.from({ length: k }, (_, j) => j + 1)]),
         explanation: pick([null, text(1 + Math.floor(rnd() * 2))]),
         difficulty: pick([null, "easy", "medium", "hard", "very_hard"] as const),
-        tags: pick([[], ["가"], ["가", "나 다"], ["a, b", "#x"]]),
-        topic: pick([null, "주제", "쉼표, 있는 주제"]),
+        tags: pick([[], ["가"], ["가", "나 다"], ["a, b", "#x"], ['따옴표 "q"', "역\\슬래시 \\\"", "x·y"]]),
+        topic: pick([null, "주제", "쉼표, 있는 주제", '따옴표 "q", 와 · 가운뎃점', "역\\슬래시"]),
         hint: pick([null, "한 줄 힌트", text(2)]),
         trapTypes: pick([[], ["scope_change"], ["partial_truth", "reversal"]]),
         needsReview: pick([false, true]),
@@ -310,10 +322,17 @@ describe("왕복 불변식 R1 (toQuestionDoc → parseQuestionDoc)", () => {
       };
     });
     const { doc, r } = roundTrip(items, null);
-    expect(r.questions).toHaveLength(200);
+    expect(r.questions).toHaveLength(500);
+    expect(r.warnings).toEqual([]);
     const got = r.questions.map(view);
     const want = items.map(view);
-    for (let i = 0; i < want.length; i++) expect(got[i], `#${i + 1}\n${doc.slice(0, 2000)}`).toEqual(want[i]);
+    for (let i = 0; i < want.length; i++) {
+      expect(got[i], `#${i + 1}\n${doc.slice(0, 2000)}`).toEqual(want[i]);
+      expect(r.questions[i].warnings.filter((w) => !w.startsWith("정답이 없습니다")), `#${i + 1}`).toEqual([]);
+    }
+    // 같은 문항을 안전 모양(표시를 제 줄에)으로 써도 같다
+    const safe = parseQuestionDoc(toQuestionDoc(null, items, { safe: true }));
+    expect(safe.questions.map(view)).toEqual(want);
   });
 
   it("출력 모양: 기본값 메타는 생략, 같은 단원은 ## 한 번, 정답은 [x]", () => {
@@ -348,5 +367,169 @@ describe("왕복 불변식 R1 (toQuestionDoc → parseQuestionDoc)", () => {
         "",
       ].join("\n"),
     );
+  });
+});
+
+// ---- 2026-11-29 PR #10 리뷰 반영 ----
+
+const choices4 = (texts: string[] = ["가", "나", "다", "라"]) => texts.map((text) => ({ text, explanation: null as string | null }));
+const Q4 = "- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n";
+
+describe("리뷰 반영 (B1·I1~I6·S1~S9)", () => {
+  it("B1 선지 `2) ```` · 선지 해설 `- [ ] ```` 뒤의 문항과 풀이 기록이 블록에 삼켜지지 않는다", () => {
+    const a = item({ choices: [{ text: `2) ${FENCE}\nx\n${FENCE}`, explanation: `- [ ] ${FENCE}` }, ...choices4(["나", "다", "라"])] });
+    const b = item({ no: 2, prompt: "둘째 문항" });
+    const doc = toQuestionDoc("과목", [a, b]) + `\n## ${QUESTION_DOC_RECORD_HEADING}\n- 메모: 비밀\n`;
+    const r = parseQuestionDoc(doc);
+    expect(r.warnings).toEqual([]);
+    expect(r.questions).toHaveLength(2);
+    expect(r.questions[0].choices.map((c) => c.text)).toEqual([`2) ${FENCE}\nx\n${FENCE}`, "나", "다", "라"]);
+    // 닫히지 않은 해설 울타리는 출력기가 닫는다
+    expect(r.questions[0].choices[0].explanation).toBe(`- [ ] ${FENCE}\n${FENCE}`);
+    expect(r.questions[1].prompt).toBe("둘째 문항");
+    expect(JSON.stringify(r.questions)).not.toContain("비밀");
+  });
+
+  it("B1 줄 머리 표시를 반복해 뗀 뒤 블록을 판정한다 (`- [ ] 2) ```` 는 울타리를 연다)", () => {
+    const r = parseQuestionDoc(`### 1.\n질문\n- [x] 2) ${FENCE}\n  - [ ] 안\n  ${FENCE}\n- [ ] b\n- [ ] c\n- [ ] d\n`);
+    expect(r.questions[0].choices.map((c) => c.text)).toEqual([`2) ${FENCE}\n- [ ] 안\n${FENCE}`, "b", "c", "d"]);
+    expect(r.warnings).toEqual([]);
+  });
+
+  it("I1 닫히지 않은 울타리·$$ 는 줄 번호와 함께 문서 경고 (정상 문서는 경고 없음)", () => {
+    const fence = parseQuestionDoc(`### 1.\n질문\n\n${FENCE}sql\nSELECT 1;\n\n${Q4}\n### 2.\n둘째\n${Q4}`);
+    expect(fence.warnings).toEqual([`4번째 줄의 코드 울타리(${FENCE})이 닫히지 않았습니다 — 문서 끝까지(뒤 문항·## ${QUESTION_DOC_RECORD_HEADING} 포함)가 그 블록 안 본문이 됩니다. 닫는 줄을 넣으세요.`]);
+    const math = parseQuestionDoc(`### 1.\n질문\n${Q4}\n해설\n$$\nx\n`);
+    expect(math.warnings[0]).toMatch(/^9번째 줄의 \$\$ 수식 블록이 닫히지 않았습니다/);
+    // 풀이 기록 절 안의 닫히지 않은 블록은 보지 않는다
+    expect(parseQuestionDoc(`### 1.\n질문\n${Q4}\n## ${QUESTION_DOC_RECORD_HEADING}\n${FENCE}\n`).warnings).toEqual([]);
+    expect(parseQuestionDoc(SPEC_EXAMPLE).warnings).toEqual([]);
+  });
+
+  it("I2 해설·선지 해설·선지의 첫 줄 들여쓰기(공백·탭)가 그대로 왕복한다", () => {
+    const it0 = item({
+      explanation: "    들여쓴 코드\n    둘째 줄",
+      choices: [
+        { text: "  들여쓴 선지", explanation: "\t탭 해설\n둘째" },
+        { text: "나", explanation: "    4칸 해설" },
+        { text: "다", explanation: null },
+        { text: "라", explanation: null },
+      ],
+    });
+    const { doc, r } = roundTrip([it0]);
+    const q = r.questions[0];
+    expect(q.explanation, doc).toBe("    들여쓴 코드\n    둘째 줄");
+    expect(q.choices.map((c) => c.text)).toEqual(["  들여쓴 선지", "나", "다", "라"]);
+    expect(q.choices.map((c) => c.explanation)).toEqual(["\t탭 해설\n둘째", "    4칸 해설", null, null]);
+    expect(doc).toContain("\n\\    들여쓴 코드\n    둘째 줄\n");
+    expect(q.warnings).toEqual([]);
+  });
+
+  it("I3 메타에 format 이 없으면 format 은 미지정(undefined), 있으면 그 값", () => {
+    expect(parseQuestionDoc(`### 1.\n질문\n${Q4}`).questions[0].format).toBeUndefined();
+    expect(parseQuestionDoc(`### 1.\n질문\n${Q4}> 메타: format plain\n`).questions[0].format).toBe("plain");
+    const bad = parseQuestionDoc(`### 1.\n질문\n${Q4}> 메타: format html\n`).questions[0];
+    expect(bad.format).toBeUndefined();
+    expect(bad.warnings.join("\n")).toMatch(/format 은 "markdown" 또는 "plain"/);
+  });
+
+  it("I4 메타 `·` 는 늘 항목을 나누고, 모르는 키는 어느 자리든 경고 (`,` 뒤 아는 키도 나뉜다)", () => {
+    const q = parseQuestionDoc(`### 1.\n질문\n${Q4}> 메타: 난이도 2 · 출처 교재 · 태그 a, b, 주제 정규화 · 쪽 7\n`).questions[0];
+    expect(q.difficulty).toBe("medium");
+    expect(q.tags).toEqual(["a", "b"]);
+    expect(q.topic).toBe("정규화");
+    expect(q.warnings.filter((w) => w.includes("메타 항목"))).toEqual([
+      '7번째 줄: 메타 항목 "출처 교재" 를 알 수 없어 무시했습니다 (난이도·태그·주제·함정·힌트·검토필요·format).',
+      '7번째 줄: 메타 항목 "쪽 7" 를 알 수 없어 무시했습니다 (난이도·태그·주제·함정·힌트·검토필요·format).',
+    ]);
+  });
+
+  it("I5 `### 7. 제목` 의 제목은 질문문 첫 문단, 본문이 없으면 제목이 질문문", () => {
+    const r = parseQuestionDoc(`### 7. 다음 중 옳은 것은?\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n${Q4}\n### 8. 제목만\n${Q4}`);
+    expect(r.questions.map((q) => q.prompt)).toEqual(["다음 중 옳은 것은?\n\n| a | b |\n|---|---|\n| 1 | 2 |", "제목만"]);
+  });
+
+  it("I6 ①②③④ 시험지 2문항 + `- [ ] 메모` 한 줄은 시험지 파서로 간다", () => {
+    const exam = "1. 다음 중 옳은 것은?\n① 가 ② 나 ③ 다 ④ 라\n\n2. 다음 중 틀린 것은?\n① 하나\n② 둘\n③ 셋\n④ 넷\n\n- [ ] 메모";
+    expect(looksLikeQuestionDoc(exam)).toBe(false);
+    const r = parseRules(exam);
+    expect(r.format).toBe("text");
+    expect(r.questions).toHaveLength(2);
+  });
+
+  it("S1 해설·선지 해설 끝의 `---`·`***` 는 본문 (출력기가 `\\---` 로 막고, 중간 구분선은 그대로)", () => {
+    const it0 = item({ explanation: "위\n\n---\n\n아래\n\n---", choices: [{ text: "가", explanation: "해설\n***" }, ...choices4(["나", "다", "라"])] });
+    const { doc, r } = roundTrip([it0, item({ no: 2 })]);
+    expect(r.questions[0].explanation).toBe("위\n\n---\n\n아래\n\n---");
+    expect(r.questions[0].choices[0].explanation).toBe("해설\n***");
+    expect(doc).toContain("위\n\n---\n\n아래\n\n\\---\n");
+    // 사람이 문항 사이에 둔 구분선은 여전히 버린다
+    expect(parseQuestionDoc(`### 1.\n질문\n${Q4}\n해설\n\n---\n\n### 2.\n질문\n${Q4}`).questions[0].explanation).toBe("해설");
+  });
+
+  it("S2 단원 이름 `풀이 기록`·맨 앞 `\\` 는 막아서 쓰고 그대로 읽는다", () => {
+    const { doc, r } = roundTrip([item({ unitPath: [QUESTION_DOC_RECORD_HEADING] }), item({ no: 2, unitPath: ["\\역슬래시", "> 꺾쇠"] }), item({ no: 3 })]);
+    expect(doc).toContain(`## \\${QUESTION_DOC_RECORD_HEADING}\n`);
+    expect(r.questions.map((q) => q.unitPath)).toEqual([[QUESTION_DOC_RECORD_HEADING], ["\\역슬래시", "> 꺾쇠"], ["단원"]]);
+  });
+
+  it("S3 주제·태그의 `\"`·`\\` 는 `\\` 로 막아 그대로 왕복, 빈 태그는 쓰지 않는다", () => {
+    const it0 = item({ tags: ['따옴표 "q"', "역\\슬래시 \\\"", "", "  "], topic: '그는 "예", 라고' });
+    const { doc, r } = roundTrip([it0]);
+    expect(doc).toContain('> 메타: 태그 #"따옴표 \\"q\\"" #"역\\\\슬래시 \\\\\\"" · 주제 "그는 \\"예\\", 라고"');
+    expect(r.questions[0].tags).toEqual(['따옴표 "q"', "역\\슬래시 \\\""]);
+    expect(r.questions[0].topic).toBe('그는 "예", 라고');
+    expect(r.questions[0].warnings).toEqual([]);
+  });
+
+  it("S4 문항 번호는 9자리까지", () => {
+    const r = parseQuestionDoc(`### 12345.\n질문\n${Q4}\n### 123456789\n질문\n${Q4}`);
+    expect(r.questions.map((q) => [q.no, q.prompt])).toEqual([[12345, "질문"], [123456789, "질문"]]);
+  });
+
+  it("S5 함정 값은 코드 목록 — `,` 뒤의 아는 키도 나누지 않는다", () => {
+    const q = parseQuestionDoc(`### 1.\n질문\n${Q4}> 메타: 함정 reversal, 주제 이탈 · 난이도 1\n`).questions[0];
+    expect(q.trapTypes).toEqual(["reversal", "주제 이탈"]);
+    expect(q.topic).toBeNull();
+    expect(q.difficulty).toBe("easy");
+    expect(q.warnings.join("\n")).toMatch(/함정 유형 "주제 이탈"/);
+  });
+
+  it("S6·S7 문항 상한을 넘으면 더 읽지 않고 오류, 큰 입력도 빨리 끝난다 · 태그 12만 개도 예외 없음", () => {
+    const three = `### 1.\n질문\n${Q4}\n### 2.\n질문\n${Q4}\n### 3.\n질문\n${Q4}`;
+    expect(parseQuestionDoc(three, { maxQuestions: 3 }).questions).toHaveLength(3);
+    const over = parseQuestionDoc(three, { maxQuestions: 2 });
+    expect(over).toMatchObject({ questions: [], format: "none", error: "문항이 2개를 넘습니다. 나눠 보내세요." });
+    expect(parseRules(three.replace(/### \d\./g, "###"), { maxQuestions: 1 }).error).toBe("문항이 1개를 넘습니다. 나눠 보내세요.");
+
+    const huge = "###\n".repeat(500_000); // 2MB
+    const heap = process.memoryUsage().heapUsed;
+    const t0 = performance.now();
+    const r = parseQuestionDoc(huge);
+    expect(performance.now() - t0).toBeLessThan(500);
+    expect(process.memoryUsage().heapUsed - heap).toBeLessThan(300 * 1024 * 1024);
+    expect(r.error).toBe("문항이 500개를 넘습니다. 나눠 보내세요.");
+
+    const tags = parseQuestionDoc(`### 1.\n질문\n${Q4}> 메타: 태그 ${"#t ".repeat(120_000)}\n`).questions[0].tags;
+    expect(tags).toHaveLength(120_000);
+  });
+
+  it("S8 모르는 난이도는 경고하고 given 에서 뺀다 (덮어쓰기 때 기존 값 유지)", () => {
+    const q = parseQuestionDoc(`### 1.\n질문\n${Q4}> 메타: 난이도 아주 · 태그 a\n`).questions[0];
+    expect(q.difficulty).toBeNull();
+    expect(q.given).toEqual(["tags"]);
+    expect(q.warnings.join("\n")).toMatch(/난이도 "아주" 를 알 수 없어 무시했습니다 — 덮어쓰기면 기존 값 유지/);
+  });
+
+  it("S9 힌트가 둘이면(블록 둘 · 메타 힌트 + 블록) 이어 붙이고 경고", () => {
+    const q = parseQuestionDoc(`### 1.\n질문\n${Q4}> 힌트: 첫째\n\n> 힌트: 둘째\n> 이어서\n`).questions[0];
+    expect(q.hint).toBe("첫째\n\n둘째\n이어서");
+    expect(q.warnings).toContain("9번째 줄: 힌트가 둘 이상입니다. 이어 붙였습니다.");
+    const m = parseQuestionDoc(`### 1.\n질문\n${Q4}> 메타: 힌트 한 줄\n> 힌트: 블록\n`).questions[0];
+    expect(m.hint).toBe("한 줄\n\n블록");
+  });
+
+  it("R1 안전 모양(opts.safe: 표시를 제 줄에)도 같은 문항으로 읽힌다", () => {
+    for (const [name, items] of CASES) expect(parseQuestionDoc(toQuestionDoc("과목", items, { safe: true })).questions.map(view), name).toEqual(items.map(view));
   });
 });

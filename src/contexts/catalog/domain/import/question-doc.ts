@@ -3,7 +3,7 @@
  *
  *   # <과목>                ← 선택. 반입 때는 무시 (과목은 화면·도구 인자)
  *   ## <단원 경로>           ← `3장 > 2절` 처럼 `>` 로 계층. `##` 만 쓰면 단원 없음
- *   ### 7.                  ← 문항 시작 (원래 번호, 선택). `### 7. 제목` 도 됨
+ *   ### 7.                  ← 문항 시작 (원래 번호, 선택). `### 7. 제목` 의 제목은 질문문 첫 문단이 된다
  *   질문문 (자유 마크다운)
  *   - [ ] 선지 / - [x] 정답  ← 줄 머리의 연속한 체크박스 목록 = 선지. 이어 줄은 들여쓴다
  *   문항 해설 (선지 목록 다음부터 첫 `n)` 줄까지)
@@ -12,8 +12,12 @@
  *   > 힌트: 첫 줄          ← 선택. 이어지는 `>` 줄까지 여러 줄
  *   ## 풀이 기록             ← 이 절부터 끝까지는 읽지 않는다 (내보내기의 학습 기록)
  *
- * 코드 울타리(``` · ~~~)와 `$$` 블록 안은 해석하지 않는다. 본문 줄이 구조 표시와 겹치면 출력기가 앞에 `\` 를 붙이고
- * 파서가 하나를 떼어 낸다 (왕복 불변식 R1: toQuestionDoc → parseQuestionDoc 은 같은 문항을 돌려준다).
+ * 코드 울타리(``` · ~~~)와 `$$` 블록 안은 해석하지 않는다. 블록을 여는 줄은 줄 머리 표시(들여쓰기 · `n)` · `- [ ]`)를
+ * 모두 뗀 뒤 판정한다 (`- [ ] 2) ```` 도 연다 — 파서·출력기가 같은 함수 opener 를 쓴다). 닫히지 않은 블록은 문서 경고.
+ * 본문 줄이 구조 표시와 겹치면 출력기가 앞에 `\` 를 붙이고 파서가 하나를 떼어 낸다:
+ *   `\###` · `\- [ ]` · `2\)` · `\> 메타:` (어디서든), 해설 첫 줄의 들여쓰기 `\  ` (선지 이어 줄로 읽히지 않게),
+ *   해설 끝 줄의 구분선 `\---` (문항 사이 구분선으로 지워지지 않게), 단원 `## \풀이 기록`.
+ * 왕복 불변식 R1: toQuestionDoc → parseQuestionDoc 은 같은 문항을 돌려준다.
  */
 import { parseQuestionFormat } from "../question";
 import type { QuestionFormat } from "../types";
@@ -22,6 +26,9 @@ import { emptyQuestion, type OptionalField, type ParsedChoice, type ParsedQuesti
 
 /** 내보내기 끝의 학습 기록 절 이름. 파서는 `## 풀이 기록` 부터 끝까지 무시한다 (learning 내보내기와 공유) */
 export const QUESTION_DOC_RECORD_HEADING = "풀이 기록";
+
+/** 한 문서에서 읽는 문항 상한 기본값 (화면·CLI). 넘으면 더 읽지 않고 오류 (MCP 는 더 작은 값을 넘긴다) */
+export const QUESTION_DOC_MAX_QUESTIONS = 500;
 
 type Difficulty = NonNullable<ParsedQuestion["difficulty"]>;
 
@@ -51,64 +58,85 @@ export type QuestionDocResult = ParseResult & {
   subject: string | null;
 };
 
+export type QuestionDocOptions = {
+  /** 이 수를 넘는 문항이 나오면 더 읽지 않고 error 를 돌려준다 (기본 QUESTION_DOC_MAX_QUESTIONS) */
+  maxQuestions?: number;
+};
+
 // ---- 줄 문법 ----
 
 const ITEM = /^[-*+] \[( |x|X)\](?:[ \t]+(.*)|[ \t]*)$/;
 const HEADING = /^(#{1,3})(?:[ \t]+(.*))?$/;
+const Q_HEADING = /^###(?:[ \t]|$)/;
 const CHOICE_EXPL = /^(\d{1,2})\)(?:[ \t]+(.*)|[ \t]*)$/;
 const META = /^>[ \t]*메타[ \t]*[:：](.*)$/;
 const HINT = /^>[ \t]*힌트[ \t]*[:：][ \t]?(.*)$/;
 const QUOTE = /^>[ \t]?(.*)$/;
 const RECORD = new RegExp(`^##[ \\t]+${QUESTION_DOC_RECORD_HEADING}[ \\t]*$`);
-const RULE = /^(?:-{3,}|\*{3,}|_{3,})[ \t]*$/;
+const RULE_SRC = "(?:-{3,}|\\*{3,}|_{3,})[ \\t]*$";
+const RULE = new RegExp(`^${RULE_SRC}`);
+const INDENTED = /^[ \t]/;
 
-/** 울타리·수식 판정 전에 떼는 줄 머리 (`2) ```sql`, `- [ ] $$…` 도 블록을 연다) */
-const BLOCK_PREFIX = /^[ \t]*(?:\d{1,2}\\*\)[ \t]+|\\*[-*+] \[[ xX]\][ \t]+)?/;
+/** 줄 머리 표시 하나: 들여쓰기 · `n)` · `- [ ]` · 이스케이프 `\`+공백 (sticky — 반복해서 뗀다) */
+const LINE_MARK = /[ \t]+|\d{1,2}\\*\)(?=[ \t]|$)|\\*[-*+] \[[ xX]\](?=[ \t]|$)|\\+(?=[ \t])/y;
 const FENCE_OPEN = /^(`{3,}|~{3,})(.*)$/;
 const FENCE_CLOSE = /^[ \t]*(`{3,}|~{3,})[ \t]*$/;
 
+/** 줄 머리 표시를 모두 뗀 위치 */
+function markEnd(line: string): number {
+  let i = 0;
+  for (;;) {
+    LINE_MARK.lastIndex = i;
+    if (!LINE_MARK.exec(line)) return i;
+    i = LINE_MARK.lastIndex;
+  }
+}
+
 const count = (s: string, sub: string) => s.split(sub).length - 1;
 
-type ScanEnd = { fence: string | null; math: boolean };
+/** 줄이 블록을 여는가: 울타리 문자열(``` · ~~~) 또는 "$$", 아니면 null. 파서·출력기가 모두 이 함수로 판정한다 (B1) */
+function opener(line: string): string | null {
+  const body = line.slice(markEnd(line));
+  const f = FENCE_OPEN.exec(body);
+  if (f && !(f[1][0] === "`" && f[2].includes("`"))) return f[1];
+  if (body.startsWith("$$") && count(body, "$$") % 2 === 1) return "$$";
+  return null;
+}
+
+/** 끝까지 열린 블록: open 은 opener 값, line 은 연 줄(0부터) */
+type ScanEnd = { open: string | null; line: number };
 
 /** 줄마다 "블록 안(해석하지 않음)" 인지. 블록을 여는 줄 자체는 false (그 줄의 `n)`·`- [ ]` 는 표시로 읽는다) */
 function scanOpaque(lines: readonly string[]): { opaque: boolean[]; end: ScanEnd } {
   const opaque = new Array<boolean>(lines.length).fill(false);
-  let fence: string | null = null;
-  let math = false;
+  let open: string | null = null;
+  let at = -1;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (fence) {
+    if (open === "$$") {
+      opaque[i] = true;
+      if (line.includes("$$")) open = null;
+      continue;
+    }
+    if (open) {
       opaque[i] = true;
       const m = FENCE_CLOSE.exec(line);
-      if (m && m[1][0] === fence[0] && m[1].length >= fence.length) fence = null;
+      if (m && m[1][0] === open[0] && m[1].length >= open.length) open = null;
       continue;
     }
-    if (math) {
-      opaque[i] = true;
-      if (line.includes("$$")) math = false;
-      continue;
-    }
-    const body = line.replace(BLOCK_PREFIX, "");
-    const f = FENCE_OPEN.exec(body);
-    if (f && !(f[1][0] === "`" && f[2].includes("`"))) {
-      fence = f[1];
-      continue;
-    }
-    if (body.startsWith("$$") && count(body, "$$") % 2 === 1) math = true;
+    open = opener(line);
+    if (open) at = i;
   }
-  return { opaque, end: { fence, math } };
+  return { opaque, end: { open, line: at } };
 }
 
 // ---- 이스케이프 (본문 줄이 구조 표시와 겹칠 때) ----
 
+/** test: 출력기가 막아야 하는 줄 · strip: 파서가 `\` 하나를 떼는 줄 */
 type Escape = { test: RegExp; add: (l: string) => string; strip: RegExp; remove: (l: string) => string };
-const leading = (re: string): Escape => ({
-  test: new RegExp(`^\\\\*${re}`),
-  add: (l) => `\\${l}`,
-  strip: new RegExp(`^\\\\+${re}`),
-  remove: (l) => l.slice(1),
-});
+const addSlash = (l: string) => `\\${l}`;
+const dropSlash = (l: string) => l.slice(1);
+const leading = (re: string): Escape => ({ test: new RegExp(`^\\\\*${re}`), add: addSlash, strip: new RegExp(`^\\\\+${re}`), remove: dropSlash });
 const ESC_HEADING = leading("#{1,3}(?:[ \\t]|$)");
 const ESC_ITEM = leading("[-*+] \\[[ xX]\\](?:[ \\t]|$)");
 const ESC_META = leading(">[ \\t]*(?:메타|힌트)[ \\t]*[:：]");
@@ -120,8 +148,14 @@ const ESC_CHOICE_EXPL: Escape = {
   strip: /^\d{1,2}\\+\)(?:[ \t]|$)/,
   remove: (l) => l.replace(/^(\d{1,2})\\/, "$1"),
 };
+/** 위치에 따라서만 막는 표시 (test 는 그 위치에서만, 이미 `\` 가 붙은 줄은 어디서든 하나 더 붙인다) */
+const ESC_INDENT: Escape = { test: INDENTED, add: addSlash, strip: /^\\+[ \t]/, remove: dropSlash };
+const ESC_RULE: Escape = { test: RULE, add: addSlash, strip: new RegExp(`^\\\\+${RULE_SRC}`), remove: dropSlash };
 const PROMPT_ESC = [ESC_HEADING, ESC_ITEM];
 const EXPL_ESC = [ESC_HEADING, ESC_ITEM, ESC_CHOICE_EXPL, ESC_META];
+const EXPL_POS_ESC = [ESC_INDENT, ESC_RULE];
+/** 파서가 해설 줄에서 떼는 것 */
+const EXPL_UNESC = [...EXPL_ESC, ...EXPL_POS_ESC];
 
 function unescapeLine(line: string, set: readonly Escape[]): string {
   for (const e of set) if (e.strip.test(line)) return e.remove(line);
@@ -157,34 +191,26 @@ export function difficultyFromDoc(raw: string): Difficulty | null {
 /** 난이도를 문서에 쓰는 값 (1~4) */
 export const difficultyToDoc = (d: Difficulty) => DIFFICULTY_LEVELS.indexOf(d) + 1;
 
-// ---- 파서 ----
+// ---- 따옴표 값 (`"…"`, 안의 `"`·`\` 는 `\` 로 막는다) ----
 
-type Region = { explicit: boolean; head: number; start: number; end: number; no: number | null; title: string; unitPath: string[] | null };
+const QUOTED = /^"((?:[^"\\]|\\[\s\S])*)"$/;
+const quote = (s: string) => `"${s.replace(/["\\]/g, "\\$&")}"`;
+const unquote = (s: string) => s.replace(/\\([\s\S])/g, "$1");
 
-function parseUnitPath(text: string): string[] | null {
-  const parts = text
-    .split(/(?<!\\)>/)
-    .map((p) => p.replace(/\\>/g, ">").trim())
-    .filter(Boolean);
-  return parts.length ? parts : null;
-}
-
-function parseNumberHeading(text: string): { no: number | null; title: string } {
-  const m = /^(\d{1,4})[ \t]*(?:[.)]|번)?(?:[ \t]+(.*))?$/.exec(text);
-  if (!m) return { no: null, title: text };
-  return { no: +m[1], title: (m[2] ?? "").trim() };
-}
-
-const TRAP_BY_LABEL = new Map(Object.entries(TRAP_LABELS).map(([code, label]) => [label, code]));
-
-/** 따옴표 밖의 구분자로 나눈다 */
-function splitOutsideQuotes(s: string, sep: RegExp): string[] {
+/** 따옴표 밖의 구분자(한 글자)로 나눈다. 따옴표 안의 `\x` 는 한 글자로 본다 */
+function splitOutsideQuotes(s: string, sep: string): string[] {
   const out: string[] = [];
   let cur = "";
   let quoted = false;
-  for (const ch of s) {
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (quoted && ch === "\\" && i + 1 < s.length) {
+      cur += ch + s[i + 1];
+      i++;
+      continue;
+    }
     if (ch === '"') quoted = !quoted;
-    if (!quoted && sep.test(ch)) {
+    if (!quoted && ch === sep) {
       out.push(cur);
       cur = "";
     } else cur += ch;
@@ -193,63 +219,123 @@ function splitOutsideQuotes(s: string, sep: RegExp): string[] {
   return out;
 }
 
-const META_KEYS = new Set(["난이도", "difficulty", "태그", "tags", "tag", "format", "형식", "주제", "topic", "함정", "traps", "trap_types", "힌트", "hint"]);
-const REVIEW = /^(?:검토[ \t]*필요|needs_review)(?:[ \t]+(.*))?$/i;
-const startsWithKey = (frag: string) => REVIEW.test(frag) || META_KEYS.has((/^(\S+)/.exec(frag)?.[1] ?? "").toLowerCase());
-
-/** 태그 값: `#a #"b, c"` (# 가 있으면 # 기준) 또는 `a, b` */
-export function parseTags(value: string): string[] {
-  if (value.includes("#")) return [...value.matchAll(/#"([^"]*)"|#([^\s#,]+)/g)].map((m) => (m[1] ?? m[2]).trim()).filter(Boolean);
-  return value.split(",").map((t) => t.trim()).filter(Boolean);
+/** 태그 값: `#a #"b, c"` (# 가 있으면 # 기준) 또는 `a, b`. 빈 태그는 버린다 */
+function parseTags(value: string, out: string[]) {
+  if (value.includes("#")) {
+    for (const m of value.matchAll(/#"((?:[^"\\]|\\[\s\S])*)"|#([^\s#,]+)/g)) {
+      const t = (m[1] !== undefined ? unquote(m[1]) : m[2]).trim();
+      if (t) out.push(t);
+    }
+    return;
+  }
+  for (const t of value.split(",")) if (t.trim()) out.push(t.trim());
 }
 
-/** 태그를 문서에 쓰는 모양: `#태그`, 공백·쉼표·#·· 가 있으면 `#"태그"` */
-export const formatTags = (tags: readonly string[]) => tags.map((t) => (/[\s,#·"]/.test(t) ? `#"${t.replace(/"/g, "'")}"` : `#${t}`)).join(" ");
+/** 태그를 문서에 쓰는 모양: `#태그`, 공백·쉼표·#·`·`·`"` 가 있으면 `#"태그"` (빈 태그는 쓰지 않는다) */
+const formatTags = (tags: readonly string[]) =>
+  tags
+    .filter((t) => t.trim())
+    .map((t) => (/[\s,#·"]/.test(t) ? `#${quote(t)}` : `#${t}`))
+    .join(" ");
+
+// ---- 파서 ----
+
+type Region = { explicit: boolean; head: number; start: number; end: number; no: number | null; title: string; unitPath: string[] | null };
+
+/** `## 3장 > 2절` 의 경로. 맨 앞 `\` 하나는 이스케이프 (`## \풀이 기록` = 단원 "풀이 기록"), `\>` 는 글자 > */
+function parseUnitPath(text: string): string[] | null {
+  const parts = (text.startsWith("\\") ? text.slice(1) : text)
+    .split(/(?<!\\)>/)
+    .map((p) => p.replace(/\\>/g, ">").trim())
+    .filter(Boolean);
+  return parts.length ? parts : null;
+}
+
+function parseNumberHeading(text: string): { no: number | null; title: string } {
+  const m = /^(\d{1,9})[ \t]*(?:[.)]|번)?(?:[ \t]+(.*))?$/.exec(text);
+  if (!m) return { no: null, title: text };
+  return { no: +m[1], title: (m[2] ?? "").trim() };
+}
+
+const TRAP_BY_LABEL = new Map(Object.entries(TRAP_LABELS).map(([code, label]) => [label, code]));
+
+const META_KEYS = new Set(["난이도", "difficulty", "태그", "tags", "tag", "format", "형식", "주제", "topic", "함정", "traps", "trap_types", "힌트", "hint"]);
+const TRAP_KEYS = new Set(["함정", "traps", "trap_types"]);
+const REVIEW = /^(?:검토[ \t]*필요|needs_review)(?:[ \t]+(.*))?$/i;
+const keyOf = (item: string) => (/^(\S+)/.exec(item)?.[1] ?? "").toLowerCase();
+const valueOf = (item: string) => item.replace(/^\S+[ \t]*/, "");
+const isKey = (frag: string) => REVIEW.test(frag) || META_KEYS.has(keyOf(frag));
+
+/**
+ * `> 메타:` 뒤를 항목으로 나눈다 (I4·S5). `·` 는 늘 항목 구분 (따옴표 밖). `,` 뒤가 아는 키면 거기서도 나뉘고, 아니면 앞 값에 붙는다
+ * (`태그 a, b`). 함정 항목 안의 `,` 는 코드 목록이라 나누지 않는다. 함정 라벨 자체의 `·`(범위 확대·축소 등)는 다시 붙인다.
+ */
+function metaItems(content: string): string[] {
+  const items: string[] = [];
+  let last: string | null = null;
+  for (const part of splitOutsideQuotes(content, "·")) {
+    if (last !== null && TRAP_KEYS.has(keyOf(last))) {
+      const prev = valueOf(last).split(",").pop()!.trim();
+      const head = part.split(",")[0].trim();
+      if (TRAP_BY_LABEL.has(`${prev}·${head}`)) {
+        last = `${last}·${part}`;
+        items[items.length - 1] = last;
+        continue;
+      }
+    }
+    let cur: string | null = null;
+    for (const frag of splitOutsideQuotes(part, ",")) {
+      const t = frag.trim();
+      if (cur !== null && (TRAP_KEYS.has(keyOf(cur)) || !isKey(t))) {
+        cur = `${cur},${frag}`;
+        items[items.length - 1] = cur;
+      } else if (t) {
+        cur = t;
+        items.push(cur);
+      }
+    }
+    last = cur;
+  }
+  return items;
+}
 
 const given = (q: ParsedQuestion, f: OptionalField) => {
   q.given ??= [];
   if (!q.given.includes(f)) q.given.push(f);
 };
 
-/**
- * `> 메타:` 뒤. 항목은 `·` 로 나뉘고 `키 값` 쌍 (`,` 뒤가 아는 키면 거기서도 나뉜다). 순서 무관.
- * 키: 난이도 · 태그 · 주제 · 함정 · 힌트(한 줄) · 검토필요 · format
- */
-function applyMeta(q: ParsedQuestion, content: string, lineNo: number) {
-  const items: string[] = [];
-  for (const part of splitOutsideQuotes(content, /·/)) {
-    for (const frag of splitOutsideQuotes(part, /,/)) {
-      const t = frag.trim();
-      if (items.length && !startsWithKey(t)) items[items.length - 1] += `,${frag}`;
-      else if (t) items.push(t);
-    }
-  }
-  for (const raw of items.map((i) => i.trim()).filter(Boolean)) {
+type AddHint = (text: string, lineNo: number) => void;
+
+/** `> 메타:` 뒤. 키: 난이도 · 태그 · 주제 · 함정 · 힌트(한 줄) · 검토필요 · format. 순서 무관 */
+function applyMeta(q: ParsedQuestion, content: string, lineNo: number, addHint: AddHint) {
+  for (const raw of metaItems(content).map((i) => i.trim()).filter(Boolean)) {
     const rv = REVIEW.exec(raw);
     if (rv) {
       const v = rv[1]?.trim().toLowerCase();
       q.needsReview = !v || !["false", "no", "아니오", "아니요", "없음", "0"].includes(v);
       continue;
     }
-    const m = /^(\S+)(?:[ \t]+([\s\S]*))?$/.exec(raw)!;
-    const key = m[1].toLowerCase();
-    const value = (m[2] ?? "").trim();
+    const key = keyOf(raw);
+    const value = valueOf(raw).trim();
     if (key === "난이도" || key === "difficulty") {
       const d = difficultyFromDoc(value);
-      if (d) q.difficulty = d;
-      else q.warnings.push(`${lineNo}번째 줄: 난이도 "${value}" 를 알 수 없어 비웠습니다 (1~4, easy/medium/hard/very_hard, 하/중/상/최상).`);
-      given(q, "difficulty");
+      if (d) {
+        q.difficulty = d;
+        given(q, "difficulty");
+      } else q.warnings.push(`${lineNo}번째 줄: 난이도 "${value}" 를 알 수 없어 무시했습니다 — 덮어쓰기면 기존 값 유지 (1~4, easy/medium/hard/very_hard, 하/중/상/최상).`);
     } else if (key === "태그" || key === "tags" || key === "tag") {
-      q.tags.push(...parseTags(value));
+      parseTags(value, q.tags);
       given(q, "tags");
     } else if (key === "주제" || key === "topic") {
-      q.topic = value.replace(/^"([\s\S]*)"$/, "$1").trim() || null;
+      const m = QUOTED.exec(value);
+      q.topic = (m ? unquote(m[1]) : value).trim() || null;
       given(q, "topic");
     } else if (key === "힌트" || key === "hint") {
-      q.hint = value || null;
-      given(q, "hint");
-    } else if (key === "함정" || key === "traps" || key === "trap_types") {
-      for (const t of value.split(",").map((x) => x.trim()).filter(Boolean)) {
+      addHint(value, lineNo);
+    } else if (TRAP_KEYS.has(key)) {
+      for (const x of value.split(",")) {
+        const t = x.trim();
+        if (!t) continue;
         const code = TRAP_TYPES.includes(t) ? t : TRAP_BY_LABEL.get(t);
         if (code) q.trapTypes.push(code);
         else {
@@ -261,7 +347,7 @@ function applyMeta(q: ParsedQuestion, content: string, lineNo: number) {
     } else if (key === "format" || key === "형식") {
       const f = parseQuestionFormat(value);
       if (f.ok) q.format = f.value;
-      else q.warnings.push(`${lineNo}번째 줄: format 은 "markdown" 또는 "plain" 이어야 합니다 ("${value}" 는 무시, 기본 markdown).`);
+      else q.warnings.push(`${lineNo}번째 줄: format 은 "markdown" 또는 "plain" 이어야 합니다 ("${value}" 는 무시 — 새 문항은 markdown, 덮어쓰기면 기존 값 유지).`);
     } else {
       q.warnings.push(`${lineNo}번째 줄: 메타 항목 "${raw}" 를 알 수 없어 무시했습니다 (난이도·태그·주제·함정·힌트·검토필요·format).`);
     }
@@ -271,20 +357,32 @@ function applyMeta(q: ParsedQuestion, content: string, lineNo: number) {
 function parseRegion(lines: readonly string[], opaque: readonly boolean[], r: Region): ParsedQuestion | null {
   const at = (i: number) => i + 1; // 줄 번호 (1부터)
   let first = -1;
-  for (let i = r.start; i < r.end; i++) if (!opaque[i] && ITEM.test(lines[i])) {
-    first = i;
-    break;
-  }
+  for (let i = r.start; i < r.end; i++)
+    if (!opaque[i] && ITEM.test(lines[i])) {
+      first = i;
+      break;
+    }
   if (first < 0 && !r.explicit) return null;
 
   const q = emptyQuestion(r.no);
   q.unitPath = r.unitPath;
   q.needsReview = false;
-  q.format = "markdown";
+  // format 은 메타에 있을 때만 정한다 (I3: 새 문항은 DB 기본 markdown, 덮어쓰기는 기존 값 유지)
   q.given = [];
+  let hints = 0;
+  const addHint: AddHint = (text, lineNo) => {
+    const t = text.trim() ? text : "";
+    if (hints++ > 0) {
+      q.warnings.push(`${lineNo}번째 줄: 힌트가 둘 이상입니다. 이어 붙였습니다.`);
+      q.hint = [q.hint, t].filter(Boolean).join("\n\n") || null;
+    } else q.hint = t || null;
+    given(q, "hint");
+  };
+
   const promptEnd = first < 0 ? r.end : first;
-  q.prompt = block(lines.slice(r.start, promptEnd).map((l, k) => (opaque[r.start + k] ? l : unescapeLine(l, PROMPT_ESC))));
-  if (!q.prompt && r.title) q.prompt = r.title;
+  const body = block(lines.slice(r.start, promptEnd).map((l, k) => (opaque[r.start + k] ? l : unescapeLine(l, PROMPT_ESC))));
+  // I5. `### 7. 제목` 의 제목은 질문문 첫 문단 (본문이 없으면 제목이 질문문)
+  q.prompt = r.title ? (body ? `${r.title}\n\n${body}` : r.title) : body;
   if (first < 0) {
     q.warnings.push(`${at(r.head)}번째 줄: 선지(줄 머리의 체크박스 목록 \`- [ ]\`)가 없습니다.`);
     finishQuestion(q);
@@ -302,7 +400,7 @@ function parseRegion(lines: readonly string[], opaque: readonly boolean[], r: Re
       j++;
       continue;
     }
-    if (opaque[j] || (/^[ \t]/.test(line) && line.trim())) {
+    if (opaque[j] || (INDENTED.test(line) && line.trim())) {
       items[items.length - 1].lines.push(line.startsWith("\t") ? line.slice(1) : line.replace(/^ {1,2}/, ""));
       j++;
       continue;
@@ -310,7 +408,7 @@ function parseRegion(lines: readonly string[], opaque: readonly boolean[], r: Re
     if (!line.trim()) {
       let k = j + 1;
       while (k < r.end && !opaque[k] && !lines[k].trim()) k++;
-      if (k < r.end && (opaque[k] || /^[ \t]/.test(lines[k]) || ITEM.test(lines[k]))) {
+      if (k < r.end && (opaque[k] || INDENTED.test(lines[k]) || ITEM.test(lines[k]))) {
         for (; j < k; j++) items[items.length - 1].lines.push("");
         continue;
       }
@@ -322,7 +420,7 @@ function parseRegion(lines: readonly string[], opaque: readonly boolean[], r: Re
   if (checked.length === 1) q.correct = items.indexOf(checked[0]) + 1;
   else if (checked.length > 1) q.warnings.push(`${at(checked[1].line)}번째 줄: 정답 표시 [x] 가 ${checked.length}개입니다. 하나만 체크하세요.`);
 
-  // 해설: 문항 해설 → `n)` 선지 해설, `> 메타:` 줄은 어디서든
+  // 해설: 문항 해설 → `n)` 선지 해설, `> 메타:`·`> 힌트:` 줄은 어디서든. 끝의 빈 줄·구분선(문항 사이)은 버린다
   let end = r.end;
   while (end > j && !opaque[end - 1] && (!lines[end - 1].trim() || RULE.test(lines[end - 1]))) end--;
   const general: string[] = [];
@@ -330,38 +428,38 @@ function parseRegion(lines: readonly string[], opaque: readonly boolean[], r: Re
   let target = general;
   for (let k = j; k < end; k++) {
     const line = lines[k];
-    if (!opaque[k]) {
-      const mm = META.exec(line);
-      if (mm) {
-        applyMeta(q, mm[1], at(k));
-        continue;
-      }
-      const hm = HINT.exec(line);
-      if (hm) {
-        // `> 힌트:` 블록: 이어지는 `>` 줄(메타·새 힌트 줄 제외)까지 여러 줄
-        const hl = [hm[1]];
-        while (k + 1 < end && !opaque[k + 1] && QUOTE.test(lines[k + 1]) && !META.test(lines[k + 1]) && !HINT.test(lines[k + 1])) {
-          k++;
-          hl.push(unescapeLine(QUOTE.exec(lines[k])![1], [ESC_HINT_BODY]));
-        }
-        q.hint = block(hl) || null;
-        given(q, "hint");
-        continue;
-      }
-      const cm = CHOICE_EXPL.exec(line);
-      if (cm && +cm[1] >= 1 && +cm[1] <= q.choices.length) {
-        const n = +cm[1];
-        if (!perChoice.has(n)) perChoice.set(n, []);
-        target = perChoice.get(n)!;
-        if (target.length) target.push("");
-        target.push(cm[2] ?? "");
-        continue;
-      }
-      if (cm) q.warnings.push(`${at(k)}번째 줄: ${cm[1]}) 에 해당하는 선지가 없어 본문으로 둡니다.`);
-      target.push(unescapeLine(line, EXPL_ESC));
+    if (opaque[k]) {
+      target.push(line);
       continue;
     }
-    target.push(line);
+    const mm = META.exec(line);
+    if (mm) {
+      applyMeta(q, mm[1], at(k), addHint);
+      continue;
+    }
+    const hm = HINT.exec(line);
+    if (hm) {
+      // `> 힌트:` 블록: 이어지는 `>` 줄(메타·새 힌트 줄 제외)까지 여러 줄
+      const start = k;
+      const hl = [hm[1]];
+      while (k + 1 < end && !opaque[k + 1] && QUOTE.test(lines[k + 1]) && !META.test(lines[k + 1]) && !HINT.test(lines[k + 1])) {
+        k++;
+        hl.push(unescapeLine(QUOTE.exec(lines[k])![1], [ESC_HINT_BODY]));
+      }
+      addHint(block(hl), at(start));
+      continue;
+    }
+    const cm = CHOICE_EXPL.exec(line);
+    if (cm && +cm[1] >= 1 && +cm[1] <= q.choices.length) {
+      const n = +cm[1];
+      if (!perChoice.has(n)) perChoice.set(n, []);
+      target = perChoice.get(n)!;
+      if (target.length) target.push("");
+      target.push(cm[2] ?? "");
+      continue;
+    }
+    if (cm) q.warnings.push(`${at(k)}번째 줄: ${cm[1]}) 에 해당하는 선지가 없어 본문으로 둡니다.`);
+    target.push(unescapeLine(line, EXPL_UNESC));
   }
   q.explanation = block(general) || null;
   for (const [n, ls] of perChoice) q.choices[n - 1].explanation = block(ls) || null;
@@ -387,29 +485,69 @@ function recordCut(lines: readonly string[], opaque: readonly boolean[]): number
   return lines.length;
 }
 
-/** 문항 마크다운 문서처럼 보이는가: (`## 풀이 기록` 앞, 블록 밖) 줄 머리에 체크박스 항목이 있다 */
+/** 이 수 이상 이어진 체크박스 항목이면 (### 없이도) 문항 마크다운 문서로 본다 */
+const DOC_ITEM_RUN = 4;
+
+/**
+ * 문항 마크다운 문서처럼 보이는가 (I6). `## 풀이 기록` 앞, 블록 밖에서
+ * 줄 머리 체크박스 항목이 4개 이상 이어지거나(이어 줄·빈 줄은 끊지 않음), `###` 제목과 체크박스 항목이 함께 있다.
+ * 시험지 텍스트에 섞인 `- [ ] 메모` 한 줄로는 바뀌지 않는다.
+ */
 export function looksLikeQuestionDoc(text: string): boolean {
   const lines = toLines(text);
   const { opaque } = scanOpaque(lines);
   const cut = recordCut(lines, opaque);
-  for (let i = 0; i < cut; i++) if (!opaque[i] && ITEM.test(lines[i])) return true;
-  return false;
+  let heading = false;
+  let items = 0;
+  let run = 0;
+  for (let i = 0; i < cut; i++) {
+    if (opaque[i]) continue;
+    const line = lines[i];
+    if (ITEM.test(line)) {
+      items++;
+      if (++run >= DOC_ITEM_RUN) return true;
+      continue;
+    }
+    if (!line.trim() || INDENTED.test(line)) continue;
+    if (Q_HEADING.test(line)) heading = true;
+    run = 0;
+  }
+  return heading && items > 0;
 }
 
-export function parseQuestionDoc(text: string): QuestionDocResult {
+function unclosedMessage(end: ScanEnd): string {
+  const what = end.open === "$$" ? "$$ 수식 블록" : `코드 울타리(${end.open})`;
+  return `${end.line + 1}번째 줄의 ${what}이 닫히지 않았습니다 — 문서 끝까지(뒤 문항·## ${QUESTION_DOC_RECORD_HEADING} 포함)가 그 블록 안 본문이 됩니다. 닫는 줄을 넣으세요.`;
+}
+
+export function parseQuestionDoc(text: string, opts: QuestionDocOptions = {}): QuestionDocResult {
+  const max = opts.maxQuestions ?? QUESTION_DOC_MAX_QUESTIONS;
   const lines = toLines(text);
-  const { opaque } = scanOpaque(lines);
+  const { opaque, end } = scanOpaque(lines);
   const cut = recordCut(lines, opaque);
+  const warnings: string[] = [];
+  // I1. 닫히지 않은 블록은 뒤를 모두 삼킨다 — 문서 경고로 알린다 (블록이 열려 있으면 `## 풀이 기록` 도 블록 안이라 cut 이 끝이다)
+  if (end.open && end.line < cut) warnings.push(unclosedMessage(end));
   let subject: string | null = null;
   let unitPath: string[] | null = null;
-  const regions: Region[] = [];
+  const questions: ParsedQuestion[] = [];
+  // S6·S7. 문항 상한을 넘으면 더 읽지 않는다 (큰 문서가 메모리를 다 쓰지 않게)
+  const take = (r: Region) => {
+    const q = parseRegion(lines, opaque, r);
+    if (q) questions.push(q);
+    return questions.length <= max;
+  };
+  const tooMany = (): QuestionDocResult => {
+    const error = `문항이 ${max}개를 넘습니다. 나눠 보내세요.`;
+    return { questions: [], warnings: [error], format: "none", subject, error };
+  };
   let cur: Region = { explicit: false, head: 0, start: 0, end: cut, no: null, title: "", unitPath: null };
   for (let i = 0; i < cut; i++) {
     if (opaque[i]) continue;
     const h = HEADING.exec(lines[i]);
     if (!h) continue;
     cur.end = i;
-    regions.push(cur);
+    if (!take(cur)) return tooMany();
     const level = h[1].length;
     const t = (h[2] ?? "").trim();
     if (level === 1) {
@@ -425,9 +563,8 @@ export function parseQuestionDoc(text: string): QuestionDocResult {
     }
   }
   cur.end = cut;
-  regions.push(cur);
-  const questions = regions.map((r) => parseRegion(lines, opaque, r)).filter((q): q is ParsedQuestion => q !== null);
-  const warnings = questions.length ? [] : ["문항 마크다운 문서에서 문항(줄 머리의 체크박스 선지 목록)을 찾지 못했습니다."];
+  if (!take(cur)) return tooMany();
+  if (!questions.length) warnings.push("문항 마크다운 문서에서 문항(줄 머리의 체크박스 선지 목록)을 찾지 못했습니다.");
   return { questions, warnings, format: questions.length ? "markdown" : "none", subject };
 }
 
@@ -435,67 +572,157 @@ export function parseQuestionDoc(text: string): QuestionDocResult {
 
 const oneLine = (s: string) => s.replace(/\s*\n\s*/g, " ").trim();
 
+/** 본문 조각의 문서 줄과 줄마다 블록 안인지 (조각만 따로 판정한 값 — 문서 전체 판정과 같아야 한다) */
+type Body = { lines: string[]; opaque: boolean[] };
+
+type BodyOpts = {
+  /** 어디서든 막는 표시 */
+  set: readonly Escape[];
+  /** 위치 표시(EXPL_POS_ESC)를 파서가 떼는 조각인가 — 그렇다면 이미 `\` 가 붙은 줄은 하나 더 붙인다 */
+  positional?: boolean;
+  /** 첫 줄의 들여쓰기를 막는다 (문항 해설: 선지 이어 줄로 읽히지 않게) */
+  first?: boolean;
+  /** 첫 줄은 표시(`n) `) 뒤에 그대로 붙는다 — 막지 않는다 */
+  rawFirst?: boolean;
+};
+
 /** 본문 줄을 문서에 쓸 모양으로: 블록 밖 줄의 구조 표시는 `\` 로 막고, 닫히지 않은 블록은 닫는다 */
-function bodyLines(text: string, set: readonly Escape[], skipFirst = false): string[] {
+function bodyLines(text: string, o: BodyOpts): Body {
   const lines = toLines(block(toLines(text)));
   const { opaque, end } = scanOpaque(lines);
-  const out = lines.map((l, i) => (opaque[i] || (skipFirst && i === 0) ? l : (set.find((e) => e.test.test(l))?.add(l) ?? l)));
-  if (end.fence) out.push(end.fence);
-  else if (end.math) out.push("$$");
+  const last = lines.length - 1;
+  const out: Body = { lines: [], opaque: [] };
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    let e: Escape | undefined;
+    if (!opaque[i] && !(o.rawFirst && i === 0)) {
+      e = o.set.find((x) => x.test.test(l));
+      if (!e && o.positional) {
+        e = EXPL_POS_ESC.find((x) => x.strip.test(l));
+        if (!e && o.first && i === 0 && ESC_INDENT.test.test(l)) e = ESC_INDENT;
+        if (!e && i === last && ESC_RULE.test.test(l)) e = ESC_RULE;
+      }
+    }
+    out.lines.push(e ? e.add(l) : l);
+    out.opaque.push(opaque[i]);
+  }
+  if (end.open) {
+    out.lines.push(end.open);
+    out.opaque.push(true);
+  }
   return out;
 }
 
-/** 줄이 블록(울타리·$$)을 여는가 — 선지·선지 해설 첫 줄이면 표시 줄 다음 줄로 내린다 */
-const opensBlock = (line: string) => {
-  const t = line.trimStart();
-  return FENCE_OPEN.test(t) || t.startsWith("$$");
-};
+/** 표시 뒤에 붙이지 않고 다음 줄부터 써야 하는 첫 줄: 비었거나, 블록을 열거나, 들여쓰기로 시작 */
+const ownLine = (first: string) => !first.trim() || opener(first) !== null || INDENTED.test(first);
 
 const indent = (l: string) => (l ? `  ${l}` : "");
 
-/** 문항들을 문항 마크다운 문서로 (같은 단원이 이어지면 `##` 는 한 번) */
-export function toQuestionDoc(subjectName: string | null, questions: readonly QuestionDocItem[]): string {
-  const L: string[] = [];
-  if (subjectName?.trim()) L.push(`# ${oneLine(subjectName)}`, "");
+type Rendered = { lines: string[]; want: boolean[] };
+
+function render(subjectName: string | null, questions: readonly QuestionDocItem[], safe: boolean): Rendered {
+  const out: Rendered = { lines: [], want: [] };
+  const line = (s: string) => {
+    out.lines.push(s);
+    out.want.push(false);
+  };
+  const body = (b: Body, from = 0, map: (l: string) => string = (l) => l) => {
+    for (let i = from; i < b.lines.length; i++) {
+      out.lines.push(map(b.lines[i]));
+      out.want.push(b.opaque[i]);
+    }
+  };
+  if (subjectName?.trim()) {
+    line(`# ${oneLine(subjectName)}`);
+    line("");
+  }
   let curPath = "";
   for (const q of questions) {
-    const path = (q.unitPath ?? []).map((p) => oneLine(p).replace(/>/g, "\\>")).filter(Boolean).join(" > ");
+    let path = (q.unitPath ?? []).map((p) => oneLine(p).replace(/>/g, "\\>")).filter(Boolean).join(" > ");
+    // S2. 단원 "풀이 기록" 이 기록 절 시작으로 읽히지 않게 (맨 앞 `\` 는 파서가 하나 뗀다)
+    if (path.startsWith("\\") || RECORD.test(`## ${path}`)) path = `\\${path}`;
     if (path !== curPath) {
-      L.push(path ? `## ${path}` : "##", "");
+      line(path ? `## ${path}` : "##");
+      line("");
       curPath = path;
     }
-    L.push(q.no !== null && q.no !== undefined ? `### ${q.no}.` : "###", "");
-    if (q.prompt.trim()) L.push(...bodyLines(q.prompt, PROMPT_ESC), "");
+    line(q.no !== null ? `### ${q.no}.` : "###");
+    line("");
+    if (q.prompt.trim()) {
+      body(bodyLines(q.prompt, { set: PROMPT_ESC }));
+      line("");
+    }
     q.choices.forEach((c, i) => {
       const mark = q.correct === i + 1 ? "x" : " ";
-      const ls = bodyLines(c.text, []);
-      if (!ls[0] || opensBlock(ls[0])) L.push(`- [${mark}]`, ...ls.map(indent));
-      else L.push(`- [${mark}] ${ls[0]}`, ...ls.slice(1).map(indent));
-    });
-    L.push("");
-    if (q.explanation?.trim()) L.push(...bodyLines(q.explanation, EXPL_ESC), "");
-    q.choices.forEach((c, i) => {
-      if (!c.explanation?.trim()) return;
-      const first = block(toLines(c.explanation)).split("\n")[0];
-      if (!first.trim() || opensBlock(first)) L.push(`${i + 1})`, ...bodyLines(c.explanation, EXPL_ESC), "");
-      else {
-        const ls = bodyLines(c.explanation, EXPL_ESC, true);
-        L.push(`${i + 1}) ${ls[0]}`, ...ls.slice(1), "");
+      const b = bodyLines(c.text, { set: [] });
+      if (safe || ownLine(b.lines[0])) {
+        line(`- [${mark}]`);
+        body(b, 0, indent);
+      } else {
+        line(`- [${mark}] ${b.lines[0]}`);
+        body(b, 1, indent);
       }
     });
+    line("");
+    if (q.explanation?.trim()) {
+      body(bodyLines(q.explanation, { set: EXPL_ESC, positional: true, first: true }));
+      line("");
+    }
+    q.choices.forEach((c, i) => {
+      if (!c.explanation?.trim()) return;
+      const first = toLines(block(toLines(c.explanation)))[0];
+      if (safe || ownLine(first)) {
+        line(`${i + 1})`);
+        body(bodyLines(c.explanation, { set: EXPL_ESC, positional: true }));
+      } else {
+        const b = bodyLines(c.explanation, { set: EXPL_ESC, positional: true, rawFirst: true });
+        line(`${i + 1}) ${b.lines[0]}`);
+        body(b, 1);
+      }
+      line("");
+    });
+    const topic = q.topic ? oneLine(q.topic) : "";
+    const tags = formatTags(q.tags);
     const meta = [
       q.difficulty ? `난이도 ${difficultyToDoc(q.difficulty)}` : null,
-      q.tags.length ? `태그 ${formatTags(q.tags)}` : null,
-      q.topic?.trim() ? `주제 ${/[·,"]/.test(oneLine(q.topic)) ? `"${oneLine(q.topic).replace(/"/g, "'")}"` : oneLine(q.topic)}` : null,
+      tags ? `태그 ${tags}` : null,
+      topic ? `주제 ${/[·,"]/.test(topic) ? quote(topic) : topic}` : null,
       q.trapTypes?.length ? `함정 ${q.trapTypes.join(", ")}` : null,
       q.needsReview ? "검토필요" : null,
       q.format === "plain" ? "format plain" : null,
     ].filter(Boolean);
-    if (meta.length) L.push(`> 메타: ${meta.join(" · ")}`, "");
+    if (meta.length) {
+      line(`> 메타: ${meta.join(" · ")}`);
+      line("");
+    }
     if (q.hint?.trim()) {
       const hl = toLines(block(toLines(q.hint)));
-      L.push(`> 힌트: ${hl[0]}`, ...hl.slice(1).map((l) => (l ? `> ${ESC_HINT_BODY.test.test(l) ? ESC_HINT_BODY.add(l) : l}` : ">")), "");
+      line(`> 힌트: ${hl[0]}`);
+      for (let k = 1; k < hl.length; k++) {
+        const l = hl[k];
+        line(l ? `> ${ESC_HINT_BODY.test.test(l) ? ESC_HINT_BODY.add(l) : l}` : ">");
+      }
+      line("");
     }
   }
-  return L.join("\n").trimEnd() + "\n";
+  return out;
+}
+
+/** B1. 문서 전체의 블록 판정이 조각마다 따로 한 판정과 같은가 (어긋나면 뒤 문항·풀이 기록이 블록에 삼켜진다) */
+function layoutHolds(r: Rendered): boolean {
+  const { opaque, end } = scanOpaque(r.lines);
+  if (end.open) return false;
+  for (let i = 0; i < opaque.length; i++) if (opaque[i] !== r.want[i]) return false;
+  return true;
+}
+
+/**
+ * 문항들을 문항 마크다운 문서로 (같은 단원이 이어지면 `##` 는 한 번).
+ * 다 만든 뒤 블록 판정을 확인하고, 어긋나면 모든 선지·선지 해설의 표시를 제 줄에 두고 본문을 다음 줄부터 쓰는 모양으로 다시 만든다.
+ * opts.safe 는 처음부터 그 모양으로 (검사용).
+ */
+export function toQuestionDoc(subjectName: string | null, questions: readonly QuestionDocItem[], opts: { safe?: boolean } = {}): string {
+  let r = render(subjectName, questions, opts.safe === true);
+  if (!opts.safe && !layoutHolds(r)) r = render(subjectName, questions, true);
+  return r.lines.join("\n").trimEnd() + "\n";
 }

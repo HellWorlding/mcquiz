@@ -55,6 +55,8 @@ export type ParseResult = {
   format: "json" | "text" | "markdown" | "ai" | "none";
   /** 파일 수준 제목 (Claude 퀴즈 형식의 title 등) */
   title?: string | null;
+  /** 읽기를 멈춘 문서 오류 (예: 문항 상한 초과). 있으면 questions 는 비어 있고 AI 파서로 넘기지 않는다 */
+  error?: string;
 };
 
 /** 미리보기 화면에서 편집되는 문항 (단원 배정 결과 포함) */
