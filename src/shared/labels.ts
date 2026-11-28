@@ -25,7 +25,8 @@ export const TRAP_TYPES = Object.keys(TRAP_LABELS);
 
 /** 선지 해설의 "(정답)" 표시는 화면에서 숨긴다 (정답 선지는 색으로 구분) */
 export const cleanExplanation = (text: string | null | undefined) =>
-  text ? text.replace(/\(\s*정답\s*\)\s*/g, "").replace(/\s{2,}/g, " ").trim() : null;
+  // 줄바꿈·줄머리 들여쓰기는 남긴다 (마크다운 빈 줄·코드 울타리·들여쓴 코드가 깨지지 않게). 글자 사이 연속 공백만 하나로
+  text ? text.replace(/\(\s*정답\s*\)[ \t]*/g, "").replace(/(\S)[ \t]{2,}/g, "$1 ").trim() : null;
 
 export const DIFFICULTY_LABELS_EN: Record<string, string> = { easy: "easy", medium: "medium", hard: "hard", very_hard: "very hard" };
 export const TRAP_LABELS_EN: Record<string, string> = {

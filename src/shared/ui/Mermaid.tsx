@@ -24,7 +24,8 @@ export function Mermaid({ code }: { code: string }) {
     (async () => {
       try {
         const mermaid = (await import("mermaid")).default;
-        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: isDark ? "dark" : "default" });
+        // suppressErrorRendering: 구문 오류 때 mermaid 가 body 에 오류 SVG 를 남기지 않게 (우리는 원문으로 대체한다)
+        mermaid.initialize({ startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true, theme: isDark ? "dark" : "default" });
         const out = await mermaid.render(renderId, code);
         if (alive) {
           setSvg(out.svg);
@@ -39,7 +40,7 @@ export function Mermaid({ code }: { code: string }) {
     };
   }, [code, baseId, isDark]);
 
-  if (svg && !failed) return <div className="md-mermaid" role="img" dangerouslySetInnerHTML={{ __html: svg }} />;
+  if (svg && !failed) return <div className="md-mermaid" role="img" aria-label={`mermaid: ${code.split("\n").find((l) => l.trim()) ?? "diagram"}`} dangerouslySetInnerHTML={{ __html: svg }} />;
   return (
     <div className="md-code">
       <span className="md-code-lang">mermaid</span>

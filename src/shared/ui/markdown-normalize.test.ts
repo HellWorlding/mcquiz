@@ -42,4 +42,14 @@ describe("normalizeLooseTables", () => {
     expect(countCells("| a | b \\| c |")).toBe(2);
     expect(countCells("|a|b|c|")).toBe(3);
   });
+
+  it("4칸 들여쓴 파이프 줄(들여쓴 코드 블록)은 보정하지 않는다", () => {
+    const src = "예시:\n\n    | a | b |\n    | 1 | 2 |\n";
+    expect(normalizeLooseTables(src)).toBe(src);
+  });
+
+  it("목록 안에 들여쓴 울타리 속 파이프 줄도 보정하지 않는다", () => {
+    const src = "- 항목\n\n    ```\n    | a | b |\n    | 1 | 2 |\n    ```\n";
+    expect(normalizeLooseTables(src)).toBe(src);
+  });
 });
