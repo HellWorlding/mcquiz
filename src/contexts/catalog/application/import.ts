@@ -68,6 +68,8 @@ function addMarkdownWarnings(questions: ParsedQuestion[]): number[] {
 /** 규칙 파서 → (비면) AI 파서 → 정답지 병합 */
 export async function parseWithFallback(deps: CatalogDeps, text: string, answerText: string | null, opts: { allowAI?: boolean } = {}): Promise<ParseResult> {
   let result = parseRules(text);
+  // 문서 오류(문항 상한 초과 등)는 AI 로 다시 읽지 않는다
+  if (result.error) return result;
   if (result.questions.length === 0 && opts.allowAI !== false && deps.ai) {
     try {
       const ai = await deps.ai.parseQuestions(text);
@@ -184,6 +186,7 @@ export async function previewImport(deps: CatalogDeps, input: PreviewImportInput
     for (const f of questionFiles) {
       const text = await deps.extractText(f.name, f.bytes);
       const r = await parseWithFallback(deps, text, null);
+      if (r.error) throw new Error(`${f.name}: ${r.error}`);
       const fileUnit = unitNoFromFilename(f.name);
       const fromName = targetFromFilename(f.name);
       if (r.title && !fileTitle) fileTitle = r.title;
@@ -202,6 +205,7 @@ export async function previewImport(deps: CatalogDeps, input: PreviewImportInput
     }
     if (pasted.trim()) {
       const r = await parseWithFallback(deps, pasted, null);
+      if (r.error) throw new Error(r.error);
       parsed.push(...r.questions);
       warnings.push(...r.warnings);
       if (r.questions.length) format = r.format;
@@ -443,6 +447,7 @@ export async function importQuestions(deps: CatalogDeps, input: ImportQuestionsI
   if (!isDoc && input.questions === undefined) return err("questions(JSON 문항 배열) 또는 markdown(문항 마크다운 문서)이 필요합니다.");
   if (isDoc && !input.subjectId) return err("markdown 으로 넣을 때는 과목(subject_id)이 필요합니다. 문서의 # 과목 줄은 쓰지 않습니다.");
   const parsed = isDoc ? parseQuestionDoc(input.markdown ?? "") : parseJsonQuestions(JSON.stringify(input.questions));
+  if (parsed.error) return err(`${parsed.error} 아무것도 저장하지 않았습니다.`);
   if (parsed.questions.length === 0) return err(`문항을 읽지 못했습니다: ${parsed.warnings.join("; ") || "형식을 확인하세요"}`);
   addMarkdownWarnings(parsed.questions);
   return attempt(async () => {
@@ -454,6 +459,8 @@ export async function importQuestions(deps: CatalogDeps, input: ImportQuestionsI
     const preview: PreviewQuestion[] = [];
     // 문서 수준 경고(문항을 못 찾은 부분 등)도 문제로 알린다
     const problems: string[] = isDoc ? parsed.warnings.map((w) => `문서: ${w}`) : [];
+    // S11. JSON 문항은 문항마다 subject 로 과목을 정한다 — 같이 보낸 subject_id 는 쓰지 않는다고 알린다
+    if (!isDoc && input.subjectId) problems.push("subject_id 는 markdown 에서만 쓰입니다 — questions(JSON) 는 문항마다 subject 로 과목을 정합니다 (subject_id 무시).");
     for (let i = 0; i < parsed.questions.length; i++) {
       const q = parsed.questions[i];
       // 문서 반입은 과목이 정해져 있다 — 묶음 과목 이름 합치기(normalizeTarget) 없이 단원 이름만 정리한다

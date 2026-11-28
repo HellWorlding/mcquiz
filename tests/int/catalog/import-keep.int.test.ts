@@ -47,4 +47,18 @@ describe("catalog.apply_import 덮어쓰기 — 보낸 열만", () => {
     expect(r.data.results?.[0]).toMatchObject({ inserted: 0, updated: 1 });
     expect(await row()).toMatchObject({ topic: "새 주제", trap_types: ["partial_truth"], hint: "둘째 힌트", source_quote: "근거", points: 2, difficulty: "hard" });
   });
+
+  it("I3 plain 문항을 메타에 format 이 없는 문서로 덮어써도 plain 유지, 새 문항은 markdown", async () => {
+    await commit([{ ...base(), prompt: "형식 질문", format: "plain" }]);
+    const doc = "## 보존\n### 1.\n형식 질문\n- [x] 가\n- [ ] 나\n- [ ] 다\n- [ ] 라\n\n### 2.\n형식 새 질문\n- [x] 가\n- [ ] 나\n- [ ] 다\n- [ ] 라\n";
+    const r = await api.importQuestions({ mode: "commit", markdown: doc, subjectId: subject.id });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.data.results?.[0]).toMatchObject({ inserted: 1, updated: 1 });
+    const { data, error } = await serviceDb().schema("catalog").from("questions").select("prompt, format").eq("subject_id", subject.id).like("prompt", "형식%").order("prompt");
+    if (error) throw error;
+    expect(data).toEqual([
+      { prompt: "형식 새 질문", format: "markdown" },
+      { prompt: "형식 질문", format: "plain" },
+    ]);
+  });
 });

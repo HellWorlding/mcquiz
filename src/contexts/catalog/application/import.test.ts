@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { admin, fakeDeps, unit, user } from "./fakes.test-util";
 import { authoringGuide, classifyQuestion, commitImport, importQuestions, previewImport, saveQuestionSet } from "./import";
 import { questionIds, questionsByIds, deleteSet } from "./questions";
@@ -249,6 +249,32 @@ describe("import use cases", () => {
     const r = await importQuestions(f.deps, { mode: "commit", markdown: doc, subjectId: "s" });
     expect(r.ok && r.data.results).toEqual([{ subject: "교직실무", inserted: 0, updated: 1 }]);
     expect(f.questions[0]).toMatchObject({ topic: "바뀐 주제", sourcePage: 7, difficulty: "hard" });
+  });
+  it("I3 문서 덮어쓰기: 메타에 format 이 없으면 기존 plain 유지, 새 문항은 markdown", async () => {
+    const f = fakeDeps(admin, { subjects: [subjectA], units });
+    const base = { subject: "교직실무", unit_path: ["학교 경영"], prompt: "형식 유지", correct_choice: 1, choices: ["a", "b", "c", "d"] };
+    await importQuestions(f.deps, { mode: "commit", questions: [{ ...base, format: "plain" }] });
+    const doc = "## 학교 경영\n### 1.\n형식 유지\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n\n### 2.\n새 문항\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d";
+    const r = await importQuestions(f.deps, { mode: "commit", markdown: doc, subjectId: "s" });
+    expect(r.ok && r.data.results).toEqual([{ subject: "교직실무", inserted: 1, updated: 1 }]);
+    expect(f.questions.map((q) => [q.prompt, q.format])).toEqual([["형식 유지", "plain"], ["새 문항", "markdown"]]);
+  });
+  it("S11 questions(JSON) 와 subjectId 를 같이 보내면 problems 에 경고 (과목은 문항의 subject)", async () => {
+    const f = fakeDeps(admin, { subjects: [subjectA], units });
+    const good = { subject: "교직실무", unit_path: ["학교 경영"], prompt: "새 질문?", correct_choice: 1, choices: ["a", "b", "c", "d"] };
+    const r = await importQuestions(f.deps, { mode: "check", questions: [good], subjectId: "s" });
+    expect(r.ok && r.data.problems).toEqual(["subject_id 는 markdown 에서만 쓰입니다 — questions(JSON) 는 문항마다 subject 로 과목을 정합니다 (subject_id 무시)."]);
+  });
+  it("S6 문서 문항 상한(500)을 넘으면 importQuestions·previewImport 모두 err, AI 로 다시 읽지 않는다", async () => {
+    const parseQuestions = vi.fn(async () => null);
+    const f = fakeDeps(admin, { subjects: [subjectA], units });
+    const deps = { ...f.deps, ai: { parseQuestions } as unknown as NonNullable<typeof f.deps.ai> };
+    const doc = "## 학교 경영\n" + "###\n질문\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n".repeat(501);
+    const r = await importQuestions(deps, { mode: "check", markdown: doc, subjectId: "s" });
+    expect(r).toEqual({ ok: false, error: "문항이 500개를 넘습니다. 나눠 보내세요. 아무것도 저장하지 않았습니다." });
+    const p = await previewImport(deps, { subjectId: "s", text: doc });
+    expect(p).toEqual({ ok: false, error: "문항이 500개를 넘습니다. 나눠 보내세요." });
+    expect(parseQuestions).not.toHaveBeenCalled();
   });
   it("D-023 importQuestions 입력: questions·markdown 둘 다/둘 다 없음/과목 없음/없는 과목/단원 없음은 거부·문제", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });

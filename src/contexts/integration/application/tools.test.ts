@@ -326,12 +326,18 @@ describe("import_questions", () => {
     expect(importQuestions).not.toHaveBeenCalled();
   });
 
+  it("S11 questions 와 subject_id 를 같이 보내면 subjectId 도 넘겨 catalog 가 problems 에 경고한다", async () => {
+    const importQuestions = vi.fn(async () => ({ ok: true as const, data: report }));
+    await tools.import_questions.run(ctx({ user: admin, catalog: { importQuestions } }), { questions: [q], subject_id: SUBJECT, mode: "check" });
+    expect(importQuestions).toHaveBeenCalledWith({ questions: [q], mode: "check", setTitle: undefined, subjectId: SUBJECT });
+  });
+
   it(`D-023 markdown 도 ${IMPORT_BATCH_LIMIT}문항 상한 (파싱한 문항 수로)`, async () => {
     const importQuestions = vi.fn(async () => ({ ok: true as const, data: report }));
     const c = ctx({ user: admin, catalog: { importQuestions } });
     expect((await tools.import_questions.run(c, { markdown: doc(100), subject_id: SUBJECT, mode: "check" })).isError).toBeFalsy();
     const r = await tools.import_questions.run(c, { markdown: doc(101), subject_id: SUBJECT, mode: "commit" });
-    expect(r.isError && r.content[0].text).toContain("101문항은 한 번에 100개까지");
+    expect(r.isError && r.content[0].text).toContain(`문항이 ${IMPORT_BATCH_LIMIT}개를 넘습니다. 나눠 보내세요.`);
     expect(importQuestions).toHaveBeenCalledTimes(1);
   });
 

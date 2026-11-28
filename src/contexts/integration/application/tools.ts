@@ -232,12 +232,17 @@ const importQuestions = defineTool({
     if (questions !== undefined && markdown !== undefined) return fail("questions(JSON) 와 markdown(문서) 중 하나만 보내세요. 아무것도 저장하지 않았습니다.");
     if (questions === undefined && markdown === undefined) return fail("questions(JSON 문항 배열) 또는 markdown(문항 마크다운 문서) 중 하나가 필요합니다.");
     if (markdown !== undefined && !subject_id) return fail("markdown 으로 넣을 때는 subject_id(list_subjects 의 id)가 필요합니다. 문서의 # 과목 줄은 쓰지 않습니다.");
-    const count = markdown !== undefined ? parseQuestionDoc(markdown).questions.length : Array.isArray(questions) ? questions.length : questions!.questions.length;
+    if (markdown !== undefined) {
+      // S6. 상한을 넘는 문서는 상한 + 1 번째 문항에서 읽기를 멈춘다 (큰 문서를 끝까지 파싱하지 않는다)
+      const doc = parseQuestionDoc(markdown, { maxQuestions: IMPORT_BATCH_LIMIT });
+      if (doc.error) return fail(`${doc.error} (한 번에 ${IMPORT_BATCH_LIMIT}문항씩 check → commit) 아무것도 저장하지 않았습니다.`);
+    }
+    const count = markdown !== undefined ? 0 : Array.isArray(questions) ? questions.length : questions!.questions.length;
     if (count > IMPORT_BATCH_LIMIT) return fail(`${count}문항은 한 번에 ${IMPORT_BATCH_LIMIT}개까지. 나눠 보내세요 (예: ${IMPORT_BATCH_LIMIT}문항씩 ${Math.ceil(count / IMPORT_BATCH_LIMIT)}번 check → commit). 아무것도 저장하지 않았습니다.`);
     const input =
       markdown !== undefined
         ? { markdown, subjectId: subject_id, mode, setTitle: set_title }
-        : { questions: Array.isArray(questions) ? questions : questions!.questions, mode, setTitle: set_title };
+        : { questions: Array.isArray(questions) ? questions : questions!.questions, mode, setTitle: set_title, ...(subject_id ? { subjectId: subject_id } : {}) };
     const r = await ctx.catalog.importQuestions(input);
     return r.ok ? json(r.data) : fail(r.error);
   },
