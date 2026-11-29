@@ -40,7 +40,8 @@
 | 반입 | Import | 파일·JSON·MCP 로 문항을 넣는 행위 | import, upload 혼용 | 문항은 반입 Import, 자료는 등록 Register(Knowledge) |
 | 미리보기 | ImportPreview | 반입 전 파싱 결과 | PreviewQuestion | |
 | 단원 분류 | UnitClassification | 반입 문항을 단원에 배정 | classify, unit_confidence | |
-| 검토 필요 | NeedsReview | 반입 후 사람이 봐야 하는 문항 | needs_review | |
+| 검토 필요 | NeedsReview | 반입 후 사람이 봐야 하는 문항. 정답이 있으면 채점은 된다 | needs_review | 반입 JSON `needs_review`, 문서 메타 `검토필요`. 정답 없으면 자동 true |
+| 봉투 반입 | ImportEnvelope | 반입 쓰기를 base64 봉투 하나로 묶어 DB 함수 한 번(한 트랜잭션)으로 저장 (D-020) | encodeEnvelope, catalog.apply_import | 덮어쓰기는 보낸 열만 바꾼다 (D-023a) |
 | 주제어 | Topic | 문항 메타 | topic | |
 | 난이도 | Difficulty | easy/medium/hard/very_hard | difficulty | |
 | 함정 유형 | TrapType | 문항 메타 | trap_types | |
@@ -64,6 +65,8 @@
 | 범위 | QuizScope | 무엇을 풀지: set / units / collection / subject / ids | QuestionScope | Learning 소유 |
 | 필터 | LearningFilter | 풀이 기록 기준 선택: wrong / repeat / confused / saved / weak / unsolved | QuizParams.mode, MCP filter | 범위(무엇)와 필터(기록 기준)를 분리 |
 | 진행 중인 퀴즈 | QuizSession | 이어서 풀기 위한 진행 상태 | quiz_sessions, UI "이어서 풀기" | UI 에 "세션"이라는 말은 쓰지 않는다 |
+| 진행 스냅샷 | QuizSnapshot | 탭 세션 저장소에 남기는 풀이 진행(위치·답·시간·빼기·결과 화면·선지 seed). 문항 목록 해시가 같을 때만 복원 (D-021) | snapshot.ts | 서버의 QuizSession 보다 우선 |
+| 뽑기 시드 | QuizSeed | 퀴즈 주소의 `seed=` 값. 뽑기·순서·선지 섞기를 정해 재로드해도 같은 세트 (D-026) | parseSeed, URL `seed` | 시작 화면·저장함 링크는 seed 없이 → 새 세트 |
 | 회독 | Round | 같은 문항을 k번째 푼 것. k회독 점수 = k번째 풀이들의 정답률 | my_unit_round_scores(round_no) | **`my_unit_rounds` 는 Round 가 아니라 AttemptCount 집계** → 이름 바꿀 것 |
 | 저장함 | SavedBox | 틀림·헷갈림·직접 저장 문항을 모아 보는 화면·개념 | /weak, WeakView, weak | 라우트 `/saved`. weak 는 WeakSpot(필터)에만 쓴다 |
 | 직접 저장 | Saved (mark) | 사용자가 저장 버튼으로 표시 | question_marks.kind=saved | |
@@ -111,8 +114,9 @@
 | 커넥터 | McpConnector | 외부 AI 가 붙는 MCP 서버 | /api/mcp |
 | 도구 | Tool | MCP 도구 | registerTools |
 | 동의 | OAuthConsent | 커넥터 허용 화면 | /oauth/consent |
-| 반입 형식 | ImportFormat v? | JSON 문항 형식 | parse-json, get_authoring_guide |
-| 내보내기 형식 | SavedExportFormat v1 | | export.ts |
+| 반입 형식 | ImportFormat | JSON 문항 형식 또는 문항 마크다운 문서(QuestionDoc). MCP `import_questions` 는 `questions`(JSON) 또는 `markdown` + `subject_id`, 1회 100문항 | parse-json, question-doc, get_authoring_guide |
+| 내보내기 형식 | SavedExportFormat | JSON, 또는 마크다운(QuestionDoc + `## 풀이 기록` 절) | export.ts |
+| 서버 버전 | ServerVersion | MCP 서버 버전. `list_subjects` 가 `server_version`·`tool_count` 로 알린다. 입력 모양이 바뀌면 커넥터 재연결 | SERVER_VERSION (2.3.0) |
 
 ## 7. API v2 이름 규칙
 
