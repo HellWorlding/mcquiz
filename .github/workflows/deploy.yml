@@ -58,7 +58,7 @@ jobs:
       - name: 마이그레이션 검사 (기준 = deploy-base 태그)
         run: |
           git fetch --quiet origin "+refs/tags/deploy-base:refs/tags/deploy-base" 2>/dev/null || true
-          if ! BASE="$(git rev-parse --verify --quiet refs/tags/deploy-base^{commit})"; then
+          if ! BASE="$(git rev-parse --verify --quiet 'refs/tags/deploy-base^{commit}')"; then
             echo "::warning::deploy-base 태그가 없습니다 — 첫 실행으로 보고 검사를 건너뛰며, 이번 커밋을 기준으로 삼습니다."
           else
             echo "기준: $BASE"
