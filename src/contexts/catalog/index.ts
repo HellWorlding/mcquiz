@@ -14,11 +14,12 @@ export { parseQuestionText, mergeAnswerKey, unitNoFromFilename } from "./domain/
 export { normalizeTarget, normalizeSubjectName, normalizeUnitTitle, unitNoFromTitle, targetFromFilename } from "./domain/import/targets";
 export { normalizePrompt } from "./domain/import/dedupe";
 export { AUTHORING_GUIDE } from "./domain/import/authoring-guide";
+export { parseQuestionDoc, toQuestionDoc, looksLikeQuestionDoc, difficultyFromDoc, difficultyToDoc, QUESTION_DOC_RECORD_HEADING, type QuestionDocItem, type QuestionDocResult } from "./domain/import/question-doc";
 
 export type { CatalogDeps, SubjectRepo, UnitRepo, QuestionRepo, SetRepo, CollectionRepo, AiParser, TextExtractor, QuestionInsert, ImportWrite, ImportWriteResult, QuestionBodies, MarkdownProbe } from "./application/ports";
 export type { CatalogApi } from "./application/api";
 export { makeApi as makeCatalogApiFromDeps } from "./application/api";
-export type { ImportPreview, SaveSummary, PreviewImportInput, ImportReport, SaveResult } from "./application/import";
+export type { ImportPreview, SaveSummary, PreviewImportInput, ImportReport, SaveResult, ImportQuestionsInput } from "./application/import";
 export { previewImport, commitImport, importQuestions, authoringGuide, saveQuestionSet, classifyQuestion, ensureUnitPath, parseWithFallback } from "./application/import";
 export { listSubjects, getSubject, createSubject, setSubjectVisibility } from "./application/subjects";
 export { listUnits, unitTree, expandUnitIds, questionCountsByUnit, createUnit, bulkCreateUnits, renameUnit, moveUnit, deleteUnit, setUnitPriority } from "./application/units";

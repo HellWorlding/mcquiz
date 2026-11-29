@@ -16,6 +16,8 @@
 | 대단원 | TopUnit (parent_id null) | 트리 최상위 단원 | group, top_level | 코드 통일 |
 | 문항 | Question | 객관식 한 개 | questions, UI "문항/문제" 혼용 | UI 라벨 "문제" → "문항" ("저장된 문항", "문항 신고") |
 | 본문 형식 | QuestionFormat | 질문문·선지·해설을 어떻게 그릴지 — `markdown`(GFM 표·코드 울타리·`$$수식$$`·mermaid, 기본) / `plain`(글자 그대로) | questions.format | 반입 JSON 선택 필드 `format`, 점검 `questions audit` |
+| 문항 마크다운 문서 | QuestionDoc | 문항 묶음을 사람·AI 가 쓰고 읽는 마크다운 문서. `# 과목` / `## 단원` / `### 번호.` / 질문문 / 체크박스 선지(`- [x]` 정답) / 해설 / `n)` 선지 해설 / `> 메타:` 줄. 반입(MCP `markdown`, 파일)과 내보내기(저장함·`list_questions`)가 같은 형식 | parseQuestionDoc, toQuestionDoc | 왕복 불변식 R1 |
+| 풀이 기록 절 | RecordSection | 내보낸 문서 끝의 `## 풀이 기록` 이후. 내 풀이·메모·단원표. 재반입 때 무시 | QUESTION_DOC_RECORD_HEADING | |
 | 선지 | Choice | 문항의 보기 4~5개 | choices | |
 | 정답 | CorrectChoice | 정답 선지 번호(ord) | correct_choice | |
 | 해설 | Explanation | 문항·선지 해설 | explanation | |

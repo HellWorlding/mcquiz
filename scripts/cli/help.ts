@@ -19,8 +19,9 @@ export const HELP = `mcquiz CLI  (service role · .env.local 을 읽는다 · �
                                                    교재 PDF. --split 은 책 자료의 쪽 범위대로 단원별로 잘라 올리고 통째 파일은 지운다
 
 문항 (questions, Catalog)
-  questions add "<과목>" <파일|폴더...> [--set "<세트 이름>"] [--answers <정답파일>] [--no-ai]
-                                                   JSON(v1/v2)·텍스트·PDF 문항 반입. 파일 하나 = 세트 하나. 같은 단원·질문은 덮어쓴다
+  questions add "<과목>" <파일|폴더...> [--set "<세트 이름>"] [--answers <정답파일>] [--no-ai] [--check]
+                                                   JSON(v1/v2)·문항 마크다운 문서(.md, - [x] 선지)·텍스트·PDF 문항 반입. 파일 하나 = 세트 하나. 같은 단원·질문은 덮어쓴다
+                                                   --check 는 저장하지 않고 검사만 (문항 수·정답 없음·단원 미배정·분류 신뢰도 낮음·경고). 먼저 --check 로 보고 저장
   questions audit "<과목>"|--all [--fix-sql <파일>] [--kind broken|lint|code_unfenced] [--limit N]
                                                    본문 마크다운 점검 (깨짐·경고·울타리 없는 코드). 바꾸지 않음. --fix-sql 은 깨짐 문항 format='plain' UPDATE 파일
 

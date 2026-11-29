@@ -42,4 +42,13 @@ describe("importPayload — catalog.apply_import 봉투 내용", () => {
     expect(p.updates[0]).toMatchObject({ format: "markdown" });
     expect(p.updates[1]).not.toHaveProperty("format");
   });
+
+  it("C10 keep 열은 싣지 않는다 (apply_import 가 덮어쓰기 때 기존 값 유지), keep 이 아닌 null 은 싣는다 (지운다)", () => {
+    const p = importPayload({ subjectId: "s", set: { id: null, title: "세트", sourceFilename: null, createdBy: null }, inserts: [], updates: [{ id: "q1", q: q("c", { keep: ["topic", "trapTypes", "sourcePage"] }) }] });
+    expect(p.updates[0]).not.toHaveProperty("topic");
+    expect(p.updates[0]).not.toHaveProperty("trap_types");
+    expect(p.updates[0]).not.toHaveProperty("source_page");
+    expect(p.updates[0]).toHaveProperty("hint", null);
+    expect(p.updates[0]).toMatchObject({ tags: ["t"], difficulty: "hard" });
+  });
 });

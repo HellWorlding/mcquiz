@@ -6,8 +6,9 @@ import { findDuplicatePrompts, planImport } from "../domain/import/dedupe";
 import { applyAnswerKey, parseRules } from "../domain/import/parse";
 import { parseJsonQuestions } from "../domain/import/parse-json";
 import { mergeAnswerKey, unitNoFromFilename } from "../domain/import/parse-text";
-import { normalizeTarget, targetFromFilename, unitNoFromTitle, walkUnitPath, normalizeSubjectName } from "../domain/import/targets";
-import { LOW_CONFIDENCE, type ParsedQuestion, type ParseResult, type PreviewQuestion } from "../domain/import/types";
+import { normalizeTarget, normalizeUnitTitle, targetFromFilename, unitNoFromTitle, walkUnitPath, normalizeSubjectName } from "../domain/import/targets";
+import { parseQuestionDoc } from "../domain/import/question-doc";
+import { LOW_CONFIDENCE, OPTIONAL_FIELDS, type OptionalField, type ParsedQuestion, type ParseResult, type PreviewQuestion } from "../domain/import/types";
 import { needsReviewOf, parseQuestionFormat, validateQuestions, type FailedQuestion } from "../domain/question";
 import { lintQuestionMarkdown } from "../domain/markdown-lint";
 import { descendantIds, findUnitByNo, leafUnits, unitPathOf } from "../domain/unit";
@@ -67,6 +68,8 @@ function addMarkdownWarnings(questions: ParsedQuestion[]): number[] {
 /** 규칙 파서 → (비면) AI 파서 → 정답지 병합 */
 export async function parseWithFallback(deps: CatalogDeps, text: string, answerText: string | null, opts: { allowAI?: boolean } = {}): Promise<ParseResult> {
   let result = parseRules(text);
+  // 문서 오류(문항 상한 초과 등)는 AI 로 다시 읽지 않는다
+  if (result.error) return result;
   if (result.questions.length === 0 && opts.allowAI !== false && deps.ai) {
     try {
       const ai = await deps.ai.parseQuestions(text);
@@ -183,6 +186,7 @@ export async function previewImport(deps: CatalogDeps, input: PreviewImportInput
     for (const f of questionFiles) {
       const text = await deps.extractText(f.name, f.bytes);
       const r = await parseWithFallback(deps, text, null);
+      if (r.error) throw new Error(`${f.name}: ${r.error}`);
       const fileUnit = unitNoFromFilename(f.name);
       const fromName = targetFromFilename(f.name);
       if (r.title && !fileTitle) fileTitle = r.title;
@@ -201,6 +205,7 @@ export async function previewImport(deps: CatalogDeps, input: PreviewImportInput
     }
     if (pasted.trim()) {
       const r = await parseWithFallback(deps, pasted, null);
+      if (r.error) throw new Error(r.error);
       parsed.push(...r.questions);
       warnings.push(...r.warnings);
       if (r.questions.length) format = r.format;
@@ -287,6 +292,17 @@ export async function previewImport(deps: CatalogDeps, input: PreviewImportInput
   });
 }
 
+const isEmpty = (v: unknown) => v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0);
+
+/**
+ * C10. 덮어쓰기 때 그대로 둘 열: 파일이 적지 않았고(given 에 없음) 값도 빈 선택 열.
+ * given 이 없으면(시험지 텍스트·AI·옛 화면) 예전처럼 모두 바꾼다. 미리보기에서 값을 채웠으면 바꾼다.
+ */
+export function keepFields(q: Pick<ParsedQuestion, OptionalField | "given">): OptionalField[] {
+  if (!q.given) return [];
+  return OPTIONAL_FIELDS.filter((f) => !q.given!.includes(f) && isEmpty(q[f]));
+}
+
 const toInsert = (sid: string, q: PreviewQuestion): QuestionInsert => ({
   subjectId: sid,
   unitId: q.unitId,
@@ -305,6 +321,7 @@ const toInsert = (sid: string, q: PreviewQuestion): QuestionInsert => ({
   sourcePage: q.sourcePage,
   needsReview: needsReviewOf(q),
   ...(q.format ? { format: q.format } : {}),
+  keep: keepFields(q),
 });
 
 export type SaveResult = { setId: string; count: number; inserted: number; updated: number };
@@ -407,43 +424,93 @@ export type ImportReport = {
 };
 
 /**
- * 외부(MCP) 반입: JSON 문항 배열 → 과목·단원 경로로 배정 → check 는 검사만, commit 은 저장.
+ * 외부(MCP) 반입 입력. questions(JSON 문항 배열) 와 markdown(문항 마크다운 문서, D-023) 중 하나.
+ * markdown 은 문서에 과목이 없으므로(`# 과목` 은 무시) subjectId 로 과목을 정한다.
+ */
+export type ImportQuestionsInput = {
+  questions?: unknown[];
+  markdown?: string;
+  subjectId?: string;
+  mode: "check" | "commit";
+  setTitle?: string;
+};
+
+/**
+ * 외부(MCP) 반입: JSON 문항 배열 또는 문항 마크다운 문서 → 과목·단원 경로로 배정 → check 는 검사만, commit 은 저장.
  * 없는 과목은 만들지 않는다. check 모드에서는 단원도 만들지 않는다.
  */
-export async function importQuestions(deps: CatalogDeps, input: { questions: unknown[]; mode: "check" | "commit"; setTitle?: string }): Promise<Result<ImportReport>> {
+export async function importQuestions(deps: CatalogDeps, input: ImportQuestionsInput): Promise<Result<ImportReport>> {
   const g = requireAdmin(deps);
   if (!g.ok) return err("문항 넣기는 관리자 계정만 할 수 있습니다.");
-  const parsed = parseJsonQuestions(JSON.stringify(input.questions));
+  const isDoc = input.markdown !== undefined;
+  if (isDoc && input.questions !== undefined) return err("questions(JSON) 와 markdown(문서) 중 하나만 보내세요.");
+  if (!isDoc && input.questions === undefined) return err("questions(JSON 문항 배열) 또는 markdown(문항 마크다운 문서)이 필요합니다.");
+  if (isDoc && !input.subjectId) return err("markdown 으로 넣을 때는 과목(subject_id)이 필요합니다. 문서의 # 과목 줄은 쓰지 않습니다.");
+  const parsed = isDoc ? parseQuestionDoc(input.markdown ?? "") : parseJsonQuestions(JSON.stringify(input.questions));
+  if (parsed.error) return err(`${parsed.error} 아무것도 저장하지 않았습니다.`);
   if (parsed.questions.length === 0) return err(`문항을 읽지 못했습니다: ${parsed.warnings.join("; ") || "형식을 확인하세요"}`);
   addMarkdownWarnings(parsed.questions);
   return attempt(async () => {
     const subjects = await deps.subjects.list({ publicOnly: false });
     const subjectByName = new Map(subjects.map((s) => [s.name, s.id]));
+    const fixed = isDoc ? subjects.find((s) => s.id === input.subjectId) : undefined;
+    if (isDoc && !fixed) throw new Error("과목을 찾을 수 없거나 볼 권한이 없습니다. list_subjects 의 id 를 쓰세요.");
     const unitsCache = new Map<string, Unit[]>();
     const preview: PreviewQuestion[] = [];
-    const problems: string[] = [];
+    // 문서 수준 경고(문항을 못 찾은 부분 등)도 문제로 알린다
+    const problems: string[] = isDoc ? parsed.warnings.map((w) => `문서: ${w}`) : [];
+    // S11. JSON 문항은 문항마다 subject 로 과목을 정한다 — 같이 보낸 subject_id 는 쓰지 않는다고 알린다
+    if (!isDoc && input.subjectId) problems.push("subject_id 는 markdown 에서만 쓰입니다 — questions(JSON) 는 문항마다 subject 로 과목을 정합니다 (subject_id 무시).");
+    // 과목·단원 경로를 먼저 정한다 (과목을 못 찾거나 단원이 없어 건너뛴 문항은 failed 에 센다)
+    let skipped = 0;
+    const targets: { i: number; q: (typeof parsed.questions)[number]; sid: string; unitPath: string[] | null }[] = [];
     for (let i = 0; i < parsed.questions.length; i++) {
       const q = parsed.questions[i];
-      const t = normalizeTarget(q.subjectName, q.unitPath);
-      const sid = t.subject ? subjectByName.get(t.subject) : null;
+      // 문서 반입은 과목이 정해져 있다 — 묶음 과목 이름 합치기(normalizeTarget) 없이 단원 이름만 정리한다
+      if (fixed) q.subjectName = fixed.name;
+      const t = fixed ? { subject: fixed.name, unitPath: q.unitPath?.map(normalizeUnitTitle).filter(Boolean) ?? null } : normalizeTarget(q.subjectName, q.unitPath);
+      const sid = fixed ? fixed.id : t.subject ? subjectByName.get(t.subject) : null;
       if (!sid) {
         problems.push(`#${i + 1}: 과목 "${t.subject ?? "(없음)"}" 을 찾을 수 없습니다. list_subjects 의 이름을 그대로 쓰세요.`);
+        skipped++;
         continue;
       }
-      if (!t.unitPath?.length) {
-        problems.push(`#${i + 1}: unit_path 가 없습니다.`);
+      targets.push({ i, q, sid, unitPath: t.unitPath?.length ? t.unitPath : null });
+    }
+    // 단원 없는 문항: 같은 과목에 질문문이 같은 기존 문항이 있으면 그 문항을 덮어쓰고 단원은 그대로 둔다 (단원 없이 내보낸 문항의 왕복)
+    const keptUnits = new Map<string, Set<string | null>>();
+    for (const sid of new Set(targets.filter((x) => !x.unitPath).map((x) => x.sid))) {
+      const prompts = [...new Set(targets.filter((x) => !x.unitPath && x.sid === sid).map((x) => x.q.prompt))];
+      for (let k = 0; k < prompts.length; k += 100)
+        for (const r of await deps.questions.findByPrompts(sid, prompts.slice(k, k + 100))) {
+          const key = `${sid}|${r.prompt}`;
+          if (!keptUnits.has(key)) keptUnits.set(key, new Set());
+          keptUnits.get(key)!.add(r.unitId);
+        }
+    }
+    for (const { i, q, sid, unitPath } of targets) {
+      const base = { ...q, key: `q${i}`, subjectId: sid, unitConfidence: 1, unitCandidates: [] };
+      if (!unitPath) {
+        const kept = keptUnits.get(`${sid}|${q.prompt}`);
+        if (kept?.size === 1) {
+          preview.push({ ...base, unitId: [...kept][0] });
+          continue;
+        }
+        if (kept && kept.size > 1) problems.push(`#${i + 1}: 단원이 없고, 같은 질문문의 기존 문항이 여러 단원에 있어 어느 것을 덮어쓸지 정할 수 없습니다. ${isDoc ? "문항 위에 `## 단원 > 소단원` 줄을 두세요." : "unit_path 를 주세요."}`);
+        else problems.push(isDoc ? `#${i + 1}: 단원이 없습니다. 문항 위에 \`## 단원 > 소단원\` 줄을 두세요.` : `#${i + 1}: unit_path 가 없습니다.`);
+        skipped++;
         continue;
       }
       if (!unitsCache.has(sid)) unitsCache.set(sid, await deps.units.list(sid));
       const units = unitsCache.get(sid)!;
       let unitId: string | null = null;
-      if (input.mode === "commit") unitId = await ensureUnitPath(deps, sid, t.unitPath, units);
+      if (input.mode === "commit") unitId = await ensureUnitPath(deps, sid, unitPath, units);
       else {
-        const w = walkUnitPath(units, sid, t.unitPath);
+        const w = walkUnitPath(units, sid, unitPath);
         unitId = w.missing.length ? null : w.parentId;
-        if (!unitId) problems.push(`#${i + 1}: 단원 ${JSON.stringify(t.unitPath)} 은 새로 만들어집니다 (기존 단원이면 이름을 글자까지 맞추세요).`);
+        if (!unitId) problems.push(`#${i + 1}: 단원 ${JSON.stringify(unitPath)} 은 새로 만들어집니다 (기존 단원이면 이름을 글자까지 맞추세요).`);
       }
-      preview.push({ ...q, key: `q${i}`, subjectId: sid, unitId, unitConfidence: 1, unitCandidates: [] });
+      preview.push({ ...base, unitId });
     }
     // 정답이 없거나 파서 경고가 있는 문항은 넣지 않는다
     const noAnswer = new Set(preview.filter((q) => q.correct === null).map((q) => q.key));
@@ -481,7 +548,7 @@ export async function importQuestions(deps: CatalogDeps, input: { questions: unk
     // 마크다운 경고(C9)는 저장을 막지 않는다 — 그것만 있으면 commit 해도 된다고 안내한다
     const markdownOnly = (problems.length > 0 || mdOverflow !== null) && problems.every((p) => p.includes(`: ${MD_PREFIX}`));
     if (mdOverflow) problems.push(mdOverflow);
-    const report: ImportReport = { mode: input.mode, received: input.questions.length, valid: valid.length, failed: failed.length + noAnswer.size, duplicates_with_existing: duplicates.length, problems, duplicates };
+    const report: ImportReport = { mode: input.mode, received: isDoc ? parsed.questions.length : (input.questions?.length ?? 0), valid: valid.length, failed: failed.length + noAnswer.size + skipped, duplicates_with_existing: duplicates.length, problems, duplicates };
     if (input.mode === "check") {
       if (markdownOnly && duplicates.length === 0)
         return { ...report, next: "형식 문제 없음. 마크다운 경고는 저장을 막지 않습니다 — 화면에서 의도대로 보이게 고친 뒤 다시 check 하거나, 그대로 mode=commit 으로 넣어도 됩니다." };

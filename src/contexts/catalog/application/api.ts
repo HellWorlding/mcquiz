@@ -51,7 +51,7 @@ export type CatalogApi = {
   previewImport(input: imp.PreviewImportInput): Promise<Result<imp.ImportPreview>>;
   commitImport(input: { subjectId: string; title: string; sourceFilename: string | null; questions: PreviewQuestion[] }): Promise<Result<imp.SaveSummary>>;
   /** 외부(MCP) 반입: check 는 검사만, commit 은 저장 */
-  importQuestions(input: { questions: unknown[]; mode: "check" | "commit"; setTitle?: string }): Promise<Result<imp.ImportReport>>;
+  importQuestions(input: imp.ImportQuestionsInput): Promise<Result<imp.ImportReport>>;
   authoringGuide(subjectId?: string): Promise<string>;
   /** D-022 본문 점검 (관리자): subjectId null 이면 전체. 아무것도 바꾸지 않는다 */
   auditMarkdown(input: { subjectId: string | null }): Promise<Result<audit.MarkdownAudit>>;

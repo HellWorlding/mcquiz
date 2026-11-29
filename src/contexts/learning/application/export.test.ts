@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fakeDeps, makeQuestion, stat, user } from "./fakes.test-util";
+import { parseQuestionDoc } from "@/contexts/catalog";
 import { exportSavedBox, learningSummary } from "./export";
 
 const qs = ["q1", "q2", "q3"].map((id) => makeQuestion(id));
@@ -34,6 +35,14 @@ describe("exportSavedBox", () => {
     expect(json.questions[0].my_record).toMatchObject({ attempts: 2, wrong_count: 1, confused_count: 1, last_result: "correct", avg_seconds: 30, note: "메모", wrong_picks: [{ ord: 2, text: "나", count: 1 }] });
     expect(json.questions[1].my_record.saved_by_me).toBe(true);
     expect(r.data.markdown).toContain("조건: 틀림.");
+    // D-023 Markdown 은 문항 마크다운 문서: catalog 파서로 다시 읽으면 같은 문항, 풀이 기록 절은 무시된다
+    const back = parseQuestionDoc(r.data.markdown);
+    expect(back.subject).toBe("과목 S");
+    expect(back.questions.map((q) => [q.no, q.prompt, q.correct, q.choices.map((c) => c.text)])).toEqual(
+      json.questions.map((q: { no: number; prompt: string; correct_choice: number; choices: { text: string }[] }) => [q.no, q.prompt, q.correct_choice, q.choices.map((c) => c.text)]).sort((a: number[], b: number[]) => a[0] - b[0]),
+    );
+    expect(back.questions.flatMap((q) => q.warnings)).toEqual([]);
+    expect(r.data.markdown).toContain("## 풀이 기록");
   });
 });
 

@@ -130,6 +130,24 @@ pre {
   .md :where(p, ul, ol, blockquote, .md-table, .md-code, .katex-display, .md-mermaid) + :where(p, ul, ol, blockquote, .md-table, .md-code, .katex-display, .md-mermaid) {
     margin-top: 0.6em;
   }
+  /* 허용 인라인 HTML: 기본키 밑줄·형광펜·첨자 */
+  .md u,
+  .md ins {
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+    text-decoration-thickness: 0.08em;
+  }
+  .md mark {
+    background: color-mix(in oklab, var(--warn, #f5c542) 45%, transparent);
+    color: inherit;
+    padding: 0 0.15em;
+    border-radius: 0.2em;
+  }
+  .md sub,
+  .md sup {
+    font-size: 0.75em;
+    line-height: 0;
+  }
   .md :where(h1, h2, h3, h4, h5, h6) {
     font-weight: 700;
     line-height: 1.35;

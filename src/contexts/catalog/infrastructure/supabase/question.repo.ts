@@ -1,11 +1,24 @@
 import type { Db, Update } from "@/shared/db/types";
 import { allRows } from "@/shared/paginate";
 import type { ImportWrite, QuestionBodies, QuestionInsert, QuestionRepo } from "../../application/ports";
+import type { OptionalField } from "../../domain/import/types";
 import { encodeEnvelope } from "../envelope";
 import { check, toChoice, toQuestion } from "./mappers";
 
+/** 선택 열 → 봉투의 열 이름 */
+const COLUMN: Record<OptionalField, string> = {
+  hint: "hint", topic: "topic", tags: "tags", trapTypes: "trap_types", sourceQuote: "source_quote", sourcePage: "source_page", points: "points", difficulty: "difficulty",
+};
+
+/** 문항 한 행. keep 열은 싣지 않는다 → apply_import 가 덮어쓰기 때 기존 값을 유지한다 (C10) */
+const row = (q: QuestionInsert): Partial<ReturnType<typeof fullRow>> & Pick<ReturnType<typeof fullRow>, "prompt" | "choices"> => {
+  const r: Record<string, unknown> = fullRow(q);
+  for (const f of q.keep ?? []) delete r[COLUMN[f]];
+  return r as ReturnType<typeof fullRow>;
+};
+
 /** 문항 한 행 (catalog.apply_import 봉투 안의 모양 — snake_case 열 이름) */
-const row = (q: QuestionInsert) => ({
+const fullRow = (q: QuestionInsert) => ({
   unit_id: q.unitId,
   unit_confidence: q.unitConfidence,
   prompt: q.prompt,
