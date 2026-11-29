@@ -247,11 +247,14 @@ function splitOutsideQuotes(s: string, sep: string): string[] {
   return out;
 }
 
-/** 태그 값: `#a #"b, c"` (# 가 있으면 # 기준) 또는 `a, b`. 빈 태그는 버린다 */
+/**
+ * 태그 값: `#a #"b, c"` (# 가 있으면 # 기준) 또는 `a, b`. 따옴표로 싼 태그는 앞뒤 공백·줄바꿈까지 그대로 두고
+ * (빈 문자열 `#""` 만 버린다), 따옴표 없는 태그는 앞뒤 공백을 떼고 비면 버린다.
+ */
 function parseTags(value: string, out: string[]) {
   if (value.includes("#")) {
     for (const m of value.matchAll(/#"((?:[^"\\]|\\[\s\S])*)"|#([^\s#,]+)/g)) {
-      const t = (m[1] !== undefined ? unquote(m[1]) : m[2]).trim();
+      const t = m[1] !== undefined ? unquote(m[1]) : m[2].trim();
       if (t) out.push(t);
     }
     return;
@@ -259,10 +262,10 @@ function parseTags(value: string, out: string[]) {
   for (const t of value.split(",")) if (t.trim()) out.push(t.trim());
 }
 
-/** 태그를 문서에 쓰는 모양: `#태그`, 공백·쉼표·#·`·`·`"`·제어문자가 있으면 `#"태그"` (빈 태그는 쓰지 않는다) */
+/** 태그를 문서에 쓰는 모양: `#태그`, 공백·쉼표·#·`·`·`"`·제어문자가 있으면 `#"태그"` (공백·줄바꿈만인 태그도 따옴표로, 빈 문자열만 쓰지 않는다) */
 const formatTags = (tags: readonly string[]) =>
   tags
-    .filter((t) => t.trim())
+    .filter((t) => t !== "")
     .map((t) => (/[\s,#·"\u0000-\u001f\u007f]/.test(t) ? `#${quote(t)}` : `#${t}`))
     .join(" ");
 
@@ -356,7 +359,8 @@ function applyMeta(q: ParsedQuestion, content: string, lineNo: number, addHint: 
       given(q, "tags");
     } else if (key === "주제" || key === "topic") {
       const m = QUOTED.exec(value);
-      q.topic = (m ? unquote(m[1]) : value).trim() || null;
+      // 따옴표로 싼 주제는 앞뒤 공백·줄바꿈을 그대로 둔다 (빈 문자열만 null). 따옴표 없는 값은 이미 trim 됨
+      q.topic = (m ? unquote(m[1]) : value) || null;
       given(q, "topic");
     } else if (key === "힌트" || key === "hint") {
       addHint(value, lineNo);
@@ -553,7 +557,8 @@ function unclosedMessage(end: ScanEnd): string {
 /**
  * 문항 마크다운 문서를 읽는다. 줄을 앞에서부터 하나씩 읽으며 블록 상태와 문항 경계를 같이 따라가고,
  * 문항이 끝날 때마다(다음 제목 줄에서) 그 문항을 읽는다. `## 풀이 기록` 에서 멈춘다.
- * S6·S7. 문항 상한을 넘는 문항이 끝나면 나머지 줄은 읽지 않고 error (stoppedAtLine = 멈춘 줄, 1부터).
+ * S6·S7. 상한을 넘는 문항은 시작이 보이는 즉시 error 를 돌려주고 나머지 줄은 읽지 않는다 (stoppedAtLine = 멈춘 줄, 1부터):
+ *   `###` 문항은 그 제목 줄에서, 제목 없는 문항(문서 머리·`#`·`##` 뒤)은 첫 선지 체크박스 줄에서 — 그 문항의 본문은 읽지 않는다.
  */
 export function parseQuestionDoc(text: string, opts: QuestionDocOptions = {}): QuestionDocResult {
   const max = opts.maxQuestions ?? QUESTION_DOC_MAX_QUESTIONS;
@@ -575,6 +580,8 @@ export function parseQuestionDoc(text: string, opts: QuestionDocOptions = {}): Q
   };
   let record = false;
   let cur: Region = { explicit: false, head: 0, start: 0, end: 0, no: null, title: "", unitPath: null };
+  /** cur 가 문항이 되는 것이 확정됐는가 (`###` 제목, 또는 제목 없는 영역의 첫 선지 줄) — 확정되는 순간 상한을 판정한다 */
+  let counted = false;
   for (const line of eachLine(text)) {
     const i = lines.length;
     const inBlock = scan.next(line);
@@ -586,9 +593,17 @@ export function parseQuestionDoc(text: string, opts: QuestionDocOptions = {}): Q
     opaque.push(inBlock);
     if (inBlock) continue;
     const h = HEADING.exec(line);
-    if (!h) continue;
+    if (!h) {
+      if (!counted && ITEM.test(line)) {
+        counted = true;
+        if (questions.length >= max) return tooMany(i + 1);
+      }
+      continue;
+    }
     cur.end = i;
     if (!take(cur)) return tooMany(i + 1);
+    counted = h[1].length === 3;
+    if (counted && questions.length >= max) return tooMany(i + 1);
     const level = h[1].length;
     const t = (h[2] ?? "").trim();
     if (level === 1) {
@@ -726,7 +741,7 @@ function render(subjectName: string | null, questions: readonly QuestionDocItem[
       }
       line("");
     });
-    const topic = q.topic?.trim() ?? "";
+    const topic = q.topic ?? "";
     const tags = formatTags(q.tags);
     const meta = [
       q.difficulty ? `난이도 ${difficultyToDoc(q.difficulty)}` : null,

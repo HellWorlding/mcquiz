@@ -35,7 +35,8 @@ describe("출제 안내 (get_authoring_guide)", () => {
     expect(q.choices[3].explanation).toBe("조건을 만족하는 행이 있으므로 0 은 아니다.");
     expect(lintQuestionMarkdown(q)).toEqual([]);
   });
-  it("2차 리뷰: 메타의 모르는 함정 코드는 버린다고 안내하고, 따옴표 안 줄바꿈·탭 표기를 알린다", () => {
-    for (const s of ["함정 코드)은 경고하고 버린다", "줄바꿈·탭은 `\\n`·`\\t` 로"]) expect(AUTHORING_GUIDE).toContain(s);
+  it("2차·3차 리뷰: 함정 덮어쓰기 두 경우(모르는 코드만 → 기존 유지, 섞이면 아는 코드로 교체)와 따옴표 안 줄바꿈·탭 표기를 알린다", () => {
+    for (const s of ["모르는 코드만 적으면 경고하고 기존 목록을 그대로 두고", "아는 코드와 섞어 적으면 아는 코드만으로 목록을 바꾼다(모르는 코드는 버리고 경고)", "줄바꿈·탭은 `\\n`·`\\t` 로", "앞뒤 공백·줄바꿈은 그대로 남는다"])
+      expect(AUTHORING_GUIDE).toContain(s);
   });
 });

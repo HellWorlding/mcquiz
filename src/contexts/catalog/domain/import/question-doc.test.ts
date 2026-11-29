@@ -323,8 +323,8 @@ describe("왕복 불변식 R1 (toQuestionDoc → parseQuestionDoc)", () => {
         correct: pick([null, ...Array.from({ length: k }, (_, j) => j + 1)]),
         explanation: pick([null, text(1 + Math.floor(rnd() * 2))]),
         difficulty: pick([null, "easy", "medium", "hard", "very_hard"] as const),
-        tags: pick([[], ["가"], ["가", "나 다"], ["a, b", "#x"], ['따옴표 "q"', "역\\슬래시 \\\"", "x·y"], ["줄\n바꿈", "탭\t값", "캐리지\r\n리턴", "\\n 글자"]]),
-        topic: pick([null, "주제", "쉼표, 있는 주제", '따옴표 "q", 와 · 가운뎃점', "역\\슬래시", "줄\n바꿈\t탭 주제", "\\n 글자 그대로"]),
+        tags: pick([[], ["가"], ["가", "나 다"], ["a, b", "#x"], ['따옴표 "q"', "역\\슬래시 \\\"", "x·y"], ["줄\n바꿈", "탭\t값", "캐리지\r\n리턴", "\\n 글자"], ["\nfirst", "last\n", "\n", " a "]]),
+        topic: pick([null, "주제", "쉼표, 있는 주제", '따옴표 "q", 와 · 가운뎃점', "역\\슬래시", "줄\n바꿈\t탭 주제", "\\n 글자 그대로", "\nfirst", "last\n", "\n", " a "]),
         hint: pick([null, "한 줄 힌트", text(2)]),
         trapTypes: pick([[], ["scope_change"], ["partial_truth", "reversal"]]),
         needsReview: pick([false, true]),
@@ -483,11 +483,11 @@ describe("리뷰 반영 (B1·I1~I6·S1~S9)", () => {
     expect(r.questions.map((q) => q.unitPath)).toEqual([[QUESTION_DOC_RECORD_HEADING], ["\\역슬래시", "> 꺾쇠"], ["단원"]]);
   });
 
-  it("S3 주제·태그의 `\"`·`\\` 는 `\\` 로 막아 그대로 왕복, 빈 태그는 쓰지 않는다", () => {
+  it("S3 주제·태그의 `\"`·`\\` 는 `\\` 로 막아 그대로 왕복, 빈 문자열 태그만 쓰지 않는다 (공백만인 태그는 따옴표로)", () => {
     const it0 = item({ tags: ['따옴표 "q"', "역\\슬래시 \\\"", "", "  "], topic: '그는 "예", 라고' });
     const { doc, r } = roundTrip([it0]);
-    expect(doc).toContain('> 메타: 태그 #"따옴표 \\"q\\"" #"역\\\\슬래시 \\\\\\"" · 주제 "그는 \\"예\\", 라고"');
-    expect(r.questions[0].tags).toEqual(['따옴표 "q"', "역\\슬래시 \\\""]);
+    expect(doc).toContain('> 메타: 태그 #"따옴표 \\"q\\"" #"역\\\\슬래시 \\\\\\"" #"  " · 주제 "그는 \\"예\\", 라고"');
+    expect(r.questions[0].tags).toEqual(['따옴표 "q"', "역\\슬래시 \\\"", "  "]);
     expect(r.questions[0].topic).toBe('그는 "예", 라고');
     expect(r.questions[0].warnings).toEqual([]);
   });
@@ -512,16 +512,21 @@ describe("리뷰 반영 (B1·I1~I6·S1~S9)", () => {
     expect(over).toMatchObject({ questions: [], format: "none", error: "문항이 2개를 넘습니다. 나눠 보내세요." });
     expect(parseRules(three.replace(/### \d\./g, "###"), { maxQuestions: 1 }).error).toBe("문항이 1개를 넘습니다. 나눠 보내세요.");
 
-    // 2MB: 501번째 문항은 502번째 줄(다음 ###)에서 끝난다 — 거기서 멈추고 나머지 49만여 줄은 읽지 않는다
+    // 2MB: 501번째 ### 제목(501번째 줄)을 만나는 즉시 멈춘다 — 그 문항의 본문과 나머지 49만여 줄은 읽지 않는다
     const huge = "###\n".repeat(500_000);
     const r = parseQuestionDoc(huge);
     expect(r.error).toBe("문항이 500개를 넘습니다. 나눠 보내세요.");
-    expect(r.stoppedAtLine).toBe(502);
-    // 3번째 문항은 22번째 줄(### 4.)에서 끝나 상한을 넘는다 — 그 뒤의 닫히지 않은 울타리는 읽지 않아 경고가 없다
-    expect(parseQuestionDoc(`${three}\n### 4.\n${FENCE}\n`, { maxQuestions: 2 })).toMatchObject({ warnings: ["문항이 2개를 넘습니다. 나눠 보내세요."], stoppedAtLine: 22 });
-    // 마지막 문항이 상한을 넘으면 문서 끝 줄
-    expect(parseQuestionDoc(three, { maxQuestions: 2 }).stoppedAtLine).toBe(21);
+    expect(r.stoppedAtLine).toBe(501);
+    expect(parseQuestionDoc(huge, { maxQuestions: 100 }).stoppedAtLine).toBe(101);
+    // 4번째 문항의 제목(22번째 줄 ### 4.)에서 멈춘다 — 그 뒤의 닫히지 않은 울타리는 읽지 않아 경고가 없다
+    expect(parseQuestionDoc(`${three}\n### 4.\n${FENCE}\n`, { maxQuestions: 3 })).toMatchObject({ warnings: ["문항이 3개를 넘습니다. 나눠 보내세요."], stoppedAtLine: 22 });
+    // 마지막 문항이 상한을 넘어도 그 제목 줄(15번째 줄 ### 3.)에서 멈춘다
+    expect(parseQuestionDoc(three, { maxQuestions: 2 }).stoppedAtLine).toBe(15);
     expect(parseQuestionDoc(three, { maxQuestions: 3 }).stoppedAtLine).toBeUndefined();
+    // 제목 없는 문항(## 단원 뒤)은 첫 선지 줄에서 판정한다 — 선지 없는 ## 영역은 문항이 아니라 세지 않는다
+    const untitled = `## 가\n질문\n${Q4}## 나\n설명만\n## 다\n질문\n${Q4}`;
+    expect(parseQuestionDoc(untitled, { maxQuestions: 2 }).questions).toHaveLength(2);
+    expect(parseQuestionDoc(untitled, { maxQuestions: 1 })).toMatchObject({ error: "문항이 1개를 넘습니다. 나눠 보내세요.", stoppedAtLine: 11 });
 
     const tags = parseQuestionDoc(`### 1.\n질문\n${Q4}> 메타: 태그 ${"#t ".repeat(120_000)}\n`).questions[0].tags;
     expect(tags).toHaveLength(120_000);
@@ -557,6 +562,11 @@ describe("리뷰 반영 2차", () => {
     expect(meta).toEqual(['> 메타: 태그 #"줄\\n바꿈" #"탭\\tx" #평범 · 주제 "첫 줄\\r\\n둘째\\t칸"']);
     expect(r.questions[0].tags).toEqual(["줄\n바꿈", "탭\tx", "평범"]);
     expect(r.questions[0].topic).toBe("첫 줄\r\n둘째\t칸");
+    // 따옴표로 싼 값은 앞뒤 줄바꿈·공백을 떼지 않는다 (줄바꿈·공백만인 값도 보존, 빈 문자열 태그만 생략)
+    const edge = roundTrip([item({ tags: ["\nfirst", "last\n", "\n", " a ", ""], topic: "\n" })]).r.questions[0];
+    expect(edge.tags).toEqual(["\nfirst", "last\n", "\n", " a "]);
+    expect(edge.topic).toBe("\n");
+    expect(roundTrip([item({ topic: " a " })]).r.questions[0].topic).toBe(" a ");
     // 따옴표 밖의 `\n` 은 글자 그대로, 따옴표 안의 `\\n` 은 글자 `\n`
     const q = parseQuestionDoc(`### 1.\n질문\n${Q4}> 메타: 주제 a\\nb · 태그 #"x\\\\ny"\n`).questions[0];
     expect(q.topic).toBe("a\\nb");
