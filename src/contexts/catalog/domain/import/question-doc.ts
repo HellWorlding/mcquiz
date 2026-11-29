@@ -214,16 +214,17 @@ function block(lines: readonly string[]): string {
 }
 
 const DIFFICULTY_LEVELS: Difficulty[] = ["easy", "medium", "hard", "very_hard"];
-const DIFFICULTY_WORDS: Record<string, Difficulty> = {
-  easy: "easy", medium: "medium", hard: "hard", very_hard: "very_hard", "very hard": "very_hard", veryhard: "very_hard",
-  하: "easy", 쉬움: "easy", 중: "medium", 보통: "medium", 상: "hard", 어려움: "hard", 최상: "very_hard", 매우어려움: "very_hard", "매우 어려움": "very_hard",
-};
+/** 난이도 낱말 (Map — `constructor` 같은 상속 키가 값으로 통과하지 않게) */
+const DIFFICULTY_WORDS = new Map<string, Difficulty>([
+  ["easy", "easy"], ["medium", "medium"], ["hard", "hard"], ["very_hard", "very_hard"], ["very hard", "very_hard"], ["veryhard", "very_hard"],
+  ["하", "easy"], ["쉬움", "easy"], ["중", "medium"], ["보통", "medium"], ["상", "hard"], ["어려움", "hard"], ["최상", "very_hard"], ["매우어려움", "very_hard"], ["매우 어려움", "very_hard"],
+]);
 
 /** 난이도 값: 1~4 · easy/medium/hard/very_hard · 하/중/상/최상 */
 export function difficultyFromDoc(raw: string): Difficulty | null {
   const v = raw.trim().toLowerCase();
   if (/^[1-4]$/.test(v)) return DIFFICULTY_LEVELS[+v - 1];
-  return DIFFICULTY_WORDS[v] ?? null;
+  return DIFFICULTY_WORDS.get(v) ?? null;
 }
 
 /** 난이도를 문서에 쓰는 값 (1~4) */

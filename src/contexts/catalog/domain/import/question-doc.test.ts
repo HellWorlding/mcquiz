@@ -592,6 +592,16 @@ describe("리뷰 반영 (B1·I1~I6·S1~S9)", () => {
     expect(q.warnings.join("\n")).toMatch(/난이도 "아주" 를 알 수 없어 무시했습니다 — 덮어쓰기면 기존 값 유지/);
   });
 
+  it("4차 리뷰 S8 `난이도 constructor` 같은 상속 키는 모르는 값 — 경고하고 기존 값 유지", () => {
+    for (const v of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+      expect(difficultyFromDoc(v), v).toBeNull();
+      const q = parseQuestionDoc(`### 1.\n질문\n${Q4}> 메타: 난이도 ${v}\n`).questions[0];
+      expect(q.difficulty, v).toBeNull();
+      expect(q.given, v).toEqual([]);
+      expect(q.warnings.join("\n"), v).toMatch(new RegExp(`난이도 "${v}" 를 알 수 없어 무시했습니다 — 덮어쓰기면 기존 값 유지`));
+    }
+  });
+
   it("S9 힌트가 둘이면(블록 둘 · 메타 힌트 + 블록) 이어 붙이고 경고", () => {
     const q = parseQuestionDoc(`### 1.\n질문\n${Q4}> 힌트: 첫째\n\n> 힌트: 둘째\n> 이어서\n`).questions[0];
     expect(q.hint).toBe("첫째\n\n둘째\n이어서");
