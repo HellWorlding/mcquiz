@@ -71,4 +71,8 @@ describe("normalizeLooseTables", () => {
     const src = "|x|\n|a| + |b|";
     expect(normalizeLooseTables(src)).toBe(src);
   });
+
+  it("마지막 칸이 연산자인 설명 표도 보정한다", () => {
+    expect(normalizeLooseTables("| 이름 | 기호 |\n| 덧셈 | + |")).toBe("| 이름 | 기호 |\n| --- | --- |\n| 덧셈 | + |");
+  });
 });
