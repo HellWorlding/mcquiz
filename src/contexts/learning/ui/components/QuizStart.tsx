@@ -190,7 +190,7 @@ export function QuizStart({ subject, units, sets, collections, unitCounts, unitR
   return (
     <section className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="min-w-0 break-keep text-2xl font-bold">{subject.name}</h1>
+        <h1 className="min-w-0 break-keep break-anywhere text-2xl font-bold">{subject.name}</h1>
         <div className="flex shrink-0 gap-1">
           <Link href={`/chat?subject=${subject.id}`} target="_blank" rel="noopener" className="btn-ghost btn-sm">
             {t("start.ask_ai")}

@@ -243,7 +243,8 @@ pre {
     text-align: left;
     vertical-align: top;
     white-space: normal;
-    overflow-wrap: break-word;
+    /* anywhere: 공백 없는 긴 식별자도 폭 계산 단계에서 나뉘어 max-width 가 지켜진다 (break-word 는 min-content 를 안 줄임) */
+    overflow-wrap: anywhere;
     word-break: keep-all;
     min-width: 3em;
     max-width: 28rem;

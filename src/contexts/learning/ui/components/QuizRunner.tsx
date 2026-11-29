@@ -751,7 +751,8 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
             {idx + 1 >= questions.length ? t("quiz.results") : "›"}
           </button>
         </span>
-        <span className="flex min-w-0 justify-end">{timerChip}</span>
+        {/* 타이머는 줄어들 수 있게(min-w-0 + overflow-hidden): 긴 문항 번호와 겹치지 않는다 */}
+        <span className="flex min-w-0 shrink justify-end overflow-hidden">{timerChip}</span>
       </div>
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-border">
         <div className="h-full bg-accent transition-all" style={{ width: `${((idx + (answered ? 1 : 0)) / questions.length) * 100}%` }} />
