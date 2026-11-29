@@ -10,7 +10,32 @@
 const PIPE_ROW = /^ {0,3}\|.*\|\s*$/; // 4칸 이상 들여쓴 파이프 줄은 들여쓴 코드 블록일 수 있어 보정하지 않는다
 const DELIMITER_ROW = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const FENCE = /^\s*(`{3,}|~{3,})/;
-const MATH_CELL = /\|\s*[≥≤<>=≠+\-×÷∪∩⋈]+\s*\|/; // 목록 항목 안(4칸 이상 들여쓴) 울타리도 코드 범위로 본다
+const OPERATOR_ONLY = /^[≥≤<>=≠+\-×÷∪∩⋈]+$/;
+
+/** 이스케이프되지 않은 `|` 로 칸을 나눈다 (앞뒤 `|` 제거, 칸은 trim) */
+function cellsOf(row: string): string[] {
+  const inner = row.trim().replace(/^\|/, "").replace(/\|$/, "");
+  const out: string[] = [];
+  let cur = "";
+  for (let i = 0; i < inner.length; i++) {
+    if (inner[i] === "\\") {
+      cur += inner[i] + (inner[i + 1] ?? "");
+      i++;
+    } else if (inner[i] === "|") {
+      out.push(cur.trim());
+      cur = "";
+    } else cur += inner[i];
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+/** `|x| ≥ |y|` 꼴: 비어 있지 않은 칸 뒤에 연산자만 있는 칸이 온다 (첫 칸이 연산자인 `| + | 덧셈 |` 은 아님) */
+function isAbsNotationRow(row: string): boolean {
+  const cells = cellsOf(row);
+  for (let i = 1; i < cells.length; i++) if (OPERATOR_ONLY.test(cells[i]) && cells[i - 1] !== "") return true;
+  return false;
+} // 목록 항목 안(4칸 이상 들여쓴) 울타리도 코드 범위로 본다
 
 /** `| a | b \| c |` → 2 (이스케이프된 `\|` 는 칸 구분이 아니다) */
 export function countCells(row: string): number {
@@ -53,9 +78,9 @@ export function normalizeLooseTables(text: string): string {
     let j = i;
     while (j < lines.length && PIPE_ROW.test(lines[j])) j++;
     const run = lines.slice(i, j);
-    // `|x| ≥ |y|` 같은 절댓값·연산자 표기는 표가 아니다: **머리 줄**에 연산자만 있는 칸이 있으면 보정하지 않는다
-    // (본문 줄의 `| + | 덧셈 |` 같은 연산자 설명 표는 머리 줄이 글자라 정상 보정된다)
-    const mathy = MATH_CELL.test(run[0]);
+    // `|x| ≥ |y|`, `|a| + |b|` 같은 절댓값·연산자 표기는 표가 아니다: 어느 줄이든 "피연산자 칸 다음에 연산자만 있는 칸" 이 있으면
+    // 묶음 전체를 보정하지 않는다. `| + | 덧셈 |` 처럼 연산자가 첫 칸인 연산자 설명 행은 표로 본다
+    const mathy = run.some(isAbsNotationRow);
     const loose = !mathy && run.length >= 2 && !DELIMITER_ROW.test(run[1]);
     const proper = run.length >= 2 && DELIMITER_ROW.test(run[1]);
     if (loose || proper) {
