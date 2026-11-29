@@ -60,3 +60,7 @@ Settings → Branches(또는 Rules → Rulesets) → `main`:
 - **확장 → 전환 (expand/contract).** 배포 순서가 DB 먼저, 코드 나중이므로 마이그레이션은 옛 코드와도 돌아야 한다. 열 이름 변경·삭제는 한 번에 하지 않는다: (1) 새 열·테이블·함수를 더하고 옛 것도 유지 → (2) 코드가 새 것을 쓰게 배포 → (3) 다음 PR 에서 옛 것을 지운다.
 - **롤백 짝.** 새 마이그레이션마다 `supabase/rollback/<같은 이름>_down.sql` 을 둔다 (수동 실행용). 없으면 CI 가 경고만 낸다.
 - 검사 스크립트는 로컬에서도 돌릴 수 있다: `BASE=origin/main bash scripts/ci/check-migrations.sh`.
+
+## 수동 배포(workflow_dispatch)
+
+main 에서만 돈다(다른 브랜치를 고르면 전부 건너뜀). 입력 `base_sha` 에 마지막으로 배포된 main 커밋을 넣어야 마이그레이션 검사가 그 기준으로 돈다. 기준이 없으면 실패한다. 보통은 실패한 push 실행을 Re-run 하는 쪽이 간단하다.

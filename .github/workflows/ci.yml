@@ -15,7 +15,7 @@ permissions:
 
 env:
   NODE_VERSION: "22"
-  SUPABASE_CLI_VERSION: "3.0.0"
+  SUPABASE_CLI_VERSION: "3.4.0"
   # 통합·e2e 에 필요 없는 로컬 Supabase 서비스 (mailpit 은 비밀번호 재설정 메일 때문에 남긴다)
   SUPABASE_EXCLUDE: studio,postgres-meta,imgproxy,realtime,storage-api,edge-runtime,logflare,vector,supavisor
 
