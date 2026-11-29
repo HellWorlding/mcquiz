@@ -153,8 +153,12 @@ const leading = (re: string): Escape => ({ test: new RegExp(`^\\\\*${re}`), add:
 const ESC_HEADING = leading("#{1,3}(?:[ \\t]|$)");
 const ESC_ITEM = leading("[-*+] \\[[ xX]\\](?:[ \\t]|$)");
 const ESC_META = leading(">[ \\t]*(?:메타|힌트)[ \\t]*[:：]");
-/** 힌트 블록의 이어 줄(`> ` 뒤)이 메타·힌트 표시처럼 보일 때 */
-const ESC_HINT_BODY = leading("(?:메타|힌트)[ \\t]*[:：]");
+/**
+ * 힌트 블록의 이어 줄(`> ` 뒤)이 메타·힌트 표시처럼 보일 때 (앞에 공백이 있어도 — `>   메타:` 도 메타 줄이다).
+ * 출력기는 인용 접두 바로 뒤에 `\` 를 넣고(`> \  메타:`), 파서는 `\` 뒤 선택 공백 + `메타:`·`힌트:` 인 줄에서 `\` 하나를 뗀다.
+ */
+const HINT_MARK = "[ \\t]*(?:메타|힌트)[ \\t]*[:：]";
+const ESC_HINT_BODY: Escape = { test: new RegExp(`^\\\\*${HINT_MARK}`), add: addSlash, strip: new RegExp(`^\\\\+${HINT_MARK}`), remove: dropSlash };
 const ESC_CHOICE_EXPL: Escape = {
   test: /^\d{1,2}\\*\)(?:[ \t]|$)/,
   add: (l) => l.replace(/^(\d{1,2})/, "$1\\"),

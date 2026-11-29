@@ -349,7 +349,7 @@ describe("왕복 불변식 R1 (toQuestionDoc → parseQuestionDoc)", () => {
         difficulty: pick([null, "easy", "medium", "hard", "very_hard"] as const),
         tags: pick([[], ["가"], ["가", "나 다"], ["a, b", "#x"], ['따옴표 "q"', "역\\슬래시 \\\"", "x·y"], ["줄\n바꿈", "탭\t값", "캐리지\r\n리턴", "\\n 글자"], ["\nfirst", "last\n", "\n", " a "]]),
         topic: pick([null, "주제", "쉼표, 있는 주제", '따옴표 "q", 와 · 가운뎃점', "역\\슬래시", "줄\n바꿈\t탭 주제", "\\n 글자 그대로", "\nfirst", "last\n", "\n", " a "]),
-        hint: pick([null, "한 줄 힌트", text(2)]),
+        hint: pick([null, "한 줄 힌트", text(2), "첫 줄\n  메타: 공백 뒤 가짜\n\t힌트: 탭 뒤 가짜"]),
         trapTypes: pick([[], ["scope_change"], ["partial_truth", "reversal"]]),
         needsReview: pick([false, true]),
         format: pick(["markdown", "plain"] as const),
@@ -611,6 +611,18 @@ describe("리뷰 반영 (B1·I1~I6·S1~S9)", () => {
       expect(q.given, v).toEqual([]);
       expect(q.warnings.join("\n"), v).toMatch(new RegExp(`난이도 "${v}" 를 알 수 없어 무시했습니다 — 덮어쓰기면 기존 값 유지`));
     }
+  });
+
+  it("4차 리뷰 힌트 이어 줄이 공백 뒤 `메타:`·`힌트:` 로 시작하면 `> \\  메타:` 로 막고 그대로 읽는다", () => {
+    const hint = "첫 줄\n  메타: 가짜\n\t힌트: 가짜\n \\메타: 공백 뒤 역슬래시(막지 않음)\n\\  메타: 막은 공백\n  보통 들여쓴 줄";
+    const { doc, r } = roundTrip([item({ hint, difficulty: "easy" })]);
+    expect(doc).toContain("\n> \\  메타: 가짜\n> \\\t힌트: 가짜\n>  \\메타: 공백 뒤 역슬래시(막지 않음)\n> \\\\  메타: 막은 공백\n>   보통 들여쓴 줄\n");
+    const q = r.questions[0];
+    expect(q.hint).toBe(hint);
+    expect(q.difficulty).toBe("easy");
+    expect(q.warnings).toEqual([]);
+    // 사람이 쓴 `> \ 메타:` 도 힌트 본문
+    expect(parseQuestionDoc(`### 1.\n질문\n${Q4}> 힌트: 가\n> \\ 메타: 나\n`).questions[0]).toMatchObject({ hint: "가\n 메타: 나", difficulty: null });
   });
 
   it("S9 힌트가 둘이면(블록 둘 · 메타 힌트 + 블록) 이어 붙이고 경고", () => {
