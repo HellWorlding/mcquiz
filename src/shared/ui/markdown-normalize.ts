@@ -30,10 +30,10 @@ function cellsOf(row: string): string[] {
   return out;
 }
 
-/** `|x| ≥ |y|` 꼴: 비어 있지 않은 칸 뒤에 연산자만 있는 칸이 온다 (첫 칸이 연산자인 `| + | 덧셈 |` 은 아님) */
+/** `|x| ≥ |y|` 꼴: 연산자만 있는 칸의 **양쪽**에 비어 있지 않은 피연산자 칸이 있다 (`| + | 덧셈 |`, `| 덧셈 | + |` 같은 설명 행은 아님) */
 function isAbsNotationRow(row: string): boolean {
   const cells = cellsOf(row);
-  for (let i = 1; i < cells.length; i++) if (OPERATOR_ONLY.test(cells[i]) && cells[i - 1] !== "") return true;
+  for (let i = 1; i < cells.length - 1; i++) if (OPERATOR_ONLY.test(cells[i]) && cells[i - 1] !== "" && cells[i + 1] !== "") return true;
   return false;
 } // 목록 항목 안(4칸 이상 들여쓴) 울타리도 코드 범위로 본다
 
