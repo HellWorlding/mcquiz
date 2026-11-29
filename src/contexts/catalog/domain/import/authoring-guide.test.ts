@@ -35,6 +35,12 @@ describe("출제 안내 (get_authoring_guide)", () => {
     expect(q.choices[3].explanation).toBe("조건을 만족하는 행이 있으므로 0 은 아니다.");
     expect(lintQuestionMarkdown(q)).toEqual([]);
   });
+  it("4차 리뷰: 따옴표 안 리터럴 역슬래시는 `\\\\` (예시는 그대로 읽힌다), 블록을 열지 않을 울타리 줄은 `\\~~~`", () => {
+    expect(AUTHORING_GUIDE).toContain('글자 그대로의 역슬래시는 `\\\\` (예: `#"C:\\\\temp files"`)');
+    expect(AUTHORING_GUIDE).toContain("울타리 줄 `\\~~~`");
+    const q = parseQuestionDoc('### 1.\n질문\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n> 메타: 태그 #"C:\\\\temp files"\n').questions[0];
+    expect(q.tags).toEqual(["C:\\temp files"]);
+  });
   it("2차·3차 리뷰: 함정 덮어쓰기 두 경우(모르는 코드만 → 기존 유지, 섞이면 아는 코드로 교체)와 따옴표 안 줄바꿈·탭 표기를 알린다", () => {
     for (const s of ["모르는 코드만 적으면 경고하고 기존 목록을 그대로 두고", "아는 코드와 섞어 적으면 아는 코드만으로 목록을 바꾼다(모르는 코드는 버리고 경고)", "줄바꿈·탭은 `\\n`·`\\t` 로", "앞뒤 공백·줄바꿈은 그대로 남는다"])
       expect(AUTHORING_GUIDE).toContain(s);
