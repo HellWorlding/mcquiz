@@ -505,20 +505,23 @@ describe("리뷰 반영 (B1·I1~I6·S1~S9)", () => {
     expect(q.warnings.join("\n")).toMatch(/함정 유형 "주제 이탈"/);
   });
 
-  it("S6·S7 문항 상한을 넘으면 더 읽지 않고 오류, 큰 입력도 빨리 끝난다 · 태그 12만 개도 예외 없음", () => {
+  it("S6·S7 문항 상한을 넘으면 그 뒤 줄은 읽지 않고 오류 (stoppedAtLine) · 태그 12만 개도 예외 없음", () => {
     const three = `### 1.\n질문\n${Q4}\n### 2.\n질문\n${Q4}\n### 3.\n질문\n${Q4}`;
     expect(parseQuestionDoc(three, { maxQuestions: 3 }).questions).toHaveLength(3);
     const over = parseQuestionDoc(three, { maxQuestions: 2 });
     expect(over).toMatchObject({ questions: [], format: "none", error: "문항이 2개를 넘습니다. 나눠 보내세요." });
     expect(parseRules(three.replace(/### \d\./g, "###"), { maxQuestions: 1 }).error).toBe("문항이 1개를 넘습니다. 나눠 보내세요.");
 
-    const huge = "###\n".repeat(500_000); // 2MB
-    const heap = process.memoryUsage().heapUsed;
-    const t0 = performance.now();
+    // 2MB: 501번째 문항은 502번째 줄(다음 ###)에서 끝난다 — 거기서 멈추고 나머지 49만여 줄은 읽지 않는다
+    const huge = "###\n".repeat(500_000);
     const r = parseQuestionDoc(huge);
-    expect(performance.now() - t0).toBeLessThan(500);
-    expect(process.memoryUsage().heapUsed - heap).toBeLessThan(300 * 1024 * 1024);
     expect(r.error).toBe("문항이 500개를 넘습니다. 나눠 보내세요.");
+    expect(r.stoppedAtLine).toBe(502);
+    // 3번째 문항은 22번째 줄(### 4.)에서 끝나 상한을 넘는다 — 그 뒤의 닫히지 않은 울타리는 읽지 않아 경고가 없다
+    expect(parseQuestionDoc(`${three}\n### 4.\n${FENCE}\n`, { maxQuestions: 2 })).toMatchObject({ warnings: ["문항이 2개를 넘습니다. 나눠 보내세요."], stoppedAtLine: 22 });
+    // 마지막 문항이 상한을 넘으면 문서 끝 줄
+    expect(parseQuestionDoc(three, { maxQuestions: 2 }).stoppedAtLine).toBe(21);
+    expect(parseQuestionDoc(three, { maxQuestions: 3 }).stoppedAtLine).toBeUndefined();
 
     const tags = parseQuestionDoc(`### 1.\n질문\n${Q4}> 메타: 태그 ${"#t ".repeat(120_000)}\n`).questions[0].tags;
     expect(tags).toHaveLength(120_000);

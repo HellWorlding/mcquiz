@@ -56,6 +56,8 @@ export type QuestionDocItem = {
 export type QuestionDocResult = ParseResult & {
   /** `# 과목` 줄 (반입에는 쓰지 않는다) */
   subject: string | null;
+  /** 문항 상한을 넘어 멈췄을 때 마지막으로 읽은 줄 (1부터). 그 뒤 줄은 읽지 않았다 */
+  stoppedAtLine?: number;
 };
 
 export type QuestionDocOptions = {
@@ -106,28 +108,39 @@ function opener(line: string): string | null {
 /** 끝까지 열린 블록: open 은 opener 값, line 은 연 줄(0부터) */
 type ScanEnd = { open: string | null; line: number };
 
-/** 줄마다 "블록 안(해석하지 않음)" 인지. 블록을 여는 줄 자체는 false (그 줄의 `n)`·`- [ ]` 는 표시로 읽는다) */
-function scanOpaque(lines: readonly string[]): { opaque: boolean[]; end: ScanEnd } {
-  const opaque = new Array<boolean>(lines.length).fill(false);
+/**
+ * 줄을 하나씩 받아 "블록 안(해석하지 않음)" 인지 돌려준다 (앞 줄들만 보고 정해진다 — 문서를 끝까지 읽지 않아도 된다).
+ * 블록을 여는 줄 자체는 false (그 줄의 `n)`·`- [ ]` 는 표시로 읽는다).
+ */
+function blockScanner(): { next: (line: string) => boolean; end: () => ScanEnd } {
   let open: string | null = null;
   let at = -1;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (open === "$$") {
-      opaque[i] = true;
-      if (line.includes("$$")) open = null;
-      continue;
-    }
-    if (open) {
-      opaque[i] = true;
-      const m = FENCE_CLOSE.exec(line);
-      if (m && m[1][0] === open[0] && m[1].length >= open.length) open = null;
-      continue;
-    }
-    open = opener(line);
-    if (open) at = i;
-  }
-  return { opaque, end: { open, line: at } };
+  let i = -1;
+  return {
+    next(line) {
+      i++;
+      if (open === "$$") {
+        if (line.includes("$$")) open = null;
+        return true;
+      }
+      if (open) {
+        const m = FENCE_CLOSE.exec(line);
+        if (m && m[1][0] === open[0] && m[1].length >= open.length) open = null;
+        return true;
+      }
+      open = opener(line);
+      if (open) at = i;
+      return false;
+    },
+    end: () => ({ open, line: at }),
+  };
+}
+
+/** 줄마다 블록 안인지 (조각·출력 검사용 — 이미 나눈 줄 배열) */
+function scanOpaque(lines: readonly string[]): { opaque: boolean[]; end: ScanEnd } {
+  const s = blockScanner();
+  const opaque = lines.map((l) => s.next(l));
+  return { opaque, end: s.end() };
 }
 
 // ---- 이스케이프 (본문 줄이 구조 표시와 겹칠 때) ----
@@ -165,6 +178,17 @@ function unescapeLine(line: string, set: readonly Escape[]): string {
 // ---- 공통 ----
 
 const toLines = (s: string) => s.replace(/\r\n?/g, "\n").split("\n");
+
+/** toLines 와 같은 줄을 앞에서부터 하나씩 (문서 전체를 먼저 나누지 않는다 — S7) */
+function* eachLine(s: string): Generator<string> {
+  const re = /\r\n?|\n/g;
+  let at = 0;
+  for (let m = re.exec(s); m; m = re.exec(s)) {
+    yield s.slice(at, m.index);
+    at = re.lastIndex;
+  }
+  yield s.slice(at);
+}
 
 /** 앞뒤 빈 줄을 떼고 끝 공백을 지운다 (첫 줄의 들여쓰기는 남긴다) */
 function block(lines: readonly string[]): string {
@@ -490,39 +514,35 @@ function finishQuestion(q: ParsedQuestion, firstChoiceLine?: number) {
   if (!q.prompt) q.warnings.push("질문 본문이 비어 있습니다.");
 }
 
-function recordCut(lines: readonly string[], opaque: readonly boolean[]): number {
-  for (let i = 0; i < lines.length; i++) if (!opaque[i] && RECORD.test(lines[i])) return i;
-  return lines.length;
-}
-
 /** 이 수 이상 이어진 체크박스 항목이면 (### 없이도) 문항 마크다운 문서로 본다 */
 const DOC_ITEM_RUN = 4;
 
 /**
  * 문항 마크다운 문서처럼 보이는가 (I6). `## 풀이 기록` 앞, 블록 밖에서
  * 줄 머리 체크박스 항목이 4개 이상 이어지거나(이어 줄·빈 줄은 끊지 않음), `###` 제목과 체크박스 항목이 함께 있다.
- * 시험지 텍스트에 섞인 `- [ ] 메모` 한 줄로는 바뀌지 않는다.
+ * 시험지 텍스트에 섞인 `- [ ] 메모` 한 줄로는 바뀌지 않는다. 판정이 서면 나머지 줄은 읽지 않는다.
  */
 export function looksLikeQuestionDoc(text: string): boolean {
-  const lines = toLines(text);
-  const { opaque } = scanOpaque(lines);
-  const cut = recordCut(lines, opaque);
+  const scan = blockScanner();
   let heading = false;
   let items = 0;
   let run = 0;
-  for (let i = 0; i < cut; i++) {
-    if (opaque[i]) continue;
-    const line = lines[i];
+  for (const line of eachLine(text)) {
+    if (scan.next(line)) continue;
+    if (RECORD.test(line)) break;
     if (ITEM.test(line)) {
       items++;
-      if (++run >= DOC_ITEM_RUN) return true;
+      if (++run >= DOC_ITEM_RUN || heading) return true;
       continue;
     }
     if (!line.trim() || INDENTED.test(line)) continue;
-    if (Q_HEADING.test(line)) heading = true;
+    if (Q_HEADING.test(line)) {
+      heading = true;
+      if (items > 0) return true;
+    }
     run = 0;
   }
-  return heading && items > 0;
+  return false;
 }
 
 function unclosedMessage(end: ScanEnd): string {
@@ -530,50 +550,64 @@ function unclosedMessage(end: ScanEnd): string {
   return `${end.line + 1}번째 줄의 ${what}이 닫히지 않았습니다 — 문서 끝까지(뒤 문항·## ${QUESTION_DOC_RECORD_HEADING} 포함)가 그 블록 안 본문이 됩니다. 닫는 줄을 넣으세요.`;
 }
 
+/**
+ * 문항 마크다운 문서를 읽는다. 줄을 앞에서부터 하나씩 읽으며 블록 상태와 문항 경계를 같이 따라가고,
+ * 문항이 끝날 때마다(다음 제목 줄에서) 그 문항을 읽는다. `## 풀이 기록` 에서 멈춘다.
+ * S6·S7. 문항 상한을 넘는 문항이 끝나면 나머지 줄은 읽지 않고 error (stoppedAtLine = 멈춘 줄, 1부터).
+ */
 export function parseQuestionDoc(text: string, opts: QuestionDocOptions = {}): QuestionDocResult {
   const max = opts.maxQuestions ?? QUESTION_DOC_MAX_QUESTIONS;
-  const lines = toLines(text);
-  const { opaque, end } = scanOpaque(lines);
-  const cut = recordCut(lines, opaque);
+  const lines: string[] = [];
+  const opaque: boolean[] = [];
+  const scan = blockScanner();
   const warnings: string[] = [];
-  // I1. 닫히지 않은 블록은 뒤를 모두 삼킨다 — 문서 경고로 알린다 (블록이 열려 있으면 `## 풀이 기록` 도 블록 안이라 cut 이 끝이다)
-  if (end.open && end.line < cut) warnings.push(unclosedMessage(end));
   let subject: string | null = null;
   let unitPath: string[] | null = null;
   const questions: ParsedQuestion[] = [];
-  // S6·S7. 문항 상한을 넘으면 더 읽지 않는다 (큰 문서가 메모리를 다 쓰지 않게)
   const take = (r: Region) => {
     const q = parseRegion(lines, opaque, r);
     if (q) questions.push(q);
     return questions.length <= max;
   };
-  const tooMany = (): QuestionDocResult => {
+  const tooMany = (line: number): QuestionDocResult => {
     const error = `문항이 ${max}개를 넘습니다. 나눠 보내세요.`;
-    return { questions: [], warnings: [error], format: "none", subject, error };
+    return { questions: [], warnings: [error], format: "none", subject, error, stoppedAtLine: line };
   };
-  let cur: Region = { explicit: false, head: 0, start: 0, end: cut, no: null, title: "", unitPath: null };
-  for (let i = 0; i < cut; i++) {
-    if (opaque[i]) continue;
-    const h = HEADING.exec(lines[i]);
+  let record = false;
+  let cur: Region = { explicit: false, head: 0, start: 0, end: 0, no: null, title: "", unitPath: null };
+  for (const line of eachLine(text)) {
+    const i = lines.length;
+    const inBlock = scan.next(line);
+    if (!inBlock && RECORD.test(line)) {
+      record = true;
+      break;
+    }
+    lines.push(line);
+    opaque.push(inBlock);
+    if (inBlock) continue;
+    const h = HEADING.exec(line);
     if (!h) continue;
     cur.end = i;
-    if (!take(cur)) return tooMany();
+    if (!take(cur)) return tooMany(i + 1);
     const level = h[1].length;
     const t = (h[2] ?? "").trim();
     if (level === 1) {
       if (subject === null && t) subject = t;
       unitPath = null;
-      cur = { explicit: false, head: i, start: i + 1, end: cut, no: null, title: "", unitPath };
+      cur = { explicit: false, head: i, start: i + 1, end: 0, no: null, title: "", unitPath };
     } else if (level === 2) {
       unitPath = parseUnitPath(t);
-      cur = { explicit: false, head: i, start: i + 1, end: cut, no: null, title: "", unitPath };
+      cur = { explicit: false, head: i, start: i + 1, end: 0, no: null, title: "", unitPath };
     } else {
       const { no, title } = parseNumberHeading(t);
-      cur = { explicit: true, head: i, start: i + 1, end: cut, no, title, unitPath };
+      cur = { explicit: true, head: i, start: i + 1, end: 0, no, title, unitPath };
     }
   }
-  cur.end = cut;
-  if (!take(cur)) return tooMany();
+  cur.end = lines.length;
+  if (!take(cur)) return tooMany(lines.length);
+  // I1. 닫히지 않은 블록은 뒤를 모두 삼킨다 — 문서 경고로 알린다 (블록이 열려 있으면 `## 풀이 기록` 도 블록 안이라 기록 절에서 멈추지 않는다)
+  const end = scan.end();
+  if (!record && end.open) warnings.push(unclosedMessage(end));
   if (!questions.length) warnings.push("문항 마크다운 문서에서 문항(줄 머리의 체크박스 선지 목록)을 찾지 못했습니다.");
   return { questions, warnings, format: questions.length ? "markdown" : "none", subject };
 }
