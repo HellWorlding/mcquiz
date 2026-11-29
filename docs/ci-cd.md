@@ -6,12 +6,15 @@ GitHub Actions 두 개로 검사와 배포를 한다. 손으로 마이그레이�
 
 ```
 PR 열기·갱신 ──▶ CI (.github/workflows/ci.yml, 병렬)
-                  ├─ check       typecheck · lint · unit (비밀값·.env 없이)
+                  ├─ check       typecheck · lint · unit · next build (비밀값 없이, 더미 env)
                   ├─ int         로컬 Supabase(Docker) → npm run test:int
                   ├─ e2e         로컬 Supabase + Playwright(chromium) → npm run test:e2e (실패 시 기록 artifact)
                   └─ migrations  scripts/ci/check-migrations.sh (기준 브랜치와 비교)
 
 main 에 병합(또는 직접 푸시) ──▶ Deploy (.github/workflows/deploy.yml, 순서대로)
+                  check    typecheck · lint · unit (직접 푸시 대비)
+                     │ 성공해야
+                     ▼
                   migrate  마이그레이션 검사 → supabase link → 미리보기(--dry-run) → 원격 DB 에 적용
                      │ 성공해야
                      ▼
@@ -19,11 +22,11 @@ main 에 병합(또는 직접 푸시) ──▶ Deploy (.github/workflows/deploy
 ```
 
 - 원격 DB 에 새 마이그레이션이 없으면 migrate 는 아무것도 하지 않고 통과한다.
-- migrate 가 실패하면 deploy 는 돌지 않는다 (옛 코드가 그대로 운영에 남는다).
+- check 나 migrate 가 실패하면 다음 단계는 돌지 않는다 (옛 코드가 그대로 운영에 남는다).
 - 배포는 `deploy-main` 동시성 그룹으로 한 번에 하나씩. 진행 중인 배포는 끊지 않고, 그 사이 여러 번 푸시하면 대기 중인 것은 가장 최근 하나만 남는다.
-- main 에 직접 푸시해도 같은 Deploy 를 탄다 (급할 때). 이때는 PR CI 를 거치지 않으므로 같은 푸시로 도는 CI 결과를 확인한다.
+- main 에 직접 푸시해도 같은 Deploy 를 탄다 (급할 때). PR CI(통합·e2e)는 거치지 않지만 Deploy 의 check 와 마이그레이션 검사는 거친다. CI 는 main 푸시에서 돌지 않는다.
 - Vercel 의 main 자동 배포는 `vercel.json` 의 `git.deploymentEnabled.main: false` 로 껐다. 다른 브랜치 미리보기 배포는 그대로다.
-- 푸시 → 운영 적용은 대략 2~4분 (마이그레이션 30초~1분 + 빌드·배포 2~3분).
+- 푸시 → 운영 적용은 대략 4~6분 (check 1.5분 + 마이그레이션 30초~1분 + 빌드·배포 2~3분).
 
 ## 저장소 secrets
 
@@ -46,7 +49,7 @@ CI(ci.yml) 는 비밀값을 쓰지 않는다. 통합·e2e 는 러너 안의 로�
 Settings → Branches(또는 Rules → Rulesets) → `main`:
 
 - Require a pull request before merging
-- Require status checks to pass: `typecheck · lint · unit`, `통합 (로컬 Supabase)`, `e2e (Playwright)`, `마이그레이션 검사`
+- Require status checks to pass: `typecheck · lint · unit · build`, `통합 (로컬 Supabase)`, `e2e (Playwright)`, `마이그레이션 검사`
 - Require branches to be up to date before merging — 마이그레이션 시각 순서 검사가 main 최신 기준으로 돌게 한다
 - 관리자 우회(직접 푸시)를 허용할지는 운영자가 정한다. 우회해도 Deploy 는 같은 순서로 돈다.
 
