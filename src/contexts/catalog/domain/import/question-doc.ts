@@ -680,7 +680,8 @@ function render(subjectName: string | null, questions: readonly QuestionDocItem[
     line(`# ${oneLine(subjectName)}`);
     line("");
   }
-  let curPath = "";
+  // 첫 문항도 단원 줄을 쓴다 — 단원 없는 문항은 `##` (단원 없음을 드러내고, 앞 단원에 붙어 읽히지 않게)
+  let curPath: string | null = null;
   for (const q of questions) {
     let path = (q.unitPath ?? []).map((p) => oneLine(p).replace(/>/g, "\\>")).filter(Boolean).join(" > ");
     // S2. 단원 "풀이 기록" 이 기록 절 시작으로 읽히지 않게 (맨 앞 `\` 는 파서가 하나 뗀다)

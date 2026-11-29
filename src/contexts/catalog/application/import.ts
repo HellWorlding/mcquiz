@@ -461,8 +461,9 @@ export async function importQuestions(deps: CatalogDeps, input: ImportQuestionsI
     const problems: string[] = isDoc ? parsed.warnings.map((w) => `문서: ${w}`) : [];
     // S11. JSON 문항은 문항마다 subject 로 과목을 정한다 — 같이 보낸 subject_id 는 쓰지 않는다고 알린다
     if (!isDoc && input.subjectId) problems.push("subject_id 는 markdown 에서만 쓰입니다 — questions(JSON) 는 문항마다 subject 로 과목을 정합니다 (subject_id 무시).");
-    // 과목을 못 찾거나 단원이 없어 건너뛴 문항은 failed 에 센다
+    // 과목·단원 경로를 먼저 정한다 (과목을 못 찾거나 단원이 없어 건너뛴 문항은 failed 에 센다)
     let skipped = 0;
+    const targets: { i: number; q: (typeof parsed.questions)[number]; sid: string; unitPath: string[] | null }[] = [];
     for (let i = 0; i < parsed.questions.length; i++) {
       const q = parsed.questions[i];
       // 문서 반입은 과목이 정해져 있다 — 묶음 과목 이름 합치기(normalizeTarget) 없이 단원 이름만 정리한다
@@ -474,21 +475,42 @@ export async function importQuestions(deps: CatalogDeps, input: ImportQuestionsI
         skipped++;
         continue;
       }
-      if (!t.unitPath?.length) {
-        problems.push(isDoc ? `#${i + 1}: 단원이 없습니다. 문항 위에 \`## 단원 > 소단원\` 줄을 두세요.` : `#${i + 1}: unit_path 가 없습니다.`);
+      targets.push({ i, q, sid, unitPath: t.unitPath?.length ? t.unitPath : null });
+    }
+    // 단원 없는 문항: 같은 과목에 질문문이 같은 기존 문항이 있으면 그 문항을 덮어쓰고 단원은 그대로 둔다 (단원 없이 내보낸 문항의 왕복)
+    const keptUnits = new Map<string, Set<string | null>>();
+    for (const sid of new Set(targets.filter((x) => !x.unitPath).map((x) => x.sid))) {
+      const prompts = [...new Set(targets.filter((x) => !x.unitPath && x.sid === sid).map((x) => x.q.prompt))];
+      for (let k = 0; k < prompts.length; k += 100)
+        for (const r of await deps.questions.findByPrompts(sid, prompts.slice(k, k + 100))) {
+          const key = `${sid}|${r.prompt}`;
+          if (!keptUnits.has(key)) keptUnits.set(key, new Set());
+          keptUnits.get(key)!.add(r.unitId);
+        }
+    }
+    for (const { i, q, sid, unitPath } of targets) {
+      const base = { ...q, key: `q${i}`, subjectId: sid, unitConfidence: 1, unitCandidates: [] };
+      if (!unitPath) {
+        const kept = keptUnits.get(`${sid}|${q.prompt}`);
+        if (kept?.size === 1) {
+          preview.push({ ...base, unitId: [...kept][0] });
+          continue;
+        }
+        if (kept && kept.size > 1) problems.push(`#${i + 1}: 단원이 없고, 같은 질문문의 기존 문항이 여러 단원에 있어 어느 것을 덮어쓸지 정할 수 없습니다. ${isDoc ? "문항 위에 `## 단원 > 소단원` 줄을 두세요." : "unit_path 를 주세요."}`);
+        else problems.push(isDoc ? `#${i + 1}: 단원이 없습니다. 문항 위에 \`## 단원 > 소단원\` 줄을 두세요.` : `#${i + 1}: unit_path 가 없습니다.`);
         skipped++;
         continue;
       }
       if (!unitsCache.has(sid)) unitsCache.set(sid, await deps.units.list(sid));
       const units = unitsCache.get(sid)!;
       let unitId: string | null = null;
-      if (input.mode === "commit") unitId = await ensureUnitPath(deps, sid, t.unitPath, units);
+      if (input.mode === "commit") unitId = await ensureUnitPath(deps, sid, unitPath, units);
       else {
-        const w = walkUnitPath(units, sid, t.unitPath);
+        const w = walkUnitPath(units, sid, unitPath);
         unitId = w.missing.length ? null : w.parentId;
-        if (!unitId) problems.push(`#${i + 1}: 단원 ${JSON.stringify(t.unitPath)} 은 새로 만들어집니다 (기존 단원이면 이름을 글자까지 맞추세요).`);
+        if (!unitId) problems.push(`#${i + 1}: 단원 ${JSON.stringify(unitPath)} 은 새로 만들어집니다 (기존 단원이면 이름을 글자까지 맞추세요).`);
       }
-      preview.push({ ...q, key: `q${i}`, subjectId: sid, unitId, unitConfidence: 1, unitCandidates: [] });
+      preview.push({ ...base, unitId });
     }
     // 정답이 없거나 파서 경고가 있는 문항은 넣지 않는다
     const noAnswer = new Set(preview.filter((q) => q.correct === null).map((q) => q.key));

@@ -301,6 +301,30 @@ describe("import use cases", () => {
     const d = await importQuestions(f.deps, { mode: "check", markdown: doc, subjectId: "s" });
     expect(d.ok && d.data).toMatchObject({ received: 2, valid: 1, failed: 1 });
   });
+  it("2차 리뷰: 단원 없는 문항이 기존 문항(같은 질문문)을 덮어쓰면 건너뛰지 않고 기존 단원 유지 · 새 문항이면 문제 · 여러 단원에 있으면 문제", async () => {
+    const f = fakeDeps(admin, { subjects: [subjectA], units });
+    const base = { subject: "교직실무", unit_path: ["학교 경영"], correct_choice: 1, choices: ["a", "b", "c", "d"] };
+    await importQuestions(f.deps, { mode: "commit", questions: [{ ...base, prompt: "단원 있던 문항" }, { ...base, prompt: "두 곳" }, { ...base, unit_path: ["장학"], prompt: "두 곳" }] });
+    const q4 = (p: string, mark = "x") => `###\n${p}\n- [${mark}] a\n- [ ] b\n- [ ] c\n- [ ] d\n`;
+    const doc = "##\n" + q4("단원 있던 문항", " ").replace("- [ ] b", "- [x] b") + q4("새 문항") + q4("두 곳");
+    const check = await importQuestions(f.deps, { mode: "check", markdown: doc, subjectId: "s" });
+    expect(check.ok).toBe(true);
+    if (!check.ok) return;
+    expect(check.data).toMatchObject({ received: 3, valid: 1, failed: 2, duplicates_with_existing: 1 });
+    expect(check.data.problems).toEqual([
+      "#2: 단원이 없습니다. 문항 위에 `## 단원 > 소단원` 줄을 두세요.",
+      "#3: 단원이 없고, 같은 질문문의 기존 문항이 여러 단원에 있어 어느 것을 덮어쓸지 정할 수 없습니다. 문항 위에 `## 단원 > 소단원` 줄을 두세요.",
+    ]);
+    const c = await importQuestions(f.deps, { mode: "commit", markdown: doc, subjectId: "s" });
+    expect(c.ok && c.data.results).toEqual([{ subject: "교직실무", inserted: 0, updated: 1 }]);
+    expect(f.questions.find((q) => q.prompt === "단원 있던 문항")).toMatchObject({ unitId: "u1", correctChoice: 2 });
+    expect(f.questions).toHaveLength(3);
+    // 저장 문항의 단원이 null 이어도 같은 질문문이면 덮어쓴다 (단원 없음 유지)
+    f.questions.find((q) => q.prompt === "단원 있던 문항")!.unitId = null;
+    const n = await importQuestions(f.deps, { mode: "commit", markdown: q4("단원 있던 문항"), subjectId: "s" });
+    expect(n.ok && n.data.results).toEqual([{ subject: "교직실무", inserted: 0, updated: 1 }]);
+    expect(f.questions.find((q) => q.prompt === "단원 있던 문항")).toMatchObject({ unitId: null, correctChoice: 1 });
+  });
   it("D-023 previewImport: 붙여 넣은 문서는 자동 감지(형식 markdown), # 과목 은 무시하고 화면에서 고른 과목", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });
     const r = await previewImport(f.deps, { subjectId: "s", text: "# 엉뚱한 과목\n## 장학\n### 3.\n질문\n- [ ] a\n- [x] b\n- [ ] c\n- [ ] d\n> 메타: 난이도 2" });

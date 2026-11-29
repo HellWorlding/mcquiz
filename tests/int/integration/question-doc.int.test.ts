@@ -71,6 +71,15 @@ $$
 $$ad - bc = 4 - 6 = -2$$
 
 > 메타: 검토필요 · 난이도 상
+
+### 4.
+
+나중에 단원을 뗄 문항
+
+- [ ] 가
+- [ ] 나
+- [x] 다
+- [ ] 라
 `;
 
 describe("D-023 문항 마크다운 문서 왕복 (MCP)", () => {
@@ -95,23 +104,27 @@ describe("D-023 문항 마크다운 문서 왕복 (MCP)", () => {
     return JSON.parse(r.content[0].text);
   };
   const rows = async () => {
-    const { data, error } = await serviceDb().schema("catalog").from("questions").select("ord, prompt, explanation, correct_choice, difficulty, tags, needs_review, format, choices(ord, text, explanation)").eq("subject_id", subject.id).order("ord");
+    const { data, error } = await serviceDb().schema("catalog").from("questions").select("ord, unit_id, prompt, explanation, correct_choice, difficulty, tags, needs_review, format, choices(ord, text, explanation)").eq("subject_id", subject.id).order("ord");
     if (error) throw error;
     return data!.map((q) => ({ ...q, choices: [...q.choices].sort((x, y) => x.ord - y.ord) }));
   };
 
-  it("반입(check → commit) → list_questions 마크다운 → 다시 반입: 새 문항 0 · 덮어쓰기 3 · problems 0, 본문 그대로", async () => {
+  it("반입(check → commit) → list_questions 마크다운 → 다시 반입: 새 문항 0 · 덮어쓰기 4(단원 없는 문항 포함) · problems 0, 본문 그대로", async () => {
     const check = await run({ markdown: DOC(unit), subject_id: subject.id, mode: "check" });
-    expect(check).toMatchObject({ received: 3, valid: 3, failed: 0 });
-    expect(check.problems).toHaveLength(3); // 단원이 새로 만들어진다는 안내만
+    expect(check).toMatchObject({ received: 4, valid: 4, failed: 0 });
+    expect(check.problems).toHaveLength(4); // 단원이 새로 만들어진다는 안내만
     for (const p of check.problems) expect(p).toContain("새로 만들어집니다");
     const commit = await run({ markdown: DOC(unit), subject_id: subject.id, mode: "commit", set_title: "문서 반입" });
-    expect(commit.results).toEqual([{ subject: subject.name, inserted: 3, updated: 0 }]);
+    expect(commit.results).toEqual([{ subject: subject.name, inserted: 4, updated: 0 }]);
+    // 4번 문항은 단원 없는 문항으로 만든다 → 내보내기는 `##`, 다시 반입하면 같은 질문문의 기존 문항을 덮어쓰고 단원 없음 유지
+    const { error: ue } = await serviceDb().schema("catalog").from("questions").update({ unit_id: null }).eq("subject_id", subject.id).eq("ord", 4);
+    if (ue) throw ue;
     const before = await rows();
-    expect(before.map((q) => [q.ord, q.correct_choice, q.difficulty, q.needs_review, q.format])).toEqual([
-      [1, 2, "easy", false, "markdown"],
-      [2, 1, null, false, "markdown"],
-      [3, 2, "hard", true, "markdown"],
+    expect(before.map((q) => [q.ord, q.correct_choice, q.difficulty, q.needs_review, q.format, q.unit_id === null])).toEqual([
+      [1, 2, "easy", false, "markdown", false],
+      [2, 1, null, false, "markdown", false],
+      [3, 2, "hard", true, "markdown", false],
+      [4, 3, null, false, "markdown", true],
     ]);
     expect(before[0].prompt).toContain("|---|---|");
     expect(before[0].tags).toEqual(["선택 연산"]);
@@ -124,11 +137,12 @@ describe("D-023 문항 마크다운 문서 왕복 (MCP)", () => {
     expect(listed.isError).toBeFalsy();
     const md = listed.content[0].text;
     expect(md).toContain("## 풀이 기록");
+    expect(md).toMatch(/^##\n\n### 4\.\n/m);
 
     const again = await run({ markdown: md, subject_id: subject.id, mode: "check" });
-    expect(again).toMatchObject({ received: 3, valid: 3, failed: 0, duplicates_with_existing: 3, problems: [] });
+    expect(again).toMatchObject({ received: 4, valid: 4, failed: 0, duplicates_with_existing: 4, problems: [] });
     const recommit = await run({ markdown: md, subject_id: subject.id, mode: "commit" });
-    expect(recommit.results).toEqual([{ subject: subject.name, inserted: 0, updated: 3 }]);
+    expect(recommit.results).toEqual([{ subject: subject.name, inserted: 0, updated: 4 }]);
     expect(await rows()).toEqual(before);
   });
 });

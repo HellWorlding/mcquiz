@@ -563,6 +563,13 @@ describe("리뷰 반영 2차", () => {
     expect(q.tags).toEqual(["x\\ny"]);
   });
 
+  it("단원 없는 문항은 `##` 빈 단원 줄 아래에 쓴다 (첫 문항이어도) · 단원 없음으로 읽힌다", () => {
+    const { doc, r } = roundTrip([item({ unitPath: null }), item({ no: 2 }), item({ no: 3, unitPath: null })], null);
+    expect(doc.split("\n").filter((l) => /^##(?!#)/.test(l))).toEqual(["##", "## 단원", "##"]);
+    expect(doc.startsWith("##\n")).toBe(true);
+    expect(r.questions.map((q) => q.unitPath)).toEqual([null, ["단원"], null]);
+  });
+
   it("값 없는 `format` 메타는 무시하고 경고 (format 미지정 — 덮어쓰기면 기존 값 유지)", () => {
     for (const m of ["format", "형식", "format  · 난이도 1"]) {
       const q = parseQuestionDoc(`### 1.\n질문\n${Q4}> 메타: ${m}\n`).questions[0];
