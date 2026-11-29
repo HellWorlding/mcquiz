@@ -70,7 +70,6 @@ export type QuestionDocOptions = {
 
 const ITEM = /^[-*+] \[( |x|X)\](?:[ \t]+(.*)|[ \t]*)$/;
 const HEADING = /^(#{1,3})(?:[ \t]+(.*))?$/;
-const Q_HEADING = /^###(?:[ \t]|$)/;
 const CHOICE_EXPL = /^(\d{1,2})\)(?:[ \t]+(.*)|[ \t]*)$/;
 const META = /^>[ \t]*메타[ \t]*[:：](.*)$/;
 const HINT = /^>[ \t]*힌트[ \t]*[:：][ \t]?(.*)$/;
