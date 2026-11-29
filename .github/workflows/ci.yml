@@ -1,0 +1,112 @@
+# CI: PR 마다 정적 검사·빌드·단위·통합·e2e·마이그레이션 검사를 병렬로 돈다. 비밀값을 쓰지 않는다.
+# main 푸시에서는 돌지 않는다 — 운영 배포(deploy.yml) 앞의 check job 이 직접 푸시를 막는다.
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22"
+  SUPABASE_CLI_VERSION: "3.4.0"
+  # 통합·e2e 에 필요 없는 로컬 Supabase 서비스 (mailpit 은 비밀번호 재설정 메일 때문에 남긴다)
+  SUPABASE_EXCLUDE: studio,postgres-meta,imgproxy,realtime,storage-api,edge-runtime,logflare,vector,supavisor
+
+jobs:
+  check:
+    name: typecheck · lint · unit · build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # 빌드용 더미 값 — 로컬 Supabase 주소와 공개된 데모 키 (비밀이 아니다). 빌드는 DB 에 붙지 않는다
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0
+      SUPABASE_SERVICE_ROLE_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU
+      ADMIN_EMAIL: ci@example.com
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      # .env 파일·비밀값 없이 돈다 (위 더미 env 만)
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  int:
+    name: 통합 (로컬 Supabase)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: supabase/setup-cli@v1
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - run: npm ci
+      - name: 로컬 Supabase 시작 (마이그레이션 적용)
+        run: supabase start -x "$SUPABASE_EXCLUDE"
+      # tests/int/setup.ts 가 로컬 기본 URL·데모 키를 쓴다 (.env.test 없음)
+      - run: npm run test:int
+      - name: Supabase 로그 (실패 시)
+        if: failure()
+        run: docker ps -a && supabase status || true
+
+  e2e:
+    name: e2e (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: supabase/setup-cli@v1
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - run: npm ci
+      - name: Playwright 브라우저 설치
+        run: npx playwright install --with-deps chromium
+      - name: 로컬 Supabase 시작 (마이그레이션 적용)
+        run: supabase start -x "$SUPABASE_EXCLUDE"
+      # playwright.config.ts 가 로컬 키로 개발 서버(3100)를 띄운다
+      - run: npm run test:e2e
+      - name: 실패 기록 업로드
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  migrations:
+    name: 마이그레이션 검사
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 기준과 비교
+        env:
+          # PR 은 대상 브랜치, 수동 실행은 main 을 기준으로 삼는다
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'origin/main' }}
+        run: bash scripts/ci/check-migrations.sh

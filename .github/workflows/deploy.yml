@@ -1,0 +1,129 @@
+# 운영 배포: main 푸시(PR 병합·직접 푸시 모두) → 검사(typecheck·lint·unit) → 원격 DB 마이그레이션 → Vercel 운영 배포.
+# 앞 단계가 실패하면 다음 단계는 돌지 않는다. Vercel 의 main 자동 배포는 vercel.json 에서 껐다 (미리보기는 그대로).
+# 필요한 저장소 secrets: SUPABASE_ACCESS_TOKEN, SUPABASE_DB_PASSWORD, VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID (docs/ci-cd.md)
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# 배포는 한 번에 하나. 진행 중인 것은 끊지 않는다 (대기 중인 것은 최신 하나만 남는다)
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+# 기본은 읽기만. 태그(deploy-base)를 옮기는 migrate job 만 contents: write 를 따로 받는다 (check 는 npm ci 를 돌리므로 쓰기 권한을 주지 않는다)
+permissions:
+  contents: read
+
+env:
+  SUPABASE_PROJECT_REF: almczdpkhbbcxmaqlrii
+  SUPABASE_CLI_VERSION: "3.4.0" # 3.1.0+ 가 linked 연결에서 서버 인증서를 검증한다 (CodeRabbit CWE-295)
+  VERCEL_CLI_VERSION: "68"
+
+jobs:
+  # 직접 푸시는 PR CI 를 거치지 않으므로 여기서 한 번 더 막는다 (비밀값 없이)
+  check:
+    name: typecheck · lint · unit
+    # 수동 실행을 다른 브랜치에서 돌려도 운영에 닿지 않게: main 이 아니면 이 job 과 의존 job 전부 건너뜀
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+
+  migrate:
+    name: 원격 DB 마이그레이션
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # deploy-base 태그 갱신 전용
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # 비교 기준은 "마지막으로 검사를 통과한 커밋" 을 가리키는 태그 deploy-base 다 (event.before·사용자 입력은 쓰지 않는다).
+      # 태그를 못 가져오거나 없으면 배포를 멈춘다 — 첫 배포 전에 운영 DB 상태와 맞는 커밋에 태그를 한 번 만들어 둔다 (docs/ci-cd.md).
+      # 기준이 HEAD 의 조상이 아니면(옛 커밋 재실행) 멈춘다 — 기준이 과거로 되돌아가 불변성 검사가 느슨해지는 것을 막는다.
+      - name: 마이그레이션 검사 (기준 = deploy-base 태그)
+        run: |
+          git fetch --quiet origin "+refs/tags/deploy-base:refs/tags/deploy-base"
+          BASE="$(git rev-parse --verify --quiet 'refs/tags/deploy-base^{commit}')" || {
+            echo "::error::deploy-base 태그가 없습니다. 첫 배포 전에 운영 DB 와 맞는 main 커밋에 태그를 만드세요 (docs/ci-cd.md 의 초기화 절차)."
+            exit 1
+          }
+          if ! git merge-base --is-ancestor "$BASE" "$GITHUB_SHA"; then
+            echo "::error::이 커밋($GITHUB_SHA)은 기준($BASE)보다 오래됐습니다. 옛 실행을 재실행하지 말고 main 최신에서 배포하세요."
+            exit 1
+          fi
+          echo "기준: $BASE"
+          BASE="$BASE" bash scripts/ci/check-migrations.sh
+      # 검사를 통과한 커밋을 원격 적용 **전에** 기준으로 남긴다 (적용이 중간에 실패해도 다음 푸시는 이 커밋부터 비교한다).
+      # 위 조상 검사 덕에 태그는 앞으로만 움직인다.
+      - name: 기준 커밋 갱신 (deploy-base)
+        run: |
+          git tag --force deploy-base "$GITHUB_SHA"
+          git push --quiet origin "+refs/tags/deploy-base:refs/tags/deploy-base"
+      - uses: supabase/setup-cli@v1
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - name: 프로젝트 연결
+        run: supabase link --project-ref "$SUPABASE_PROJECT_REF"
+      - name: 적용할 마이그레이션 (미리보기)
+        run: |
+          supabase db push --remote --dry-run --skip-vault --password "$SUPABASE_DB_PASSWORD" | tee push-plan.txt
+          {
+            echo "### 원격 DB 마이그레이션"
+            echo '```'
+            cat push-plan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      # 새 마이그레이션이 없으면 아무것도 하지 않고 성공한다
+      - name: 마이그레이션 적용
+        run: supabase db push --remote --yes --skip-vault --password "$SUPABASE_DB_PASSWORD"
+
+  deploy:
+    name: Vercel 운영 배포
+    needs: migrate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm install --global "vercel@$VERCEL_CLI_VERSION"
+      - name: 운영 환경 설정 받기
+        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+      - name: 빌드
+        run: vercel build --prod --token="$VERCEL_TOKEN"
+      - name: 배포
+        id: deploy
+        run: |
+          url="$(vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN")"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Vercel 운영 배포"
+            echo ""
+            echo "- 배포 URL: $url"
+            echo "- 커밋: \`${GITHUB_SHA::7}\`"
+            echo "- 완료: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M:%S KST')"
+          } >> "$GITHUB_STEP_SUMMARY"
