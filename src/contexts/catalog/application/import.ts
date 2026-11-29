@@ -461,6 +461,8 @@ export async function importQuestions(deps: CatalogDeps, input: ImportQuestionsI
     const problems: string[] = isDoc ? parsed.warnings.map((w) => `문서: ${w}`) : [];
     // S11. JSON 문항은 문항마다 subject 로 과목을 정한다 — 같이 보낸 subject_id 는 쓰지 않는다고 알린다
     if (!isDoc && input.subjectId) problems.push("subject_id 는 markdown 에서만 쓰입니다 — questions(JSON) 는 문항마다 subject 로 과목을 정합니다 (subject_id 무시).");
+    // 과목을 못 찾거나 단원이 없어 건너뛴 문항은 failed 에 센다
+    let skipped = 0;
     for (let i = 0; i < parsed.questions.length; i++) {
       const q = parsed.questions[i];
       // 문서 반입은 과목이 정해져 있다 — 묶음 과목 이름 합치기(normalizeTarget) 없이 단원 이름만 정리한다
@@ -469,10 +471,12 @@ export async function importQuestions(deps: CatalogDeps, input: ImportQuestionsI
       const sid = fixed ? fixed.id : t.subject ? subjectByName.get(t.subject) : null;
       if (!sid) {
         problems.push(`#${i + 1}: 과목 "${t.subject ?? "(없음)"}" 을 찾을 수 없습니다. list_subjects 의 이름을 그대로 쓰세요.`);
+        skipped++;
         continue;
       }
       if (!t.unitPath?.length) {
         problems.push(isDoc ? `#${i + 1}: 단원이 없습니다. 문항 위에 \`## 단원 > 소단원\` 줄을 두세요.` : `#${i + 1}: unit_path 가 없습니다.`);
+        skipped++;
         continue;
       }
       if (!unitsCache.has(sid)) unitsCache.set(sid, await deps.units.list(sid));
@@ -522,7 +526,7 @@ export async function importQuestions(deps: CatalogDeps, input: ImportQuestionsI
     // 마크다운 경고(C9)는 저장을 막지 않는다 — 그것만 있으면 commit 해도 된다고 안내한다
     const markdownOnly = (problems.length > 0 || mdOverflow !== null) && problems.every((p) => p.includes(`: ${MD_PREFIX}`));
     if (mdOverflow) problems.push(mdOverflow);
-    const report: ImportReport = { mode: input.mode, received: isDoc ? parsed.questions.length : (input.questions?.length ?? 0), valid: valid.length, failed: failed.length + noAnswer.size, duplicates_with_existing: duplicates.length, problems, duplicates };
+    const report: ImportReport = { mode: input.mode, received: isDoc ? parsed.questions.length : (input.questions?.length ?? 0), valid: valid.length, failed: failed.length + noAnswer.size + skipped, duplicates_with_existing: duplicates.length, problems, duplicates };
     if (input.mode === "check") {
       if (markdownOnly && duplicates.length === 0)
         return { ...report, next: "형식 문제 없음. 마크다운 경고는 저장을 막지 않습니다 — 화면에서 의도대로 보이게 고친 뒤 다시 check 하거나, 그대로 mode=commit 으로 넣어도 됩니다." };

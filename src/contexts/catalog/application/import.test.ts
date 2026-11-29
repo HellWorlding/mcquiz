@@ -287,6 +287,20 @@ describe("import use cases", () => {
     const r = await importQuestions(f.deps, { mode: "check", markdown: doc, subjectId: "s" });
     expect(r.ok && r.data.problems).toEqual(["#1: 단원이 없습니다. 문항 위에 `## 단원 > 소단원` 줄을 두세요."]);
   });
+  it("2차 리뷰: 과목을 못 찾거나 단원이 없어 건너뛴 문항도 failed 에 센다 (received = valid + failed, 중복은 valid 의 일부)", async () => {
+    const f = fakeDeps(admin, { subjects: [subjectA], units });
+    const base = { subject: "교직실무", unit_path: ["학교 경영"], correct_choice: 1, choices: ["a", "b", "c", "d"] };
+    await importQuestions(f.deps, { mode: "commit", questions: [{ ...base, prompt: "이미 있음" }] });
+    const qs = [{ ...base, prompt: "좋음" }, { ...base, prompt: "이미 있음" }, { ...base, subject: "없는 과목", prompt: "과목 없음" }, { ...base, unit_path: null, prompt: "단원 없음" }, { ...base, prompt: "정답 없음", correct_choice: null }];
+    const r = await importQuestions(f.deps, { mode: "check", questions: qs });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data).toMatchObject({ received: 5, valid: 2, failed: 3, duplicates_with_existing: 1 });
+    expect(r.data.received).toBe(r.data.valid + r.data.failed);
+    const doc = "### 1.\n단원 없음\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n## 학교 경영\n### 2.\n있음\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d";
+    const d = await importQuestions(f.deps, { mode: "check", markdown: doc, subjectId: "s" });
+    expect(d.ok && d.data).toMatchObject({ received: 2, valid: 1, failed: 1 });
+  });
   it("D-023 previewImport: 붙여 넣은 문서는 자동 감지(형식 markdown), # 과목 은 무시하고 화면에서 고른 과목", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });
     const r = await previewImport(f.deps, { subjectId: "s", text: "# 엉뚱한 과목\n## 장학\n### 3.\n질문\n- [ ] a\n- [x] b\n- [ ] c\n- [ ] d\n> 메타: 난이도 2" });
