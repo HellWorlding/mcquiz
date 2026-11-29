@@ -90,7 +90,7 @@ ChatGPT·Claude 등에 아래 프롬프트와 자료(강의 스크립트, 정리
 | `correct_choice` | 채점, 정답 선지 강조 | `choices`의 `ord` 중 하나 |
 | `explanation` | 답을 고른 직후 "해설" 상자. 메모의 "해설·근거 가져오기"로 필기에 붙음 | 문항 하나만 보고도 이해되게 **자기완결적으로**. 목록형 문제는 전체 항목을 나열 |
 | `source_quote`, `source_page` | "근거 · 책 p.N" 인용. 근거 찾기 검색어로도 쓰임 | 자료 문장을 **원문 그대로** 인용 (검색이 맞아떨어짐). 책이면 쪽수 |
-| `topic` | 배지, 저장함 통계 "세부 주제별" | 같은 주제는 같은 표기로 (예: "직권면직" 통일) |
+| `topic` | 배지, 저장함 통계 "세부 주제별" | 같은 주제는 같은 표기로 통일 (띄어쓰기·약어까지) |
 | `difficulty` | 배지, 시작 화면의 난이도 골라 풀기, 통계 | `hard` / `very_hard` (또는 easy/medium) |
 | `points` | 배지, 결과 점수 합산 | 상 1.5, 최상 2 등 숫자 |
 | `trap_types` | 답을 고른 뒤 "함정: 숫자 변경" 배지, 통계 "함정 유형별" | 아래 코드 목록에서만 |
@@ -129,9 +129,10 @@ english_ls2_unit3_r2.json  → "no": 11 ~ 20
 ## 폴더째 올리기
 
 ```bash
-npm run import:questions -- <폴더> --subject "<주제 이름>"
+npm run cli -- questions add "<과목 이름>" <폴더> --check   # 저장하지 않고 검사만
+npm run cli -- questions add "<과목 이름>" <폴더>
 ```
-폴더 안의 `questions_*.json`과 `toeic*.json`을 전부 올립니다. 같은 (주제, 단원, 질문) 문항이 이미 있으면 새로 만들지 않고 덮어씁니다. 검증에 실패한 문항은 목록으로 보여 주고 나머지는 저장합니다.
+폴더 안의 `.json`·`.md`·`.txt`·`.pdf`·`.html` 파일을 전부 올립니다(파일 하나 = 세트 하나). 같은 (과목, 단원, 질문) 문항이 이미 있으면 새로 만들지 않고 덮어씁니다. 덮어쓰기는 보낸 값만 바꿉니다: `hint`·`topic`·`tags`·`trap_types`·`source_quote`·`source_page`·`points`·`difficulty` 키가 없으면 기존 값을 두고, 지우려면 `null` 을 적습니다. 검증에 실패한 문항은 목록으로 보여 주고 나머지는 저장합니다.
 
 ## 선택 필드
 
@@ -143,8 +144,14 @@ npm run import:questions -- <폴더> --subject "<주제 이름>"
 | `trap_types` | 아래 코드 배열 | 답 고른 뒤 "함정: …" 배지, 통계(함정 유형별) |
 | `source_quote` | 원문 문장 | 답 고른 뒤 "근거" 인용 |
 | `source_page` | 책 쪽수(숫자) | 근거에 "책 p.N" 으로 표시 |
+| `format` | `markdown`(기본) / `plain` | 본문을 마크다운(표·코드·`$$수식$$`·mermaid)으로 그릴지, 글자 그대로 둘지. 덮어쓰기 때 빼면 기존 값 유지 |
+| `needs_review` | `true` / `false` | "검토 필요" 표시. 정답이 없는 문항은 자동으로 `true` |
 
 `trap_types` 코드: `concept_swap` 개념 바꿔치기 · `number_change` 숫자 변경 · `scope_change` 범위 변경 · `subject_change` 주체 변경 · `modality_change` 의무·재량 변경 · `partial_truth` 부분만 맞음 · `reversal` 뒤집기 · `stage_mixup` 단계 뒤섞기 · `law_article_mixup` 조문 뒤섞기 · `plausible_synonym` 그럴듯한 유사어 · `missing_add_on` 조건 누락
+
+## 문항 마크다운 문서로 받고 싶을 때
+
+체크박스 선지(`- [x]` 정답)를 쓰는 마크다운 문서도 그대로 반입됩니다. 표·코드 블록·수식이 들어간 문항에 알맞고, 저장함 내보내기와 같은 형식이라 내보낸 파일을 고쳐 다시 올릴 수 있습니다. 예시는 [README 의 "지원하는 문제 형식"](../README.md#지원하는-문제-형식) 에 있습니다. MCP 로 넣을 때는 `import_questions` 에 `markdown` + `subject_id` 를 주고, 한 번에 100문항까지입니다.
 
 ## JSON 으로 받고 싶을 때
 
