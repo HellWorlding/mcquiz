@@ -520,30 +520,29 @@ function finishQuestion(q: ParsedQuestion, firstChoiceLine?: number) {
 
 /** 이 수 이상 이어진 체크박스 항목이면 (### 없이도) 문항 마크다운 문서로 본다 */
 const DOC_ITEM_RUN = 4;
+/** `###` 제목 영역(다음 제목 전) 안에서는 이 수 이상 이어진 체크박스 항목이면 문서로 본다 */
+const DOC_ITEM_RUN_UNDER_Q = 2;
 
 /**
- * 문항 마크다운 문서처럼 보이는가 (I6). `## 풀이 기록` 앞, 블록 밖에서
- * 줄 머리 체크박스 항목이 4개 이상 이어지거나(이어 줄·빈 줄은 끊지 않음), `###` 제목과 체크박스 항목이 함께 있다.
- * 시험지 텍스트에 섞인 `- [ ] 메모` 한 줄로는 바뀌지 않는다. 판정이 서면 나머지 줄은 읽지 않는다.
+ * 문항 마크다운 문서처럼 보이는가 (I6). `## 풀이 기록` 앞, 블록 밖에서 줄 머리 체크박스 항목이 이어진 수(이어 줄·빈 줄은 끊지 않음)로 본다:
+ * 4개 이상이거나, `###` 제목 영역 안(다음 `#`~`###` 제목 전)에서 2개 이상. 제목은 항목 연속을 끊는다.
+ * 시험지 텍스트에 섞인 `- [ ] 메모` 한 줄, `###` 제목과 떨어진 다른 절의 체크박스로는 바뀌지 않는다. 판정이 서면 나머지 줄은 읽지 않는다.
  */
 export function looksLikeQuestionDoc(text: string): boolean {
   const scan = blockScanner();
-  let heading = false;
-  let items = 0;
+  let underQ = false;
   let run = 0;
   for (const line of eachLine(text)) {
     if (scan.next(line)) continue;
     if (RECORD.test(line)) break;
     if (ITEM.test(line)) {
-      items++;
-      if (++run >= DOC_ITEM_RUN || heading) return true;
+      run++;
+      if (run >= DOC_ITEM_RUN || (underQ && run >= DOC_ITEM_RUN_UNDER_Q)) return true;
       continue;
     }
     if (!line.trim() || INDENTED.test(line)) continue;
-    if (Q_HEADING.test(line)) {
-      heading = true;
-      if (items > 0) return true;
-    }
+    const h = HEADING.exec(line);
+    if (h) underQ = h[1].length === 3;
     run = 0;
   }
   return false;

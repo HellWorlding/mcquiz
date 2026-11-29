@@ -193,12 +193,18 @@ describe("QuestionDoc 파서 (parseQuestionDoc)", () => {
     expect(q.warnings[0]).toBe("8번째 줄: 7) 에 해당하는 선지가 없어 본문으로 둡니다.");
   });
 
-  it("I6 looksLikeQuestionDoc: 블록 밖 줄 머리 체크박스 4개 이상 연속, 또는 ### + 체크박스", () => {
+  it("I6 looksLikeQuestionDoc: 블록 밖 줄 머리 체크박스 4개 이상 연속, 또는 ### 제목 영역 안에서 2개 이상 연속", () => {
     expect(looksLikeQuestionDoc("질문\n- [ ] a")).toBe(false);
     expect(looksLikeQuestionDoc("질문\n- [ ] a\n- [ ] b\n- [x] c")).toBe(false);
     expect(looksLikeQuestionDoc("질문\n- [ ] a\n  이어 줄\n\n- [ ] b\n- [x] c\n- [ ] d")).toBe(true);
     expect(looksLikeQuestionDoc("- [ ] a\n- [ ] b\n중간 글\n- [x] c\n- [ ] d")).toBe(false);
-    expect(looksLikeQuestionDoc("### 1.\n질문\n- [ ] a")).toBe(true);
+    expect(looksLikeQuestionDoc("### 1.\n질문\n- [ ] a\n- [x] b")).toBe(true);
+    expect(looksLikeQuestionDoc("### 1.\n질문\n- [ ] a\n\n  이어 줄\n- [x] b")).toBe(true);
+    // 4차 리뷰: ### 영역 안 체크박스 1개, 다른 절(## 메모)의 체크박스, 사이에 글이 낀 체크박스로는 문서가 아니다
+    expect(looksLikeQuestionDoc("### 1.\n질문\n- [ ] a")).toBe(false);
+    expect(looksLikeQuestionDoc("### 1.\n질문\n\n## 메모\n- [ ] a\n- [ ] b")).toBe(false);
+    expect(looksLikeQuestionDoc("### 1.\n질문\n- [ ] a\n글\n- [ ] b")).toBe(false);
+    expect(looksLikeQuestionDoc("- [ ] a\n### 1.\n- [ ] b")).toBe(false);
     expect(looksLikeQuestionDoc("### 1.\n질문\n① 가 ② 나")).toBe(false);
     expect(looksLikeQuestionDoc(`- [ ] a\n- [ ] b\n- [ ] c\n- [ ] d\n`.replace(/^/, `## ${QUESTION_DOC_RECORD_HEADING}\n`))).toBe(false);
     expect(looksLikeQuestionDoc(`${FENCE}\n- [ ] a\n${FENCE}`)).toBe(false);
@@ -457,6 +463,14 @@ describe("리뷰 반영 (B1·I1~I6·S1~S9)", () => {
   it("I5 `### 7. 제목` 의 제목은 질문문 첫 문단, 본문이 없으면 제목이 질문문", () => {
     const r = parseQuestionDoc(`### 7. 다음 중 옳은 것은?\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n${Q4}\n### 8. 제목만\n${Q4}`);
     expect(r.questions.map((q) => q.prompt)).toEqual(["다음 중 옳은 것은?\n\n| a | b |\n|---|---|\n| 1 | 2 |", "제목만"]);
+  });
+
+  it("4차 리뷰 I6 `### 기출문제` + ①②③④ 2문항 + `## 메모` 아래 체크박스 1개는 시험지 파서로 간다", () => {
+    const exam = "### 기출문제\n\n1. 다음 중 옳은 것은?\n① 가 ② 나 ③ 다 ④ 라\n\n2. 다음 중 틀린 것은?\n① 하나\n② 둘\n③ 셋\n④ 넷\n\n## 메모\n- [ ] 메모";
+    expect(looksLikeQuestionDoc(exam)).toBe(false);
+    const r = parseRules(exam);
+    expect(r.format).toBe("text");
+    expect(r.questions).toHaveLength(2);
   });
 
   it("I6 ①②③④ 시험지 2문항 + `- [ ] 메모` 한 줄은 시험지 파서로 간다", () => {
