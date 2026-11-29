@@ -109,6 +109,12 @@ describe("D-023 문항 마크다운 문서 왕복 (MCP)", () => {
     return data!.map((q) => ({ ...q, choices: [...q.choices].sort((x, y) => x.ord - y.ord) }));
   };
 
+  const unitRows = async () => {
+    const { data, error } = await serviceDb().schema("catalog").from("units").select("id, title, no, parent_id").eq("subject_id", subject.id).order("no");
+    if (error) throw error;
+    return data!;
+  };
+
   it("반입(check → commit) → list_questions 마크다운 → 다시 반입: 새 문항 0 · 덮어쓰기 4(단원 없는 문항 포함) · problems 0, 본문 그대로", async () => {
     const check = await run({ markdown: DOC(unit), subject_id: subject.id, mode: "check" });
     expect(check).toMatchObject({ received: 4, valid: 4, failed: 0 });
@@ -119,6 +125,13 @@ describe("D-023 문항 마크다운 문서 왕복 (MCP)", () => {
     // 4번 문항은 단원 없는 문항으로 만든다 → 내보내기는 `##`, 다시 반입하면 같은 질문문의 기존 문항을 덮어쓰고 단원 없음 유지
     const { error: ue } = await serviceDb().schema("catalog").from("questions").update({ unit_id: null }).eq("subject_id", subject.id).eq("ord", 4);
     if (ue) throw ue;
+    // T-041 단원에 번호를 매긴다 → 화면·풀이 기록 라벨은 "1강 - 문서 왕복 …" · "2강 - 소단원" 이지만 저장 제목은 그대로
+    for (const [title, no] of [[unit, 1], ["소단원", 2]] as const) {
+      const { error } = await serviceDb().schema("catalog").from("units").update({ no }).eq("subject_id", subject.id).eq("title", title);
+      if (error) throw error;
+    }
+    const unitsBefore = await unitRows();
+    expect(unitsBefore.map((u) => [u.title, u.no])).toEqual([[unit, 1], ["소단원", 2]]);
     const before = await rows();
     expect(before.map((q) => [q.ord, q.correct_choice, q.difficulty, q.needs_review, q.format, q.unit_id === null])).toEqual([
       [1, 2, "easy", false, "markdown", false],
@@ -138,11 +151,26 @@ describe("D-023 문항 마크다운 문서 왕복 (MCP)", () => {
     const md = listed.content[0].text;
     expect(md).toContain("## 풀이 기록");
     expect(md).toMatch(/^##\n\n### 4\.\n/m);
+    // 문서의 단원 줄은 저장 제목 그대로, 번호 라벨은 풀이 기록 절에만
+    expect(md).toContain(`\n## ${unit} > 소단원\n`);
+    expect(md).toContain(`1강 - ${unit} › 2강 - 소단원 · 1번`);
 
     const again = await run({ markdown: md, subject_id: subject.id, mode: "check" });
     expect(again).toMatchObject({ received: 4, valid: 4, failed: 0, duplicates_with_existing: 4, problems: [] });
     const recommit = await run({ markdown: md, subject_id: subject.id, mode: "commit" });
     expect(recommit.results).toEqual([{ subject: subject.name, inserted: 0, updated: 4 }]);
     expect(await rows()).toEqual(before);
+    // 새 단원 0
+    expect(await unitRows()).toEqual(unitsBefore);
+
+    // 라벨이 붙은 경로(옛 내보내기·list_units 의 path)로 보내도 접두를 뗀 제목으로 기존 단원을 찾는다
+    const labeled = DOC(`1강 - ${unit}`).replace("> 소단원", "> 2강 - 소단원");
+    const lc = await run({ markdown: labeled, subject_id: subject.id, mode: "check" });
+    expect(lc).toMatchObject({ received: 4, valid: 4, failed: 0 });
+    expect(lc.problems.filter((p: string) => p.includes("새로 만들어집니다"))).toEqual([]);
+    // 4번은 단원을 뗀 기존 문항과 단원이 달라 새로 들어간다 (1~3번은 같은 단원을 찾아 덮어쓰기)
+    const lcommit = await run({ markdown: labeled, subject_id: subject.id, mode: "commit" });
+    expect(lcommit.results).toEqual([{ subject: subject.name, inserted: 1, updated: 3 }]);
+    expect(await unitRows()).toEqual(unitsBefore);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRecord, buildSavedExport, docQuestionOf, exportFileBase, recordFromStat, unitPathOf, type DocQuestion, type ExportQuestion, type ExportRecord, type QuestionDocWriter } from "./export";
+import { buildRecord, buildSavedExport, docQuestionOf, exportFileBase, recordFromStat, unitPathOf, unitTitlePathOf, type DocQuestion, type ExportQuestion, type ExportRecord, type QuestionDocWriter } from "./export";
 
 /** 가짜 문서 출력기: domain 은 catalog 를 import 하지 않으므로 받은 문항을 그대로 적는다 (실제 출력기는 application 테스트에서) */
 const seen: DocQuestion[][] = [];
@@ -123,6 +123,13 @@ describe("내보내기 형식 v2 (buildSavedExport)", () => {
     expect(d).toEqual({ no: 3, unitPath: ["작업형 3유형 통계 검정", "핵심 개념 정리"], prompt: "귀무가설은?\n(두 줄)", choices: [{ text: "A", explanation: null }, { text: "B", explanation: "b" }], correct: 2, explanation: "H0 는 같다.", difficulty: null, tags: [], needsReview: true, format: "plain", topic: "가설", hint: null, trapTypes: ["scope_change"] });
     expect(docQuestionOf(units, q({ unit_id: null, correct_choice: null })).unitPath).toBeNull();
     expect(docQuestionOf(units, q({ correct_choice: null })).correct).toBeNull();
+  });
+  it("T-041 docQuestionOf 의 단원 경로는 저장된 제목 그대로 (번호 라벨 `1강 - ` 을 붙이지 않는다 — 재반입 때 같은 단원), 풀이 기록 절은 라벨", () => {
+    expect(docQuestionOf(units, q({ unit_id: "k1" })).unitPath).toEqual(["학교 경영"]);
+    expect(unitTitlePathOf(units, "leaf")).toEqual(["작업형 3유형 통계 검정", "핵심 개념 정리"]);
+    const md = buildSavedExport({ subjectName: "과목", exportedAt: "2026-11-27T01:02:03Z", filterLabel: null, units, rows: [{ q: q({ unit_id: "k1" }), r: r() }] }, writer).markdown;
+    expect(seen[seen.length - 1][0].unitPath).toEqual(["학교 경영"]);
+    expect(md).toContain("- 1강 - 학교 경영 · 3번");
   });
   it("파일 이름은 과목과 날짜로", () => {
     expect(exportFileBase("English - Oxford Word Skills", "2026-11-27T01:02:03Z")).toBe("mcquiz_English_-_Oxford_Word_Skills_saved_2026-11-27");

@@ -82,6 +82,22 @@ export function unitPathOf(units: readonly ExportUnit[], unitId: string | null):
   return path;
 }
 
+/**
+ * 저장된 단원 제목 그대로의 경로 (최상위 → 말단, 번호 라벨을 붙이지 않는다).
+ * 문항 마크다운 문서의 `## 단원` 줄은 이것을 쓴다 — 다시 반입할 때 기존 단원 제목과 글자까지 같아야 새 단원이 생기지 않는다.
+ */
+export function unitTitlePathOf(units: readonly ExportUnit[], unitId: string | null): string[] {
+  const byId = new Map(units.map((u) => [u.id, u]));
+  const path: string[] = [];
+  let cur = unitId ? byId.get(unitId) : undefined;
+  let guard = 0;
+  while (cur && guard++ < 10) {
+    path.unshift(cur.title);
+    cur = cur.parent_id ? byId.get(cur.parent_id) : undefined;
+  }
+  return path;
+}
+
 /** 풀이 목록 + 저장 표시 + 메모 → 내 기록 한 줄. 집계(QuestionStat)만 있을 때는 recordFromStat 을 쓴다 */
 export function buildRecord(attempts: readonly Pick<Attempt, "selectedOrd" | "isCorrect" | "confused" | "createdAt" | "elapsedSec">[], saved: boolean, note: string | null): ExportRecord {
   const g = { attempts: 0, wrong: 0, confused: 0, last: null as boolean | null, lastAt: null as string | null, wrongPicks: {} as Record<number, number>, secs: [] as number[] };
@@ -252,11 +268,11 @@ export type QuestionDocWriter = {
 
 const isDifficulty = (d: string | null): d is Difficulty => d !== null && (DIFFICULTIES as readonly string[]).includes(d);
 
-/** 내보내기 문항 → 문서 문항. 선지는 ord 순, 정답은 그 순서의 위치 */
+/** 내보내기 문항 → 문서 문항. 선지는 ord 순, 정답은 그 순서의 위치, 단원은 저장된 제목 경로 (번호 라벨 없음 — 재반입 왕복) */
 export function docQuestionOf(units: readonly ExportUnit[], q: ExportQuestion): DocQuestion {
   const choices = [...q.choices].sort((a, b) => a.ord - b.ord);
   const at = choices.findIndex((c) => c.ord === q.correct_choice);
-  const path = unitPathOf(units, q.unit_id);
+  const path = unitTitlePathOf(units, q.unit_id);
   return {
     no: q.ord,
     unitPath: path.length ? path : null,
@@ -274,7 +290,7 @@ export function docQuestionOf(units: readonly ExportUnit[], q: ExportQuestion): 
   };
 }
 
-/** 문서의 문항 순서: 단원 경로 → 번호 (같은 단원은 `##` 한 번) */
+/** 문서의 문항 순서: 단원 경로(번호 라벨 기준 — 1강·2강 순) → 번호 (같은 단원은 `##` 한 번) */
 function docOrder(units: readonly ExportUnit[], rows: readonly ExportRow[]): ExportRow[] {
   const key = (r: ExportRow) => unitPathOf(units, r.q.unit_id).join("\u0000");
   return [...rows].sort((x, y) => key(x).localeCompare(key(y), "ko", { numeric: true }) || x.q.ord - y.q.ord);

@@ -162,10 +162,12 @@ describe("list_questions", () => {
     expect(md.startsWith("total=3 offset=0 returned=3\n\n# 과목\n")).toBe(true);
     expect(md).toContain("조건: wrong.");
     // D-023 문항 마크다운 문서 + 끝의 풀이 기록 절 — 그대로 다시 읽힌다
-    expect(md).toContain("## Learning > 1강 - 학교 경영\n\n### 1.\n\n문제 1\n\n- [x] 선지 1\n- [ ] 선지 2");
+    // T-041 문서의 단원 줄은 저장된 제목 그대로 (번호 라벨은 풀이 기록 절에만)
+    expect(md).toContain("## Learning > 학교 경영\n\n### 1.\n\n문제 1\n\n- [x] 선지 1\n- [ ] 선지 2");
+    expect(md).toContain("- Learning › 1강 - 학교 경영 · 1번");
     expect(md).toContain("\n## 풀이 기록\n");
     const back = parseQuestionDoc(md);
-    expect(back.questions.map((x) => [x.no, x.prompt, x.correct, x.unitPath, x.difficulty])).toEqual([1, 2, 3].map((n) => [n, `문제 ${n}`, 1, ["Learning", "1강 - 학교 경영"], "medium"]));
+    expect(back.questions.map((x) => [x.no, x.prompt, x.correct, x.unitPath, x.difficulty])).toEqual([1, 2, 3].map((n) => [n, `문제 ${n}`, 1, ["Learning", "학교 경영"], "medium"]));
     expect(back.questions[0].choices[0].explanation).toBe("정답 해설");
     expect(back.questions.every((x) => x.warnings.length === 0)).toBe(true);
     const none = ctx({ catalog: { getSubject: async () => null, listUnits: async () => [] }, learning: { savedBoxIds: async () => [], questionStats: async () => [] } });
