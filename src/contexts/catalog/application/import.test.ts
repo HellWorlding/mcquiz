@@ -187,6 +187,76 @@ describe("import use cases", () => {
     expect(c.ok).toBe(true);
     expect(f.questions.map((q) => [q.prompt, q.needsReview])).toEqual([["표시", true], ["표시 없음", false], ["false", false]]);
   });
+  it("C9 importQuestions(MCP) check: 마크다운 경고는 problems 에 싣되 저장은 막지 않는다 · plain 문항은 보지 않는다", async () => {
+    const f = fakeDeps(admin, { subjects: [subjectA], units });
+    const base = { subject: "교직실무", unit_path: ["학교 경영"], correct_choice: 1, choices: ["a", "b", "c", "d"] };
+    const qs = [
+      { ...base, prompt: "| a | b |\n| c | d |" },
+      { ...base, prompt: "SELECT * FROM t", format: "plain" },
+      { ...base, prompt: "바른 질문", explanation: "```sql\nSELECT 1;" },
+    ];
+    const r = await importQuestions(f.deps, { mode: "check", questions: qs });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data.problems).toEqual([expect.stringMatching(/^#1: 마크다운 질문: 표에 머리 구분선/), expect.stringMatching(/^#3: 마크다운 해설: 코드 울타리/)]);
+    expect(r.data.valid).toBe(3);
+    expect(r.data.next).toContain("저장을 막지 않습니다");
+    const c = await importQuestions(f.deps, { mode: "commit", questions: qs });
+    expect(c.ok && c.data.results).toEqual([{ subject: "교직실무", inserted: 3, updated: 0 }]);
+  });
+  it("C8 반입 format: 지정한 값으로 저장, 없으면 새 문항은 markdown · 덮어쓰기는 기존 값 유지", async () => {
+    const f = fakeDeps(admin, { subjects: [subjectA], units });
+    const base = { subject: "교직실무", unit_path: ["학교 경영"], correct_choice: 1, choices: ["a", "b", "c", "d"] };
+    await importQuestions(f.deps, { mode: "commit", questions: [{ ...base, prompt: "가", format: "plain" }, { ...base, prompt: "나" }] });
+    expect(f.questions.map((q) => [q.prompt, q.format])).toEqual([["가", "plain"], ["나", "markdown"]]);
+    // 다시 반입(같은 단원·같은 질문 → 덮어쓰기): format 이 없으면 plain 이 유지되고, 주면 바뀐다
+    await importQuestions(f.deps, { mode: "commit", questions: [{ ...base, prompt: "가" }, { ...base, prompt: "나", format: "plain" }] });
+    expect(f.questions.map((q) => [q.prompt, q.format])).toEqual([["가", "plain"], ["나", "plain"]]);
+  });
+  it("S-10 importQuestions check: 마크다운 경고는 문항당 2줄·전체 20줄, 넘친 것은 \"… 외 N건\" 한 줄", async () => {
+    const f = fakeDeps(admin, { subjects: [subjectA], units });
+    const base = { subject: "교직실무", unit_path: ["학교 경영"], correct_choice: 1, choices: ["a", "b", "c", "d"] };
+    // 문항마다 경고 3개 (질문 #, 해설 #, 힌트 #) × 12문항 = 36건 → 문항당 2 → 최대 24 → 전체 20
+    const qs = Array.from({ length: 12 }, (_, i) => ({ ...base, prompt: `# 질문 ${i}`, explanation: "# 해설", hint: "# 힌트" }));
+    const r = await importQuestions(f.deps, { mode: "check", questions: qs });
+    if (!r.ok) throw new Error(r.error);
+    const md = r.data.problems.filter((p) => p.includes(": 마크다운 "));
+    expect(md).toHaveLength(20);
+    expect(md.filter((p) => p.startsWith("#1: "))).toHaveLength(2);
+    expect(r.data.problems[r.data.problems.length - 1]).toMatch(/^… 외 16건/);
+    expect(r.data.problems).toHaveLength(21);
+    expect(r.data.next).toContain("저장을 막지 않습니다");
+  });
+  it("S-10 상한은 마크다운 경고에만 — 다른 문제는 모두 싣고, 넘친 게 없으면 \"외\" 줄도 없다", async () => {
+    const f = fakeDeps(admin, { subjects: [subjectA], units });
+    const base = { subject: "교직실무", unit_path: ["학교 경영"], correct_choice: 1, choices: ["a", "b", "c", "d"] };
+    const r = await importQuestions(f.deps, { mode: "check", questions: [{ ...base, prompt: "# 가", explanation: "# 나" }, { ...base, subject: "없는 과목", prompt: "다" }] });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.data.problems.some((p) => p.includes("없는 과목"))).toBe(true);
+    expect(r.data.problems.some((p) => p.startsWith("…"))).toBe(false);
+  });
+  it("S-9 commitImport: 클라이언트가 보낸 format 을 다시 읽는다 — 이상한 값은 err, 대소문자는 정리, 빈 값은 지정 없음", async () => {
+    const f = fakeDeps(admin, { subjects: [subjectA], units });
+    const p = await previewImport(f.deps, { subjectId: "s", text: TEXT });
+    if (!p.ok) throw new Error(p.error);
+    const [a, b] = p.data.questions;
+    const bad = await commitImport(f.deps, { subjectId: "s", title: "t", sourceFilename: null, questions: [a, { ...b, format: "html" as never }] });
+    expect(bad).toEqual({ ok: false, error: expect.stringContaining("#2: 본문 형식(format)은 markdown 또는 plain") });
+    expect(f.questions).toHaveLength(0);
+    const good = await commitImport(f.deps, { subjectId: "s", title: "t", sourceFilename: null, questions: [{ ...a, format: " PLAIN " as never }, { ...b, format: "" as never }, { ...b, prompt: "셋째", format: "   " as never }] });
+    expect(good.ok).toBe(true);
+    // 빈 값·공백만인 값은 지정 없음 → 새 문항은 markdown
+    expect(f.questions.map((q) => q.format)).toEqual(["plain", "markdown", "markdown"]);
+  });
+  it("C9 previewImport: 문항별 경고 + 요약 한 줄", async () => {
+    const f = fakeDeps(admin, { subjects: [subjectA], units });
+    const r = await previewImport(f.deps, { subjectId: "s", json: [{ prompt: "# 머리", correct_choice: 1, choices: ["a", "b", "c", "d"] }, { prompt: "평범", correct_choice: 1, choices: ["a", "b", "c", "d"] }] });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.data.questions[0].warnings.some((w) => w.startsWith("마크다운 질문: 줄 머리의 #"))).toBe(true);
+    expect(r.data.questions[1].warnings).toEqual([]);
+    expect(r.data.warnings.filter((w) => w.startsWith("마크다운 경고"))).toEqual([expect.stringContaining("문항 1개 (#1)")]);
+  });
   it("M6 commitImport(화면·CLI): 정답 없음은 needs_review 가 false 여도 검토 필요", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });
     const p = await previewImport(f.deps, { subjectId: "s", text: TEXT });

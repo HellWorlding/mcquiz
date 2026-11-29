@@ -18,6 +18,7 @@ export const AUTHORING_GUIDE = `# mcquiz 출제 형식 안내
   "source_quote": null | "<근거 원문 문장>",
   "source_page": null | 123,
   "needs_review": false | true,              // 선택. 정답이 공식 정답이 아닐 수 있으면 true (풀이 화면에 "검토 필요" 표시). 기본 false
+  "format": "markdown" | "plain",            // 선택. 본문(질문·선지·해설) 표기. 기본 markdown. 마크다운으로 그리면 안 되는 글이면 plain
   "choices": [ { "ord": 1, "text": "..." }, { "ord": 2, "text": "..." }, { "ord": 3, "text": "..." }, { "ord": 4, "text": "..." } ]
 }
 
@@ -28,4 +29,55 @@ export const AUTHORING_GUIDE = `# mcquiz 출제 형식 안내
 - 난이도 분포는 요청이 없으면 하 1/3, 중 1/3, 상 1/3.
 - 넣기 전 import_questions 를 mode="check" 로 먼저 불러 형식·중복을 확인하고, 문제 없으면 mode="commit".
 - import_questions 는 한 번에 100문항까지. 더 많으면 100문항 이하로 나눠 check → commit 을 반복한다.
+
+## 본문 표기 (prompt · choices[].text · explanation · hint)
+
+본문은 GFM 마크다운으로 그려진다 (format 을 "plain" 으로 주면 글자 그대로). JSON 문자열 안에서는 줄바꿈을 \\n, 백슬래시를 \\\\ 로 쓴다.
+
+- 굵게 \`**핵심**\`, 기울임 \`*용어*\`, 목록 \`- 항목\` / \`1. 항목\`. 줄바꿈은 그대로 줄바꿈으로 보인다.
+- 표: 머리 줄 바로 다음 줄에 구분선 \`|---|---|\` 를 반드시 넣는다.
+  \`\`\`
+  | 학번 | 이름 |
+  |---|---|
+  | 1 | 김 |
+  \`\`\`
+- 코드: 언어를 붙인 울타리 (\`\`\`sql, \`\`\`python …). 열었으면 반드시 닫는다.
+  \`\`\`\`
+  \`\`\`sql
+  SELECT name FROM emp WHERE dept = 'A';
+  \`\`\`
+  \`\`\`\`
+- 수식: \`$$…$$\` 로만 감싼다 (문장 속 인라인도 \`$$x^2$$\`). 단일 \`$\` 는 수식이 아니다 (\`$200\` 은 글자 그대로).
+  행렬 예: \`$$A = \\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}$$\`
+- 그래프·흐름도: \`\`\`mermaid 블록. 예 (선행 그래프):
+  \`\`\`\`
+  \`\`\`mermaid
+  graph LR
+    A[요구 분석] --> B[설계]
+    B --> C[구현]
+    A --> D[테스트 계획]
+    C --> E[통합 테스트]
+    D --> E
+  \`\`\`
+  \`\`\`\`
+- raw HTML(\`<b>\`, \`<table>\`, \`<br>\` 등)은 그려지지 않고 글자 그대로 보인다. 표·굵게·줄바꿈은 마크다운으로 쓴다.
+- \`*\` · \`_\` · \`#\` 를 글자로 쓰려면 앞에 \`\\\` 를 붙인다: \`2 \\* 3\`, \`\\# 주석\` (JSON 문자열 안에서는 \`"2 \\\\* 3"\`). 코드 울타리·\`인라인 코드\` 안에서는 이스케이프하지 않는다.
+- import_questions(mode="check") 는 닫히지 않은 \`\`\` · 짝 안 맞는 \`$$\` · 구분선 없는 표 · 한 문단에 홀수 개인 \`*\` · 줄 머리 \`#\` 를 "마크다운" 경고로 알려 준다 (저장은 막지 않는다).
+
+예시 문항 (표 + 코드 + 수식):
+
+\`\`\`json
+{
+  "subject": "<과목 이름>",
+  "unit_path": ["관계 데이터 모델", "관계 대수"],
+  "no": 1,
+  "prompt": "다음 릴레이션 **EMP** 에 아래 질의를 실행한 결과 행 수는?\\n\\n| eno | dept |\\n|---|---|\\n| 1 | A |\\n| 2 | B |\\n| 3 | A |\\n\\n\`\`\`sql\\nSELECT * FROM EMP WHERE dept = 'A';\\n\`\`\`",
+  "topic": "선택 연산",
+  "difficulty": "easy",
+  "correct_choice": 2,
+  "explanation": "dept 가 'A' 인 행은 eno 1, 3 두 개다. 선택 연산 $$\\\\sigma_{dept='A'}(EMP)$$ 와 같다.",
+  "format": "markdown",
+  "choices": [ { "ord": 1, "text": "1" }, { "ord": 2, "text": "2" }, { "ord": 3, "text": "3" }, { "ord": 4, "text": "0" } ]
+}
+\`\`\`
 `;

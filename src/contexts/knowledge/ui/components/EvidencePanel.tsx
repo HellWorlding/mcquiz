@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useT } from "@/shared/i18n/client";
+import { Markdown } from "@/shared/ui/Markdown";
 import type { Evidence } from "../../domain/search";
 import { findEvidenceAction } from "../actions";
 
@@ -67,7 +68,8 @@ export function EvidencePanel({ questionId, subjectId, isAdmin = false, showChat
                       </Link>
                     )}
                   </div>
-                  <p className="whitespace-pre-wrap leading-relaxed">{open === h.id ? h.content : h.snippet}</p>
+                  {/* 조각 미리보기(snippet)는 잘린 글이라 글자 그대로, 펼친 원문만 마크다운 */}
+                  {open === h.id ? <Markdown text={h.content} className="leading-relaxed" /> : <Markdown text={h.snippet} format="plain" className="leading-relaxed" />}
                 </li>
               ))}
             </ul>

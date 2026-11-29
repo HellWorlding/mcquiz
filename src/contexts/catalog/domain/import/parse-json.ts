@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseQuestionFormat } from "../question";
 import { emptyQuestion, type ParsedQuestion, type ParseResult } from "./types";
 
 const choiceSchema = z.union([
@@ -40,6 +41,8 @@ const questionSchema = z.object({
   unit_path: z.array(z.string()).nullable().optional(),
   // 불리언이 아니면 파일 전체를 거부하지 않고 경고만 (예전처럼 무시 + 경고)
   needs_review: z.unknown().optional(),
+  // 본문 형식 (C8): "markdown"(기본) | "plain". 모르는 값은 파일 전체를 거부하지 않고 경고만
+  format: z.unknown().optional(),
 });
 
 const DIFFICULTIES = new Set(["easy", "medium", "hard", "very_hard"]);
@@ -117,6 +120,12 @@ export function parseJsonQuestions(text: string): ParseResult {
     q.points = item.points ?? null;
     if (typeof item.needs_review === "boolean") q.needsReview = item.needs_review;
     else if (item.needs_review !== undefined && item.needs_review !== null) q.warnings.push(`needs_review 는 true/false 여야 합니다 (${JSON.stringify(item.needs_review)} 는 무시).`);
+    // null·빈 문자열은 "지정 안 함" (덮어쓰기 때 기존 값 유지)
+    if (item.format !== undefined && item.format !== null && !(typeof item.format === "string" && item.format.trim() === "")) {
+      const f = parseQuestionFormat(item.format);
+      if (f.ok) q.format = f.value;
+      else q.warnings.push(`format 은 "markdown" 또는 "plain" 이어야 합니다 (${JSON.stringify(item.format)} 는 무시, 기본 markdown).`);
+    }
     q.topic = item.topic?.trim() || null;
     const d = item.difficulty?.trim().toLowerCase();
     q.difficulty = d ? (DIFFICULTIES.has(d) ? (d as typeof q.difficulty) : (DIFFICULTY_ALIASES[d] ?? null)) : null;

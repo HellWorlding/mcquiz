@@ -1,4 +1,4 @@
-import type { Choice } from "./types";
+import { DEFAULT_QUESTION_FORMAT, QUESTION_FORMATS, type Choice, type QuestionFormat } from "./types";
 
 export type FailedQuestion = { index: number; prompt: string; reason: string };
 
@@ -55,4 +55,20 @@ export function sortChoices<T extends Pick<Choice, "ord">>(choices: T[]): T[] {
  */
 export function needsReviewOf(q: { correct: number | null; needsReview?: boolean | null }): boolean {
   return q.correct === null || q.needsReview === true;
+}
+
+/**
+ * C8. 본문 형식 값 읽기. 없으면(undefined·null·빈 문자열) 기본 markdown, 알 수 없는 값은 invalid.
+ * 대소문자·앞뒤 공백은 무시한다.
+ */
+export function parseQuestionFormat(raw: unknown): { ok: true; value: QuestionFormat } | { ok: false; raw: unknown } {
+  if (raw === undefined || raw === null) return { ok: true, value: DEFAULT_QUESTION_FORMAT };
+  if (typeof raw !== "string") return { ok: false, raw };
+  const v = raw.trim().toLowerCase();
+  if (v === "") return { ok: true, value: DEFAULT_QUESTION_FORMAT };
+  return (QUESTION_FORMATS as readonly string[]).includes(v) ? { ok: true, value: v as QuestionFormat } : { ok: false, raw };
+}
+
+export function isQuestionFormat(v: unknown): v is QuestionFormat {
+  return typeof v === "string" && (QUESTION_FORMATS as readonly string[]).includes(v);
 }

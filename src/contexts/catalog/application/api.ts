@@ -7,6 +7,7 @@ import * as units from "./units";
 import * as questions from "./questions";
 import * as collections from "./collections";
 import * as imp from "./import";
+import * as audit from "./audit";
 import type { CatalogDeps } from "./ports";
 
 /** 다른 컨텍스트가 쓰는 공개 API (PRD-04 §4 catalog). 모든 메서드는 deps 를 닫아 둔 use case 호출이다 */
@@ -52,6 +53,8 @@ export type CatalogApi = {
   /** 외부(MCP) 반입: check 는 검사만, commit 은 저장 */
   importQuestions(input: { questions: unknown[]; mode: "check" | "commit"; setTitle?: string }): Promise<Result<imp.ImportReport>>;
   authoringGuide(subjectId?: string): Promise<string>;
+  /** D-022 본문 점검 (관리자): subjectId null 이면 전체. 아무것도 바꾸지 않는다 */
+  auditMarkdown(input: { subjectId: string | null }): Promise<Result<audit.MarkdownAudit>>;
 };
 
 export function makeApi(deps: CatalogDeps): CatalogApi {
@@ -92,5 +95,6 @@ export function makeApi(deps: CatalogDeps): CatalogApi {
     commitImport: (input) => imp.commitImport(deps, input),
     importQuestions: (input) => imp.importQuestions(deps, input),
     authoringGuide: (s) => imp.authoringGuide(deps, s),
+    auditMarkdown: (input) => audit.auditMarkdown(deps, input),
   };
 }

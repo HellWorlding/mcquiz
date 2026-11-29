@@ -33,6 +33,8 @@ export type CatalogQuestionShape = {
   sourceQuote: string | null;
   sourcePage: number | null;
   sourceUrl?: string | null;
+  /** 본문 형식 (catalog C8). 없으면 markdown */
+  format?: "markdown" | "plain";
 };
 
 /** Catalog 의 Question(camelCase) → 풀이 화면·내보내기용 QuizQuestion(snake_case) */
@@ -56,6 +58,7 @@ export function toQuizQuestion(q: CatalogQuestionShape): QuizQuestion {
     source_quote: q.sourceQuote,
     source_page: q.sourcePage,
     source_url: q.sourceUrl ?? null,
+    format: q.format === "plain" ? "plain" : "markdown",
     choices: [...q.choices].sort((a, b) => a.ord - b.ord).map((c) => ({ ord: c.ord, text: c.text, explanation: c.explanation })),
   };
 }

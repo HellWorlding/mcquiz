@@ -17,7 +17,7 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
   const items: { collectionId: string; questionId: string }[] = [];
   const classifyScores = new Map<string, { unitId: string; score: number }[]>();
 
-  const fromInsert = (qid: string, setId: string | null, ord: number, q: QuestionInsert): Question => ({
+  const fromInsert = (qid: string, setId: string | null, ord: number, q: QuestionInsert, prevFormat: Question["format"] = "markdown"): Question => ({
     id: qid,
     subjectId: q.subjectId,
     unitId: q.unitId,
@@ -37,6 +37,8 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
     unitConfidence: q.unitConfidence,
     sourceQuote: q.sourceQuote,
     sourcePage: q.sourcePage,
+    // C8: 없으면 새 문항은 markdown, 덮어쓰기는 기존 값 유지 (catalog.apply_import 처럼)
+    format: q.format ?? prevFormat,
   });
 
   const deps: CatalogDeps = {
@@ -109,6 +111,11 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
       update: async (qid, patch) => void Object.assign(questions.find((q) => q.id === qid)!, patch),
       updateChoice: async (qid, ord, patch) => void Object.assign(questions.find((q) => q.id === qid)!.choices.find((c) => c.ord === ord)!, patch),
       delete: async (qid) => void questions.splice(questions.findIndex((q) => q.id === qid), 1),
+      listBodies: async (sid) =>
+        questions
+          .filter((q) => sid === null || q.subjectId === sid)
+          .map((q) => ({ id: q.id, subjectId: q.subjectId, setId: q.setId, ord: q.ord, format: q.format, prompt: q.prompt, explanation: q.explanation, hint: q.hint, choices: q.choices }))
+          .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), // 실제 리포지토리처럼 id 순 (점검이 다시 정렬한다)
       applyImport: async (w) => {
         // 원자적: 먼저 모두 확인하고, 하나라도 안 되면 아무것도 바꾸지 않는다 (DB 함수 catalog.apply_import 처럼)
         if (current?.isAdmin !== true) throw new Error("관리자만 문항을 넣을 수 있습니다");
@@ -123,7 +130,7 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
         for (const r of w.inserts) questions.push(fromInsert(id("q"), setId, r.ord, r));
         for (const u of w.updates) {
           const i = questions.findIndex((x) => x.id === u.id);
-          questions[i] = fromInsert(u.id, questions[i].setId, questions[i].ord, u.q);
+          questions[i] = fromInsert(u.id, questions[i].setId, questions[i].ord, u.q, questions[i].format);
         }
         if (!setId && w.updates.length) setId = questions.find((x) => x.id === w.updates[0].id)?.setId ?? null;
         return { setId, inserted: w.inserts.length, updated: w.updates.length };

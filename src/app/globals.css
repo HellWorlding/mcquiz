@@ -14,6 +14,17 @@
   --bad-soft: #fee2e2;
   --warn: #d97706;
   --warn-soft: #fef3c7;
+  /* 코드 블록 (본문 카드보다 한 단계 어둡게) · 구문 색 (highlight.js 토큰) */
+  --code-bg: #eef0f4;
+  --code-border: #dde1e7;
+  --code-keyword: #a626a4;
+  --code-string: #2f7d32;
+  --code-number: #b45309;
+  --code-comment: #6b7280;
+  --code-title: #1d4ed8;
+  --code-type: #0e7490;
+  --code-attr: #9a3412;
+  --code-meta: #7c3aed;
 }
 
 @theme inline {
@@ -48,6 +59,16 @@
     --bad-soft: #5c1d1d;
     --warn: #fbbf24;
     --warn-soft: #5a3d08;
+    --code-bg: #232833;
+    --code-border: #323846;
+    --code-keyword: #d19cf0;
+    --code-string: #8fd694;
+    --code-number: #f5b971;
+    --code-comment: #8b93a1;
+    --code-title: #7db3ff;
+    --code-type: #67d3e0;
+    --code-attr: #f3a683;
+    --code-meta: #b9a3ff;
   }
 }
 
@@ -100,5 +121,202 @@ pre {
   }
   .badge {
     @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold;
+  }
+
+  /* 마크다운 본문 (shared/ui/Markdown). 글자 크기·굵기는 감싼 요소를 따른다 */
+  .md > * + * {
+    margin-top: 0.6em;
+  }
+  .md :where(p, ul, ol, blockquote, .md-table, .md-code, .katex-display, .md-mermaid) + :where(p, ul, ol, blockquote, .md-table, .md-code, .katex-display, .md-mermaid) {
+    margin-top: 0.6em;
+  }
+  .md :where(h1, h2, h3, h4, h5, h6) {
+    font-weight: 700;
+    line-height: 1.35;
+  }
+  .md :where(h1) {
+    font-size: 1.2em;
+  }
+  .md :where(h2) {
+    font-size: 1.1em;
+  }
+  .md :where(ul) {
+    list-style: disc;
+    padding-left: 1.4em;
+  }
+  .md :where(ol) {
+    list-style: decimal;
+    padding-left: 1.6em;
+  }
+  .md :where(li + li) {
+    margin-top: 0.15em;
+  }
+  .md :where(li > ul, li > ol) {
+    margin-top: 0.15em;
+  }
+  .md :where(blockquote) {
+    border-left: 3px solid var(--border);
+    padding-left: 0.75em;
+    color: var(--muted);
+  }
+  .md :where(a) {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+  .md :where(hr) {
+    border-color: var(--border);
+  }
+  .md :where(img) {
+    max-width: 100%;
+    height: auto;
+  }
+  /* 인라인 코드: 고정폭 + 배경만 살짝 */
+  .md :where(:not(pre) > code) {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.9em;
+    font-weight: 400;
+    border-radius: 0.3em;
+    background: var(--code-bg);
+    padding: 0.05em 0.35em;
+  }
+  /* 표: 모바일에서 가로로 밀어 본다 */
+  .md-table {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  .md-table table {
+    border-collapse: collapse;
+    font-size: 0.92em;
+  }
+  .md-table :where(th, td) {
+    border: 1px solid var(--border);
+    padding: 0.3em 0.6em;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: normal;
+    word-break: keep-all;
+    min-width: 3em;
+  }
+  .md-table th {
+    background: color-mix(in srgb, var(--muted) 10%, transparent);
+    font-weight: 700;
+  }
+  /* 코드 울타리: 고정폭, 가로 스크롤, 언어 라벨 */
+  /* 코드 블록: 본문과 구분되는 배경(라이트는 한 단계 어둡게·다크는 한 단계 밝게), 15px 이상·줄 간격 1.6,
+     줄바꿈 없이 가로 스크롤, 탭·들여쓰기 그대로. 굵은 질문문 안에 있어도 코드는 보통 굵기 */
+  .md-code {
+    position: relative;
+    max-width: 100%;
+    border: 1px solid var(--code-border);
+    border-radius: 0.6rem;
+    background: var(--code-bg);
+    color: var(--foreground);
+    font-weight: 400;
+    text-decoration: none;
+  }
+  .md-code pre {
+    overflow-x: auto;
+    padding: 0.7em 0.9em;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: max(15px, 0.85em);
+    line-height: 1.6;
+    white-space: pre;
+    overflow-wrap: normal;
+    word-break: normal;
+    tab-size: 4;
+    -webkit-text-size-adjust: 100%;
+  }
+  .md-code pre code {
+    font: inherit;
+  }
+  /* 언어 라벨: 오른쪽 위 모서리에 작게. 첫 줄과 겹치지 않게 라벨이 있으면 위 여백을 늘린다 */
+  .md-code-lang {
+    position: absolute;
+    top: 0.25rem;
+    right: 0.6rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.7rem;
+    line-height: 1;
+    letter-spacing: 0.02em;
+    color: var(--muted);
+    user-select: none;
+    pointer-events: none;
+  }
+  .md-code-lang + pre {
+    padding-top: 1.35rem;
+  }
+  /* 구문 색: 테마 변수로 (언어 없는 블록은 .hljs 가 없어 색이 붙지 않는다) */
+  .md-code .hljs :where(.hljs-keyword, .hljs-built_in, .hljs-selector-tag, .hljs-doctag, .hljs-operator) {
+    color: var(--code-keyword);
+  }
+  .md-code .hljs :where(.hljs-string, .hljs-regexp, .hljs-addition) {
+    color: var(--code-string);
+  }
+  .md-code .hljs :where(.hljs-number, .hljs-literal, .hljs-symbol, .hljs-bullet) {
+    color: var(--code-number);
+  }
+  .md-code .hljs :where(.hljs-comment, .hljs-quote) {
+    color: var(--code-comment);
+    font-style: italic;
+  }
+  .md-code .hljs :where(.hljs-title, .hljs-section) {
+    color: var(--code-title);
+  }
+  .md-code .hljs :where(.hljs-type, .hljs-title.class_) {
+    color: var(--code-type);
+  }
+  .md-code .hljs :where(.hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable, .hljs-params, .hljs-property) {
+    color: var(--code-attr);
+  }
+  .md-code .hljs :where(.hljs-meta) {
+    color: var(--code-meta);
+  }
+  .md-code .hljs :where(.hljs-deletion) {
+    color: var(--bad);
+  }
+  .md-mermaid {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  .md-mermaid svg {
+    max-width: 100%;
+    height: auto;
+  }
+  /* 수식: 긴 블록 수식은 가로 스크롤 */
+  .md .katex-display {
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 0.2em 0;
+    margin: 0;
+  }
+  .md .katex {
+    overflow-wrap: normal;
+  }
+  /* 글 안 수식: 긴 수식이 선지·문단 폭을 넘지 않게 그 자리에서 가로 스크롤 (블록 수식 안의 .katex 는 위 규칙이 맡는다) */
+  .md :not(.katex-display) > .katex {
+    display: inline-block;
+    max-width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    vertical-align: middle;
+    padding: 0.1em 0;
+  }
+  /* 선지·한 줄 안: 문단 여백 없이 이어서 (첫 문단은 번호 옆에, 다음 문단부터 줄을 바꾼다) */
+  .md-inline .md-p {
+    display: inline;
+  }
+  .md-inline > * + * {
+    margin-top: 0;
+  }
+  .md-inline .md-p ~ .md-p,
+  .md-inline :where(ul, ol, blockquote, .md-table, .md-code, .katex-display, .md-mermaid) {
+    display: block;
+    margin-top: 0.35em;
+  }
+  .md-inline :where(ul, ol) + .md-p,
+  .md-inline :where(.md-table, .md-code, blockquote) + .md-p {
+    display: block;
+    margin-top: 0.35em;
   }
 }

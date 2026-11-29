@@ -2,3 +2,4 @@
 export { makeCatalogDeps, makeCatalogApi, type CatalogExtra } from "./infrastructure/make-deps";
 export { openAiParser, type UnitExcerptProvider } from "./infrastructure/openai";
 export { extractText } from "./infrastructure/text-extract";
+export { remarkProbe } from "./infrastructure/markdown-probe";

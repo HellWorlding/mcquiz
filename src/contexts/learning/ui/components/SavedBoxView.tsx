@@ -9,6 +9,7 @@ import { AddToCollection } from "./AddToCollection";
 import { QuestionBadges, SourceQuote } from "@/shared/ui/QuestionMeta";
 import { EvidencePanel } from "@/contexts/knowledge/ui";
 import { useT } from "@/shared/i18n/client";
+import { Markdown, formatOf } from "@/shared/ui/Markdown";
 import { isKoreanTitle, qNoLabel } from "@/shared/labels";
 import { ReportButton } from "./ReportModal";
 
@@ -493,10 +494,10 @@ function SavedList({
                     aria-label={t("saved.pick_one")}
                   />
                 )}
-                <p className="flex-1 cursor-default font-semibold" onClick={selecting ? () => togglePick(q.id) : undefined}>
-                  <span className="mr-1 text-accent">{questionNoLabel(units, q)}</span>
-                  {q.prompt}
-                </p>
+                <div className="flex min-w-0 flex-1 cursor-default gap-1 font-semibold" onClick={selecting ? () => togglePick(q.id) : undefined}>
+                  <span className="shrink-0 text-accent">{questionNoLabel(units, q)}</span>
+                  <Markdown text={q.prompt} format={formatOf(q)} className="min-w-0 flex-1" />
+                </div>
                 {!selecting && (
                   <button className="btn-ghost btn-sm shrink-0 text-bad" disabled={pending && removing === q.id} onClick={() => remove(q.id)}>
                     {removing === q.id ? t("saved.removing") : t("common.remove")}
@@ -516,9 +517,13 @@ function SavedList({
                   </span>
                 )}
               </p>
-              {correct && <p className="mt-1 text-sm text-ok">{t("common.answer")}: {correct.text}</p>}
-              {correct?.explanation && <p className="mt-1 whitespace-pre-wrap text-sm text-muted">{cleanExplanation(correct.explanation)}</p>}
-              {q.explanation && <p className="mt-1 whitespace-pre-wrap text-sm text-muted">{q.explanation}</p>}
+              {correct && (
+                <div className="mt-1 text-sm text-ok">
+                  {t("common.answer")}: <Markdown text={correct.text} format={formatOf(q)} inline />
+                </div>
+              )}
+              {correct?.explanation && <Markdown text={cleanExplanation(correct.explanation)} format={formatOf(q)} className="mt-1 text-sm text-muted" />}
+              {q.explanation && <Markdown text={q.explanation} format={formatOf(q)} className="mt-1 text-sm text-muted" />}
               <SourceQuote q={q} className="mt-1" />
               <div className="mt-1">
                 <QuestionBadges q={q} />

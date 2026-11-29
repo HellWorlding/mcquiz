@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { choicesAreSequential, needsReviewOf, sortChoices, validateQuestion, validateQuestions } from "./question";
+import { choicesAreSequential, isQuestionFormat, needsReviewOf, parseQuestionFormat, sortChoices, validateQuestion, validateQuestions } from "./question";
+import { DEFAULT_QUESTION_FORMAT } from "./types";
 
 const four = ["가", "나", "다", "라"].map((t) => ({ text: t, explanation: null }));
 
@@ -57,5 +58,20 @@ describe("M6 검토 필요(needs_review) 저장값", () => {
     expect(needsReviewOf({ correct: 2, needsReview: true })).toBe(true);
     expect(needsReviewOf({ correct: 2, needsReview: false })).toBe(false);
     expect(needsReviewOf({ correct: 2 })).toBe(false);
+  });
+});
+
+describe("C8 본문 형식", () => {
+  it("없으면 markdown, markdown·plain 은 그대로 (대소문자·공백 무시), 그 밖은 invalid", () => {
+    expect(parseQuestionFormat(undefined)).toEqual({ ok: true, value: "markdown" });
+    expect(parseQuestionFormat(null)).toEqual({ ok: true, value: "markdown" });
+    expect(parseQuestionFormat("")).toEqual({ ok: true, value: "markdown" });
+    expect(parseQuestionFormat("plain")).toEqual({ ok: true, value: "plain" });
+    expect(parseQuestionFormat(" MARKDOWN ")).toEqual({ ok: true, value: "markdown" });
+    expect(parseQuestionFormat("html").ok).toBe(false);
+    expect(parseQuestionFormat(1).ok).toBe(false);
+    expect(DEFAULT_QUESTION_FORMAT).toBe("markdown");
+    expect(isQuestionFormat("plain")).toBe(true);
+    expect(isQuestionFormat("Plain")).toBe(false);
   });
 });

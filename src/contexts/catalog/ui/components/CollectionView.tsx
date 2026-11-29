@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import type { Collection, Question } from "../../domain/types";
 import { removeFromCollectionAction } from "../actions";
 import { useT } from "@/shared/i18n/client";
+import { Markdown, formatOf } from "@/shared/ui/Markdown";
 
 export function CollectionView({ collection, questions, canEdit }: { collection: Collection; questions: Question[]; canEdit: boolean }) {
   const router = useRouter();
@@ -58,18 +59,23 @@ export function CollectionView({ collection, questions, canEdit }: { collection:
             return (
               <li key={q.id} className="border-t border-border pt-3 first:border-t-0 first:pt-0">
                 <div className="flex items-start justify-between gap-2">
-                  <p className="font-semibold">
-                    {i + 1}. {q.prompt}
-                  </p>
+                  <div className="flex min-w-0 flex-1 gap-1 font-semibold">
+                    <span className="shrink-0">{i + 1}.</span>
+                    <Markdown text={q.prompt} format={formatOf(q)} className="min-w-0 flex-1" />
+                  </div>
                   {canEdit && (
                     <button className="btn-ghost btn-sm shrink-0 text-bad" disabled={pending && removing === q.id} onClick={() => remove(q.id)}>
                       {removing === q.id ? t("saved.removing") : t("collection.remove")}
                     </button>
                   )}
                 </div>
-                {correct && <p className="mt-1 text-sm text-ok">{t("common.answer")}: {correct.text}</p>}
-                {correct?.explanation && <p className="mt-1 whitespace-pre-wrap text-sm text-muted">{cleanExplanation(correct.explanation)}</p>}
-              {q.explanation && <p className="mt-1 whitespace-pre-wrap text-sm text-muted">{q.explanation}</p>}
+                {correct && (
+                  <div className="mt-1 text-sm text-ok">
+                    {t("common.answer")}: <Markdown text={correct.text} format={formatOf(q)} inline />
+                  </div>
+                )}
+                {correct?.explanation && <Markdown text={cleanExplanation(correct.explanation)} format={formatOf(q)} className="mt-1 text-sm text-muted" />}
+                {q.explanation && <Markdown text={q.explanation} format={formatOf(q)} className="mt-1 text-sm text-muted" />}
               </li>
             );
           })}

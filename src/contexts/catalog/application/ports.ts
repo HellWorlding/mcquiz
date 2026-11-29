@@ -1,5 +1,5 @@
 import type { CurrentUser } from "@/contexts/access";
-import type { Choice, Collection, CollectionScope, Question, QuestionSet, Subject, Unit, Visibility } from "../domain/types";
+import type { Choice, Collection, CollectionScope, Question, QuestionFormat, QuestionSet, Subject, Unit, Visibility } from "../domain/types";
 import type { ParsedQuestion, ParseResult } from "../domain/import/types";
 import type { UnitCandidate } from "../domain/import/classify";
 
@@ -30,7 +30,7 @@ export type UnitRepo = {
   classify(subjectId: string, tokens: string[]): Promise<UnitCandidate[]>;
 };
 
-export type QuestionPatch = Partial<Pick<Question, "prompt" | "unitId" | "unitConfidence" | "correctChoice" | "needsReview" | "explanation" | "hint" | "tags">>;
+export type QuestionPatch = Partial<Pick<Question, "prompt" | "unitId" | "unitConfidence" | "correctChoice" | "needsReview" | "explanation" | "hint" | "tags" | "format">>;
 export type ChoicePatch = Partial<Pick<Choice, "text" | "explanation">>;
 
 export type QuestionInsert = {
@@ -51,6 +51,8 @@ export type QuestionInsert = {
   sourcePage: number | null;
   /** 저장할 검토 필요 값 (needsReviewOf 로 정한다 — 정답 없음이면 true) */
   needsReview: boolean;
+  /** 본문 형식 (C8). 없으면 새 문항은 markdown, 덮어쓰기는 기존 값 유지 */
+  format?: QuestionFormat;
 };
 
 /**
@@ -88,7 +90,18 @@ export type QuestionRepo = {
   delete(id: string): Promise<void>;
   /** 반입 계획 적용 (세트 생성 + 새 문항 + 덮어쓰기, 한 트랜잭션). 실패하면 throw */
   applyImport(write: ImportWrite): Promise<ImportWriteResult>;
+  /** 본문 점검용: 과목(null 이면 읽을 수 있는 전체)의 모든 문항 본문. 과목 → 세트 → 번호 순 */
+  listBodies(subjectId: string | null): Promise<QuestionBodies[]>;
 };
+
+/** 본문 점검(auditMarkdown)이 읽는 문항 본문. 순서는 보장하지 않는다 (점검이 과목·세트·순번으로 정렬) */
+export type QuestionBodies = Pick<Question, "id" | "subjectId" | "setId" | "ord" | "format" | "prompt" | "explanation" | "hint" | "choices">;
+
+/**
+ * 마크다운으로 그리면 글자가 달라지는지 (D-022). 구현은 화면 렌더러와 같은 설정의 마크다운 파서
+ * (GFM, 단일 $ 는 수식 아님, 단일 ~ 는 취소선 아님, raw HTML 은 글자). changed 면 reasons 에 이유가 하나 이상
+ */
+export type MarkdownProbe = (text: string) => Promise<{ changed: boolean; reasons: string[] }>;
 
 export type SetRepo = {
   list(subjectId: string): Promise<QuestionSet[]>;
@@ -132,4 +145,6 @@ export type CatalogDeps = {
   collections: CollectionRepo;
   ai: AiParser | null;
   extractText: TextExtractor;
+  /** 본문 점검용 마크다운 파서 어댑터 (선택 — 없으면 auditMarkdown 은 lint 경고만) */
+  markdownProbe?: MarkdownProbe;
 };

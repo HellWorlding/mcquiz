@@ -1,9 +1,11 @@
 // catalog 컨텍스트 공개 API. 다른 컨텍스트와 src/app, scripts 는 이 파일만 import 한다.
-export type { Subject, Unit, Choice, Question, QuestionSet, Collection, CollectionScope, Visibility, Difficulty, QuestionScope } from "./domain/types";
+export type { Subject, Unit, Choice, Question, QuestionSet, Collection, CollectionScope, Visibility, Difficulty, QuestionScope, QuestionFormat } from "./domain/types";
+export { QUESTION_FORMATS, DEFAULT_QUESTION_FORMAT } from "./domain/types";
 export type { TreeNode } from "./domain/tree";
 export { buildTree, flattenTree, subtreeIds } from "./domain/tree";
 export { unitPathOf, descendantIds, findUnitByNo, leafUnits } from "./domain/unit";
-export { validateQuestion, validateQuestions, sortChoices, type FailedQuestion } from "./domain/question";
+export { validateQuestion, validateQuestions, sortChoices, parseQuestionFormat, isQuestionFormat, type FailedQuestion } from "./domain/question";
+export { lintMarkdown, lintQuestionMarkdown, looksLikeUnfencedCode, bodyPlaces, excerpt, plainFormatSql, MARKDOWN_WARNINGS, type MarkdownBodies } from "./domain/markdown-lint";
 export { canEditCollection, resolveCollectionScope } from "./domain/collection";
 export type { ParsedQuestion, ParseResult, PreviewQuestion } from "./domain/import/types";
 export { LOW_CONFIDENCE } from "./domain/import/types";
@@ -13,7 +15,7 @@ export { normalizeTarget, normalizeSubjectName, normalizeUnitTitle, unitNoFromTi
 export { normalizePrompt } from "./domain/import/dedupe";
 export { AUTHORING_GUIDE } from "./domain/import/authoring-guide";
 
-export type { CatalogDeps, SubjectRepo, UnitRepo, QuestionRepo, SetRepo, CollectionRepo, AiParser, TextExtractor, QuestionInsert, ImportWrite, ImportWriteResult } from "./application/ports";
+export type { CatalogDeps, SubjectRepo, UnitRepo, QuestionRepo, SetRepo, CollectionRepo, AiParser, TextExtractor, QuestionInsert, ImportWrite, ImportWriteResult, QuestionBodies, MarkdownProbe } from "./application/ports";
 export type { CatalogApi } from "./application/api";
 export { makeApi as makeCatalogApiFromDeps } from "./application/api";
 export type { ImportPreview, SaveSummary, PreviewImportInput, ImportReport, SaveResult } from "./application/import";
@@ -22,3 +24,4 @@ export { listSubjects, getSubject, createSubject, setSubjectVisibility } from ".
 export { listUnits, unitTree, expandUnitIds, questionCountsByUnit, createUnit, bulkCreateUnits, renameUnit, moveUnit, deleteUnit, setUnitPriority } from "./application/units";
 export { questionIds, questionsByIds, searchQuestions, listSets, listAllSets, getSet, updateQuestion, updateChoice, deleteQuestion, deleteSet, type UpdateQuestionInput } from "./application/questions";
 export { listCollections, getCollection, questionCountsByCollection, myCollections, createCollection, renameCollection, deleteCollection, addToCollection, removeFromCollection } from "./application/collections";
+export { auditMarkdown, type MarkdownAudit, type MarkdownAuditSubject, type MarkdownFinding, type MarkdownFindingKind } from "./application/audit";

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Noto_Sans_KR } from "next/font/google";
+import "katex/dist/katex.min.css";
 import "./globals.css";
 import { Nav } from "@/contexts/access/ui/Nav";
 import { LangProvider } from "@/shared/i18n/client";

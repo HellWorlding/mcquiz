@@ -9,6 +9,7 @@ import { listHashOf, snapshotKey, type QuizSnapshot } from "../../domain/snapsho
 import { readSnapshot, removeSnapshot, tabStore, writeSnapshot } from "../snapshot-store";
 import { dismissQuestionsAction, recordAttemptAction, saveProgressAction, saveQuestionAction, setConfusedAction, undismissQuestionsAction, markGuestTrialAction } from "../actions";
 import { QuestionBadges, SourceQuote } from "@/shared/ui/QuestionMeta";
+import { Markdown, formatOf } from "@/shared/ui/Markdown";
 import { EvidencePanel, ChatDock, type ChatDockQuestion } from "@/contexts/knowledge/ui";
 import { cleanExplanation } from "@/shared/labels";
 import { NoteBox } from "./NoteBox";
@@ -28,7 +29,7 @@ function explanationText(q: QuestionWithChoices): string | null {
 import { AddToCollection } from "./AddToCollection";
 
 /** AI 채팅에 넘기는 문항 모양 (Knowledge 의 ChatDockQuestion) */
-const toChatQuestion = (q: QuestionWithChoices): ChatDockQuestion => ({ id: q.id, prompt: q.prompt, explanation: q.explanation, correctChoice: q.correct_choice, choices: q.choices.map((c) => ({ ord: c.ord, text: c.text })) });
+const toChatQuestion = (q: QuestionWithChoices): ChatDockQuestion => ({ id: q.id, prompt: q.prompt, explanation: q.explanation, correctChoice: q.correct_choice, choices: q.choices.map((c) => ({ ord: c.ord, text: c.text })), format: formatOf(q) });
 
 type Props = {
   questions: QuestionWithChoices[];
@@ -734,7 +735,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
         <div className="card">
           {unitTitle && <div className="mb-1 truncate text-xs text-muted">{unitTitle}</div>}
           <QuestionBadges q={{ ...q, topic: answered ? q.topic : null }} showTraps={false} />
-          <p className="mt-1 whitespace-pre-wrap text-xl font-semibold leading-relaxed">{q.prompt}</p>
+          <Markdown text={q.prompt} format={formatOf(q)} className="mt-1 text-xl font-semibold leading-relaxed" />
           {q.correct_choice === null && <p className="mt-2 text-sm text-warn">{t("quiz.no_answer_warn")}</p>}
           {q.correct_choice !== null && q.needs_review && <p className="mt-2 text-sm text-warn">{t("quiz.needs_review_warn")}</p>}
           <ul className="mt-4 flex flex-col gap-2">
@@ -772,7 +773,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
                     className={`min-w-0 flex-1 rounded-xl border-2 px-4 py-3 text-left text-lg transition ${cls} ${!answered && !out ? "active:scale-[0.99] hover:border-accent" : ""}`}
                   >
                     <span className="mr-2 font-bold text-muted">{i + 1}</span>
-                    {c.text}
+                    <Markdown text={c.text} format={formatOf(q)} inline />
                   </button>
                 </li>
               );
@@ -786,7 +787,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
               {q.explanation && (
                 <div className="rounded-xl bg-background p-3">
                   <div className="mb-1 text-xs font-semibold text-muted">{t("common.explanation")}</div>
-                  <p className="whitespace-pre-wrap text-base">{q.explanation}</p>
+                  <Markdown text={q.explanation} format={formatOf(q)} className="text-base" />
                 </div>
               )}
               {q.choices.some((c) => c.explanation) && (
@@ -805,9 +806,9 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
                       const ex = cleanExplanation(c.explanation);
                       if (!ex) return null;
                       return (
-                        <li key={c.ord} className={`whitespace-pre-wrap text-base ${isAns ? "text-ok" : picked ? "text-bad" : "text-muted"}`}>
+                        <li key={c.ord} className={`text-base ${isAns ? "text-ok" : picked ? "text-bad" : "text-muted"}`}>
                           <span className="mr-1 font-bold">{i + 1}</span>
-                          {ex}
+                          <Markdown text={ex} format={formatOf(q)} inline />
                         </li>
                       );
                     })}
@@ -887,7 +888,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
         </div>
       </div>
       <p className="hidden text-right text-xs text-muted sm:block">{t("quiz.shortcuts")}</p>
-      {showHint && q.hint && <p className="card whitespace-pre-wrap text-base">{q.hint}</p>}
+      {showHint && q.hint && <Markdown text={q.hint} format={formatOf(q)} className="card text-base" />}
       <div className="card lg:hidden">
         <div className="mb-2 flex items-center justify-between text-xs text-muted">
           <span>{t("quiz.nav")}</span>
@@ -1069,9 +1070,10 @@ function ReviewList({
                 </label>
               )}
               <div className="min-w-0 flex-1">
-              <p className="font-semibold">
-                {numbers[q.id] ?? i + 1}. {q.prompt}
-              </p>
+              <div className="flex gap-1 font-semibold">
+                <span className="shrink-0">{numbers[q.id] ?? i + 1}.</span>
+                <Markdown text={q.prompt} format={formatOf(q)} className="min-w-0 flex-1" />
+              </div>
               <p className="mt-1 flex flex-wrap gap-1 text-xs">
                 {ans?.isCorrect === false && <span className="badge bg-bad-soft text-bad">{t("quiz.wrong")}</span>}
                 {ans?.isCorrect === true && <span className="badge bg-ok-soft text-ok">{t("quiz.review_correct")}</span>}
@@ -1081,10 +1083,18 @@ function ReviewList({
                   <span className="badge bg-background font-mono tabular-nums text-muted">⏱ {formatElapsed(elapsed[q.id] ?? 0, t("quiz.timer_cap"))}</span>
                 )}
               </p>
-              {picked && ans?.isCorrect === false && <p className="mt-1 text-sm text-bad">{t("quiz.my_answer")}: {picked.text}</p>}
-              {correct && <p className="mt-1 text-sm text-ok">{t("common.answer")}: {correct.text}</p>}
-              {correct?.explanation && <p className="mt-1 whitespace-pre-wrap text-sm text-muted">{cleanExplanation(correct.explanation)}</p>}
-              {q.explanation && <p className="mt-1 whitespace-pre-wrap text-sm text-muted">{q.explanation}</p>}
+              {picked && ans?.isCorrect === false && (
+                <div className="mt-1 text-sm text-bad">
+                  {t("quiz.my_answer")}: <Markdown text={picked.text} format={formatOf(q)} inline />
+                </div>
+              )}
+              {correct && (
+                <div className="mt-1 text-sm text-ok">
+                  {t("common.answer")}: <Markdown text={correct.text} format={formatOf(q)} inline />
+                </div>
+              )}
+              {correct?.explanation && <Markdown text={cleanExplanation(correct.explanation)} format={formatOf(q)} className="mt-1 text-sm text-muted" />}
+              {q.explanation && <Markdown text={q.explanation} format={formatOf(q)} className="mt-1 text-sm text-muted" />}
               <SourceQuote q={q} className="mt-1" />
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <QuestionBadges q={q} />

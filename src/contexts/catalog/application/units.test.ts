@@ -44,7 +44,7 @@ describe("units use cases", () => {
   });
   it("C4 deleteUnit: 단원 문항은 unit_id null 로 남는다 · 하위 포함 전개 · 문항 수", async () => {
     const f = fakeDeps(admin, { units: seedUnits });
-    f.questions.push({ id: "q1", subjectId: "s", unitId: "a", setId: "set", ord: 1, prompt: "p", choices: [], correctChoice: 1, explanation: null, hint: null, topic: null, difficulty: null, trapTypes: [], tags: [], points: null, needsReview: false, unitConfidence: 1, sourceQuote: null, sourcePage: null });
+    f.questions.push({ id: "q1", subjectId: "s", unitId: "a", setId: "set", ord: 1, prompt: "p", choices: [], correctChoice: 1, explanation: null, hint: null, topic: null, difficulty: null, trapTypes: [], tags: [], points: null, needsReview: false, unitConfidence: 1, sourceQuote: null, sourcePage: null, format: "markdown" });
     expect(await expandUnitIds(f.deps, ["top"])).toEqual(["top", "a", "b", "c"]);
     expect(await questionIds(f.deps, { kind: "units", subjectId: "s", unitIds: ["top"] })).toEqual(["q1"]);
     expect(await deleteUnit(f.deps, "a")).toEqual({ ok: true, data: undefined });

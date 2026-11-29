@@ -1,5 +1,6 @@
 import { err, type Result } from "@/shared/result";
-import type { Question, QuestionScope, QuestionSet } from "../domain/types";
+import type { Question, QuestionFormat, QuestionScope, QuestionSet } from "../domain/types";
+import { isQuestionFormat } from "../domain/question";
 import { collectionSubtreeIds } from "../domain/collection";
 import { attempt, requireAdmin } from "./guards";
 import type { CatalogDeps, ChoicePatch } from "./ports";
@@ -67,11 +68,14 @@ export type UpdateQuestionInput = {
   hint?: string | null;
   tags?: string[];
   needsReview?: boolean;
+  /** 본문 형식 (C8). markdown | plain */
+  format?: QuestionFormat;
 };
 
 export async function updateQuestion(deps: CatalogDeps, input: UpdateQuestionInput): Promise<Result<void>> {
   const g = requireAdmin(deps);
   if (!g.ok) return g;
+  if (input.format !== undefined && !isQuestionFormat(input.format)) return err("본문 형식은 markdown 또는 plain 이어야 합니다.");
   const patch: Parameters<CatalogDeps["questions"]["update"]>[1] = {};
   if (input.prompt !== undefined) patch.prompt = input.prompt.trim();
   if (input.unitId !== undefined) {
@@ -86,6 +90,7 @@ export async function updateQuestion(deps: CatalogDeps, input: UpdateQuestionInp
   if (input.hint !== undefined) patch.hint = input.hint?.trim() || null;
   if (input.tags !== undefined) patch.tags = input.tags;
   if (input.needsReview !== undefined) patch.needsReview = input.needsReview;
+  if (input.format !== undefined) patch.format = input.format;
   return attempt(() => deps.questions.update(input.id, patch));
 }
 

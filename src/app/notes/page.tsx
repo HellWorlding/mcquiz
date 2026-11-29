@@ -4,6 +4,7 @@ import { listSubjectsByActivity as listSubjects } from "@/contexts/learning/ui/l
 import { listMyNotes } from "@/contexts/learning/ui/loaders";
 import { FontSizeControl, NoteBox } from "@/contexts/learning/ui/components/NoteBox";
 import { cleanExplanation } from "@/shared/labels";
+import { Markdown, formatOf } from "@/shared/ui/Markdown";
 import { getT } from "@/shared/i18n/server";
 
 export const metadata = { title: "메모" };
@@ -115,16 +116,20 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
             {items.map((n) => (
               <div key={n.questionId} className="flex flex-col gap-2 border-t border-border pt-3 first:border-t-0 first:pt-0">
                 <div className="flex items-start justify-between gap-2">
-                  <p className="text-sm font-semibold">
+                  <div className="min-w-0 flex-1 text-sm font-semibold">
                     <span className="mr-1 text-accent">{n.noLabel}</span>
                     {n.topic && <span className="badge mr-1 bg-background text-muted">{n.topic}</span>}
-                    {n.prompt}
-                  </p>
+                    <Markdown text={n.prompt} format={formatOf(n)} inline />
+                  </div>
                   <Link href={`/quiz?ids=${n.questionId}`} className="btn-ghost btn-sm shrink-0">
                     {t("common.solve")}
                   </Link>
                 </div>
-                {n.correctText && <p className="text-xs text-ok">{t("common.answer")}: {n.correctText}</p>}
+                {n.correctText && (
+                  <div className="text-xs text-ok">
+                    {t("common.answer")}: <Markdown text={n.correctText} format={formatOf(n)} inline />
+                  </div>
+                )}
                 <NoteBox
                   questionId={n.questionId}
                   initial={n.content}
@@ -134,8 +139,8 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
                 {(n.explanation || n.correctExplanation || n.sourceQuote) && (
                   <details className="rounded-lg bg-background px-3 py-2 text-sm">
                     <summary className="cursor-pointer text-muted">{t("notes.show_explanation")}</summary>
-                    {n.correctExplanation && <p className="mt-2 whitespace-pre-wrap text-ok">{cleanExplanation(n.correctExplanation)}</p>}
-                    {n.explanation && <p className="mt-2 whitespace-pre-wrap">{n.explanation}</p>}
+                    {n.correctExplanation && <Markdown text={cleanExplanation(n.correctExplanation)} format={formatOf(n)} className="mt-2 text-ok" />}
+                    {n.explanation && <Markdown text={n.explanation} format={formatOf(n)} className="mt-2" />}
                     {n.sourceQuote && (
                       <p className="mt-2 whitespace-pre-wrap text-muted">
                         {t("quiz.evidence_label")}{n.sourcePage ? ` · ${t("quiz.book_page", { n: n.sourcePage })}` : ""}: {n.sourceQuote}

@@ -1,8 +1,8 @@
 import type { Db, Update } from "@/shared/db/types";
 import { allRows } from "@/shared/paginate";
-import type { ImportWrite, QuestionInsert, QuestionRepo } from "../../application/ports";
+import type { ImportWrite, QuestionBodies, QuestionInsert, QuestionRepo } from "../../application/ports";
 import { encodeEnvelope } from "../envelope";
-import { check, toQuestion } from "./mappers";
+import { check, toChoice, toQuestion } from "./mappers";
 
 /** 문항 한 행 (catalog.apply_import 봉투 안의 모양 — snake_case 열 이름) */
 const row = (q: QuestionInsert) => ({
@@ -20,6 +20,8 @@ const row = (q: QuestionInsert) => ({
   source_quote: q.sourceQuote,
   source_page: q.sourcePage,
   needs_review: q.needsReview,
+  // 없으면 싣지 않는다: 새 문항은 DB 기본값 markdown, 덮어쓰기는 기존 값 유지 (C8)
+  ...(q.format ? { format: q.format } : {}),
   choices: q.choices.map((c) => ({ ord: c.ord, text: c.text, explanation: c.explanation })),
 });
 
@@ -104,6 +106,7 @@ export function questionRepo(db: Db): QuestionRepo {
       if (patch.explanation !== undefined) p.explanation = patch.explanation;
       if (patch.hint !== undefined) p.hint = patch.hint;
       if (patch.tags !== undefined) p.tags = patch.tags;
+      if (patch.format !== undefined) p.format = patch.format;
       check(await t().update(p).eq("id", id));
     },
     async updateChoice(questionId, ord, patch) {
@@ -114,6 +117,35 @@ export function questionRepo(db: Db): QuestionRepo {
     },
     async delete(id) {
       check(await t().delete().eq("id", id));
+    },
+    async listBodies(subjectId) {
+      // id 키셋으로 쪽 단위로 끝까지 읽는다 (OFFSET 은 읽는 도중 행이 바뀌면 건너뛰거나 겹친다). 출력 순서는 점검이 정렬한다.
+      // 조회 실패를 "문항 없음" 으로 보면 점검이 깨끗하다고 잘못 보고하므로 throw (allRows 는 오류를 삼킨다)
+      const out: QuestionBodies[] = [];
+      const page = 500;
+      let last: string | null = null;
+      for (;;) {
+        let q = t().select("id, subject_id, set_id, ord, format, prompt, explanation, hint, choices(ord, text, explanation)");
+        if (subjectId) q = q.eq("subject_id", subjectId);
+        if (last) q = q.gt("id", last);
+        const { data, error } = await q.order("id").limit(page);
+        if (error) throw new Error(error.message);
+        for (const r of data ?? [])
+          out.push({
+            id: r.id,
+            subjectId: r.subject_id,
+            setId: r.set_id,
+            ord: r.ord,
+            format: r.format === "plain" ? "plain" : "markdown",
+            prompt: r.prompt,
+            explanation: r.explanation,
+            hint: r.hint,
+            choices: [...(r.choices ?? [])].sort((a, b) => a.ord - b.ord).map(toChoice),
+          });
+        if (!data || data.length < page) break;
+        last = data[data.length - 1].id;
+      }
+      return out;
     },
     async applyImport(w) {
       // 본문(SQL 문장·HTML)이 WAF 에 막히지 않게 base64 봉투 하나로 보낸다. 쓰기는 DB 함수 안에서 한 트랜잭션 (D-020)

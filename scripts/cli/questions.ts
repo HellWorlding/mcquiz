@@ -11,9 +11,11 @@ import { LOW_CONFIDENCE, unitNoFromFilename } from "@/contexts/catalog";
 import { extractText } from "@/contexts/catalog/server";
 import { cliDeps, findSubject } from "./_deps";
 import { fail, parseArgs, secs, short, summary } from "./_io";
+import { AUDIT_USAGE, runAudit } from "./questions-audit";
 
 const USAGE = `사용법:
-  questions add "<과목>" <파일|폴더...> [--set "<세트 이름>"] [--answers <정답파일>] [--no-ai] [--check]`;
+  questions add "<과목>" <파일|폴더...> [--set "<세트 이름>"] [--answers <정답파일>] [--no-ai] [--check]
+${AUDIT_USAGE}`;
 
 const QUESTION_FILE = /\.(json|txt|md|pdf|html?)$/i;
 
@@ -35,6 +37,7 @@ function expand(paths: string[]): string[] {
 
 export async function run(argv: string[]): Promise<void> {
   const [sub, ...rest] = argv;
+  if (sub === "audit") return runAudit(rest);
   if (sub !== "add") fail(`questions 하위 명령이 올바르지 않습니다.\n${USAGE}`);
   const p = parseArgs(rest, ["set", "answers"]);
   const [subjectName, ...paths] = p.positional;
@@ -66,6 +69,10 @@ export async function run(argv: string[]): Promise<void> {
       // 검사만: 저장하지 않는다 (중복 판정은 저장 단계에서 같은 질문문을 덮어쓰므로 여기서는 개수·경고만)
       console.log(`  [검사] ${name}: 문항 ${questions.length}개 (${format}) · 정답 없음 ${noAnswer} · 단원 미배정 ${noUnit} · 분류 신뢰도 낮음 ${low} · 경고 ${warnings.length}`);
       for (const w of warnings.slice(0, 5)) console.log(`      - ${short(w, 140)}`);
+      // 문항별 마크다운 경고 (C9, 저장은 막지 않음)
+      const md = questions.flatMap((q, i) => q.warnings.filter((w) => w.startsWith("마크다운 ")).map((w) => `#${i + 1} ${w}`));
+      for (const w of md.slice(0, 10)) console.log(`      - ${short(w, 140)}`);
+      if (md.length > 10) console.log(`      - … 마크다운 경고 ${md.length - 10}개 더`);
       total.files++;
       total.questions += questions.length;
       total.noAnswer += noAnswer;

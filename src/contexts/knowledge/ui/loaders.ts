@@ -8,7 +8,7 @@ import { aiMode, aiQuota } from "../application/chat";
 import { filePageUrl, hasFileForPage } from "../application/files";
 import { locateChunk } from "../application/search";
 import { getSourceWithContent, listSources, readChunks } from "../application/sources";
-import { sessionKnowledgeDeps } from "./deps";
+import { sessionKnowledgeDeps, sessionKnowledgeWithCatalog } from "./deps";
 import type { ChatQuestion, Turn } from "./components/ChatPanel";
 import type { ReaderChunk } from "./components/SourceReader";
 
@@ -112,15 +112,15 @@ export type ChatPageData = {
 
 /** /chat: 페이지 초기 데이터. 로그인 사용자가 아니면 null (페이지가 requireUser 로 먼저 막는다) */
 export async function loadChatPage(subjectId: string, subjectName: string, questionId: string | null): Promise<ChatPageData | null> {
-  const deps = await sessionKnowledgeDeps();
+  const { deps, catalog } = await sessionKnowledgeWithCatalog();
   if (!deps.user) return null;
   const [quota, mode] = await Promise.all([aiQuota(deps, deps.user), aiMode(deps, subjectId)]);
   let question: ChatQuestion | null = null;
   let history: Turn[] = [];
   if (questionId) {
-    const [past, q] = await Promise.all([deps.chatLogs.recentForQuestion(deps.user.id, questionId, 6), deps.catalog.questionById(questionId)]);
+    const [past, q] = await Promise.all([deps.chatLogs.recentForQuestion(deps.user.id, questionId, 6), catalog.questionsByIds([questionId]).then((r) => r[0] ?? null)]);
     history = past.flatMap((r): Turn[] => (r.answer ? [{ role: "user", content: r.question, saved: true }, { role: "assistant", content: plainText(r.answer), saved: true }] : [{ role: "user", content: r.question, saved: true }]));
-    if (q) question = { prompt: q.prompt, explanation: q.explanation, choices: [...q.choices].sort((a, b) => a.ord - b.ord).map((c) => ({ ord: c.ord, text: c.text, correct: c.ord === q.correctChoice })) };
+    if (q) question = { prompt: q.prompt, explanation: q.explanation, format: q.format, choices: [...q.choices].sort((a, b) => a.ord - b.ord).map((c) => ({ ord: c.ord, text: c.text, correct: c.ord === q.correctChoice })) };
   }
   return { subjectId, subjectName, quota, mode, aiEnabled: deps.chatModel !== null, question, questionId: question ? questionId : null, history };
 }
