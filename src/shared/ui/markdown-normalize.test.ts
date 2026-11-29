@@ -66,4 +66,9 @@ describe("normalizeLooseTables", () => {
   it("연산자 설명 표(머리는 글자, 본문 칸이 연산자)는 보정한다", () => {
     expect(normalizeLooseTables("| 연산자 | 의미 |\n| + | 덧셈 |")).toBe("| 연산자 | 의미 |\n| --- | --- |\n| + | 덧셈 |");
   });
+
+  it("첫 줄에 연산자가 없는 절댓값 묶음도 보존한다", () => {
+    const src = "|x|\n|a| + |b|";
+    expect(normalizeLooseTables(src)).toBe(src);
+  });
 });
