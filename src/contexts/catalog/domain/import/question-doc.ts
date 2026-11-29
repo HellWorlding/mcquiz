@@ -191,11 +191,15 @@ export function difficultyFromDoc(raw: string): Difficulty | null {
 /** 난이도를 문서에 쓰는 값 (1~4) */
 export const difficultyToDoc = (d: Difficulty) => DIFFICULTY_LEVELS.indexOf(d) + 1;
 
-// ---- 따옴표 값 (`"…"`, 안의 `"`·`\` 는 `\` 로 막는다) ----
+// ---- 따옴표 값 (`"…"`, 안의 `"`·`\` 는 `\` 로, 줄바꿈·탭은 `\n`·`\r`·`\t` 로 막는다 — 메타 줄은 늘 한 물리 줄) ----
 
 const QUOTED = /^"((?:[^"\\]|\\[\s\S])*)"$/;
-const quote = (s: string) => `"${s.replace(/["\\]/g, "\\$&")}"`;
-const unquote = (s: string) => s.replace(/\\([\s\S])/g, "$1");
+const QUOTE_ESC: Record<string, string> = { "\n": "\\n", "\r": "\\r", "\t": "\\t", '"': '\\"', "\\": "\\\\" };
+const QUOTE_UNESC: Record<string, string> = { n: "\n", r: "\r", t: "\t" };
+const quote = (s: string) => `"${s.replace(/["\\\n\r\t]/g, (c) => QUOTE_ESC[c])}"`;
+const unquote = (s: string) => s.replace(/\\([\s\S])/g, (_, c: string) => QUOTE_UNESC[c] ?? c);
+/** 따옴표 없이 쓰면 안 되는 값: 구분자(`·` `,`)·따옴표·제어문자, 앞뒤 공백 */
+const needsQuote = (s: string) => /[·,"\u0000-\u001f\u007f]/.test(s) || s !== s.trim();
 
 /** 따옴표 밖의 구분자(한 글자)로 나눈다. 따옴표 안의 `\x` 는 한 글자로 본다 */
 function splitOutsideQuotes(s: string, sep: string): string[] {
@@ -231,11 +235,11 @@ function parseTags(value: string, out: string[]) {
   for (const t of value.split(",")) if (t.trim()) out.push(t.trim());
 }
 
-/** 태그를 문서에 쓰는 모양: `#태그`, 공백·쉼표·#·`·`·`"` 가 있으면 `#"태그"` (빈 태그는 쓰지 않는다) */
+/** 태그를 문서에 쓰는 모양: `#태그`, 공백·쉼표·#·`·`·`"`·제어문자가 있으면 `#"태그"` (빈 태그는 쓰지 않는다) */
 const formatTags = (tags: readonly string[]) =>
   tags
     .filter((t) => t.trim())
-    .map((t) => (/[\s,#·"]/.test(t) ? `#${quote(t)}` : `#${t}`))
+    .map((t) => (/[\s,#·"\u0000-\u001f\u007f]/.test(t) ? `#${quote(t)}` : `#${t}`))
     .join(" ");
 
 // ---- 파서 ----
@@ -333,20 +337,26 @@ function applyMeta(q: ParsedQuestion, content: string, lineNo: number, addHint: 
     } else if (key === "힌트" || key === "hint") {
       addHint(value, lineNo);
     } else if (TRAP_KEYS.has(key)) {
+      // 모르는 코드는 난이도·format 처럼 버리고 경고한다. 하나도 못 읽었으면 given 에서 빼 덮어쓰기 때 기존 값을 둔다 (빈 값은 지움)
+      let known = 0;
+      let unknown = 0;
       for (const x of value.split(",")) {
         const t = x.trim();
         if (!t) continue;
         const code = TRAP_TYPES.includes(t) ? t : TRAP_BY_LABEL.get(t);
-        if (code) q.trapTypes.push(code);
-        else {
-          q.trapTypes.push(t);
-          q.warnings.push(`${lineNo}번째 줄: 함정 유형 "${t}" 는 알려진 코드가 아닙니다 (그대로 저장).`);
+        if (code) {
+          q.trapTypes.push(code);
+          known++;
+        } else {
+          unknown++;
+          q.warnings.push(`${lineNo}번째 줄: 함정 유형 "${t}" 는 알려진 코드가 아니라 무시했습니다 (${TRAP_TYPES.join(", ")} 또는 한글 라벨).`);
         }
       }
-      given(q, "trapTypes");
+      if (known > 0 || unknown === 0) given(q, "trapTypes");
     } else if (key === "format" || key === "형식") {
       const f = parseQuestionFormat(value);
-      if (f.ok) q.format = f.value;
+      if (!value) q.warnings.push(`${lineNo}번째 줄: format 값이 비어 있어 무시했습니다 ("markdown" 또는 "plain" — 새 문항은 markdown, 덮어쓰기면 기존 값 유지).`);
+      else if (f.ok) q.format = f.value;
       else q.warnings.push(`${lineNo}번째 줄: format 은 "markdown" 또는 "plain" 이어야 합니다 ("${value}" 는 무시 — 새 문항은 markdown, 덮어쓰기면 기존 값 유지).`);
     } else {
       q.warnings.push(`${lineNo}번째 줄: 메타 항목 "${raw}" 를 알 수 없어 무시했습니다 (난이도·태그·주제·함정·힌트·검토필요·format).`);
@@ -681,12 +691,12 @@ function render(subjectName: string | null, questions: readonly QuestionDocItem[
       }
       line("");
     });
-    const topic = q.topic ? oneLine(q.topic) : "";
+    const topic = q.topic?.trim() ?? "";
     const tags = formatTags(q.tags);
     const meta = [
       q.difficulty ? `난이도 ${difficultyToDoc(q.difficulty)}` : null,
       tags ? `태그 ${tags}` : null,
-      topic ? `주제 ${/[·,"]/.test(topic) ? quote(topic) : topic}` : null,
+      topic ? `주제 ${needsQuote(topic) ? quote(topic) : topic}` : null,
       q.trapTypes?.length ? `함정 ${q.trapTypes.join(", ")}` : null,
       q.needsReview ? "검토필요" : null,
       q.format === "plain" ? "format plain" : null,

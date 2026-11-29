@@ -164,15 +164,15 @@ describe("QuestionDoc 파서 (parseQuestionDoc)", () => {
     expect(difficultyFromDoc("5")).toBeNull();
   });
 
-  it("D-023 메타 주제·함정·힌트, 태그 `#a #\"b, c\"` (# 우선) · 함정은 한글 라벨도, 모르는 코드는 경고", () => {
+  it("D-023 메타 주제·함정·힌트, 태그 `#a #\"b, c\"` (# 우선) · 함정은 한글 라벨도, 모르는 코드는 버리고 경고", () => {
     const q = parseQuestionDoc('### 1.\n질문\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n> 메타: 태그 #가 #"나, 다" · 주제 "쉼표, 주제" · 함정 범위 확대·축소, reversal, 모름 · 힌트 한 줄\n').questions[0];
     expect(q.tags).toEqual(["가", "나, 다"]);
     expect(q.topic).toBe("쉼표, 주제");
     // `·` 는 항목 구분자지만 함정 라벨 자체의 `·`(범위 확대·축소)는 다시 붙인다. 출력기는 코드로 쓴다
-    expect(q.trapTypes).toEqual(["scope_change", "reversal", "모름"]);
+    expect(q.trapTypes).toEqual(["scope_change", "reversal"]);
     expect(q.hint).toBe("한 줄");
     expect(q.given?.sort()).toEqual(["hint", "tags", "topic", "trapTypes"]);
-    expect(q.warnings.join("\n")).toMatch(/함정 유형 "모름"/);
+    expect(q.warnings.join("\n")).toMatch(/함정 유형 "모름" 는 알려진 코드가 아니라 무시했습니다/);
     const k = parseQuestionDoc("### 1.\n질문\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n> 메타: 함정 절반만 맞음\n").questions[0];
     expect(k.trapTypes).toEqual(["partial_truth"]);
   });
@@ -313,8 +313,8 @@ describe("왕복 불변식 R1 (toQuestionDoc → parseQuestionDoc)", () => {
         correct: pick([null, ...Array.from({ length: k }, (_, j) => j + 1)]),
         explanation: pick([null, text(1 + Math.floor(rnd() * 2))]),
         difficulty: pick([null, "easy", "medium", "hard", "very_hard"] as const),
-        tags: pick([[], ["가"], ["가", "나 다"], ["a, b", "#x"], ['따옴표 "q"', "역\\슬래시 \\\"", "x·y"]]),
-        topic: pick([null, "주제", "쉼표, 있는 주제", '따옴표 "q", 와 · 가운뎃점', "역\\슬래시"]),
+        tags: pick([[], ["가"], ["가", "나 다"], ["a, b", "#x"], ['따옴표 "q"', "역\\슬래시 \\\"", "x·y"], ["줄\n바꿈", "탭\t값", "캐리지\r\n리턴", "\\n 글자"]]),
+        topic: pick([null, "주제", "쉼표, 있는 주제", '따옴표 "q", 와 · 가운뎃점', "역\\슬래시", "줄\n바꿈\t탭 주제", "\\n 글자 그대로"]),
         hint: pick([null, "한 줄 힌트", text(2)]),
         trapTypes: pick([[], ["scope_change"], ["partial_truth", "reversal"]]),
         needsReview: pick([false, true]),
@@ -489,7 +489,7 @@ describe("리뷰 반영 (B1·I1~I6·S1~S9)", () => {
 
   it("S5 함정 값은 코드 목록 — `,` 뒤의 아는 키도 나누지 않는다", () => {
     const q = parseQuestionDoc(`### 1.\n질문\n${Q4}> 메타: 함정 reversal, 주제 이탈 · 난이도 1\n`).questions[0];
-    expect(q.trapTypes).toEqual(["reversal", "주제 이탈"]);
+    expect(q.trapTypes).toEqual(["reversal"]);
     expect(q.topic).toBeNull();
     expect(q.difficulty).toBe("easy");
     expect(q.warnings.join("\n")).toMatch(/함정 유형 "주제 이탈"/);
@@ -531,5 +531,42 @@ describe("리뷰 반영 (B1·I1~I6·S1~S9)", () => {
 
   it("R1 안전 모양(opts.safe: 표시를 제 줄에)도 같은 문항으로 읽힌다", () => {
     for (const [name, items] of CASES) expect(parseQuestionDoc(toQuestionDoc("과목", items, { safe: true })).questions.map(view), name).toEqual(items.map(view));
+  });
+});
+
+// ---- 2026-11-29 PR #10 CodeRabbit 2차 ----
+
+describe("리뷰 반영 2차", () => {
+  it("태그·주제의 줄바꿈·탭은 따옴표 안 `\\n`·`\\r`·`\\t` 로 — 메타 줄은 한 물리 줄, 그대로 왕복", () => {
+    const it0 = item({ tags: ["줄\n바꿈", "탭\tx", "평범"], topic: "첫 줄\r\n둘째\t칸" });
+    const { doc, r } = roundTrip([it0]);
+    const meta = doc.split("\n").filter((l) => l.startsWith("> 메타:"));
+    expect(meta).toEqual(['> 메타: 태그 #"줄\\n바꿈" #"탭\\tx" #평범 · 주제 "첫 줄\\r\\n둘째\\t칸"']);
+    expect(r.questions[0].tags).toEqual(["줄\n바꿈", "탭\tx", "평범"]);
+    expect(r.questions[0].topic).toBe("첫 줄\r\n둘째\t칸");
+    // 따옴표 밖의 `\n` 은 글자 그대로, 따옴표 안의 `\\n` 은 글자 `\n`
+    const q = parseQuestionDoc(`### 1.\n질문\n${Q4}> 메타: 주제 a\\nb · 태그 #"x\\\\ny"\n`).questions[0];
+    expect(q.topic).toBe("a\\nb");
+    expect(q.tags).toEqual(["x\\ny"]);
+  });
+
+  it("값 없는 `format` 메타는 무시하고 경고 (format 미지정 — 덮어쓰기면 기존 값 유지)", () => {
+    for (const m of ["format", "형식", "format  · 난이도 1"]) {
+      const q = parseQuestionDoc(`### 1.\n질문\n${Q4}> 메타: ${m}\n`).questions[0];
+      expect(q.format, m).toBeUndefined();
+      expect(q.warnings.join("\n"), m).toMatch(/7번째 줄: format 값이 비어 있어 무시했습니다/);
+    }
+  });
+
+  it("모르는 함정 코드는 버리고 경고 — 하나도 못 읽으면 given 에서 빼고(기존 값 유지), 빈 값은 지움", () => {
+    const none = parseQuestionDoc(`### 1.\n질문\n${Q4}> 메타: 함정 모름, 몰라\n`).questions[0];
+    expect(none.trapTypes).toEqual([]);
+    expect(none.given).toEqual([]);
+    expect(none.warnings.filter((w) => w.includes("함정 유형"))).toHaveLength(2);
+    const some = parseQuestionDoc(`### 1.\n질문\n${Q4}> 메타: 함정 모름, reversal\n`).questions[0];
+    expect(some.trapTypes).toEqual(["reversal"]);
+    expect(some.given).toEqual(["trapTypes"]);
+    const empty = parseQuestionDoc(`### 1.\n질문\n${Q4}> 메타: 함정\n`).questions[0];
+    expect(empty.given).toEqual(["trapTypes"]);
   });
 });
