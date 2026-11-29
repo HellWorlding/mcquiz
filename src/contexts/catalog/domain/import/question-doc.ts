@@ -2,7 +2,7 @@
  * 문항 마크다운 문서 (QuestionDoc, D-023) — 노션·옵시디언에서 쓴 그대로 반입하고, 내보내기도 같은 모양으로 만든다 (순수).
  *
  *   # <과목>                ← 선택. 반입 때는 무시 (과목은 화면·도구 인자)
- *   ## <단원 경로>           ← `3장 > 2절` 처럼 `>` 로 계층. `##` 만 쓰면 단원 없음
+ *   ## <단원 경로>           ← `3장 > 2절` 처럼 `>` 로 계층. `##` 만 쓰면 단원 없음. 줄바꿈·`>`·앞뒤 공백이 든 요소는 `"…"`
  *   ### 7.                  ← 문항 시작 (원래 번호, 선택). `### 7. 제목` 의 제목은 질문문 첫 문단이 된다
  *   질문문 (자유 마크다운)
  *   - [ ] 선지 / - [x] 정답  ← 줄 머리의 연속한 체크박스 목록 = 선지. 이어 줄은 들여쓴다
@@ -288,12 +288,35 @@ const formatTags = (tags: readonly string[]) =>
 
 type Region = { explicit: boolean; head: number; start: number; end: number; no: number | null; title: string; unitPath: string[] | null };
 
-/** `## 3장 > 2절` 의 경로. 맨 앞 `\` 하나는 이스케이프 (`## \풀이 기록` = 단원 "풀이 기록"), `\>` 는 글자 > */
+const QUOTED_PART = /^"((?:[^"\\]|\\[\s\S])*)"[ \t]*(>|$)/;
+
+/**
+ * `## 3장 > 2절` 의 경로. 맨 앞 `\` 하나는 이스케이프 (`## \풀이 기록` = 단원 "풀이 기록"), `\>` 는 글자 >.
+ * 요소 전체가 `"…"` 이면 따옴표 값 (`## "제1장\n보충" > 2절` — 줄바꿈·`>`·앞뒤 공백을 그대로, 메타의 따옴표 값과 같은 이스케이프).
+ * 따옴표 없는 요소는 앞뒤 공백을 떼고 비면 버린다.
+ */
 function parseUnitPath(text: string): string[] | null {
-  const parts = (text.startsWith("\\") ? text.slice(1) : text)
-    .split(/(?<!\\)>/)
-    .map((p) => p.replace(/\\>/g, ">").trim())
-    .filter(Boolean);
+  const s = text.startsWith("\\") ? text.slice(1) : text;
+  const parts: string[] = [];
+  let i = 0;
+  for (;;) {
+    let j = i;
+    while (s[j] === " " || s[j] === "\t") j++;
+    const q = s[j] === '"' ? QUOTED_PART.exec(s.slice(j)) : null;
+    if (q) {
+      const v = unquote(q[1]);
+      if (v) parts.push(v);
+      if (!q[2]) break;
+      i = j + q[0].length;
+      continue;
+    }
+    let k = j;
+    while (k < s.length && !(s[k] === ">" && s[k - 1] !== "\\")) k++;
+    const v = s.slice(i, k).replace(/\\>/g, ">").trim();
+    if (v) parts.push(v);
+    if (k >= s.length) break;
+    i = k + 1;
+  }
   return parts.length ? parts : null;
 }
 
@@ -703,6 +726,9 @@ const ownLine = (first: string) => !first.trim() || opener(first) !== null || IN
 
 const indent = (l: string) => (l ? `  ${l}` : "");
 
+/** 단원 경로 요소: 줄바꿈·`>`·앞뒤 공백이 있거나 `"` 로 시작하면 따옴표 값으로, 아니면 그대로 */
+const unitPathPart = (p: string) => (/[\r\n>]/.test(p) || p !== p.trim() || p.startsWith('"') ? quote(p) : p);
+
 type Rendered = { lines: string[]; want: boolean[] };
 
 function render(subjectName: string | null, questions: readonly QuestionDocItem[], safe: boolean): Rendered {
@@ -724,7 +750,7 @@ function render(subjectName: string | null, questions: readonly QuestionDocItem[
   // 첫 문항도 단원 줄을 쓴다 — 단원 없는 문항은 `##` (단원 없음을 드러내고, 앞 단원에 붙어 읽히지 않게)
   let curPath: string | null = null;
   for (const q of questions) {
-    let path = (q.unitPath ?? []).map((p) => oneLine(p).replace(/>/g, "\\>")).filter(Boolean).join(" > ");
+    let path = (q.unitPath ?? []).filter((p) => p !== "").map(unitPathPart).join(" > ");
     // S2. 단원 "풀이 기록" 이 기록 절 시작으로 읽히지 않게 (맨 앞 `\` 는 파서가 하나 뗀다)
     if (path.startsWith("\\") || RECORD.test(`## ${path}`)) path = `\\${path}`;
     if (path !== curPath) {

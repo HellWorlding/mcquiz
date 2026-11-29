@@ -341,7 +341,7 @@ describe("왕복 불변식 R1 (toQuestionDoc → parseQuestionDoc)", () => {
       const k = pick([4, 4, 5]);
       return {
         no: pick([i + 1, null, 10000 + i, 123456789]),
-        unitPath: pick([null, ["단원 가"], ["단원 가", "소단원 나"], ["Part 3"], [QUESTION_DOC_RECORD_HEADING], ["\\역슬래시", "a > b"]]),
+        unitPath: pick([null, ["단원 가"], ["단원 가", "소단원 나"], ["Part 3"], [QUESTION_DOC_RECORD_HEADING], ["\\역슬래시", "a > b"], ["줄\n바꿈 단원", " 공백 "], ['"인용" 단원', "x"]]),
         prompt: text(1 + Math.floor(rnd() * 3)),
         choices: Array.from({ length: k }, () => ({ text: text(1 + Math.floor(rnd() * 2)), explanation: pick([null, null, text(1)]) })),
         correct: pick([null, ...Array.from({ length: k }, (_, j) => j + 1)]),
@@ -534,6 +534,17 @@ describe("리뷰 반영 (B1·I1~I6·S1~S9)", () => {
     const { doc, r } = roundTrip([item({ unitPath: [QUESTION_DOC_RECORD_HEADING] }), item({ no: 2, unitPath: ["\\역슬래시", "> 꺾쇠"] }), item({ no: 3 })]);
     expect(doc).toContain(`## \\${QUESTION_DOC_RECORD_HEADING}\n`);
     expect(r.questions.map((q) => q.unitPath)).toEqual([[QUESTION_DOC_RECORD_HEADING], ["\\역슬래시", "> 꺾쇠"], ["단원"]]);
+  });
+
+  it("4차 리뷰 단원 경로 요소의 줄바꿈·`>`·앞뒤 공백은 따옴표 값으로 쓰고 그대로 읽는다 (없는 요소는 지금처럼)", () => {
+    const paths = [["제1장\n보충", "2절"], ["A > B", " 앞뒤 공백 ", "C"], ['"인용" 단원', '따옴표 "안"', "역\\슬래시"], [QUESTION_DOC_RECORD_HEADING, "줄\r\n바꿈"]];
+    const { doc, r } = roundTrip(paths.map((unitPath, i) => item({ no: i + 1, unitPath })));
+    const heads = doc.split("\n").filter((l) => /^##(?!#)/.test(l));
+    expect(heads).toEqual(['## "제1장\\n보충" > 2절', '## "A > B" > " 앞뒤 공백 " > C', '## "\\"인용\\" 단원" > 따옴표 "안" > 역\\슬래시', `## ${QUESTION_DOC_RECORD_HEADING} > "줄\\r\\n바꿈"`]);
+    expect(r.questions.map((q) => q.unitPath)).toEqual(paths);
+    // 사람이 쓴 옛 모양 `\>` 도, 따옴표 뒤에 글이 더 있는 요소(따옴표 값 아님)도 그대로
+    expect(parseQuestionDoc(`## A \\> B > "C" 뒤\n${Q4}`).questions[0].unitPath).toEqual(["A > B", '"C" 뒤']);
+    expect(parseQuestionDoc(`## "" > " " > x >\n${Q4}`).questions[0].unitPath).toEqual([" ", "x"]);
   });
 
   it("S3 주제·태그의 `\"`·`\\` 는 `\\` 로 막아 그대로 왕복, 빈 문자열 태그만 쓰지 않는다 (공백만인 태그는 따옴표로)", () => {
