@@ -373,9 +373,10 @@ describe("import use cases", () => {
     const bad = await commitImport(f.deps, { subjectId: "s", title: "t", sourceFilename: null, questions: [a, { ...b, format: "html" as never }] });
     expect(bad).toEqual({ ok: false, error: expect.stringContaining("#2: 본문 형식(format)은 markdown 또는 plain") });
     expect(f.questions).toHaveLength(0);
-    const good = await commitImport(f.deps, { subjectId: "s", title: "t", sourceFilename: null, questions: [{ ...a, format: " PLAIN " as never }, { ...b, format: "" as never }] });
+    const good = await commitImport(f.deps, { subjectId: "s", title: "t", sourceFilename: null, questions: [{ ...a, format: " PLAIN " as never }, { ...b, format: "" as never }, { ...b, prompt: "셋째", format: "   " as never }] });
     expect(good.ok).toBe(true);
-    expect(f.questions.map((q) => q.format)).toEqual(["plain", "markdown"]);
+    // 빈 값·공백만인 값은 지정 없음 → 새 문항은 markdown
+    expect(f.questions.map((q) => q.format)).toEqual(["plain", "markdown", "markdown"]);
   });
   it("C9 previewImport: 문항별 경고 + 요약 한 줄", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });

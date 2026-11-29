@@ -9,6 +9,9 @@ describe("cleanExplanation", () => {
     const src = "설명\n\n```python\nif x:\n    print(1)\n```";
     expect(cleanExplanation(src)).toBe(src);
   });
+  it("첫 줄 들여쓰기는 남기고 앞의 빈 줄과 뒤 공백만 지운다", () => {
+    expect(cleanExplanation("\n\n    print(1)\n    print(2)\n\n")).toBe("    print(1)\n    print(2)");
+  });
   it("null 은 null", () => {
     expect(cleanExplanation(null)).toBeNull();
   });

@@ -367,7 +367,7 @@ function checkPreviewFormats(questions: PreviewQuestion[]): Result<PreviewQuesti
   for (let i = 0; i < questions.length; i++) {
     const q = questions[i];
     const raw: unknown = q.format;
-    if (raw === undefined || raw === null || raw === "") {
+    if (raw === undefined || raw === null || (typeof raw === "string" && raw.trim() === "")) {
       const rest = { ...q };
       delete rest.format;
       out.push(rest);
