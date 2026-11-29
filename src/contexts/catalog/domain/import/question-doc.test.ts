@@ -369,6 +369,16 @@ describe("왕복 불변식 R1 (toQuestionDoc → parseQuestionDoc)", () => {
     expect(safe.questions.map(view)).toEqual(want);
   });
 
+  it("R1 줄 끝 공백 두 칸(강제 줄바꿈)은 view() 의 trimEnd 없이 원문 그대로", () => {
+    const prompt = "첫 줄  \n둘째 줄  \n셋째";
+    const explanation = "해설 첫 줄  \n둘째";
+    const { doc, r } = roundTrip([item({ prompt, explanation, choices: [{ text: "가  \n나", explanation: "선지 해설  \n끝" }, ...choices4(["나", "다", "라"])] })]);
+    const q = r.questions[0];
+    expect(q.prompt, doc).toBe(prompt);
+    expect(q.explanation).toBe(explanation);
+    expect(q.choices[0]).toEqual({ text: "가  \n나", explanation: "선지 해설  \n끝" });
+  });
+
   it("출력 모양: 기본값 메타는 생략, 같은 단원은 ## 한 번, 정답은 [x]", () => {
     const doc = toQuestionDoc("과목", [item({ explanation: "해설" }), item({ no: 2, correct: 2, difficulty: "medium", tags: ["t"] })]);
     expect(doc).toBe(
