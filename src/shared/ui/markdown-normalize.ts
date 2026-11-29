@@ -53,8 +53,9 @@ export function normalizeLooseTables(text: string): string {
     let j = i;
     while (j < lines.length && PIPE_ROW.test(lines[j])) j++;
     const run = lines.slice(i, j);
-    // `|x| ≥ |y|` 같은 절댓값·연산자 표기는 표가 아니다: 파이프 사이에 연산자만 있는 칸이 있으면 보정하지 않는다
-    const mathy = run.some((r) => MATH_CELL.test(r));
+    // `|x| ≥ |y|` 같은 절댓값·연산자 표기는 표가 아니다: **머리 줄**에 연산자만 있는 칸이 있으면 보정하지 않는다
+    // (본문 줄의 `| + | 덧셈 |` 같은 연산자 설명 표는 머리 줄이 글자라 정상 보정된다)
+    const mathy = MATH_CELL.test(run[0]);
     const loose = !mathy && run.length >= 2 && !DELIMITER_ROW.test(run[1]);
     const proper = run.length >= 2 && DELIMITER_ROW.test(run[1]);
     if (loose || proper) {

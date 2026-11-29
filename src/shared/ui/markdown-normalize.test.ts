@@ -62,4 +62,8 @@ describe("normalizeLooseTables", () => {
     const src = "|x| ≥ |y|\n|a| + |b|";
     expect(normalizeLooseTables(src)).toBe(src);
   });
+
+  it("연산자 설명 표(머리는 글자, 본문 칸이 연산자)는 보정한다", () => {
+    expect(normalizeLooseTables("| 연산자 | 의미 |\n| + | 덧셈 |")).toBe("| 연산자 | 의미 |\n| --- | --- |\n| + | 덧셈 |");
+  });
 });
