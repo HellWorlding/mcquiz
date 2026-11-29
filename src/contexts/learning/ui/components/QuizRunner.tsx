@@ -5,7 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import type { QuizChoice as Choice, QuizQuestion as QuestionWithChoices, ResumeState, SessionAnswer } from "../../domain/types";
 import { hashString, shuffled } from "../../domain/shuffle";
 import { firstUnansweredIndex, unansweredCount, visibleMarks } from "../../domain/runner";
-import { listHashOf, snapshotKey, type QuizSnapshot } from "../../domain/snapshot";
+import { acceptAddressSnapshot, listHashOf, snapshotKey, type QuizSnapshot } from "../../domain/snapshot";
 import { readSnapshot, removeSnapshot, tabStore, writeSnapshot } from "../snapshot-store";
 import { dismissQuestionsAction, recordAttemptAction, saveProgressAction, saveQuestionAction, setConfusedAction, undismissQuestionsAction, markGuestTrialAction } from "../actions";
 import { QuestionBadges, SourceQuote } from "@/shared/ui/QuestionMeta";
@@ -141,8 +141,13 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     const store = tabStore();
     if (!store) return null;
     const ids = initial.map((x) => x.id);
-    return readSnapshot(store, snapshotKey({ sessionId: resume?.id ?? urlSession, quizKey }, ids), listHashOf(ids), ids.length);
+    const sid = resume?.id ?? urlSession;
+    const snap = readSnapshot(store, snapshotKey({ sessionId: sid, quizKey }, ids), listHashOf(ids), ids.length);
+    // 주소로 열었는데 스냅샷에 세션이 있으면 같은 seed 일 때만 (첫 저장 직후 새로고침, D-026)
+    return sid ? snap : acceptAddressSnapshot(snap, seed);
   });
+  // 주소(?subject=…&seed=)로 연 화면인지. 세션이 생긴 뒤에도 주소 키에 사본을 남긴다 (D-026)
+  const [fromAddress] = useState(() => !resume && !urlSession);
   const [questions, setQuestions] = useState(initial);
   const [idx, setIdx] = useState(restored?.idx ?? resume?.position ?? 0);
   const [answers, setAnswers] = useState<Record<string, Answer>>(() => {
@@ -315,19 +320,48 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
   const loginHref = `/login?next=${encodeURIComponent(pathname + (search?.size ? `?${search.toString()}` : ""))}`;
   const [salt, setSalt] = useState(restored?.salt ?? seed);
 
+  // D-026: 첫 답을 저장하기 전(주소가 아직 ?subject=… 일 때) 다시 로드돼도 같은 세트가 나오게 주소에 seed 를 붙인다.
+  // 라우터 이동 없이 주소만 바꾼다 (아래 persist 의 ?session= 교체와 같은 방식). 세션 주소·이미 seed 가 있는 주소는 그대로
+  // 주소 키 사본으로 세션을 이어 받았으면(첫 저장과 새로고침이 겹친 경우) 첫 저장 때처럼 세션 주소로 바꾼다
+  const restoredSession = fromAddress ? (restored?.sessionId ?? null) : null;
+  useEffect(() => {
+    if (!hydrated || initial.length === 0) return;
+    try {
+      const { pathname: path, search: qs, hash } = window.location;
+      const sp = new URLSearchParams(qs);
+      if (path !== "/quiz" || sp.has("session")) return;
+      if (restoredSession) window.history.replaceState(window.history.state, "", `/quiz?session=${restoredSession}`);
+      else if (!sp.has("seed")) window.history.replaceState(window.history.state, "", `${path}${qs ? `${qs}&` : "?"}seed=${seed}${hash}`);
+    } catch {
+      // 주소 교체 실패는 무시
+    }
+  }, [hydrated, initial.length, seed, restoredSession]);
+
+  // D-026: 풀이 중에만 당겨서 새로고침을 끈다 (결과 화면·다른 페이지는 그대로)
+  const solving = hydrated && questions.length > 0 && !finished && !guestLocked;
+  useEffect(() => {
+    if (!solving) return;
+    const root = document.documentElement;
+    root.classList.add("quiz-solving");
+    return () => root.classList.remove("quiz-solving");
+  }, [solving]);
+
   // 상태가 바뀔 때마다 탭 스냅샷을 쓴다. 키가 바뀌면(세션 생김·틀린 문제 다시 풀기) 옛 키는 지운다.
   // hydration 전 첫 그림은 쓰지 않는다 (그 초기값이 남아 있던 스냅샷을 덮지 않게)
-  const snapKeyRef = useRef<string | null>(null);
+  const snapKeysRef = useRef<string[]>([]);
   useEffect(() => {
     if (!hydrated || questions.length === 0) return;
     const store = tabStore();
     if (!store) return;
     const ids = questions.map((x) => x.id);
-    const key = snapshotKey({ sessionId, quizKey }, ids);
-    if (snapKeyRef.current && snapKeyRef.current !== key) removeSnapshot(store, snapKeyRef.current);
-    snapKeyRef.current = key;
-    writeSnapshot(store, key, { v: 1, savedAt: Date.now(), listHash: listHashOf(ids), sessionId, idx, answers, elapsed, dismissed: [...dismissed], finished, salt, struck: [...struck] });
-  }, [hydrated, questions, sessionId, quizKey, idx, answers, elapsed, dismissed, finished, salt, struck]);
+    const keys = [snapshotKey({ sessionId, quizKey }, ids)];
+    // 주소로 연 화면은 세션이 생겨도 주소 키에 사본을 둔다 — 첫 저장과 새로고침이 겹쳐도 이어 가게 (D-026)
+    if (fromAddress && sessionId) keys.push(snapshotKey({ sessionId: null, quizKey }, ids));
+    for (const k of snapKeysRef.current) if (!keys.includes(k)) removeSnapshot(store, k);
+    snapKeysRef.current = keys;
+    const snap: QuizSnapshot = { v: 1, savedAt: Date.now(), listHash: listHashOf(ids), sessionId, idx, answers, elapsed, dismissed: [...dismissed], finished, salt, struck: [...struck] };
+    for (const k of keys) writeSnapshot(store, k, snap);
+  }, [hydrated, fromAddress, questions, sessionId, quizKey, idx, answers, elapsed, dismissed, finished, salt, struck]);
 
   const q = questions[idx];
   const order = useMemo(() => (q ? shuffleChoices(q, salt) : []), [q, salt]);

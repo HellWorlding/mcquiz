@@ -25,9 +25,12 @@ export function isTrialUsed(cookieValue: string | undefined, now: Date, quizKey?
   return !quizKey || key !== quizKey;
 }
 
-/** 퀴즈 주소(검색 매개변수) → 짧은 결정적 키 */
+/**
+ * 퀴즈 주소(검색 매개변수) → 짧은 결정적 키.
+ * seed 는 빼고 계산한다: 풀이 화면이 주소에 seed 를 붙여도(D-026) 체험 쿠키·탭 스냅샷 키가 그대로여야 한다
+ */
 export function quizKeyOf(params: Record<string, string | string[] | undefined>): string {
-  const norm = Object.keys(params).sort().map((k) => `${k}=${[params[k]].flat().filter(Boolean).join(",")}`).join("&");
+  const norm = Object.keys(params).filter((k) => k !== "seed").sort().map((k) => `${k}=${[params[k]].flat().filter(Boolean).join(",")}`).join("&");
   let h = 2166136261;
   for (const ch of norm) h = (h ^ ch.charCodeAt(0)) * 16777619;
   return (h >>> 0).toString(36);

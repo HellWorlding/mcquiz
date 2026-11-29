@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampElapsed, parseQuizParams, pickByOrder } from "./quiz";
+import { clampElapsed, parseQuizParams, parseSeed, pickByOrder, SEED_MAX } from "./quiz";
 
 describe("parseQuizParams", () => {
   it("단원 범위 + 순서대로 + 개수·offset", () => {
@@ -74,5 +74,34 @@ describe("L1 elapsedSec 0..3600", () => {
     expect(clampElapsed(-5)).toBe(0);
     expect(clampElapsed(12.6)).toBe(13);
     expect(clampElapsed(99999)).toBe(3600);
+  });
+});
+
+describe("D-026 주소 seed", () => {
+  it("parseSeed: 0 이상의 정수 문자열만, 상한 넘으면 무시", () => {
+    expect(parseSeed("4242")).toBe(4242);
+    expect(parseSeed("0")).toBe(0);
+    expect(parseSeed(String(SEED_MAX))).toBe(SEED_MAX);
+    expect(parseSeed(["17", "3"])).toBe(17);
+    for (const bad of [undefined, "", "abc", "12a", "-5", "1.5", "1e3", " 7", "+7", String(SEED_MAX + 1), "99999999999"]) expect(parseSeed(bad)).toBeNull();
+  });
+  it("주소에 유효한 seed 가 있으면 그것으로 순서·결과 seed 를 정한다", () => {
+    const r = parseQuizParams({ subject: "s", order: "random", seed: "321" }, 9999);
+    expect(r.seed).toBe(321);
+    expect(r.order).toEqual({ kind: "random", seed: 321 });
+    const w = parseQuizParams({ subject: "s", mode: "weakmix", seed: "321" }, 9999);
+    expect(w.order).toEqual({ kind: "random", seed: 321 });
+  });
+  it("seed 가 없거나 잘못되면 밖에서 받은 seed", () => {
+    expect(parseQuizParams({ subject: "s", order: "random" }, 55).seed).toBe(55);
+    expect(parseQuizParams({ subject: "s", order: "random", seed: "-1" }, 55).order).toEqual({ kind: "random", seed: 55 });
+    expect(parseQuizParams({ subject: "s", order: "seq", seed: "x" }, 55).seed).toBe(55);
+  });
+  it("같은 seed 면 입력 순서가 달라도 같은 목록·같은 순서", () => {
+    const ids = Array.from({ length: 30 }, (_, i) => `q${i}`);
+    const rev = [...ids].reverse();
+    const a = pickByOrder(ids, { kind: "random", seed: 321 }, 10);
+    expect(pickByOrder(rev, { kind: "random", seed: 321 }, 10)).toEqual(a);
+    expect(pickByOrder(ids, { kind: "random", seed: 322 }, 10)).not.toEqual(a);
   });
 });

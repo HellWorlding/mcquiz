@@ -5,7 +5,8 @@
  *
  * 키 = "mcquiz.quiz." + (세션이 있으면 "s-<세션id>", 없으면 "k-<퀴즈키>") + "." + 문항 id 목록 해시.
  * 목록이 다르면 키가 달라 복구하지 않는다. 세션이 생기면 퀴즈키 쪽 스냅샷은 지운다
- * (그래야 같은 주소로 새 퀴즈를 시작했을 때 옛 상태가 끼어들지 않는다).
+ * (그래야 같은 주소로 새 퀴즈를 시작했을 때 옛 상태가 끼어들지 않는다). 단 주소로 연 화면은 세션 id 를 담은 사본을
+ * 퀴즈키 쪽에 다시 적는다 — 쓸지는 acceptAddressSnapshot 이 seed 로 가린다 (D-026).
  */
 import { hashString } from "./shuffle";
 
@@ -40,6 +41,17 @@ export function listHashOf(ids: readonly string[]): string {
 export function snapshotKey(base: { sessionId: string | null; quizKey: string }, ids: readonly string[]): string {
   const head = base.sessionId ? `s-${base.sessionId}` : `k-${base.quizKey}`;
   return `${SNAPSHOT_PREFIX}${head}.${listHashOf(ids)}`;
+}
+
+/**
+ * D-026: 주소 키(k-) 스냅샷을 이 화면에 써도 되는지.
+ * 세션이 생긴 뒤에도 주소 키에 사본(sessionId 포함)을 남겨, 첫 저장과 새로고침이 겹쳐 주소가 아직 ?subject=…&seed= 일 때도
+ * 같은 세션·자리로 이어 간다. 다만 그 사본은 같은 seed 로 다시 열었을 때만 쓴다 — seed 없이 같은 주소로 새로 시작하면
+ * (seed 가 새로 생겨 달라진다) 옛 상태가 끼어들지 않는다. 세션이 없는 스냅샷은 예전처럼 그대로 쓴다.
+ */
+export function acceptAddressSnapshot(snap: QuizSnapshot | null, seed: number): QuizSnapshot | null {
+  if (!snap) return null;
+  return snap.sessionId && snap.salt !== seed ? null : snap;
 }
 
 const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);

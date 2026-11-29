@@ -1,0 +1,72 @@
+import { expect, test, type Page } from "@playwright/test";
+import { USER_EMAIL } from "./env";
+import { QUESTION_COUNT, seed } from "./seed";
+import { currentQuestionNo, login } from "./helpers";
+
+/** 위쪽 위치 표시 "n / total" */
+const at = (page: Page, n: number, total: number) =>
+  page.getByText(`${n} / ${total}`, { exact: false }).first();
+const overscrollY = (page: Page) =>
+  page.evaluate(() => getComputedStyle(document.body).overscrollBehaviorY);
+
+/**
+ * 답을 하나도 고르지 않고(주소가 아직 ?subject=… 일 때) 2번으로 넘긴 뒤 새로고침해도 같은 세트·같은 자리 (D-026).
+ * 무작위 순서라 seed 가 주소에 없으면 다시 로드할 때 다른 문항이 뽑힌다.
+ */
+async function reloadKeepsSet(page: Page, subjectId: string, total: number) {
+  await page.goto(`/quiz?subject=${subjectId}&count=all&order=random`);
+  await expect(at(page, 1, total)).toBeVisible();
+  // hydration 뒤 주소에 seed 가 붙는다 (라우터 이동 없이)
+  await expect(page).toHaveURL(/[?&]seed=\d+/);
+  expect(page.url()).toMatch(/order=random/);
+  const url = page.url();
+  const first = await currentQuestionNo(page);
+  await page
+    .getByRole("button", { name: "건너뛰기", exact: true })
+    .last()
+    .click();
+  await expect(at(page, 2, total)).toBeVisible();
+  const second = await currentQuestionNo(page);
+  expect(await overscrollY(page)).toBe("none");
+
+  await page.reload();
+  // 같은 seed 주소 그대로이거나(seed 를 다시 붙이지 않는다), 떠나며 진행을 저장해 세션이 생겼으면 그 세션 주소
+  await expect
+    .poll(() => page.url() === url || /\/quiz\?session=/.test(page.url()))
+    .toBe(true);
+  await expect(at(page, 2, total)).toBeVisible();
+  expect(await currentQuestionNo(page)).toBe(second);
+  await page.getByRole("button", { name: "이전", exact: true }).first().click();
+  await expect(at(page, 1, total)).toBeVisible();
+  expect(await currentQuestionNo(page)).toBe(first);
+  expect(await overscrollY(page)).toBe("none");
+}
+
+test.describe("12. 첫 답 전 새로고침에도 같은 세트 (D-026)", () => {
+  test("로그인: 무작위 순서 · 답 없이 2번 → 새로고침 → 같은 문항·같은 자리, 당겨서 새로고침 끔은 풀이 화면만", async ({
+    page,
+  }) => {
+    const s = seed();
+    const hydrationErrors: string[] = [];
+    page.on("console", (m) => {
+      if (/hydrat/i.test(m.text())) hydrationErrors.push(m.text());
+    });
+    await login(page, USER_EMAIL);
+    await reloadKeepsSet(page, s.publicSubject.id, QUESTION_COUNT);
+    expect(hydrationErrors).toEqual([]);
+
+    // 다른 페이지에서는 당겨서 새로고침이 그대로 (클래스가 떨어진다)
+    await page.getByRole("link", { name: "← 나가기", exact: true }).click();
+    await page.waitForURL(/\/subjects\//);
+    await expect.poll(() => overscrollY(page)).not.toBe("none");
+    await page.goto(`/subjects/${s.publicSubject.id}`);
+    expect(await overscrollY(page)).not.toBe("none");
+  });
+
+  test("게스트: 무작위 순서 · 답 없이 2번 → 새로고침 → 같은 문항·같은 자리", async ({
+    page,
+  }) => {
+    const s = seed();
+    await reloadKeepsSet(page, s.publicSubject.id, 5);
+  });
+});
