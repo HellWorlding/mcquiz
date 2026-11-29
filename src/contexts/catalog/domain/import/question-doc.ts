@@ -14,6 +14,7 @@
  *
  * 코드 울타리(``` · ~~~)와 `$$` 블록 안은 해석하지 않는다. 블록을 여는 줄은 줄 머리 표시(들여쓰기 · `n)` · `- [ ]`)를
  * 모두 뗀 뒤 판정한다 (`- [ ] 2) ```` 도 연다 — 파서·출력기가 같은 함수 opener 를 쓴다). 닫히지 않은 블록은 문서 경고.
+ * 출력기는 본문 조각 안에서 닫히지 않은 블록의 시작 줄을 줄 머리 표시 뒤 `\` 로 막아(`\~~~` · `- [ ] \```` — 블록을 열지 않는다) 원문 그대로 쓴다.
  * 본문 줄이 구조 표시와 겹치면 출력기가 앞에 `\` 를 붙이고 파서가 하나를 떼어 낸다:
  *   `\###` · `\- [ ]` · `2\)` · `\> 메타:` (어디서든), 해설 첫 줄의 들여쓰기 `\  ` (선지 이어 줄로 읽히지 않게),
  *   해설 끝 줄의 구분선 `\---` (문항 사이 구분선으로 지워지지 않게), 단원 `## \풀이 기록`.
@@ -173,6 +174,20 @@ const EXPL_UNESC = [...EXPL_ESC, ...EXPL_POS_ESC];
 function unescapeLine(line: string, set: readonly Escape[]): string {
   for (const e of set) if (e.strip.test(line)) return e.remove(line);
   return line;
+}
+
+/** 줄 머리 표시 뒤가 `\` + 울타리·`$$` 인 줄 (블록을 열지 않는다). 파서는 그 `\` 하나를 뗀다 */
+const FENCE_ESCAPED = /^\\+(?:`{3,}|~{3,}|\$\$)/;
+const isFenceEscaped = (l: string) => FENCE_ESCAPED.test(l.slice(markEnd(l)));
+/** 줄 머리 표시 뒤에 `\` 를 넣는다 (닫히지 않은 블록 시작 줄 · 이미 막힌 줄) */
+function fenceEscape(l: string): string {
+  const i = markEnd(l);
+  return `${l.slice(0, i)}\\${l.slice(i)}`;
+}
+/** 블록 밖 본문 줄: 막힌 울타리·`$$` 줄의 `\` 하나를 뗀다 */
+function fenceUnescape(l: string): string {
+  const i = markEnd(l);
+  return FENCE_ESCAPED.test(l.slice(i)) ? l.slice(0, i) + l.slice(i + 1) : l;
 }
 
 // ---- 공통 ----
@@ -418,7 +433,7 @@ function parseRegion(lines: readonly string[], opaque: readonly boolean[], r: Re
   };
 
   const promptEnd = first < 0 ? r.end : first;
-  const body = block(lines.slice(r.start, promptEnd).map((l, k) => (opaque[r.start + k] ? l : unescapeLine(l, PROMPT_ESC))));
+  const body = block(lines.slice(r.start, promptEnd).map((l, k) => (opaque[r.start + k] ? l : unescapeLine(fenceUnescape(l), PROMPT_ESC))));
   // I5. `### 7. 제목` 의 제목은 질문문 첫 문단 (본문이 없으면 제목이 질문문)
   q.prompt = r.title ? (body ? `${r.title}\n\n${body}` : r.title) : body;
   if (first < 0) {
@@ -434,12 +449,13 @@ function parseRegion(lines: readonly string[], opaque: readonly boolean[], r: Re
     const line = lines[j];
     const m = opaque[j] ? null : ITEM.exec(line);
     if (m) {
-      items.push({ lines: [m[2] ?? ""], checked: m[1] !== " ", line: j });
+      items.push({ lines: [fenceUnescape(m[2] ?? "")], checked: m[1] !== " ", line: j });
       j++;
       continue;
     }
     if (opaque[j] || (INDENTED.test(line) && line.trim())) {
-      items[items.length - 1].lines.push(line.startsWith("\t") ? line.slice(1) : line.replace(/^ {1,2}/, ""));
+      const cont = line.startsWith("\t") ? line.slice(1) : line.replace(/^ {1,2}/, "");
+      items[items.length - 1].lines.push(opaque[j] ? cont : fenceUnescape(cont));
       j++;
       continue;
     }
@@ -493,11 +509,11 @@ function parseRegion(lines: readonly string[], opaque: readonly boolean[], r: Re
       if (!perChoice.has(n)) perChoice.set(n, []);
       target = perChoice.get(n)!;
       if (target.length) target.push("");
-      target.push(cm[2] ?? "");
+      target.push(fenceUnescape(cm[2] ?? ""));
       continue;
     }
     if (cm) q.warnings.push(`${at(k)}번째 줄: ${cm[1]}) 에 해당하는 선지가 없어 본문으로 둡니다.`);
-    target.push(unescapeLine(line, EXPL_UNESC));
+    target.push(unescapeLine(fenceUnescape(line), EXPL_UNESC));
   }
   q.explanation = block(general) || null;
   for (const [n, ls] of perChoice) q.choices[n - 1].explanation = block(ls) || null;
@@ -644,29 +660,40 @@ type BodyOpts = {
   rawFirst?: boolean;
 };
 
-/** 본문 줄을 문서에 쓸 모양으로: 블록 밖 줄의 구조 표시는 `\` 로 막고, 닫히지 않은 블록은 닫는다 */
+/**
+ * 본문 줄을 문서에 쓸 모양으로: 블록 밖 줄의 구조 표시는 `\` 로 막는다.
+ * 닫히지 않은 블록은 닫는 줄을 덧붙이지 않고(원문이 바뀐다) 그 시작 줄을 표시 뒤 `\` 로 막는다 — 막은 뒤 다시 판정해
+ * 뒤에 또 닫히지 않은 블록이 있으면 그것도 막는다. 이미 `\` 로 막힌 모양의 울타리 줄은 하나 더 붙인다 (파서가 하나를 뗀다).
+ */
 function bodyLines(text: string, o: BodyOpts): Body {
-  const lines = toLines(block(toLines(text)));
-  const { opaque, end } = scanOpaque(lines);
+  const src = toLines(block(toLines(text)));
+  const opened = new Set<number>();
+  let lines = src;
+  let scan = scanOpaque(lines);
+  while (scan.end.open) {
+    opened.add(scan.end.line);
+    lines = src.map((l, i) => (opened.has(i) ? fenceEscape(l) : l));
+    scan = scanOpaque(lines);
+  }
+  const { opaque } = scan;
   const last = lines.length - 1;
   const out: Body = { lines: [], opaque: [] };
   for (let i = 0; i < lines.length; i++) {
-    const l = lines[i];
+    let l = lines[i];
     let e: Escape | undefined;
-    if (!opaque[i] && !(o.rawFirst && i === 0)) {
-      e = o.set.find((x) => x.test.test(l));
-      if (!e && o.positional) {
-        e = EXPL_POS_ESC.find((x) => x.strip.test(l));
-        if (!e && o.first && i === 0 && ESC_INDENT.test.test(l)) e = ESC_INDENT;
-        if (!e && i === last && ESC_RULE.test.test(l)) e = ESC_RULE;
+    if (!opaque[i]) {
+      if (!opened.has(i) && isFenceEscaped(l)) l = fenceEscape(l);
+      if (!(o.rawFirst && i === 0)) {
+        e = o.set.find((x) => x.test.test(l));
+        if (!e && o.positional) {
+          e = EXPL_POS_ESC.find((x) => x.strip.test(l));
+          if (!e && o.first && i === 0 && ESC_INDENT.test.test(l)) e = ESC_INDENT;
+          if (!e && i === last && ESC_RULE.test.test(l)) e = ESC_RULE;
+        }
       }
     }
     out.lines.push(e ? e.add(l) : l);
     out.opaque.push(opaque[i]);
-  }
-  if (end.open) {
-    out.lines.push(end.open);
-    out.opaque.push(true);
   }
   return out;
 }

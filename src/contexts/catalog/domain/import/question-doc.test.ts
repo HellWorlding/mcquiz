@@ -299,6 +299,22 @@ const CASES: [string, QuestionDocItem[]][] = [
   ],
   ["단원 이름에 > 가 있음, 단원 없는 문항이 뒤에", [item({ unitPath: ["A > B", "C"] }), item({ no: 2, unitPath: null }), item({ no: 3, unitPath: ["C"] })]],
   ["줄 끝 공백 두 칸(강제 줄바꿈)", [item({ prompt: "첫 줄  \n둘째 줄" })]],
+  [
+    "닫히지 않은 울타리·$$ (원문 그대로, 뒤 문항이 삼켜지지 않음)",
+    [
+      item({
+        prompt: "~~~\n예시",
+        explanation: `해설\n${FENCE}js\n### 가짜 제목\n- [ ] 가짜`,
+        choices: [
+          { text: "$$\nx", explanation: "~~~" },
+          { text: `1) ${FENCE}\n안`, explanation: `- [ ] ${FENCE}\n둘째\n~~~\n셋째` },
+          { text: "\\~~~ 이미 막은 줄", explanation: "\\$$ 막은 수식" },
+          { text: "라", explanation: null },
+        ],
+      }),
+      item({ no: 2, prompt: "둘째 문항" }),
+    ],
+  ],
 ];
 
 describe("왕복 불변식 R1 (toQuestionDoc → parseQuestionDoc)", () => {
@@ -317,6 +333,8 @@ describe("왕복 불변식 R1 (toQuestionDoc → parseQuestionDoc)", () => {
       // 리뷰 반례 (B1·I2·S1·S2): 표시 뒤에 블록을 여는 줄, 들여쓴·탭 줄, 끝 구분선, 기록 절 제목, 이미 막은 줄
       `2) ${FENCE}\n- [ ] 가짜\n${FENCE}`, `- [ ] ${FENCE}\n### 가짜\n${FENCE}`, `- [x] 3) $$\nx\n$$`, "    들여쓴 코드\n    둘째", "\t탭 줄", "끝 줄\n---", "***", "\\---", "\\ 막은 공백",
       `## ${QUESTION_DOC_RECORD_HEADING}`, '따옴표 "인용" 글',
+      // 4차 리뷰: 닫히지 않은 블록 · 이미 막은 울타리 줄
+      "~~~\n예시", `${FENCE}py`, "$$\nx", "\\~~~", `- [ ] \\${FENCE}`,
     ];
     const text = (n: number) => Array.from({ length: n }, () => pick(FRAGS)).join(pick(["\n", "\n\n"]));
     const items: QuestionDocItem[] = Array.from({ length: 500 }, (_, i) => {
@@ -400,8 +418,8 @@ describe("리뷰 반영 (B1·I1~I6·S1~S9)", () => {
     expect(r.warnings).toEqual([]);
     expect(r.questions).toHaveLength(2);
     expect(r.questions[0].choices.map((c) => c.text)).toEqual([`2) ${FENCE}\nx\n${FENCE}`, "나", "다", "라"]);
-    // 닫히지 않은 해설 울타리는 출력기가 닫는다
-    expect(r.questions[0].choices[0].explanation).toBe(`- [ ] ${FENCE}\n${FENCE}`);
+    // 닫히지 않은 해설 울타리는 닫지 않고 시작 줄을 막아 원문 그대로 (4차 리뷰)
+    expect(r.questions[0].choices[0].explanation).toBe(`- [ ] ${FENCE}`);
     expect(r.questions[1].prompt).toBe("둘째 문항");
     expect(JSON.stringify(r.questions)).not.toContain("비밀");
   });
@@ -410,6 +428,17 @@ describe("리뷰 반영 (B1·I1~I6·S1~S9)", () => {
     const r = parseQuestionDoc(`### 1.\n질문\n- [x] 2) ${FENCE}\n  - [ ] 안\n  ${FENCE}\n- [ ] b\n- [ ] c\n- [ ] d\n`);
     expect(r.questions[0].choices.map((c) => c.text)).toEqual([`2) ${FENCE}\n- [ ] 안\n${FENCE}`, "b", "c", "d"]);
     expect(r.warnings).toEqual([]);
+  });
+
+  it("4차 리뷰 R1 닫히지 않은 블록은 닫는 줄을 덧붙이지 않고 시작 줄을 `\\` 로 막는다 (정상적으로 닫힌 블록은 그대로)", () => {
+    const { doc, r } = roundTrip([item({ prompt: "~~~\n예시", explanation: `${FENCE}\n닫힌 블록\n${FENCE}` }), item({ no: 2 })]);
+    expect(doc).toContain("\n\\~~~\n예시\n");
+    expect(doc).toContain(`\n${FENCE}\n닫힌 블록\n${FENCE}\n`);
+    expect(r.questions.map((q) => q.prompt)).toEqual(["~~~\n예시", "질문"]);
+    expect(r.questions[0].explanation).toBe(`${FENCE}\n닫힌 블록\n${FENCE}`);
+    expect(r.warnings).toEqual([]);
+    // 사람이 쓴 `\~~~` 는 파서가 `\` 하나를 떼어 글자 ~~~ 로 읽는다 (블록을 열지 않는다)
+    expect(parseQuestionDoc(`### 1.\n\\~~~\n질문\n${Q4}`).questions[0].prompt).toBe("~~~\n질문");
   });
 
   it("I1 닫히지 않은 울타리·$$ 는 줄 번호와 함께 문서 경고 (정상 문서는 경고 없음)", () => {
