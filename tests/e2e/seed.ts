@@ -30,11 +30,14 @@ export const promptOf = (i: number) => `E2E 문항 ${i}: ${EVIDENCE_WORD} 이론
 export const correctText = (i: number) => `정답선지 ${i}`;
 export const wrongText = (i: number) => `오답선지 ${i}A`;
 
+/** 마크다운 표의 긴 칸 (띄어쓰기 있는 긴 한글 설명) */
+export const MD_LONG_CELL = "나1 이 열은 비고 칸으로 여러 단어가 이어지는 긴 설명이 들어가며 좁은 화면에서도 단어 단위로만 줄을 바꾸어야 한다";
 /** 마크다운 문항 1: 구분선 없는 파이프 표 + $$수식$$ + sql 코드 울타리 + HTML 처럼 보이는 글자 + 단일 $ 금액 */
 export const MD_PROMPT_1 = [
   "가격은 $200 이고 <요구사항> 을 지킨다. 다음 표를 보시오.",
   "| 열A | 열B |",
-  "| 가1 | 나1 |",
+  // 열B 는 긴 설명 칸: 표가 카드 폭에 눌려 단어 하나씩 세로로 쌓이지 않는지 (13-ui-wrap)
+  `| 가1 | ${MD_LONG_CELL} |`,
   "| 가2 | 나2 |",
   "$$a^2$$",
   "```sql",

@@ -558,7 +558,7 @@ function StatTable({ title, rows, empty }: { title: string; rows: GroupStat[]; e
               <div className="h-2 flex-1 overflow-hidden rounded-full bg-border">
                 <div className={`h-full ${r.accuracy < 0.7 ? "bg-bad" : "bg-ok"}`} style={{ width: `${r.accuracy * 100}%` }} />
               </div>
-              <span className="w-28 shrink-0 text-right text-muted">
+              <span className="w-28 shrink-0 text-right tabular-nums text-muted">
                 {r.correct}/{r.total} ({Math.round(r.accuracy * 100)}%)
                 {r.weak > 0 && <span className="ml-1 text-bad">{t("saved.weak", { n: r.weak })}</span>}
               </span>

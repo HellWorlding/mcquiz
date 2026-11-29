@@ -120,7 +120,7 @@ function UnitEditor({
       ) : (
         <span className="flex-1">
           {unit.no !== null && <span className="text-muted">{unit.no}. </span>}
-          {unit.title} <span className="text-xs text-muted">({count})</span>
+          {unit.title} <span className="text-xs tabular-nums text-muted">({count})</span>
         </span>
       )}
       <div className="ml-auto flex shrink-0 gap-1">
