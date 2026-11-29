@@ -1,5 +1,8 @@
 # MCQuiz
 
+[![CI](https://github.com/HellWorlding/mcquiz/actions/workflows/ci.yml/badge.svg)](https://github.com/HellWorlding/mcquiz/actions/workflows/ci.yml)
+[![Deploy](https://github.com/HellWorlding/mcquiz/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/HellWorlding/mcquiz/actions/workflows/deploy.yml)
+
 [MCQuiz 웹 사이트 바로가기](https://mcquiz.site/)
 
 객관식(4지·5지선다) 문제 파일을 올리면 바로 풀 수 있는 학습용 퀴즈 웹앱입니다. 한 문제씩 풀고 즉시 정답·해설을 확인하고, 틀린 문제와 헷갈린 문제를 모아 다시 풀며, 회독(한 바퀴) 단위로 진도와 정답률을 추적합니다. 자료(강의 스크립트·교재)가 있는 과목은 그 자료에서 근거를 찾아 보여 주고 원문 PDF의 해당 쪽을 바로 엽니다. 자료가 없는 과목은 AI 튜터가 일반 지식으로 답합니다.
@@ -115,6 +118,8 @@ npm run dev
 
 ### 원격 Supabase 에 스키마 적용
 
+평소에는 main 에 병합하면 배포 워크플로가 적용합니다([docs/ci-cd.md](docs/ci-cd.md)). 손으로 적용할 때만:
+
 ```bash
 supabase login
 supabase link --project-ref <ref>
@@ -179,7 +184,7 @@ npm run test:int                                   # 통합 테스트 (로컬 Su
 npm run test:e2e                                   # Playwright 시나리오 (로컬 Supabase, dev 서버 자동 실행)
 ```
 
-스키마는 `supabase/migrations/` 에 있고, 바꾸면 `npm run db:types` 로 다중 스키마 타입을 다시 만듭니다. 새 스키마는 `supabase/config.toml` 의 `[api] schemas` 와 원격 PostgREST 노출 목록에 넣어야 합니다. 배포는 `git push origin main` 만으로 Vercel 이 자동으로 합니다.
+스키마는 `supabase/migrations/` 에 있고, 바꾸면 `npm run db:types` 로 다중 스키마 타입을 다시 만듭니다. 새 스키마는 `supabase/config.toml` 의 `[api] schemas` 와 원격 PostgREST 노출 목록에 넣어야 합니다. 배포는 GitHub Actions 가 합니다: PR 마다 CI(타입·lint·단위·통합·e2e·마이그레이션 검사), main 에 들어가면 원격 DB 마이그레이션 → Vercel 운영 배포 순서로 자동 진행됩니다. 자세한 흐름과 필요한 secrets 는 [docs/ci-cd.md](docs/ci-cd.md).
 
 ## 아이콘
 

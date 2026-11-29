@@ -4,7 +4,7 @@
   ],
   "git": {
     "deploymentEnabled": {
-      "refactor/ddd-v2": false
+      "main": false
     }
   }
 }

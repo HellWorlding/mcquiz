@@ -1,0 +1,94 @@
+# 운영 배포: main 푸시(PR 병합·직접 푸시 모두) → 원격 DB 마이그레이션 → 성공하면 Vercel 운영 배포.
+# 마이그레이션이 실패하면 배포하지 않는다. Vercel 의 main 자동 배포는 vercel.json 에서 껐다 (미리보기는 그대로).
+# 필요한 저장소 secrets: SUPABASE_ACCESS_TOKEN, SUPABASE_DB_PASSWORD, VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID (docs/ci-cd.md)
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# 배포는 한 번에 하나. 진행 중인 것은 끊지 않는다 (대기 중인 것은 최신 하나만 남는다)
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  SUPABASE_PROJECT_REF: almczdpkhbbcxmaqlrii
+  SUPABASE_CLI_VERSION: "3.0.0"
+  VERCEL_CLI_VERSION: "68"
+
+jobs:
+  migrate:
+    name: 원격 DB 마이그레이션
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 마이그레이션 검사 (직접 푸시 대비)
+        env:
+          BASE: ${{ github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            echo "비교 기준 없음 (수동 실행) — 건너뜀."
+            exit 0
+          fi
+          bash scripts/ci/check-migrations.sh
+      - uses: supabase/setup-cli@v1
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - name: 프로젝트 연결
+        run: supabase link --project-ref "$SUPABASE_PROJECT_REF"
+      - name: 적용할 마이그레이션 (미리보기)
+        run: |
+          supabase db push --remote --dry-run --skip-vault --password "$SUPABASE_DB_PASSWORD" | tee push-plan.txt
+          {
+            echo "### 원격 DB 마이그레이션"
+            echo '```'
+            cat push-plan.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      # 새 마이그레이션이 없으면 아무것도 하지 않고 성공한다
+      - name: 마이그레이션 적용
+        run: supabase db push --remote --yes --skip-vault --password "$SUPABASE_DB_PASSWORD"
+
+  deploy:
+    name: Vercel 운영 배포
+    needs: migrate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm install --global "vercel@$VERCEL_CLI_VERSION"
+      - name: 운영 환경 설정 받기
+        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+      - name: 빌드
+        run: vercel build --prod --token="$VERCEL_TOKEN"
+      - name: 배포
+        id: deploy
+        run: |
+          url="$(vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN")"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Vercel 운영 배포"
+            echo ""
+            echo "- 배포 URL: $url"
+            echo "- 커밋: \`${GITHUB_SHA::7}\`"
+            echo "- 완료: $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M:%S KST')"
+          } >> "$GITHUB_STEP_SUMMARY"

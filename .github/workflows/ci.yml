@@ -1,0 +1,111 @@
+# CI: PR 마다 정적 검사·단위·통합·e2e·마이그레이션 검사를 병렬로 돈다. 비밀값을 쓰지 않는다.
+# 운영 배포는 deploy.yml (main 푸시) 이 맡는다.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22"
+  SUPABASE_CLI_VERSION: "3.0.0"
+  # 통합·e2e 에 필요 없는 로컬 Supabase 서비스 (mailpit 은 비밀번호 재설정 메일 때문에 남긴다)
+  SUPABASE_EXCLUDE: studio,postgres-meta,imgproxy,realtime,storage-api,edge-runtime,logflare,vector,supavisor
+
+jobs:
+  check:
+    name: typecheck · lint · unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      # .env 파일·비밀값 없이 돈다 (src/shared/env.ts 는 빈 값이 기본)
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+
+  int:
+    name: 통합 (로컬 Supabase)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: supabase/setup-cli@v1
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - run: npm ci
+      - name: 로컬 Supabase 시작 (마이그레이션 적용)
+        run: supabase start -x "$SUPABASE_EXCLUDE"
+      # tests/int/setup.ts 가 로컬 기본 URL·데모 키를 쓴다 (.env.test 없음)
+      - run: npm run test:int
+      - name: Supabase 로그 (실패 시)
+        if: failure()
+        run: docker ps -a && supabase status || true
+
+  e2e:
+    name: e2e (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: supabase/setup-cli@v1
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - run: npm ci
+      - name: Playwright 브라우저 설치
+        run: npx playwright install --with-deps chromium
+      - name: 로컬 Supabase 시작 (마이그레이션 적용)
+        run: supabase start -x "$SUPABASE_EXCLUDE"
+      # playwright.config.ts 가 로컬 키로 개발 서버(3100)를 띄운다
+      - run: npm run test:e2e
+      - name: 실패 기록 업로드
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  migrations:
+    name: 마이그레이션 검사
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 기준과 비교
+        env:
+          # PR 은 대상 브랜치, main 푸시는 푸시 직전 커밋을 기준으로 삼는다
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before || 'origin/main' }}
+        run: |
+          if [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            echo "새 브랜치 푸시 — 비교 기준이 없어 건너뜀."
+            exit 0
+          fi
+          bash scripts/ci/check-migrations.sh
