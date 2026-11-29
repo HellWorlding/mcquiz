@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keysToPrune, listHashOf, parseSnapshot, savedAtOf, snapshotKey, SNAPSHOT_PREFIX, type QuizSnapshot } from "./snapshot";
+import { acceptAddressSnapshot, keysToPrune, listHashOf, parseSnapshot, savedAtOf, snapshotKey, SNAPSHOT_PREFIX, type QuizSnapshot } from "./snapshot";
 
 const ids = ["q1", "q2", "q3"];
 const snap = (over: Partial<QuizSnapshot> = {}): QuizSnapshot => ({
@@ -67,5 +67,19 @@ describe("D-021 풀이 스냅샷", () => {
     const entries = [5, 1, 4, 2, 6, 3, 7].map((t) => ({ key: `k${t}`, savedAt: t }));
     expect(keysToPrune(entries, 5)).toEqual(["k1", "k2"]);
     expect(keysToPrune(entries.slice(0, 5), 5)).toEqual([]);
+  });
+});
+
+describe("D-026 주소 키 스냅샷 쓰기 여부", () => {
+  it("세션이 없는 스냅샷은 seed 와 상관없이 쓴다 (예전 동작)", () => {
+    const x = snap({ sessionId: null, salt: 5 });
+    expect(acceptAddressSnapshot(x, 5)).toBe(x);
+    expect(acceptAddressSnapshot(x, 6)).toBe(x);
+    expect(acceptAddressSnapshot(null, 5)).toBeNull();
+  });
+  it("세션 사본은 같은 seed 로 다시 열었을 때만 (seed 없이 새로 시작하면 끼어들지 않는다)", () => {
+    const x = snap({ sessionId: "S1", salt: 5 });
+    expect(acceptAddressSnapshot(x, 5)).toBe(x);
+    expect(acceptAddressSnapshot(x, 6)).toBeNull();
   });
 });

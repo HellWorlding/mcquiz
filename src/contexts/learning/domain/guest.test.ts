@@ -24,4 +24,7 @@ describe("게스트 체험 (D-009)", () => {
     expect(isTrialUsed(cookie, now, quizKeyOf({ subject: "s1", set: "x" }))).toBe(true);
     expect(quizKeyOf({ units: ["u1", "u2"], subject: "s1" })).toBe(key); // 순서·배열 무관
   });
+  it("D-026 주소의 seed 는 퀴즈 키에 들어가지 않는다 (seed 를 붙여도 체험·스냅샷 키 그대로)", () => {
+    expect(quizKeyOf({ subject: "s1", order: "random", seed: "123" })).toBe(quizKeyOf({ subject: "s1", order: "random" }));
+  });
 });

@@ -17,6 +17,17 @@ describe("assembleQuiz (옛 resolveQuiz)", () => {
     expect(a).toEqual(b);
     expect(a.ok && a.data.length).toBe(4);
   });
+  it("D-026 같은 seed + 같은 조건 → 같은 목록·같은 순서 (주소 seed 로 다시 로드해도 같은 세트)", async () => {
+    const many = Array.from({ length: 25 }, (_, i) => makeQuestion(`m${String(i).padStart(2, "0")}`));
+    const input = { scope: { kind: "subject", subjectId: "S" }, filter: "all", order: { kind: "random", seed: 1234 }, count: 10 } as const;
+    const a = await resolveQuizIds(fakeDeps(user, { questions: many }).deps, input);
+    // DB 가 다른 순서로 돌려줘도 같다
+    const b = await resolveQuizIds(fakeDeps(null, { questions: [...many].reverse() }).deps, input);
+    expect(a.ok && a.data.ids).toHaveLength(10);
+    expect(b).toEqual(a);
+    const c = await resolveQuizIds(fakeDeps(user, { questions: many }).deps, { ...input, order: { kind: "random", seed: 1235 } });
+    expect(c.ok && c.data.ids).not.toEqual(a.ok && a.data.ids);
+  });
   it("ids 범위는 그대로 (중복 제거); 게스트도 된다", async () => {
     const { deps } = fakeDeps(null, { questions: qs });
     const r = await assembleQuiz(deps, { scope: { kind: "ids", ids: ["q3", "q1", "q3"] }, filter: "all", order: { kind: "seq", offset: 0 }, count: "all" });

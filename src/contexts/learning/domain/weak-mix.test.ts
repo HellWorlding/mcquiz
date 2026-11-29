@@ -27,4 +27,11 @@ describe("L5 약점 섞어 풀기 (D-007 옛 동작)", () => {
     expect(a).toEqual(b);
     expect(a).toHaveLength(5);
   });
+  it("D-026 같은 seed 면 후보 입력 순서가 달라도 같은 목록·같은 순서", () => {
+    const unsolved = Array.from({ length: 30 }, (_, i) => un(`x${i}`, "u"));
+    const saved = Array.from({ length: 10 }, (_, i) => `p${i}`);
+    const a = pickWeakMix({ stats: [], unsolved, savedBoxIds: saved }, 8, 77);
+    const b = pickWeakMix({ stats: [], unsolved: [...unsolved].reverse(), savedBoxIds: [...saved].reverse() }, 8, 77);
+    expect(b).toEqual(a);
+  });
 });

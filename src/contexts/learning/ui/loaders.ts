@@ -30,7 +30,7 @@ export type ResolvedQuiz = {
   total: number;
   title: string;
   subjectId: string | null;
-  /** 선지 셔플 seed (렌더 밖에서 만든다) */
+  /** 선지 셔플 seed (렌더 밖에서 만든다). 세션이 아니면 문항 뽑기·순서 seed 와 같고 풀이 화면이 주소에 붙인다 (D-026) */
   seed: number;
   /** 이어서 풀기일 때 저장된 진행 상태 */
   resume: ResumeState | null;
@@ -62,8 +62,9 @@ const TITLE: Record<ReturnType<typeof parseQuizParams>["titleKind"], string> = {
 /** 퀴즈 페이지: 주소 → 문항 목록 + 제목 + 이어서 풀기 + 메모·저장 상태 (옛 resolveQuiz + 페이지 조회) */
 export async function loadQuiz(params: QuizSearchParams): Promise<ResolvedQuiz> {
   const deps = await sessionLearningDeps();
-  const seed = deps.rng.seed();
-  const p = parseQuizParams(params, seed);
+  // 주소에 seed 가 있으면 그것으로 (다시 로드해도 같은 세트·순서, D-026). 없으면 새로 만들고 풀이 화면이 주소에 붙인다
+  const p = parseQuizParams(params, deps.rng.seed());
+  const seed = p.seed;
   const isGuest = !deps.user;
   const guestQuizKey = quizKeyOf(params as Record<string, string | string[] | undefined>);
   // 게스트는 하루 한 번만 체험 (쿠키 "날짜:퀴즈키"). 같은 퀴즈는 이어서, 다른 퀴즈를 새로 열면 잠김 카드
