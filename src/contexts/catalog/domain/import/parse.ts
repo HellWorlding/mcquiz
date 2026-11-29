@@ -9,12 +9,22 @@ import type { ParseResult } from "./types";
  * 문서의 문항 상한(opts.maxQuestions, 기본 500)을 넘으면 error 가 붙는다.
  */
 export function parseRules(text: string, opts: QuestionDocOptions = {}): ParseResult {
-  if (looksLikeJson(text)) return parseJsonQuestions(text);
+  // `[…]`·`{…}` 모양이어도 JSON 으로 읽히지 않으면(예: `[링크]` 로 시작·끝나는 문서) 문서 감지를 다시 해 본다. 아니면 JSON 오류
+  if (looksLikeJson(text) && (isJson(text) || !looksLikeQuestionDoc(text))) return parseJsonQuestions(text);
   if (looksLikeQuestionDoc(text)) {
     const r = parseQuestionDoc(text, opts);
     return { questions: r.questions, warnings: r.warnings, format: r.format, ...(r.error ? { error: r.error } : {}) };
   }
   return parseQuestionText(text);
+}
+
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** 정답지 텍스트를 병합하고 경고를 더한다 */

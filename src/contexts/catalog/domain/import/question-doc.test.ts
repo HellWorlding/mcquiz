@@ -213,6 +213,16 @@ describe("반입 자동 감지 (parseRules)", () => {
     expect(parseRules("1. 질문은?\n1) 가\n2) 나\n3) 다\n4) 라\n정답: 2").format).toBe("text");
     expect(parseRules('[{"prompt":"p","choices":["a","b","c","d"],"correct":1}]').format).toBe("json");
   });
+  it("2차 리뷰: `[` 로 시작·`]` 로 끝나도 JSON 이 아니면 문서 감지를 다시 하고, 문서도 아니면 JSON 오류", () => {
+    const doc = `[링크](https://example.test) 로 시작하는 문서\n### 1.\n질문\n${"- [x] a\n- [ ] b\n- [ ] c\n- [ ] d"}\n[끝]`;
+    const r = parseRules(doc);
+    expect(r.format).toBe("markdown");
+    expect(r.questions).toHaveLength(1);
+    expect(r.questions[0].correct).toBe(1);
+    const bad = parseRules('[{"prompt": "깨진 JSON",]');
+    expect(bad.format).toBe("none");
+    expect(bad.warnings[0]).toMatch(/^JSON 파싱 실패/);
+  });
 });
 
 // ---- 왕복 불변식 R1 ----
