@@ -68,9 +68,9 @@ export function SubjectsAdmin({
         return (
           <div key={s.id} className="card flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
-              <div className="text-lg font-bold">{s.name}</div>
+              <div className="min-w-0 break-keep break-anywhere text-lg font-bold">{s.name}</div>
               <select
-                className="input w-auto py-1 text-sm"
+                className="input w-auto shrink-0 py-1 text-sm"
                 value={s.visibility}
                 disabled={pending}
                 onChange={(e) => run(() => setSubjectVisibilityAction(s.id, e.target.value as "public" | "restricted"))}
@@ -150,11 +150,11 @@ export function SubjectsAdmin({
         <div className="label">가입 사용자 {profiles.length}명</div>
         <ul className="flex flex-col gap-1 text-sm">
           {profiles.map((p) => (
-            <li key={p.id} className="flex justify-between">
-              <span>
+            <li key={p.id} className="flex justify-between gap-2">
+              <span className="min-w-0 break-anywhere">
                 {p.email} {p.displayName && <span className="text-muted">({p.displayName})</span>}
               </span>
-              {p.isAdmin && <span className="badge bg-accent-soft text-accent">관리자</span>}
+              {p.isAdmin && <span className="badge shrink-0 bg-accent-soft text-accent">관리자</span>}
             </li>
           ))}
         </ul>

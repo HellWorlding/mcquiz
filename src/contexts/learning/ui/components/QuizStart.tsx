@@ -189,9 +189,9 @@ export function QuizStart({ subject, units, sets, collections, unitCounts, unitR
 
   return (
     <section className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">{subject.name}</h1>
-        <div className="flex gap-1">
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="min-w-0 break-keep break-anywhere text-2xl font-bold">{subject.name}</h1>
+        <div className="flex shrink-0 gap-1">
           <Link href={`/chat?subject=${subject.id}`} target="_blank" rel="noopener" className="btn-ghost btn-sm">
             {t("start.ask_ai")}
           </Link>
@@ -523,7 +523,7 @@ function UnitRow({
           <input type="checkbox" className="size-5 accent-accent" checked={isOn} onChange={() => onToggle(node)} />
           <span className={isOn ? "font-semibold" : ""}>{unitLabel(node.no, node.title)}</span>
           <PriorityBadge p={node.priority} />
-          <span className="ml-auto flex items-center gap-2 text-sm text-muted">
+          <span className="ml-auto flex items-center gap-2 text-sm tabular-nums text-muted">
             <RoundBadge info={round.get(node.id)} />
             {total.get(node.id) ?? 0}
           </span>

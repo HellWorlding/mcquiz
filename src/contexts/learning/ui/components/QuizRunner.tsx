@@ -687,7 +687,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
             key={x.id}
             onClick={() => jump(i)}
             aria-current={i === idx ? "step" : undefined}
-            className={`h-9 rounded-lg border text-sm font-semibold ${cls} ${i === idx ? "ring-2 ring-accent" : ""}`}
+            className={`h-9 rounded-lg border text-sm font-semibold tabular-nums ${cls} ${i === idx ? "ring-2 ring-accent" : ""}`}
           >
             {i + 1}
           </button>
@@ -703,10 +703,10 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       type="button"
       onClick={toggleTimer}
       title={t("quiz.timer_hide")}
-      className={`rounded-md px-1.5 py-0.5 font-mono text-xs tabular-nums ${answered ? "text-muted" : "bg-card text-foreground"}`}
+      className={`whitespace-nowrap rounded-md px-1 py-0.5 font-mono text-[11px] tabular-nums sm:px-1.5 sm:text-xs ${answered ? "text-muted" : "bg-card text-foreground"}`}
     >
       ⏱ {formatElapsed(elapsed[q.id] ?? 0, t("quiz.timer_cap"))}
-      <span className="ml-1.5 text-muted">
+      <span className="ml-1 text-muted sm:ml-1.5">
         · {t("quiz.timer_total")} {formatTotal(runningTotal)}
       </span>
     </button>
@@ -720,12 +720,12 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
   return (
     <div className="flex flex-col gap-3 pb-20 lg:flex-row lg:items-start">
     <section className="flex min-w-0 flex-1 flex-col gap-3">
-      <div className="flex items-center justify-between text-sm text-muted">
-        <Link href={backHref} className="btn-ghost btn-sm">
+      <div className="flex items-center justify-between gap-1 text-sm text-muted">
+        <Link href={backHref} className="btn-ghost btn-sm shrink-0 px-2 sm:px-3">
           {t("quiz.exit")}
         </Link>
         {/* 이전/다음을 위에도 둔다: 폰에서 해설을 읽고 다시 아래까지 안 내려가도 넘길 수 있게 */}
-        <span className="flex items-center gap-1">
+        <span className="flex shrink-0 items-center gap-0.5 sm:gap-1">
           <button
             type="button"
             className="btn-ghost btn-sm px-2 disabled:opacity-30"
@@ -751,7 +751,8 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
             {idx + 1 >= questions.length ? t("quiz.results") : "›"}
           </button>
         </span>
-        <span className="flex justify-end">{timerChip}</span>
+        {/* 타이머는 줄어들 수 있게(min-w-0 + overflow-hidden): 긴 문항 번호와 겹치지 않는다 */}
+        <span className="flex min-w-0 shrink justify-end overflow-hidden">{timerChip}</span>
       </div>
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-border">
         <div className="h-full bg-accent transition-all" style={{ width: `${((idx + (answered ? 1 : 0)) / questions.length) * 100}%` }} />
@@ -926,7 +927,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       <div className="card lg:hidden">
         <div className="mb-2 flex items-center justify-between text-xs text-muted">
           <span>{t("quiz.nav")}</span>
-          <span>
+          <span className="tabular-nums">
             {Object.values(answers).filter((a) => a.selectedOrd !== null).length}/{questions.length}
           </span>
         </div>
@@ -937,7 +938,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       <div className="card">
         <div className="mb-2 flex items-center justify-between text-xs text-muted">
           <span>{t("quiz.nav")}</span>
-          <span>
+          <span className="tabular-nums">
             {Object.values(answers).filter((a) => a.selectedOrd !== null).length}/{questions.length}
           </span>
         </div>
@@ -1035,7 +1036,7 @@ function ReviewList({
     <div className="card">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-bold">
-          {t("quiz.review_list")} ({items.length})
+          {t("quiz.review_list")} <span className="tabular-nums">({items.length})</span>
         </h2>
         {!isGuest && (
           <div className="flex flex-wrap items-center gap-2">
@@ -1105,7 +1106,7 @@ function ReviewList({
               )}
               <div className="min-w-0 flex-1">
               <div className="flex gap-1 font-semibold">
-                <span className="shrink-0">{numbers[q.id] ?? i + 1}.</span>
+                <span className="shrink-0 tabular-nums">{numbers[q.id] ?? i + 1}.</span>
                 <Markdown text={q.prompt} format={formatOf(q)} className="min-w-0 flex-1" />
               </div>
               <p className="mt-1 flex flex-wrap gap-1 text-xs">

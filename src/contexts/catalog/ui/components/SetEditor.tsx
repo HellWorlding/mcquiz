@@ -46,7 +46,7 @@ export function SetEditor({ set, questions, unitTree }: { set: QuestionSet; ques
         return (
           <div key={q.id} className={`card flex flex-col gap-2 ${q.needsReview ? "border-warn" : ""}`}>
             <div className="flex items-center justify-between text-sm text-muted">
-              <span>#{i + 1}</span>
+              <span className="tabular-nums">#{i + 1}</span>
               <div className="flex gap-1">
                 {q.unitId && (
                   <Link href={`/admin/sources?subject=${set.subjectId}&unit=${q.unitId}`} className="btn-ghost btn-sm">
