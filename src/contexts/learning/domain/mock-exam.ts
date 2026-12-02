@@ -4,6 +4,18 @@
  * 선지 ord 는 1 이상 정수만 고른 것으로 본다. 상한(1..5, 문항 선지 수)은 DB 제약과 use case 가 막는다.
  * 시험지 문항 id 는 서로 다르다(ME11: 시작 때 고정, DB 가 유일 보장) — 여기서 따로 검사하지 않는다.
  */
+import type { QuizQuestion } from "./types";
+
+/**
+ * 응시용 문항 (ME1, D-031). 정답·해설·선지 해설·힌트·근거·단원·주제·태그·난이도·배점은 타입에 없다 —
+ * 화면에서 숨기는 것이 아니라 보내지 않는다.
+ */
+export type ExamQuestionView = { id: string; prompt: string; format: QuizQuestion["format"]; choices: { ord: number; text: string }[] };
+
+/** 풀이용 문항에서 응시에 보낼 필드만 골라 새 객체로 (복사 뒤 지우지 않는다) */
+export function examQuestionView(q: QuizQuestion): ExamQuestionView {
+  return { id: q.id, prompt: q.prompt, format: q.format, choices: q.choices.map((c) => ({ ord: c.ord, text: c.text })) };
+}
 
 /** 시험지의 한 문항. points 는 배점(없으면 null) */
 export type ExamQuestionRef = { id: string; correctOrd: number; points: number | null };

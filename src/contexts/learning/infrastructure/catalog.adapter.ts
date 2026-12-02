@@ -1,5 +1,6 @@
 import type { CatalogQuestions, CatalogScope } from "../application/ports";
 import type { LearningUnit, QuizQuestion } from "../domain/types";
+import { examQuestionView } from "../domain/mock-exam";
 
 /**
  * Catalog 공개 API 중 Learning 이 쓰는 부분 (PRD-04 §4 catalog 의 이름·모양을 구조적으로 선언).
@@ -69,11 +70,10 @@ export function toLearningUnit(u: Awaited<ReturnType<CatalogApiSubset["listUnits
 
 /** CatalogQuestions 포트 구현 */
 export function catalogQuestions(catalog: CatalogApiSubset): CatalogQuestions {
+  const questionsByIds = async (ids: string[]) => (ids.length === 0 ? [] : (await catalog.questionsByIds(ids)).map(toQuizQuestion));
   return {
-    async questionsByIds(ids) {
-      if (ids.length === 0) return [];
-      return (await catalog.questionsByIds(ids)).map(toQuizQuestion);
-    },
+    questionsByIds,
+    examQuestionsByIds: async (ids) => (await questionsByIds(ids)).map(examQuestionView),
     questionIds: (scope) => catalog.questionIds(scope),
     async listUnits(subjectId) {
       return (await catalog.listUnits(subjectId)).map(toLearningUnit);

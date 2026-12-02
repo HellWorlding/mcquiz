@@ -3,6 +3,7 @@ import {
   deadlineOf,
   defaultDurationSec,
   EXAM_GRACE_SEC,
+  examQuestionView,
   grade,
   isExpired,
   isValidDurationSec,
@@ -281,5 +282,18 @@ describe("OMR 스크롤", () => {
         expect(cur).toBeLessThan(s + 20);
       }
     }
+  });
+});
+
+describe("examQuestionView (ME1)", () => {
+  it("id·본문·형식·선지(ord·text)만 남긴다", () => {
+    const v = examQuestionView({
+      id: "q1", subject_id: "S", unit_id: "u", set_id: "s", ord: 1, prompt: "P", correct_choice: 2, explanation: "E", hint: "H",
+      topic: "T", difficulty: "hard", trap_types: ["x"], tags: ["t"], points: 3, needs_review: false, source_quote: "Q", source_page: 4, source_url: "U",
+      format: "plain", choices: [{ ord: 1, text: "가", explanation: "CE" }],
+    });
+    expect(v).toEqual({ id: "q1", prompt: "P", format: "plain", choices: [{ ord: 1, text: "가" }] });
+    expect(Object.keys(v).sort()).toEqual(["choices", "format", "id", "prompt"]);
+    expect(Object.keys(v.choices[0]).sort()).toEqual(["ord", "text"]);
   });
 });

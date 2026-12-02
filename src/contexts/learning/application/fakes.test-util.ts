@@ -2,6 +2,7 @@
 import type { CurrentUser } from "@/contexts/access";
 import { emptyStat } from "../domain/saved-box";
 import { roundScores } from "../domain/round-scores";
+import { examQuestionView } from "../domain/mock-exam";
 import type { Attempt, LearningUnit, MarkKind, QuestionStat, QuizQuestion, QuizSession } from "../domain/types";
 import type { ExamAnswerRow, ExamSittingRow, LearningDeps, SessionRow } from "./ports";
 
@@ -230,6 +231,9 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
     catalog: {
       async questionsByIds(ids) {
         return ids.map((id) => byId.get(id)).filter((q): q is QuizQuestion => !!q);
+      },
+      async examQuestionsByIds(ids) {
+        return (await deps.catalog.questionsByIds(ids)).map(examQuestionView);
       },
       async questionIds(scope) {
         if (scope.kind === "subject") return st.questions.filter((q) => q.subject_id === scope.subjectId).map((q) => q.id);
