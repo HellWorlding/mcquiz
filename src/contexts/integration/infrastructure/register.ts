@@ -36,7 +36,7 @@ export function registerTools(server: McpServer, makeContext: ToolContextFactory
     console.log(`[mcp] tools registered: ${TOOL_LIST.length}`);
   }
   for (const tool of TOOL_LIST) {
-    server.registerTool(tool.name, { title: tool.title, description: tool.description, inputSchema: tool.inputSchema }, async (args, ctx) =>
+    server.registerTool(tool.name, { title: tool.title, description: tool.description, inputSchema: tool.inputSchema, annotations: tool.annotations }, async (args, ctx) =>
       timed(tool.name, async () => {
         const c = await makeContext(ctx.http?.authInfo);
         if (!c.ok) return fail(c.error);

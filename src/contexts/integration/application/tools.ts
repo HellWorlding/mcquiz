@@ -12,7 +12,7 @@ import type { KnowledgeApi } from "@/contexts/knowledge";
  */
 
 /** 도구 집합(이름)이나 응답 모양이 바뀌면 반드시 올린다 (M8 — tools.test.ts 의 스냅숏이 이름 목록과 함께 고정한다) */
-export const SERVER_VERSION = "2.3.0";
+export const SERVER_VERSION = "2.4.0";
 
 /** MCP import_questions 한 번에 받는 문항 수 상한 (D-020). 넘으면 저장하지 않고 나눠 보내라고 안내한다 */
 export const IMPORT_BATCH_LIMIT = 100;
@@ -35,10 +35,21 @@ export type ToolContext = {
 
 export type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 
+/**
+ * 도구 성격 힌트 (MCP 의 ToolAnnotations 와 같은 모양, title 제외). 클라이언트가 읽기/쓰기를 가르는 기준 — ChatGPT 는 readOnlyHint 가 없으면 쓰기로 보고
+ * 일부 요금제에서 도구를 숨긴다. 보안 판단에는 쓰지 않는다 (권한은 RLS 가 정한다).
+ */
+export type ToolHints = { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
+/** 읽기만 하는 도구 */
+export const READ_ONLY: ToolHints = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+/** 쓰기 도구: 같은 입력을 다시 보내도 결과가 같은가(idempotent), 기존 데이터를 바꾸거나 지울 수 있는가(destructive) */
+export const WRITE = (o: { destructive: boolean; idempotent: boolean }): ToolHints => ({ readOnlyHint: false, destructiveHint: o.destructive, idempotentHint: o.idempotent, openWorldHint: false });
+
 export type ToolDef<S extends z.ZodObject<z.ZodRawShape>> = {
   name: string;
   title: string;
   description: string;
+  annotations: ToolHints;
   inputSchema: S;
   // 메서드 문법: 서로 다른 입력 타입의 도구를 한 배열(AnyToolDef[])에 담기 위해 (양방향 호환)
   run(ctx: ToolContext, args: z.output<S>): Promise<ToolResult>;
@@ -84,6 +95,7 @@ const sum = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 
 
 const listSubjects = defineTool({
   name: "list_subjects",
+  annotations: READ_ONLY,
   title: "과목 목록",
   description:
     "내가 볼 수 있는 과목과 문항 수(subjects). 다른 도구의 subject_id 는 여기서 얻는다. 서버 정보(server_version, tool_count, tool_names)도 함께 돌려준다 — 지금 보이는 도구 수와 tool_count 가 다르면 커넥터를 다시 연결해야 한다. (응답 형식 v2)",
@@ -100,6 +112,7 @@ const listSubjects = defineTool({
 
 const listUnits = defineTool({
   name: "list_units",
+  annotations: READ_ONLY,
   title: "단원 트리",
   description: "과목의 단원 트리. 단원마다 경로(path), 문항 수, 우선순위, 내 회독별 점수(round_scores: k번째 풀이에서 n개 중 correct개). (응답 형식 v2)",
   inputSchema: z.object({ subject_id: z.string().uuid() }),
@@ -128,6 +141,7 @@ const listUnits = defineTool({
 
 const listQuestions = defineTool({
   name: "list_questions",
+  annotations: READ_ONLY,
   title: "문항 목록",
   description:
     "문항 원문(질문·선지·정답·해설·근거)과 내 기록(my_record). filter: all | unsolved(안 푼 것) | wrong(틀림) | repeat(2회 이상 틀림) | confused(헷갈림) | saved(직접 저장) | weak(틀림·헷갈림·저장 중 하나). unit_id 를 주면 그 단원과 하위 단원만. 많이 틀린 순. format=markdown 은 문항 마크다운 문서(고쳐서 import_questions 의 markdown 으로 그대로 다시 넣을 수 있다) + 끝에 '## 풀이 기록' 절. (응답 형식 v2: 저장함 내보내기와 같은 문항 모양)",
@@ -161,6 +175,7 @@ const listQuestions = defineTool({
 
 const getQuestion = defineTool({
   name: "get_question",
+  annotations: READ_ONLY,
   title: "문항 하나",
   description: "문항 id 로 원문과 내 기록을 본다. format=markdown 은 문항 마크다운 문서(list_questions 의 markdown 과 같은 모양). (응답 형식 v2)",
   inputSchema: z.object({ question_id: z.string().uuid(), format: z.enum(["json", "markdown"]).default("json") }),
@@ -177,6 +192,7 @@ const getQuestion = defineTool({
 
 const searchQuestions = defineTool({
   name: "search_questions",
+  annotations: READ_ONLY,
   title: "문항 검색",
   description: "질문문·해설에서 글자 검색. 새 문항을 내기 전 중복 확인용. (응답 형식 v2)",
   inputSchema: z.object({ subject_id: z.string().uuid(), query: z.string().min(2).max(200), limit: z.number().int().min(1).max(50).default(20) }),
@@ -188,6 +204,7 @@ const searchQuestions = defineTool({
 
 const getLearningSummary = defineTool({
   name: "get_learning_summary",
+  annotations: READ_ONLY,
   title: "학습 기록 분석 자료",
   description: "출제·분석용 Markdown. 단원별 오답 표와 약한 문항(틀림·헷갈림·저장)을 많이 틀린 순으로 담는다. 앱의 '저장함 내보내기'와 같은 내용. (응답 형식 v2)",
   inputSchema: z.object({ subject_id: z.string().uuid(), unit_id: z.string().uuid().optional(), top: z.number().int().min(1).max(300).default(60) }),
@@ -199,6 +216,7 @@ const getLearningSummary = defineTool({
 
 const getAuthoringGuide = defineTool({
   name: "get_authoring_guide",
+  annotations: READ_ONLY,
   title: "출제 형식 안내",
   description: "새 문항을 만들 때 지켜야 할 형식(JSON, 또는 노션·옵시디언에서 쓴 그대로 보내는 문항 마크다운 문서)과 규칙, 그리고 과목의 기존 단원 경로 목록. 출제 전에 한 번 읽는다. (반입 형식 v2)",
   inputSchema: z.object({ subject_id: z.string().uuid().optional() }),
@@ -217,6 +235,7 @@ const importInput = z.union([
 
 const importQuestions = defineTool({
   name: "import_questions",
+  annotations: WRITE({ destructive: true, idempotent: false }),
   title: "문항 넣기",
   description:
     `문항을 과목에 넣는다 (관리자만). 둘 중 하나로 보낸다: questions = 문항 JSON 배열(v1) 또는 { format: \"mcquiz-questions\", version: 2, questions: [...] } (v2) — 각 문항의 subject 와 unit_path 로 과목·단원이 정해진다. 또는 markdown = 문항 마크다운 문서(노션·옵시디언에서 쓴 그대로, get_authoring_guide 참고) + subject_id(list_subjects 로 id 를 먼저 얻는다) — 단원은 문서의 '## 단원 > 소단원' 줄로 정해진다. 둘 다 보내면 오류. mode=check 는 형식 검사·중복 확인 결과만 돌려주고 아무것도 바꾸지 않는다(문서 오류는 problems 에 '#문항번호: N번째 줄: …'). mode=commit 은 실제로 넣는다. 항상 check 를 먼저 하라. 한 번에 ${IMPORT_BATCH_LIMIT}문항까지 — 더 많으면 나눠서 여러 번 check→commit 한다 (넘으면 check·commit 모두 아무것도 하지 않고 오류). 없는 소단원은 만들어진다. 같은 단원·같은 질문문이면 덮어쓰는데, 보내지 않은 선택 항목(JSON 에 키가 없는 hint·topic·tags·trap_types·source_quote·source_page·points·difficulty, 문서의 메타에 없는 항목)은 기존 값을 그대로 둔다 (null 을 보내면 지운다).`,
@@ -252,6 +271,7 @@ const importQuestions = defineTool({
 
 const listSources = defineTool({
   name: "list_sources",
+  annotations: READ_ONLY,
   title: "자료 목록",
   description: "과목에 올라온 자료(스크립트·노트·책·문서)와 조각 수, 임베딩 여부. 어떤 원자료가 있는지 먼저 볼 때. (응답 형식 v2)",
   inputSchema: z.object({ subject_id: z.string().uuid(), unit_id: z.string().uuid().optional() }),
@@ -274,6 +294,8 @@ const listSources = defineTool({
 
 const searchSources = defineTool({
   name: "search_sources",
+  // 읽기 전용이지만 임베딩이 켜진 과목에서는 질의 글을 임베딩 제공자(OpenAI)로 보낸다 → 외부와 닿는 도구 (openWorldHint)
+  annotations: { ...READ_ONLY, openWorldHint: true },
   title: "자료 검색 (RAG)",
   description:
     "질문·주제어로 과목 자료에서 관련 조각을 찾는다. 임베딩이 있는 과목은 벡터+키워드 하이브리드, 없으면 키워드. 출제 근거·해설 근거를 찾을 때 먼저 쓴다. 결과의 app_link 는 앱의 원문 보기 주소, url 은 원 출처. (응답 형식 v2)",
@@ -309,6 +331,7 @@ const searchSources = defineTool({
 
 const getSource = defineTool({
   name: "get_source",
+  annotations: READ_ONLY,
   title: "자료 원문 읽기",
   description: "자료 하나의 조각을 순서대로 읽는다 (검색으로 찾은 조각의 앞뒤 맥락, 또는 문서 전체). 한 번에 최대 40조각. (응답 형식 v2)",
   inputSchema: z.object({
@@ -335,6 +358,7 @@ export const SUBJECT_CREATE_LIMIT_PER_HOUR = 5;
 
 const createSubjectTool = defineTool({
   name: "create_subject",
+  annotations: WRITE({ destructive: false, idempotent: true }),
   title: "과목 만들기",
   description: `새 과목을 만든다 (관리자만). 같은 이름이 이미 있으면 그 과목을 돌려준다. 1시간에 ${SUBJECT_CREATE_LIMIT_PER_HOUR}개까지. visibility: public(로그인 사용자 모두) / restricted(멤버만 — grant_member 로 추가). (응답 형식 v2)`,
   inputSchema: z.object({
@@ -362,6 +386,7 @@ const createSubjectTool = defineTool({
 
 const grantMemberTool = defineTool({
   name: "grant_member",
+  annotations: WRITE({ destructive: false, idempotent: true }),
   title: "과목 멤버 추가",
   description: "제한(restricted) 과목을 볼 수 있는 사용자를 이메일로 추가한다 (관리자만). 그 이메일로 먼저 가입돼 있어야 한다. (응답 형식 v2)",
   inputSchema: z.object({ subject_id: z.string().uuid(), email: z.string().email() }),

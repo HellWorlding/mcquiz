@@ -116,7 +116,7 @@
 | 동의 | OAuthConsent | 커넥터 허용 화면 | /oauth/consent |
 | 반입 형식 | ImportFormat | JSON 문항 형식 또는 문항 마크다운 문서(QuestionDoc). MCP `import_questions` 는 `questions`(JSON) 또는 `markdown` + `subject_id`, 1회 100문항 | parse-json, question-doc, get_authoring_guide |
 | 내보내기 형식 | SavedExportFormat | JSON, 또는 마크다운(QuestionDoc + `## 풀이 기록` 절) | export.ts |
-| 서버 버전 | ServerVersion | MCP 서버 버전. `list_subjects` 가 `server_version`·`tool_count` 로 알린다. 입력 모양이 바뀌면 커넥터 재연결 | SERVER_VERSION (2.3.0) |
+| 서버 버전 | ServerVersion | MCP 서버 버전. `list_subjects` 가 `server_version`·`tool_count` 로 알린다. 입력 모양이 바뀌면 커넥터 재연결 | SERVER_VERSION (2.4.0) |
 
 ## 7. API v2 이름 규칙
 

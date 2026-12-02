@@ -164,6 +164,22 @@ describe("QuestionDoc 파서 (parseQuestionDoc)", () => {
     expect(difficultyFromDoc("5")).toBeNull();
   });
 
+  it("T-053 공백 없이 붙은 `·` 는 자유 글 키(주제·태그·힌트·함정) 뒤에서 뒤가 아는 키가 아닐 때만 값의 일부 — `주제 정규화·정칙화`, `태그 #a·b` 가 잘리지 않는다", () => {
+    const parse = (meta: string) => parseQuestionDoc(`### 1.\n질문\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n> 메타: ${meta}\n`).questions[0];
+    const q = parse("주제 정규화·정칙화 · 태그 #a·b #c · 난이도 2 · 함정 reversal·scope_change");
+    expect([q.topic, q.tags, q.difficulty, q.trapTypes, q.warnings]).toEqual(["정규화·정칙화", ["a·b", "c"], "medium", ["reversal", "scope_change"], []]);
+    // 태그 항목에 `#` 조각이 붙으면 `·` 대신 공백으로 — `#a·#b` 는 태그 둘 (I-1)
+    expect(parse("태그 #a·#b").tags).toEqual(["a", "b"]);
+    // 붙은 `·` 뒤라도 아는 키면 나눈다 · 쉼표 뒤 아는 키도
+    expect(parse("주제 A·B, 태그 #x · 검토필요")).toMatchObject({ topic: "A·B", tags: ["x"], needsReview: true, warnings: [] });
+    // 난이도·format·검토필요 뒤의 붙은 `·` 는 늘 나눈다 — 정상 값을 잃지 않고 모르는 항목은 경고 (I-2)
+    const q2 = parse("난이도 2·쪽 7 · 주제 A·쪽 8 · 검토필요·아님");
+    expect([q2.difficulty, q2.topic, q2.needsReview]).toEqual(["medium", "A·쪽 8", true]);
+    expect(q2.warnings).toEqual(['7번째 줄: 메타 항목 "쪽 7" 를 알 수 없어 무시했습니다 (난이도·태그·주제·함정·힌트·검토필요·format).', '7번째 줄: 메타 항목 "아님" 를 알 수 없어 무시했습니다 (난이도·태그·주제·함정·힌트·검토필요·format).']);
+    // 공백·빈 조각은 값에 그대로 (S-2) · ` · ` 로 쓴 함정 라벨은 다시 붙인다 (S-1)
+    expect(parse("주제 A ·B · 함정 범위 확대 · 축소, reversal").topic).toBe("A ·B");
+    expect(parse("주제 A··B · 함정 범위 확대 · 축소, reversal")).toMatchObject({ topic: "A··B", trapTypes: ["scope_change", "reversal"], warnings: [] });
+  });
   it("D-023 메타 주제·함정·힌트, 태그 `#a #\"b, c\"` (# 우선) · 함정은 한글 라벨도, 모르는 코드는 버리고 경고", () => {
     const q = parseQuestionDoc('### 1.\n질문\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n> 메타: 태그 #가 #"나, 다" · 주제 "쉼표, 주제" · 함정 범위 확대·축소, reversal, 모름 · 힌트 한 줄\n').questions[0];
     expect(q.tags).toEqual(["가", "나, 다"]);
@@ -488,7 +504,7 @@ describe("리뷰 반영 (B1·I1~I6·S1~S9)", () => {
     expect(bad.warnings.join("\n")).toMatch(/format 은 "markdown" 또는 "plain"/);
   });
 
-  it("I4 메타 `·` 는 늘 항목을 나누고, 모르는 키는 어느 자리든 경고 (`,` 뒤 아는 키도 나뉜다)", () => {
+  it("I4 메타 ` · `(양쪽 공백)는 늘 항목을 나누고, 모르는 키는 어느 자리든 경고 (`,` 뒤 아는 키도 나뉜다)", () => {
     const q = parseQuestionDoc(`### 1.\n질문\n${Q4}> 메타: 난이도 2 · 출처 교재 · 태그 a, b, 주제 정규화 · 쪽 7\n`).questions[0];
     expect(q.difficulty).toBe("medium");
     expect(q.tags).toEqual(["a", "b"]);
