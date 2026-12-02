@@ -399,6 +399,8 @@ const M = {
   "exam.result.rest": ["맞은 문항", "Correct questions"],
   "exam.result.my_answer": ["내 답", "Your answer"],
   "exam.result.unanswered": ["안 푼 문항", "Unanswered"],
+  "exam.result.missing": ["표시할 수 없는 문항: {list}번", "Questions that cannot be shown: {list}"],
+  "exam.result.wrong_only": ["오답만 보기", "Wrong only"],
   "exam.result.retake": ["다시 응시", "Take again"],
   "exam.result.back": ["과목으로", "Back to subject"],
   "exam.history.title": ["지난 모의고사", "Past mock exams"],
