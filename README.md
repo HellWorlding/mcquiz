@@ -26,6 +26,8 @@
 - `https://<배포 주소>/api/mcp` 를 Claude·ChatGPT 등의 커넥터로 등록하면, 그 AI 가 내 과목·단원·문항과 풀이 기록을 읽고(관리자는 문항을 넣기도) 합니다.
 - 자료를 올린 과목은 `search_sources` 로 원자료 조각을 찾아 근거로 쓸 수 있습니다 (아래 RAG). 관리자는 `create_subject`(1시간 5개)·`grant_member`·`import_questions` 로 과목을 세우고 문항을 넣습니다. `import_questions` 는 JSON(`questions`) 또는 문항 마크다운 문서(`markdown` + `subject_id`)를 받고 한 번에 100문항까지입니다. `get_question`·`list_questions` 도 같은 마크다운 문서로 돌려줄 수 있습니다.
 - `list_subjects` 가 `server_version`·`tool_count` 를 함께 돌려줍니다. 도구 입력 모양이나 도구 메타데이터가 바뀌는 버전(지금 2.4.0)이 나오면 커넥터를 제거하고 다시 추가해야 합니다.
+- 도구마다 MCP 표준 성격 힌트(`readOnlyHint` 등)가 붙어 있습니다. 쓰기 도구는 `import_questions`·`create_subject`·`grant_member` 셋입니다. 2.4.0 에서 힌트가 생겼으므로 Claude 에서 mcquiz 커넥터를 제거 후 다시 추가해야 새 힌트가 반영됩니다.
+- ChatGPT 연결: Settings → Apps/Connectors → 개발자 모드 켜기 → Create → URL `https://mcquiz.site/api/mcp` → OAuth 로그인·동의.
 
 ### 자료 검색 (RAG)
 - 올린 자료(`.md/.txt/.html/.pdf`)는 조각으로 나뉘어 저장되고, OpenAI 임베딩(`text-embedding-3-large`)과 pgvector(HNSW) 로 색인됩니다. 검색은 벡터 유사도와 키워드 점수를 합친 하이브리드입니다.
@@ -119,6 +121,8 @@ npm run dev
 | `NEXT_PUBLIC_CANONICAL_HOST` | 선택. 링크 공유 미리보기에 쓰는 도메인 |
 
 `.env*` 와 `content/` 는 git 에 올라가지 않습니다.
+
+로컬 CLI(`npm run cli`)는 `.env.local` → `.env` 순으로 읽고, 셸에 이미 있는 변수는 그대로 둡니다. 예외로 `OPENAI_*`·`EMBEDDING_*` 는 `.env.local` 값이 셸 값을 덮어씁니다.
 
 ### 원격 Supabase 에 스키마 적용
 
