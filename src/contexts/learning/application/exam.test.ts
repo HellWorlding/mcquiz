@@ -1,0 +1,145 @@
+import { describe, expect, it } from "vitest";
+import { fakeDeps, makeQuestion, user } from "./fakes.test-util";
+import { examDefaults, getExamSitting, listExamSittings, saveExamAnswer, startExam, submitExam } from "./exam";
+
+const T0 = "2026-12-02T00:00:00.000Z";
+const at = (sec: number) => new Date(Date.parse(T0) + sec * 1000).toISOString();
+const ids = ["q1", "q2", "q3", "q4"];
+const questions = [...ids.map((id) => makeQuestion(id)), makeQuestion("q9", { set_id: "set2" })];
+const sets = [{ id: "set1", title: "모의 1회" }, { id: "set2", title: "모의 2회" }, { id: "empty", title: "빈 세트" }];
+const examKey = { q1: 1, q2: 2, q3: 3, q4: 4 };
+const fake = (u: Parameters<typeof fakeDeps>[0] = user) => fakeDeps(u, { now: T0, examKey, questions, sets });
+
+async function started(durationSec = 600) {
+  const f = fake();
+  const r = await startExam(f.deps, { subjectId: "S", setId: "set1", durationSec });
+  if (!r.ok) throw new Error(r.error);
+  return { ...f, id: r.data.sittingId };
+}
+
+describe("모의고사 use case", () => {
+  it("비로그인은 전부 거부", async () => {
+    const { deps } = fake(null);
+    const rs = await Promise.all([
+      startExam(deps, { subjectId: "S", setId: "set1", durationSec: 600 }),
+      examDefaults(deps, { subjectId: "S", setId: "set1", questionCount: 4 }),
+      getExamSitting(deps, { id: "x" }),
+      saveExamAnswer(deps, { sittingId: "x", questionId: "q1", selectedOrd: 1 }),
+      submitExam(deps, { sittingId: "x" }),
+      listExamSittings(deps, { subjectId: "S" }),
+    ]);
+    for (const r of rs) expect(r.ok).toBe(false);
+  });
+
+  it("startExam: 5~180분·5분 단위 밖이면 거부", async () => {
+    const { deps, st } = fake();
+    for (const d of [0, 240, 301, 10_800 + 300]) expect((await startExam(deps, { subjectId: "S", setId: "set1", durationSec: d })).ok).toBe(false);
+    expect(st.exams).toHaveLength(0);
+  });
+
+  it("startExam: 문항·제목은 catalog 세트에서, 없는 세트·빈 세트는 err", async () => {
+    const { deps, st } = fake();
+    expect(await startExam(deps, { subjectId: "S", setId: "nope", durationSec: 600 })).toEqual({ ok: false, error: "세트를 찾을 수 없습니다" });
+    expect((await startExam(deps, { subjectId: "S", setId: "empty", durationSec: 600 })).ok).toBe(false);
+    expect((await startExam(deps, { subjectId: "S", setId: "set1", durationSec: 300 })).ok).toBe(true);
+    expect(st.exams).toHaveLength(1);
+    expect(st.exams[0]).toMatchObject({ title: "모의 1회", paperKind: "fixed", paperRef: { setId: "set1" }, questionIds: ids, durationSec: 300, total: 4 });
+  });
+
+  it("examDefaults: 같은 시험지의 마지막 값 우선, 없으면 문항당 75초 5분 올림", async () => {
+    const { deps, st } = fake();
+    expect(await examDefaults(deps, { subjectId: "S", setId: "set1", questionCount: 40 })).toEqual({ ok: true, data: { durationSec: 3000, open: null } });
+    expect(await examDefaults(deps, { subjectId: "S", setId: "set1", questionCount: 5 })).toEqual({ ok: true, data: { durationSec: 600, open: null } });
+    const a = await startExam(deps, { subjectId: "S", setId: "set1", durationSec: 1200 });
+    await submitExam(deps, { sittingId: a.ok ? a.data.sittingId : "" });
+    st.now = at(60);
+    const b = await startExam(deps, { subjectId: "S", setId: "set1", durationSec: 900 });
+    await submitExam(deps, { sittingId: b.ok ? b.data.sittingId : "" });
+    await startExam(deps, { subjectId: "S", setId: "set2", durationSec: 1800 });
+    expect(await examDefaults(deps, { subjectId: "S", setId: "set1", questionCount: 40 })).toEqual({ ok: true, data: { durationSec: 900, open: null } });
+  });
+
+  it("examDefaults: 열린 응시를 알려 주고, 만료됐으면 timeout 확정 후 open null", async () => {
+    const { deps, st, id } = await started(600);
+    st.now = at(100);
+    const r = await examDefaults(deps, { subjectId: "S", setId: "set1", questionCount: 4 });
+    expect(r.ok && r.data.open?.id).toBe(id);
+    // 다시 시작해도 같은 응시 (이어서 응시)
+    expect(await startExam(deps, { subjectId: "S", setId: "set1", durationSec: 900 })).toEqual({ ok: true, data: { sittingId: id } });
+    st.now = at(606);
+    expect(await examDefaults(deps, { subjectId: "S", setId: "set1", questionCount: 4 })).toEqual({ ok: true, data: { durationSec: 600, open: null } });
+    expect(st.exams[0]).toMatchObject({ submitReason: "timeout", submittedAt: at(600) });
+  });
+
+  it("ME6: 마감+5초 지난 미제출은 읽을 때 timeout 확정", async () => {
+    const { deps, st, id } = await started(600);
+    await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrd: 1 });
+    await saveExamAnswer(deps, { sittingId: id, questionId: "q2", selectedOrd: 3, confused: true });
+
+    st.now = at(605); // 유예 안: 아직 확정하지 않는다
+    const mid = await getExamSitting(deps, { id });
+    expect(mid.ok && mid.data.sitting.submittedAt).toBe(null);
+    expect(mid.ok && mid.data.remainingSec).toBe(0);
+
+    st.now = at(606);
+    const r = await getExamSitting(deps, { id });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.data.sitting).toMatchObject({ submitReason: "timeout", submittedAt: at(600), correctCount: 1 });
+    expect(r.data.serverNow).toBe(at(606));
+    expect(r.data.answers.map((a) => `${a.questionId}:${a.isCorrect}`)).toEqual(["q1:true", "q2:false"]);
+  });
+
+  it("남은 시간은 마감 − 서버 now", async () => {
+    const { deps, st, id } = await started(600);
+    st.now = at(54.5);
+    const r = await getExamSitting(deps, { id });
+    expect(r.ok && r.data.remainingSec).toBe(546);
+  });
+
+  it("ME5: submitExam 두 번째 호출은 첫 결과 그대로, 제출 뒤 답안 저장은 err", async () => {
+    const { deps, st, id } = await started();
+    await saveExamAnswer(deps, { sittingId: id, questionId: "q4", selectedOrd: 4 });
+    st.now = at(100);
+    const a = await submitExam(deps, { sittingId: id });
+    st.now = at(200);
+    const b = await submitExam(deps, { sittingId: id });
+    expect(a.ok && a.data.sitting).toMatchObject({ submitReason: "manual", submittedAt: at(100), correctCount: 1 });
+    expect(b).toEqual(a);
+    expect(await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrd: 1 })).toEqual({ ok: false, error: "이미 제출한 응시입니다" });
+  });
+
+  it("listExamSittings: 만료된 미제출 행은 timeout 확정해 돌려준다", async () => {
+    const { deps, st, id } = await started(600);
+    st.now = at(700);
+    const r = await listExamSittings(deps, { subjectId: "S" });
+    expect(r.ok && r.data.map((s) => [s.id, s.submitReason])).toEqual([[id, "timeout"]]);
+    expect(st.exams[0].submittedAt).toBe(at(600));
+  });
+
+  it("saveExamAnswer: ord 0·소수는 거부, 6 은 DB 가 거부, null(선택 해제)은 허용, confused 생략 시 유지", async () => {
+    const { deps, st, id } = await started();
+    expect((await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrd: 0 })).ok).toBe(false);
+    expect((await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrd: 1.5 })).ok).toBe(false);
+    expect((await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrd: 6 })).ok).toBe(false);
+    expect(st.examAnswers).toHaveLength(0);
+    await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrd: 2, confused: true });
+    expect(await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrd: null })).toEqual({ ok: true, data: undefined });
+    expect(st.examAnswers[0]).toMatchObject({ selectedOrd: null, confused: true });
+  });
+
+  it("남의 응시는 읽기·제출 모두 err, 목록에도 없다", async () => {
+    const { st, id } = await started();
+    const other = fake({ ...user, id: "u2" });
+    other.st.exams = st.exams;
+    expect(await getExamSitting(other.deps, { id })).toEqual({ ok: false, error: "응시를 찾을 수 없습니다" });
+    expect(await submitExam(other.deps, { sittingId: id })).toEqual({ ok: false, error: "응시를 찾을 수 없습니다" });
+    expect(await listExamSittings(other.deps, { subjectId: "S" })).toEqual({ ok: true, data: [] });
+    expect(st.exams[0].submittedAt).toBe(null);
+  });
+
+  it("uuid 형식 오류는 '응시를 찾을 수 없습니다'", async () => {
+    const { deps } = fake();
+    deps.exams.get = () => Promise.reject(new Error('invalid input syntax for type uuid: "x"'));
+    expect(await getExamSitting(deps, { id: "x" })).toEqual({ ok: false, error: "응시를 찾을 수 없습니다" });
+  });
+});
