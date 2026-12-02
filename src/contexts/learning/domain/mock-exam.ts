@@ -164,14 +164,14 @@ function tally(questions: readonly Pick<ExamQuestionRef, "points">[], perQuestio
       if (perQuestion[i].status === "correct") earned += q.points as number;
     });
     score = { kind: "points", earned, max };
-  } else {
-    // 정수 곱을 먼저 해 부동소수 오차를 피한다. 만점이 아니면 100 으로 반올림하지 않는다(팀장 결정)
-    const { correct, total } = summary;
-    const raw = total === 0 ? 0 : Math.round((correct * 100) / total);
-    const percent = correct < total ? Math.min(99, raw) : raw;
-    score = { kind: "ratio", correct: summary.correct, total: summary.total, percent };
-  }
+  } else score = ratioScore(summary.correct, summary.total);
   return { perQuestion, summary, score };
+}
+
+/** 맞춘 수/전체 + 백분율. 정수 곱을 먼저 해 부동소수 오차를 피한다. 만점이 아니면 100 으로 반올림하지 않는다(팀장 결정) */
+export function ratioScore(correct: number, total: number): ExamScore {
+  const raw = total === 0 ? 0 : Math.round((correct * 100) / total);
+  return { kind: "ratio", correct, total, percent: correct < total ? Math.min(99, raw) : raw };
 }
 
 /** 결과 화면 두 묶음. review = 틀림 ∪ 안 푼 ∪ 헷갈림 ∪ 저장함에 있는 것, rest = 나머지 맞은 문항. 둘 다 시험지 순서 */

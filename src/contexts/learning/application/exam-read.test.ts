@@ -20,7 +20,7 @@ const full = (id: string, over: Partial<QuizQuestion> = {}) =>
     choices: [1, 2, 3, 4].map((ord) => ({ ord, text: `선지${ord}`, explanation: "SECRET_CHOICE_EXPL" })),
     ...over,
   });
-const FORBIDDEN = ["correct_choice", "explanation", "hint", "source_quote", "source_page", "unit_id", "topic", "difficulty", "tags", "points", "SECRET_", "unitA"];
+const FORBIDDEN = ["correct_choice", "explanation", "hint", "source_quote", "source_page", "unit_id", "topic", "difficulty", "tags", "points", "SECRET_", "unitA", "isCorrect", "correctCount", "correct"];
 
 async function started(opts: { questions?: QuizQuestion[]; stats?: ReturnType<typeof stat>[] } = {}) {
   const f = fakeDeps(user, { now: T0, questions: opts.questions ?? ids.map((id) => full(id)), stats: opts.stats ?? [], examKey: { q1: 1, q2: 2, q3: 3, q4: 4 } });
@@ -43,7 +43,7 @@ describe("getExamPaper (응시 화면)", () => {
     const json = JSON.stringify(r);
     for (const k of FORBIDDEN) expect(json).not.toContain(k);
     expect(r.ok && r.data.questions[0]).toEqual({ number: 1, question: { id: "q1", prompt: "문제 q1", format: "markdown", choices: [1, 2, 3, 4].map((ord) => ({ ord, text: `선지${ord}` })) } });
-    expect(r.ok && r.data.answers.map((a) => [a.questionId, a.selectedOrd, a.confused, a.isCorrect])).toEqual([["q1", 2, true, null]]);
+    expect(r.ok && r.data.answers).toEqual([{ questionId: "q1", selectedOrd: 2, confused: true }]);
     expect(r.ok && r.data.remainingSec).toBe(600);
   });
 
@@ -132,13 +132,14 @@ describe("getExamResult (결과 화면)", () => {
     expect(r.ok && r.data.rest).toEqual([]);
   });
 
-  it("빠진 문항은 채점에서 빼고 번호로 알린다. 남은 번호는 시험지 번호", async () => {
-    const { deps, id } = await submitted();
+  it("빠진 문항: 목록에서만 빼고 번호로 알린다. 머리 점수·요약은 DB 확정값(배점이 있어도 ratio)", async () => {
+    const { deps, id } = await submitted({ questions: ids.map((q, i) => full(q, { points: i + 1 })) });
     hide(deps, "q2");
     const r = await getExamResult(deps, { id });
     if (!r.ok) throw new Error(r.error);
     expect(r.data.missingNumbers).toEqual([2]);
-    expect(r.data.summary).toEqual({ total: 3, correct: 2, wrong: 0, unanswered: 1 });
+    expect(r.data.summary).toEqual({ total: 4, correct: 2, wrong: 1, unanswered: 1 });
+    expect(r.data.score).toEqual({ kind: "ratio", correct: 2, total: 4, percent: 50 });
     expect([...r.data.review, ...r.data.rest].map((x) => x.number).sort()).toEqual([1, 3, 4]);
   });
 });

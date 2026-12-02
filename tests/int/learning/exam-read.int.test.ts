@@ -10,7 +10,7 @@ import { serviceDb, tempSubject, userDb } from "../helpers";
  * 정답·해설·선지 해설·힌트·근거·단원·주제·난이도가 들어 있지 않다. 제출 뒤 결과에는 정답이 있다.
  * (로더·액션은 쿠키 세션이 필요해 여기서는 그 안의 use case 를 같은 deps 조립으로 부른다)
  */
-const FORBIDDEN = ["correct_choice", "correctChoice", "explanation", "hint", "source_quote", "sourceQuote", "source_page", "unit_id", "unitId", "topic", "difficulty", "SECRET_"];
+const FORBIDDEN = ["correct_choice", "correctChoice", "explanation", "hint", "source_quote", "sourceQuote", "source_page", "unit_id", "unitId", "topic", "difficulty", "SECRET_", "isCorrect", "correctCount"];
 
 /** service role 로 단원·세트·문항 n개(정답 ord 1, 금지 필드에 값 채움)·선지 4개씩 */
 async function seedPaper(subjectId: string, n: number) {
@@ -70,7 +70,7 @@ describe("learning 모의고사 읽기 모델 (ME1)", () => {
     for (const k of FORBIDDEN) expect(json, k).not.toContain(k);
     expect(p.data.questions.map((x) => [x.number, x.question?.id])).toEqual(paper.ids.map((q, i) => [i + 1, q]));
     expect(p.data.questions[0].question?.choices).toEqual([1, 2, 3, 4].map((ord) => ({ ord, text: `선지${ord}` })));
-    expect(p.data.answers.map((a) => [a.questionId, a.selectedOrd, a.isCorrect]).sort()).toEqual([[paper.ids[0], 1, null], [paper.ids[1], 2, null]].sort());
+    expect(p.data.answers.map((a) => [a.questionId, a.selectedOrd]).sort()).toEqual([[paper.ids[0], 1], [paper.ids[1], 2]].sort());
 
     // 결과는 제출 전엔 없다
     expect((await api.getExamResult({ id })).ok).toBe(false);

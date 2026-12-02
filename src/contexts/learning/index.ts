@@ -78,6 +78,7 @@ export {
   type ExamSittingView,
   type ExamPaperItem,
   type ExamPaperView,
+  type ExamPaperSitting,
   type ExamResultItem,
   type ExamResultView,
 } from "./application/exam";

@@ -1,5 +1,5 @@
 import { err, ok, type Result } from "@/shared/result";
-import { isExpired, isValidDurationSec, defaultDurationSec, remainingSec, gradeStored, resultGroups, type ExamQuestionStatus, type ExamQuestionView, type ExamScore, type ExamSummary } from "../domain/mock-exam";
+import { isExpired, isValidDurationSec, defaultDurationSec, remainingSec, gradeStored, ratioScore, resultGroups, type ExamQuestionStatus, type ExamQuestionView, type ExamScore, type ExamSummary } from "../domain/mock-exam";
 import type { QuizQuestion } from "../domain/types";
 import type { ExamAnswerRow, ExamSittingRow, LearningDeps } from "./ports";
 import { savedBoxIds } from "./saved-box";
@@ -126,7 +126,9 @@ export async function listExamSittings(deps: LearningDeps, input: { subjectId: s
 
 /** 시험지 번호(1부터, sitting.questionIds 순서). 삭제·읽을 수 없게 된 문항은 question null — 번호는 그대로 (ME9) */
 export type ExamPaperItem = { number: number; question: ExamQuestionView | null };
-export type ExamPaperView = ExamSittingView & { questions: ExamPaperItem[] };
+/** 응시 화면 응답: 필요한 필드만 골라 새 객체 (채점 열 isCorrect·correctCount·total 없음) */
+export type ExamPaperView = { sitting: ExamPaperSitting; answers: Pick<ExamAnswerRow, "questionId" | "selectedOrd" | "confused">[]; remainingSec: number; serverNow: string; questions: ExamPaperItem[] };
+export type ExamPaperSitting = Pick<ExamSittingRow, "id" | "subjectId" | "title" | "questionIds" | "durationSec" | "startedAt" | "submittedAt">;
 
 /** 응시 화면용 읽기 (ME1: 정답·해설·힌트·근거·단원 없음). 미제출 응시만 — 제출됐거나 읽는 순간 시간 초과로 확정되면 err */
 export async function getExamPaper(deps: LearningDeps, input: { id: string }): Promise<Result<ExamPaperView>> {
@@ -134,8 +136,11 @@ export async function getExamPaper(deps: LearningDeps, input: { id: string }): P
   if (!r.ok) return r;
   if (r.data.sitting.submittedAt !== null) return err(EXAM_ALREADY_SUBMITTED);
   try {
-    const byId = new Map((await deps.catalog.examQuestionsByIds(r.data.sitting.questionIds)).map((q) => [q.id, q]));
-    return ok({ ...r.data, questions: r.data.sitting.questionIds.map((id, i) => ({ number: i + 1, question: byId.get(id) ?? null })) });
+    const { sitting: s, answers, remainingSec, serverNow } = r.data;
+    const byId = new Map((await deps.catalog.examQuestionsByIds(s.questionIds)).map((q) => [q.id, q]));
+    const sitting: ExamPaperSitting = { id: s.id, subjectId: s.subjectId, title: s.title, questionIds: s.questionIds, durationSec: s.durationSec, startedAt: s.startedAt, submittedAt: s.submittedAt };
+    const picked = answers.map((a) => ({ questionId: a.questionId, selectedOrd: a.selectedOrd, confused: a.confused }));
+    return ok({ sitting, answers: picked, remainingSec, serverNow, questions: s.questionIds.map((id, i) => ({ number: i + 1, question: byId.get(id) ?? null })) });
   } catch (e) {
     return err(msg(e));
   }
@@ -149,7 +154,7 @@ export type ExamResultView = {
   /** 위 묶음: 틀림·안 푼·헷갈림·저장함에 있는 것 / 아래 묶음: 나머지 맞은 문항. 둘 다 시험지 순서 (D-031) */
   review: ExamResultItem[];
   rest: ExamResultItem[];
-  /** 삭제·읽을 수 없게 되어 채점에서 뺀 문항의 시험지 번호 (ME11 제안: 총점에서 제외하고 표시) */
+  /** 삭제·읽을 수 없게 되어 문항 목록에서 뺀 시험지 번호 (머리 점수는 DB 확정값 그대로) */
   missingNumbers: number[];
   submitReason: ExamSittingRow["submitReason"];
   /** 제출 시각 − 시작 시각 (초) */
@@ -159,7 +164,7 @@ export type ExamResultView = {
 /**
  * 결과 화면 (제출된 응시만). 정오는 DB 가 제출 때 채운 exam_answers.is_correct(제출 시점 정답) — attempts·correct_count 와 같은 값.
  * 화면에 보이는 정답은 catalog 의 현재 correct_choice.
- * 삭제·읽을 수 없게 된 문항은 채점·총점에서 빼고 missingNumbers 로 알린다 (DB exam_finalize 의 삭제 문항 건너뜀과 같은 기준).
+ * 머리 점수·요약은 DB 확정값(sitting.correctCount·total) — 지난 모의고사 목록과 같다. 빠진 문항은 문항 목록에서만 제외하고 missingNumbers 로 알린다.
  */
 export async function getExamResult(deps: LearningDeps, input: { id: string }): Promise<Result<ExamResultView>> {
   const r = await getExamSitting(deps, input);
@@ -179,14 +184,20 @@ export async function getExamResult(deps: LearningDeps, input: { id: string }): 
       item: { number: numberOf.get(p.questionId) as number, question: byId.get(p.questionId) as QuizQuestion, answer: { selectedOrd: p.selectedOrd, confused: p.confused, isCorrect: p.status === "correct" }, status: p.status },
     }));
     const groups = resultGroups(items, new Set(saved.ids));
+    const missingNumbers = sitting.questionIds.flatMap((id, i) => (byId.has(id) ? [] : [i + 1]));
+    const chosen = new Map(answers.map((a) => [a.questionId, a.selectedOrd]));
+    const total = sitting.total;
+    const correct = sitting.correctCount ?? 0;
+    const unanswered = sitting.questionIds.filter((id) => (chosen.get(id) ?? null) === null).length;
+    const summary: ExamSummary = { total, correct, unanswered, wrong: Math.max(0, total - correct - unanswered) };
     const elapsedSec = Math.max(0, Math.round((Date.parse(sitting.submittedAt) - Date.parse(sitting.startedAt)) / 1000)) || 0;
     return ok({
       sitting,
-      score: g.score,
-      summary: g.summary,
+      score: missingNumbers.length === 0 && g.score.kind === "points" ? g.score : ratioScore(correct, total),
+      summary,
       review: groups.review.map((x) => x.item),
       rest: groups.rest.map((x) => x.item),
-      missingNumbers: sitting.questionIds.flatMap((id, i) => (byId.has(id) ? [] : [i + 1])),
+      missingNumbers,
       submitReason: sitting.submitReason,
       elapsedSec,
     });
