@@ -1,5 +1,5 @@
 import { err, ok, type Result } from "@/shared/result";
-import { isExpired, isValidDurationSec, defaultDurationSec, remainingSec, grade, resultGroups, type ExamQuestionStatus, type ExamQuestionView, type ExamScore, type ExamSummary } from "../domain/mock-exam";
+import { isExpired, isValidDurationSec, defaultDurationSec, remainingSec, gradeStored, resultGroups, type ExamQuestionStatus, type ExamQuestionView, type ExamScore, type ExamSummary } from "../domain/mock-exam";
 import type { QuizQuestion } from "../domain/types";
 import type { ExamAnswerRow, ExamSittingRow, LearningDeps } from "./ports";
 import { savedBoxIds } from "./saved-box";
@@ -156,7 +156,11 @@ export type ExamResultView = {
   elapsedSec: number;
 };
 
-/** 결과 화면 (제출된 응시만). 채점은 지금 catalog 정답으로 도메인 grade() 가 한다 */
+/**
+ * 결과 화면 (제출된 응시만). 정오는 DB 가 제출 때 채운 exam_answers.is_correct(제출 시점 정답) — attempts·correct_count 와 같은 값.
+ * 화면에 보이는 정답은 catalog 의 현재 correct_choice.
+ * 삭제·읽을 수 없게 된 문항은 채점·총점에서 빼고 missingNumbers 로 알린다 (DB exam_finalize 의 삭제 문항 건너뜀과 같은 기준).
+ */
 export async function getExamResult(deps: LearningDeps, input: { id: string }): Promise<Result<ExamResultView>> {
   const r = await getExamSitting(deps, input);
   if (!r.ok) return r;
@@ -167,10 +171,7 @@ export async function getExamResult(deps: LearningDeps, input: { id: string }): 
     const byId = new Map(questions.map((q) => [q.id, q]));
     const numberOf = new Map(sitting.questionIds.map((id, i) => [id, i + 1]));
     const present = sitting.questionIds.filter((id) => byId.has(id)).map((id) => byId.get(id) as QuizQuestion);
-    const g = grade(
-      present.map((q) => ({ id: q.id, correctOrd: q.correct_choice ?? 0, points: q.points })),
-      answers.map((a) => ({ questionId: a.questionId, selectedOrd: a.selectedOrd, confused: a.confused })),
-    );
+    const g = gradeStored(present.map((q) => ({ id: q.id, points: q.points })), answers);
     const items = g.perQuestion.map((p) => ({
       questionId: p.questionId,
       status: p.status,

@@ -32,7 +32,8 @@ export type ExamQuestionStatus = "correct" | "wrong" | "unanswered";
 export type GradedExamQuestion = {
   questionId: string;
   selectedOrd: number | null;
-  correctOrd: number;
+  /** gradeStored 는 정답 번호를 보지 않으므로 null */
+  correctOrd: number | null;
   status: ExamQuestionStatus;
   confused: boolean;
 };
@@ -120,7 +121,7 @@ export function unansweredNumbers(questionIds: readonly string[], answers: reado
   return out;
 }
 
-const hasPoints = (q: ExamQuestionRef): boolean => typeof q.points === "number" && Number.isFinite(q.points) && q.points > 0;
+const hasPoints = (q: Pick<ExamQuestionRef, "points">): boolean => typeof q.points === "number" && Number.isFinite(q.points) && q.points > 0;
 
 /** 채점. 답안에 없는 문항은 안 푼 것, 문항 목록에 없는 답안은 무시 */
 export function grade(questions: readonly ExamQuestionRef[], answers: readonly ExamAnswer[]): ExamGrade {
@@ -131,7 +132,26 @@ export function grade(questions: readonly ExamQuestionRef[], answers: readonly E
     const status: ExamQuestionStatus = selectedOrd === null ? "unanswered" : selectedOrd === q.correctOrd ? "correct" : "wrong";
     return { questionId: q.id, selectedOrd, correctOrd: q.correctOrd, status, confused: a?.confused ?? false };
   });
+  return tally(questions, perQuestion);
+}
 
+/** 저장된 답안(DB 가 제출 때 채운 isCorrect)으로 채점. 답안 행 없음·선지 없음 → 안 품, isCorrect true → 맞음, 그 외 → 틀림. 점수 규칙은 grade() 와 같다 */
+export function gradeStored(
+  questions: readonly Pick<ExamQuestionRef, "id" | "points">[],
+  answers: readonly (ExamAnswer & { isCorrect: boolean | null })[],
+): ExamGrade {
+  const byId = new Map(answers.map((a) => [a.questionId, a]));
+  const perQuestion: GradedExamQuestion[] = questions.map((q) => {
+    const a = byId.get(q.id);
+    const selectedOrd = chosenOrd(a);
+    const status: ExamQuestionStatus = selectedOrd === null ? "unanswered" : a?.isCorrect === true ? "correct" : "wrong";
+    return { questionId: q.id, selectedOrd, correctOrd: null, status, confused: a?.confused ?? false };
+  });
+  return tally(questions, perQuestion);
+}
+
+/** 요약과 점수: 시험지 문항 전부에 배점이 있으면 배점 합, 아니면 맞춘 수/전체 + 백분율 */
+function tally(questions: readonly Pick<ExamQuestionRef, "points">[], perQuestion: GradedExamQuestion[]): ExamGrade {
   const summary: ExamSummary = { total: perQuestion.length, correct: 0, wrong: 0, unanswered: 0 };
   for (const g of perQuestion) summary[g.status]++;
 
