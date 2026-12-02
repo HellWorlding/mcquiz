@@ -379,6 +379,8 @@ const M = {
   "exam.run.clear": ["선택 지우기", "Clear choice"],
   "exam.run.saving": ["저장 중…", "Saving…"],
   "exam.run.save_failed": ["답안 저장에 실패했습니다. 다시 시도합니다.", "Saving failed. Retrying."],
+  "exam.run.missing": ["이 문항은 표시할 수 없습니다. 다음 문항으로 넘어가세요.", "This question cannot be shown. Move on to the next one."],
+  "exam.run.save_failed_final": ["저장하지 못했습니다. 선지를 다시 눌러 주세요.", "Could not save. Tap the choice again."],
   "exam.run.shortcuts": ["단축키: 1~5 선지 · ←/→ 이동 · Q 헷갈림", "Keys: 1–5 choose · ←/→ move · Q confusing"],
   "exam.run.expired": ["시험 시간이 끝났습니다. 제출합니다.", "Time is up. Submitting."],
   "exam.submit.title": ["제출하시겠습니까?", "Submit now?"],
