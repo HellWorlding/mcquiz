@@ -362,5 +362,14 @@ describe("learning 모의고사 응시·답안", () => {
       expect(rows.every((r) => Date.parse(r.created_at as string) === Date.parse(old.submitted_at))).toBe(true);
       expect(byQ(rows, ids[0])[0]).toMatchObject({ selected_ord: 1, is_correct: true });
     });
+
+    it("안 푼 문항 기록은 question_stats 에서 채점 1·오답 1 (오답률 100% 초과 방지)", async () => {
+      const { ids, s } = await fresh(1);
+      expect((await submit(owner, s)).error).toBeNull();
+      const { data, error } = await owner.schema("learning").rpc("question_stats", { p_subject: pub.id });
+      expect(error).toBeNull();
+      const row = (data as Record<string, unknown>[]).find((r) => r.question_id === ids[0]);
+      expect(row).toMatchObject({ attempt_count: 1, wrong_count: 1, last_correct: false });
+    });
   });
 });
