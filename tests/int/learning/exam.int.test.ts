@@ -222,6 +222,15 @@ describe("learning 모의고사 응시·답안", () => {
       expect(Date.parse(data.submitted_at)).toBe(Date.parse(data.started_at) + 300_000);
     });
 
+    it("마감 + 유예가 지난 응시를 manual 로 제출해도 timeout·마감 시각으로 확정", async () => {
+      const s = await started();
+      await backdate(s.id, 320);
+      const { data, error } = await submit(owner, s.id, "manual", [], 0);
+      expect(error).toBeNull();
+      expect(data.submit_reason).toBe("timeout");
+      expect(Date.parse(data.submitted_at)).toBe(Date.parse(data.started_at) + 300_000);
+    });
+
     it("사유가 manual·timeout 이 아니면 거부", async () => {
       const s = await started();
       expect((await submit(owner, s.id, "other", [], 0)).error).not.toBeNull();

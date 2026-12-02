@@ -124,7 +124,8 @@ begin
 end $$;
 
 -- 제출 확정: submitted_at is null 조건의 update 한 번(ME5). 이미 제출됐으면 기존 행을 그대로 돌려주고 아무것도 바꾸지 않는다.
--- timeout 이면 submitted_at = 마감(started_at + duration_sec), manual 이면 now().
+-- reason 이 timeout 이거나 마감 + 5초 유예(TS EXAM_GRACE_SEC=5)를 넘었으면 submitted_at = 마감(started_at + duration_sec)·사유 timeout,
+-- 아니면 now()·manual.
 -- p_results = [{question_id, is_correct}] 는 use case 가 catalog 정답으로 계산한 값. 답안 행이 있는 문항만 갱신한다.
 create function learning.exam_submit(p_sitting uuid, p_reason text, p_results jsonb, p_correct int, p_score jsonb)
 returns learning.exam_sittings
@@ -144,8 +145,10 @@ begin
   end if;
 
   update learning.exam_sittings s
-  set submitted_at = case when p_reason = 'timeout' then s.started_at + make_interval(secs => s.duration_sec) else now() end,
-      submit_reason = p_reason,
+  set submitted_at = case when p_reason = 'timeout' or now() > s.started_at + make_interval(secs => s.duration_sec + 5)
+                          then s.started_at + make_interval(secs => s.duration_sec) else now() end,
+      submit_reason = case when p_reason = 'timeout' or now() > s.started_at + make_interval(secs => s.duration_sec + 5)
+                           then 'timeout' else 'manual' end,
       correct_count = p_correct,
       score = p_score
   where s.id = p_sitting and s.user_id = v_uid and s.submitted_at is null
