@@ -73,6 +73,8 @@ export type CatalogQuestions = {
   questionIds(scope: CatalogScope): Promise<string[]>;
   listUnits(subjectId: string): Promise<LearningUnit[]>;
   listSets(subjectId: string): Promise<{ id: string; title: string }[]>;
+  /** 세트 하나와 그 과목. 읽을 수 없거나 없으면 null */
+  getSet(setId: string): Promise<{ id: string; title: string; subjectId: string } | null>;
   getSubject(id: string): Promise<{ id: string; name: string } | null>;
 };
 

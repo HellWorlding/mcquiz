@@ -8,7 +8,7 @@ import { deleteSession, recordAttempt, saveProgress, toggleConfused, type Record
 import { dismiss, markSaved, undismiss } from "../application/saved-box";
 import { saveNote } from "../application/notes";
 import { exportSavedBox, type SavedExportResult } from "../application/export";
-import { saveExamAnswer, startExam, submitExam } from "../application/exam";
+import { saveExamAnswer, startExamForSet, submitExam } from "../application/exam";
 import type { ExamSittingRow } from "../application/ports";
 
 /** 답을 고르면 attempts 에 기록한다. 게스트는 저장하지 않고 null */
@@ -68,9 +68,7 @@ const BAD_INPUT = { ok: false, error: "입력이 올바르지 않습니다." } a
 /** 응시 시작. 과목은 서버가 세트에서 구한다 (클라이언트가 보낸 과목을 믿지 않는다) */
 export async function startExamAction(input: { setId: string; durationSec: number }): Promise<Result<{ sittingId: string }>> {
   if (!str(input?.setId) || typeof input.durationSec !== "number") return BAD_INPUT;
-  const set = await (await sessionCatalogApi()).getSet(input.setId);
-  if (!set) return { ok: false, error: "세트를 찾을 수 없습니다" };
-  return startExam(await sessionLearningDeps(), { subjectId: set.subjectId, setId: set.id, durationSec: input.durationSec });
+  return startExamForSet(await sessionLearningDeps(), { setId: input.setId, durationSec: input.durationSec });
 }
 
 /** 답안 저장 (고르는 즉시). 선지 번호 null 은 선택 해제 */

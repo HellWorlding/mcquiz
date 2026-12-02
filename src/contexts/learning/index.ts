@@ -62,6 +62,7 @@ export { questionStats, attemptCounts, unitRoundScores, unitRoundScoreMap, unitA
 export { exportSavedBox, learningSummary, questionDocWriter, type ExportSavedBoxInput, type SavedExportResult } from "./application/export";
 export {
   startExam,
+  startExamForSet,
   examDefaults,
   getExamSitting,
   getExamPaper,
@@ -72,6 +73,7 @@ export {
   EXAM_ALREADY_SUBMITTED,
   EXAM_NOT_SUBMITTED,
   type StartExamInput,
+  type StartExamForSetInput,
   type ExamDefaults,
   type ExamDefaultsInput,
   type SaveExamAnswerInput,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fakeDeps, makeQuestion, user } from "./fakes.test-util";
-import { examDefaults, getExamSitting, listExamSittings, saveExamAnswer, startExam, submitExam } from "./exam";
+import { examDefaults, getExamSitting, listExamSittings, saveExamAnswer, startExam, startExamForSet, submitExam } from "./exam";
 
 const T0 = "2026-12-02T00:00:00.000Z";
 const at = (sec: number) => new Date(Date.parse(T0) + sec * 1000).toISOString();
@@ -44,6 +44,17 @@ describe("모의고사 use case", () => {
     expect((await startExam(deps, { subjectId: "S", setId: "set1", durationSec: 300 })).ok).toBe(true);
     expect(st.exams).toHaveLength(1);
     expect(st.exams[0]).toMatchObject({ title: "모의 1회", paperKind: "fixed", paperRef: { setId: "set1" }, questionIds: ids, durationSec: 300, total: 4 });
+  });
+
+  it("startExamForSet: 과목은 세트에서 구한다, 못 읽는 세트는 err", async () => {
+    const { deps, st } = fake();
+    expect(await startExamForSet(deps, { setId: "nope", durationSec: 600 })).toEqual({ ok: false, error: "세트를 찾을 수 없습니다" });
+    expect(st.exams).toHaveLength(0);
+    const r = await startExamForSet(deps, { setId: "set1", durationSec: 600 });
+    if (!r.ok) throw new Error(r.error);
+    expect(st.exams).toHaveLength(1);
+    expect(st.exams[0]).toMatchObject({ id: r.data.sittingId, subjectId: "S", title: "모의 1회", paperRef: { setId: "set1" }, questionIds: ids });
+    expect((await startExamForSet(fake(null).deps, { setId: "set1", durationSec: 600 })).ok).toBe(false);
   });
 
   it("examDefaults: 같은 시험지의 마지막 값 우선, 없으면 문항당 75초 5분 올림", async () => {

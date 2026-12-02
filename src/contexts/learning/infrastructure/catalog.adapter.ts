@@ -10,6 +10,7 @@ export type CatalogApiSubset = {
   getSubject(id: string): Promise<{ id: string; name: string } | null>;
   listUnits(subjectId: string): Promise<{ id: string; parentId: string | null; no: number | null; title: string; sort: number; priority: number | null }[]>;
   listSets(subjectId: string): Promise<{ id: string; title: string }[]>;
+  getSet(id: string): Promise<{ id: string; title: string; subjectId: string } | null>;
   questionIds(scope: CatalogScope): Promise<string[]>;
   questionsByIds(ids: string[]): Promise<CatalogQuestionShape[]>;
 };
@@ -79,6 +80,10 @@ export function catalogQuestions(catalog: CatalogApiSubset): CatalogQuestions {
       return (await catalog.listUnits(subjectId)).map(toLearningUnit);
     },
     listSets: (subjectId) => catalog.listSets(subjectId),
+    async getSet(setId) {
+      const s = await catalog.getSet(setId);
+      return s ? { id: s.id, title: s.title, subjectId: s.subjectId } : null;
+    },
     getSubject: (id) => catalog.getSubject(id),
   };
 }

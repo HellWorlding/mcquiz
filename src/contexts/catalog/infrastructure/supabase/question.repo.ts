@@ -59,7 +59,9 @@ export function questionRepo(db: Db): QuestionRepo {
       return (data ?? []).map(toQuestion);
     },
     async idsBySet(setId) {
-      const { data } = await t().select("id").eq("set_id", setId).order("ord");
+      // 같은 ord 는 id 순으로 고정 — 응시 시험지 번호(ME9)가 이 순서를 따른다. 오류를 "빈 세트" 로 보지 않는다
+      const { data, error } = await t().select("id").eq("set_id", setId).order("ord").order("id");
+      if (error) throw new Error(error.message);
       return (data ?? []).map((r) => r.id);
     },
     async idsInUnits(subjectId, unitIds) {
