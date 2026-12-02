@@ -1,7 +1,7 @@
 -- 모의고사: 응시(exam_sittings)·답안(exam_answers). learning 스키마.
 -- 읽기는 본인만(RLS). 쓰기 정책은 없다 — 시작·답안 저장·제출 확정은 아래 security definer 함수로만 한다.
 -- 채점은 제출 확정(exam_finalize) 안에서 catalog.questions.correct_choice 를 읽어 한다(다른 스키마는 읽기만, 쓰기는 learning 만).
--- 시각은 잠금을 잡은 뒤의 clock_timestamp() 로 정한다 — 답안 저장과 제출이 경합해도 answered_at <= submitted_at.
+-- 시각은 잠금을 잡은 뒤의 clock_timestamp() 로 정한다 — 답안 저장과 제출이 경합해도 answered_at <= submitted_at (유예 구간 5초 제외).
 
 create table learning.exam_sittings (
   id uuid primary key default gen_random_uuid(),
@@ -87,7 +87,7 @@ begin
   return v_s;
 end $$;
 
--- 시작: 읽을 수 있는 과목(ME12)의 문항만, 중복·NULL 없이. 같은 사용자·과목·paper_ref 의 미제출 응시가 있으면
+-- 시작: 읽을 수 있는 과목(ME12). 새 응시는 그 과목 문항만, 중복·NULL 없이. 같은 사용자·과목·paper_ref 의 미제출 응시가 있으면
 -- 마감 + 5초 유예 안이면 그 id 를, 지났으면 그 자리에서 timeout 확정(ME6)하고 새 응시를 만든다.
 create function learning.exam_start(
   p_subject uuid, p_title text, p_paper_kind text, p_paper_ref jsonb, p_question_ids uuid[], p_duration_sec int
@@ -105,19 +105,6 @@ begin
   if p_subject is null or not exists (select 1 from access.readable_subject_ids() r where r = p_subject) then
     raise exception '이 과목의 모의고사를 시작할 수 없습니다' using errcode = '42501';
   end if;
-  if p_question_ids is null or cardinality(p_question_ids) = 0 then
-    raise exception '시험지에 문항이 없습니다' using errcode = '22023';
-  end if;
-  if array_position(p_question_ids, null) is not null then
-    raise exception '시험지에 빈 문항 id 가 있습니다' using errcode = '22023';
-  end if;
-  if cardinality(p_question_ids) <> cardinality(array(select distinct unnest(p_question_ids))) then
-    raise exception '시험지에 같은 문항이 두 번 들어 있습니다' using errcode = '22023';
-  end if;
-  if (select count(*) from catalog.questions q where q.id = any (p_question_ids) and q.subject_id = p_subject) <> cardinality(p_question_ids) then
-    raise exception '시험지에 이 과목 문항이 아닌 것이 있습니다' using errcode = '22023';
-  end if;
-
   -- 같은 시험지 동시 시작 경합 방지
   perform pg_advisory_xact_lock(hashtextextended(v_uid::text || ':' || p_subject::text || ':' || v_ref::text, 0));
 
@@ -130,6 +117,20 @@ begin
       return v_open.id;
     end if;
     perform learning.exam_finalize(v_open.id);
+  end if;
+
+  -- 문항 검사는 새로 만들 때만 — 이어 풀기는 응시 중 문항이 삭제돼도 열려야 한다(ME7)
+  if p_question_ids is null or cardinality(p_question_ids) = 0 then
+    raise exception '시험지에 문항이 없습니다' using errcode = '22023';
+  end if;
+  if array_position(p_question_ids, null) is not null then
+    raise exception '시험지에 빈 문항 id 가 있습니다' using errcode = '22023';
+  end if;
+  if cardinality(p_question_ids) <> cardinality(array(select distinct unnest(p_question_ids))) then
+    raise exception '시험지에 같은 문항이 두 번 들어 있습니다' using errcode = '22023';
+  end if;
+  if (select count(*) from catalog.questions q where q.id = any (p_question_ids) and q.subject_id = p_subject) <> cardinality(p_question_ids) then
+    raise exception '시험지에 이 과목 문항이 아닌 것이 있습니다' using errcode = '22023';
   end if;
 
   insert into learning.exam_sittings (user_id, subject_id, title, paper_kind, paper_ref, question_ids, duration_sec, total)

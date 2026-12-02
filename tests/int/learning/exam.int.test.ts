@@ -57,9 +57,11 @@ describe("learning 모의고사 응시·답안", () => {
       p_question_ids: opts.ids ?? qs,
       p_duration_sec: opts.duration ?? 300,
     });
-  const started = async () => {
+  /** 응시를 시작하고, ord 를 주면 첫 문항에 그 답을 저장해 둔다 */
+  const started = async (firstOrd?: number) => {
     const { data, error } = await start(owner);
     if (error) throw error;
+    if (firstOrd !== undefined) await answer(owner, data as string, qs[0], firstOrd);
     return data as string;
   };
   const answer = (db: Raw, sitting: string, question: string, ord: number | null, confused?: boolean) =>
@@ -94,8 +96,7 @@ describe("learning 모의고사 응시·답안", () => {
     });
 
     it("직접 insert/update/delete 는 본인이어도 거부된다 (시작 시각·마감 불변, ME3)", async () => {
-      const s = await started();
-      await answer(owner, s, qs[0], 1);
+      const s = await started(1);
       const before = await sitting(s);
       const t = owner.schema("learning");
       expect((await t.from("exam_sittings").insert({ user_id: ownerId, subject_id: pub.id, title: "x", paper_kind: "fixed", question_ids: qs, duration_sec: 300, total: 3 })).error).not.toBeNull();
@@ -151,6 +152,14 @@ describe("learning 모의고사 응시·답안", () => {
       expect(Date.parse(old.submitted_at)).toBe(deadline(old));
     });
 
+    it("응시 중 문항이 삭제돼도 같은 paper_ref 로 시작하면 기존 id (ME7)", async () => {
+      const [extra] = await seedQuestions(pub.id, 1);
+      const ref = { set_id: randomUUID() };
+      const a = (await start(owner, { ref, ids: [qs[0], extra] })).data as string;
+      await serviceDb().schema("catalog").from("questions").delete().eq("id", extra);
+      expect((await start(owner, { ref, ids: [qs[0], extra] })).data).toBe(a);
+    });
+
     it("중복 id · NULL 원소 · 다른 과목 문항이 있으면 거부", async () => {
       expect((await start(owner, { ids: [qs[0], qs[1], qs[0]] })).error?.message).toContain("같은 문항");
       expect((await start(owner, { ids: [qs[0], null] })).error?.message).toContain("빈 문항");
@@ -182,24 +191,21 @@ describe("learning 모의고사 응시·답안", () => {
     });
 
     it("선지 ord 0·6 은 거부되고 기존 답안은 그대로", async () => {
-      const s = await started();
-      await answer(owner, s, qs[0], 3);
+      const s = await started(3);
       expect((await answer(owner, s, qs[0], 0)).error?.message).toContain("1~5");
       expect((await answer(owner, s, qs[0], 6)).error?.message).toContain("1~5");
       expect(await brief(s)).toEqual([{ question_id: qs[0], selected_ord: 3, confused: false, is_correct: null }]);
     });
 
     it("제출 뒤에는 거부", async () => {
-      const s = await started();
-      await answer(owner, s, qs[0], 1);
+      const s = await started(1);
       expect((await submit(owner, s)).error).toBeNull();
       expect((await answer(owner, s, qs[0], 2)).error?.message).toContain("이미 제출");
       expect((await answers(s))[0].selected_ord).toBe(1);
     });
 
     it("마감 + 5초 유예가 지나면 거부, 유예 안이면 저장", async () => {
-      const s = await started();
-      await answer(owner, s, qs[0], 1);
+      const s = await started(1);
       await backdate(s, 302);
       expect((await answer(owner, s, qs[1], 2)).error).toBeNull();
       await backdate(s, 320);
@@ -209,8 +215,7 @@ describe("learning 모의고사 응시·답안", () => {
 
     it("답안 저장과 제출이 경합해도 제출된 응시의 답안은 모두 answered_at <= submitted_at (10회)", async () => {
       for (let i = 0; i < 10; i++) {
-        const s = await started();
-        await answer(owner, s, qs[0], 1);
+        const s = await started(1);
         await Promise.all([answer(owner, s, qs[1], 1), submit(owner2, s)]);
         const row = await sitting(s);
         expect(row.submitted_at).not.toBeNull();
@@ -224,8 +229,7 @@ describe("learning 모의고사 응시·답안", () => {
 
   describe("exam_submit (ME2·ME5·ME6)", () => {
     it("서버가 catalog 정답으로 채점한다 — 정답 1·오답 1·안 푼 1 → correct_count 1", async () => {
-      const s = await started();
-      await answer(owner, s, qs[0], 1);
+      const s = await started(1);
       await answer(owner, s, qs[1], 2);
       await answer(owner, s, qs[2], null, true);
       const { data, error } = await submit(owner, s);
@@ -239,8 +243,7 @@ describe("learning 모의고사 응시·답안", () => {
     });
 
     it("한 번만 확정 — 두 번째 호출은 첫 결과 그대로", async () => {
-      const s = await started();
-      await answer(owner, s, qs[0], 1);
+      const s = await started(1);
       const first = await submit(owner, s);
       const second = await submit(owner, s, "timeout");
       expect(second.error).toBeNull();
@@ -248,8 +251,7 @@ describe("learning 모의고사 응시·답안", () => {
     });
 
     it("동시 제출 두 건은 같은 결과 한 행", async () => {
-      const s = await started();
-      await answer(owner, s, qs[0], 1);
+      const s = await started(1);
       const [a, b] = await Promise.all([submit(owner, s), submit(owner2, s, "timeout")]);
       expect([a.error, b.error]).toEqual([null, null]);
       expect(b.data).toEqual(a.data);
