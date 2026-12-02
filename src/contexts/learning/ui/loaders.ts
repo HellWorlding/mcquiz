@@ -9,7 +9,7 @@ import { parseQuizParams, type QuizSearchParams } from "../domain/quiz";
 import { questionNumbers as numberLabels } from "../domain/runner";
 import type { LearningUnit, NoteItem, QuizQuestion, ResumeState, SavedBoxSummary, SubjectActivity, UnfinishedSession, UnitAttemptCounts, UnitProgressRow, UnitRoundScores } from "../domain/types";
 import { sessionCatalogApi, sessionLearningDeps } from "../infrastructure/session-deps";
-import { confusedCarryIds, examOnlyBlock, getSession, listUnfinishedSessions as listUnfinished, resolveQuizIds, scopeTitle } from "../application/quiz";
+import { confusedCarryIds, examOnlyBlock, getSession, listUnfinishedSessions as listUnfinished, resolveQuizIds, scopeTitle, EXAM_ONLY_ERROR } from "../application/quiz";
 import { savedBoxIds, savedBoxSummary as summary, savedIdsFor, visibleSavedIds } from "../application/saved-box";
 import { listNotes, notesFor } from "../application/notes";
 import { examDefaults, getExamPaper, getExamResult, listExamSittings, type ExamDefaults, type ExamPaperView, type ExamResultView } from "../application/exam";
@@ -94,7 +94,7 @@ export async function loadQuiz(params: QuizSearchParams): Promise<ResolvedQuiz> 
     const r = await resolveQuizIds(deps, { scope: p.scope, filter: p.filter, order: p.order, count: p.count, weakMix: p.weakMix, difficulty: p.difficulty, under: p.under });
     const ids = capForGuest(r.ok ? r.data.ids : [], !deps.user);
     total = r.ok ? r.data.total : 0;
-    if (!r.ok) error = r.error;
+    if (!r.ok) error = r.error === EXAM_ONLY_ERROR ? r.error : null; // 사용자에게 보일 거부 사유는 전용 과목뿐(DB 오류 원문 비노출)
     title = await scopeTitle(deps, p.scope, TITLE[p.titleKind]);
     if (p.difficulty) title += ` · 난이도 ${difficultyLabel(p.difficulty) ?? p.difficulty}`;
     if (p.under) title += ` · ${p.under}회 미만`;
