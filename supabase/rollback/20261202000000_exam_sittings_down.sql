@@ -3,9 +3,10 @@
 -- 실행: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/rollback/20261202000000_exam_sittings_down.sql
 begin;
 
-drop function if exists learning.exam_submit(uuid, text, jsonb, int, jsonb);
+drop function if exists learning.exam_submit(uuid, text);
 drop function if exists learning.exam_answer(uuid, uuid, int, boolean);
 drop function if exists learning.exam_start(uuid, text, text, jsonb, uuid[], int);
+drop function if exists learning.exam_finalize(uuid);
 drop table if exists learning.exam_answers;
 drop table if exists learning.exam_sittings;
 

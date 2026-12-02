@@ -5,57 +5,72 @@ import { serviceDb, tempSubject, userDb } from "../helpers";
 
 /**
  * 모의고사 응시·답안 (ME3·ME4·ME5·ME6·ME12): 본인만 읽고, 쓰기는 exam_start / exam_answer / exam_submit 함수로만.
- * 생성 타입(database.types.ts)에 아직 테이블이 없어 타입 없는 클라이언트로 부른다.
+ * 채점은 exam_submit 안에서 catalog 정답으로 한다. 생성 타입에 아직 테이블이 없어 타입 없는 클라이언트로 부른다.
  */
 type Raw = SupabaseClient;
 const raw = (c: unknown) => c as Raw;
+
+/** service role 로 과목에 세트 하나와 문항 n개(정답 ord 1)를 넣고 id 를 돌려준다 */
+async function seedQuestions(subjectId: string, n: number) {
+  const cat = serviceDb().schema("catalog");
+  const set = await cat.from("question_sets").insert({ subject_id: subjectId, title: "모의" }).select("id").single();
+  if (set.error) throw set.error;
+  const rows = Array.from({ length: n }, (_, i) => ({ set_id: set.data.id, subject_id: subjectId, ord: i, prompt: `문항 ${i + 1}`, correct_choice: 1 }));
+  const q = await cat.from("questions").insert(rows).select("id, ord").order("ord");
+  if (q.error) throw q.error;
+  return q.data.map((r) => r.id);
+}
 
 describe("learning 모의고사 응시·답안", () => {
   let pub: Awaited<ReturnType<typeof tempSubject>>;
   let restricted: Awaited<ReturnType<typeof tempSubject>>;
   let owner: Raw;
+  let owner2: Raw;
   let other: Raw;
   let ownerId: string;
+  let qs: string[];
+  let foreignQ: string;
   const admin = () => raw(serviceDb()).schema("learning");
 
   beforeAll(async () => {
     pub = await tempSubject("public");
     restricted = await tempSubject("restricted");
+    qs = await seedQuestions(pub.id, 3);
+    [foreignQ] = await seedQuestions(restricted.id, 1);
     const o = await userDb("exam-owner@test.local");
-    const x = await userDb("exam-other@test.local");
     owner = raw(o.db);
-    other = raw(x.db);
     ownerId = o.id;
+    owner2 = raw((await userDb("exam-owner@test.local")).db);
+    other = raw((await userDb("exam-other@test.local")).db);
   });
   afterAll(async () => {
     await pub?.cleanup();
     await restricted?.cleanup();
   });
 
-  const start = async (db: Raw, opts: { subject?: string; ref?: unknown; ids?: string[]; duration?: number } = {}) =>
+  const start = async (db: Raw, opts: { subject?: string; ref?: unknown; ids?: (string | null)[]; duration?: number } = {}) =>
     db.schema("learning").rpc("exam_start", {
       p_subject: opts.subject ?? pub.id,
       p_title: "모의고사",
       p_paper_kind: "fixed",
       p_paper_ref: opts.ref ?? { set_id: randomUUID() },
-      p_question_ids: opts.ids ?? [randomUUID(), randomUUID(), randomUUID()],
+      p_question_ids: opts.ids ?? qs,
       p_duration_sec: opts.duration ?? 300,
     });
-  const started = async (opts: { ids?: string[] } = {}) => {
-    const ids = opts.ids ?? [randomUUID(), randomUUID(), randomUUID()];
-    const { data, error } = await start(owner, { ids });
+  const started = async () => {
+    const { data, error } = await start(owner);
     if (error) throw error;
-    return { id: data as string, ids };
+    return data as string;
   };
-  const answer = (db: Raw, sitting: string, question: string, ord: number | null, confused = false) =>
-    db.schema("learning").rpc("exam_answer", { p_sitting: sitting, p_question: question, p_ord: ord, p_confused: confused });
-  const submit = (db: Raw, sitting: string, reason: string, results: { question_id: string; is_correct: boolean }[], correct: number) =>
-    db.schema("learning").rpc("exam_submit", { p_sitting: sitting, p_reason: reason, p_results: results, p_correct: correct, p_score: { correct, total: 3 } });
-  const answers = async (sitting: string) => {
-    const { data, error } = await admin().from("exam_answers").select("question_id, selected_ord, confused, is_correct").eq("sitting_id", sitting).order("answered_at");
+  const answer = (db: Raw, sitting: string, question: string, ord: number | null, confused?: boolean) =>
+    db.schema("learning").rpc("exam_answer", { p_sitting: sitting, p_question: question, p_ord: ord, ...(confused === undefined ? {} : { p_confused: confused }) });
+  const submit = (db: Raw, sitting: string, reason = "manual") => db.schema("learning").rpc("exam_submit", { p_sitting: sitting, p_reason: reason });
+  const answers = async (sitting: string, cols = "question_id, selected_ord, confused, is_correct, answered_at") => {
+    const { data, error } = await admin().from("exam_answers").select(cols).eq("sitting_id", sitting).order("answered_at");
     if (error) throw error;
-    return data;
+    return data as unknown as Record<string, unknown>[];
   };
+  const brief = (sitting: string) => answers(sitting, "question_id, selected_ord, confused, is_correct");
   const sitting = async (id: string) => {
     const { data, error } = await admin().from("exam_sittings").select("*").eq("id", id).single();
     if (error) throw error;
@@ -66,48 +81,46 @@ describe("learning 모의고사 응시·답안", () => {
     const { error } = await admin().from("exam_sittings").update({ started_at: new Date(Date.now() - secondsAgo * 1000).toISOString() }).eq("id", id);
     if (error) throw error;
   };
+  const deadline = (row: { started_at: string; duration_sec: number }) => Date.parse(row.started_at) + row.duration_sec * 1000;
 
   describe("RLS (ME12)", () => {
     it("본인은 읽고, 다른 사용자는 응시·답안 0행", async () => {
       const s = await started();
-      expect((await answer(owner, s.id, s.ids[0], 2)).error).toBeNull();
-      const mine = await owner.schema("learning").from("exam_sittings").select("id, user_id").eq("id", s.id);
-      expect(mine.data).toEqual([{ id: s.id, user_id: ownerId }]);
-      expect((await owner.schema("learning").from("exam_answers").select("question_id").eq("sitting_id", s.id)).data).toHaveLength(1);
-      const theirs = await other.schema("learning").from("exam_sittings").select("id").eq("id", s.id);
-      expect(theirs.error).toBeNull();
-      expect(theirs.data).toEqual([]);
-      expect((await other.schema("learning").from("exam_answers").select("question_id").eq("sitting_id", s.id)).data).toEqual([]);
+      expect((await answer(owner, s, qs[0], 2)).error).toBeNull();
+      expect((await owner.schema("learning").from("exam_sittings").select("id, user_id").eq("id", s)).data).toEqual([{ id: s, user_id: ownerId }]);
+      expect((await owner.schema("learning").from("exam_answers").select("question_id").eq("sitting_id", s)).data).toHaveLength(1);
+      expect((await other.schema("learning").from("exam_sittings").select("id").eq("id", s)).data).toEqual([]);
+      expect((await other.schema("learning").from("exam_answers").select("question_id").eq("sitting_id", s)).data).toEqual([]);
     });
 
     it("직접 insert/update/delete 는 본인이어도 거부된다 (시작 시각·마감 불변, ME3)", async () => {
       const s = await started();
-      await answer(owner, s.id, s.ids[0], 1);
-      const before = await sitting(s.id);
+      await answer(owner, s, qs[0], 1);
+      const before = await sitting(s);
       const t = owner.schema("learning");
-      expect((await t.from("exam_sittings").insert({ user_id: ownerId, subject_id: pub.id, title: "x", paper_kind: "fixed", question_ids: [randomUUID()], duration_sec: 300, total: 1 })).error).not.toBeNull();
-      expect((await t.from("exam_sittings").update({ started_at: new Date(0).toISOString(), duration_sec: 10800 }).eq("id", s.id)).error).not.toBeNull();
-      expect((await t.from("exam_sittings").delete().eq("id", s.id)).error).not.toBeNull();
-      expect((await t.from("exam_answers").insert({ sitting_id: s.id, question_id: s.ids[1], selected_ord: 1 })).error).not.toBeNull();
-      expect((await t.from("exam_answers").update({ is_correct: true }).eq("sitting_id", s.id)).error).not.toBeNull();
-      expect((await t.from("exam_answers").delete().eq("sitting_id", s.id)).error).not.toBeNull();
-      expect((await other.schema("learning").from("exam_sittings").update({ title: "y" }).eq("id", s.id)).error).not.toBeNull();
-      expect(await sitting(s.id)).toEqual(before);
-      expect(await answers(s.id)).toEqual([{ question_id: s.ids[0], selected_ord: 1, confused: false, is_correct: null }]);
+      expect((await t.from("exam_sittings").insert({ user_id: ownerId, subject_id: pub.id, title: "x", paper_kind: "fixed", question_ids: qs, duration_sec: 300, total: 3 })).error).not.toBeNull();
+      expect((await t.from("exam_sittings").update({ started_at: new Date(0).toISOString(), duration_sec: 10800 }).eq("id", s)).error).not.toBeNull();
+      expect((await t.from("exam_sittings").delete().eq("id", s)).error).not.toBeNull();
+      expect((await t.from("exam_answers").insert({ sitting_id: s, question_id: qs[1], selected_ord: 1 })).error).not.toBeNull();
+      expect((await t.from("exam_answers").update({ is_correct: true }).eq("sitting_id", s)).error).not.toBeNull();
+      expect((await t.from("exam_answers").delete().eq("sitting_id", s)).error).not.toBeNull();
+      expect((await other.schema("learning").from("exam_sittings").update({ title: "y" }).eq("id", s)).error).not.toBeNull();
+      expect(await sitting(s)).toEqual(before);
+      expect(await brief(s)).toEqual([{ question_id: qs[0], selected_ord: 1, confused: false, is_correct: null }]);
     });
 
     it("다른 사용자는 남의 응시에 답안 저장·제출을 할 수 없다", async () => {
       const s = await started();
-      expect((await answer(other, s.id, s.ids[0], 1)).error?.message).toContain("응시를 찾을 수 없습니다");
-      expect((await submit(other, s.id, "manual", [], 0)).error?.message).toContain("응시를 찾을 수 없습니다");
-      expect((await sitting(s.id)).submitted_at).toBeNull();
-      expect(await answers(s.id)).toEqual([]);
+      expect((await answer(other, s, qs[0], 1)).error?.message).toContain("응시를 찾을 수 없습니다");
+      expect((await submit(other, s)).error?.message).toContain("응시를 찾을 수 없습니다");
+      expect((await sitting(s)).submitted_at).toBeNull();
+      expect(await answers(s)).toEqual([]);
     });
   });
 
   describe("exam_start", () => {
     it("읽을 수 없는 제한 과목이면 실패", async () => {
-      const { data, error } = await start(owner, { subject: restricted.id });
+      const { data, error } = await start(owner, { subject: restricted.id, ids: [foreignQ] });
       expect(data).toBeNull();
       expect(error?.message).toContain("시작할 수 없습니다");
     });
@@ -115,126 +128,156 @@ describe("learning 모의고사 응시·답안", () => {
     it("서버 시각·total 을 정하고, 같은 paper_ref 미제출 응시가 있으면 같은 id", async () => {
       const ref = { set_id: randomUUID() };
       const a = await start(owner, { ref });
-      const b = await start(owner, { ref, ids: [randomUUID()] });
+      const b = await start(owner, { ref, ids: [qs[0]] });
       expect(a.error).toBeNull();
       expect(b.data).toBe(a.data);
       const row = await sitting(a.data as string);
       expect(row).toMatchObject({ user_id: ownerId, subject_id: pub.id, total: 3, submitted_at: null, submit_reason: null, correct_count: null });
       expect(Math.abs(Date.parse(row.started_at) - Date.now())).toBeLessThan(60_000);
-      const c = await start(owner, { ref: { set_id: randomUUID() } });
-      expect(c.data).not.toBe(a.data);
-      await submit(owner, a.data as string, "manual", [], 0);
-      const d = await start(owner, { ref });
-      expect(d.data).not.toBe(a.data);
+      expect((await start(owner, { ref: { set_id: randomUUID() } })).data).not.toBe(a.data);
+      await submit(owner, a.data as string);
+      expect((await start(owner, { ref })).data).not.toBe(a.data);
     });
 
-    it("시험지에 같은 문항 id 가 두 번 있으면 거부", async () => {
-      const q = randomUUID();
-      const { data, error } = await start(owner, { ids: [q, randomUUID(), q] });
-      expect(data).toBeNull();
-      expect(error?.message).toContain("같은 문항");
+    it("같은 paper_ref 미제출 응시가 마감 + 유예를 지났으면 timeout 확정하고 새 id (ME6)", async () => {
+      const ref = { set_id: randomUUID() };
+      const a = (await start(owner, { ref })).data as string;
+      await answer(owner, a, qs[0], 1);
+      await backdate(a, 320);
+      const b = await start(owner, { ref });
+      expect(b.data).not.toBe(a);
+      const old = await sitting(a);
+      expect(old).toMatchObject({ submit_reason: "timeout", correct_count: 1 });
+      expect(Date.parse(old.submitted_at)).toBe(deadline(old));
+    });
+
+    it("중복 id · NULL 원소 · 다른 과목 문항이 있으면 거부", async () => {
+      expect((await start(owner, { ids: [qs[0], qs[1], qs[0]] })).error?.message).toContain("같은 문항");
+      expect((await start(owner, { ids: [qs[0], null] })).error?.message).toContain("빈 문항");
+      expect((await start(owner, { ids: [qs[0], foreignQ] })).error?.message).toContain("이 과목 문항이 아닌");
+      expect((await start(owner, { ids: [qs[0], randomUUID()] })).error?.message).toContain("이 과목 문항이 아닌");
     });
 
     it("시험 시간이 300~10800 초 · 300 배수가 아니면 거부", async () => {
-      expect((await start(owner, { duration: 299 })).error).not.toBeNull();
-      expect((await start(owner, { duration: 310 })).error).not.toBeNull();
-      expect((await start(owner, { duration: 11100 })).error).not.toBeNull();
+      for (const duration of [299, 310, 11100]) expect((await start(owner, { duration })).error).not.toBeNull();
     });
   });
 
   describe("exam_answer (ME4)", () => {
-    it("정상 저장은 upsert — 다시 고르면 바뀐다, null 이면 선택 해제", async () => {
+    it("정상 저장은 upsert — 다시 고르면 바뀌고, confused 를 안 보내면 유지, null ord 는 헷갈림만 남긴다", async () => {
       const s = await started();
-      expect((await answer(owner, s.id, s.ids[0], 2)).error).toBeNull();
-      expect((await answer(owner, s.id, s.ids[0], 4, true)).error).toBeNull();
-      expect(await answers(s.id)).toEqual([{ question_id: s.ids[0], selected_ord: 4, confused: true, is_correct: null }]);
-      expect((await answer(owner, s.id, s.ids[0], null)).error).toBeNull();
-      expect(await answers(s.id)).toEqual([{ question_id: s.ids[0], selected_ord: null, confused: false, is_correct: null }]);
+      expect((await answer(owner, s, qs[0], 2)).error).toBeNull();
+      expect((await answer(owner, s, qs[0], 4, true)).error).toBeNull();
+      expect(await brief(s)).toEqual([{ question_id: qs[0], selected_ord: 4, confused: true, is_correct: null }]);
+      expect((await answer(owner, s, qs[0], null)).error).toBeNull();
+      expect(await brief(s)).toEqual([{ question_id: qs[0], selected_ord: null, confused: true, is_correct: null }]);
+      expect((await answer(owner, s, qs[0], 1, false)).error).toBeNull();
+      expect(await brief(s)).toEqual([{ question_id: qs[0], selected_ord: 1, confused: false, is_correct: null }]);
     });
 
     it("시험지 밖 문항은 거부", async () => {
-      const s = await started();
-      expect((await answer(owner, s.id, randomUUID(), 1)).error?.message).toContain("시험지에 없는 문항");
-      expect(await answers(s.id)).toEqual([]);
+      const s = (await start(owner, { ids: [qs[0], qs[1]] })).data as string;
+      expect((await answer(owner, s, qs[2], 1)).error?.message).toContain("시험지에 없는 문항");
+      expect(await answers(s)).toEqual([]);
     });
 
     it("선지 ord 0·6 은 거부되고 기존 답안은 그대로", async () => {
       const s = await started();
-      await answer(owner, s.id, s.ids[0], 3);
-      expect((await answer(owner, s.id, s.ids[0], 0)).error?.message).toContain("1~5");
-      expect((await answer(owner, s.id, s.ids[0], 6)).error?.message).toContain("1~5");
-      expect(await answers(s.id)).toEqual([{ question_id: s.ids[0], selected_ord: 3, confused: false, is_correct: null }]);
+      await answer(owner, s, qs[0], 3);
+      expect((await answer(owner, s, qs[0], 0)).error?.message).toContain("1~5");
+      expect((await answer(owner, s, qs[0], 6)).error?.message).toContain("1~5");
+      expect(await brief(s)).toEqual([{ question_id: qs[0], selected_ord: 3, confused: false, is_correct: null }]);
     });
 
     it("제출 뒤에는 거부", async () => {
       const s = await started();
-      await answer(owner, s.id, s.ids[0], 1);
-      expect((await submit(owner, s.id, "manual", [], 0)).error).toBeNull();
-      expect((await answer(owner, s.id, s.ids[0], 2)).error?.message).toContain("이미 제출");
-      expect((await answers(s.id))[0].selected_ord).toBe(1);
+      await answer(owner, s, qs[0], 1);
+      expect((await submit(owner, s)).error).toBeNull();
+      expect((await answer(owner, s, qs[0], 2)).error?.message).toContain("이미 제출");
+      expect((await answers(s))[0].selected_ord).toBe(1);
     });
 
     it("마감 + 5초 유예가 지나면 거부, 유예 안이면 저장", async () => {
       const s = await started();
-      await answer(owner, s.id, s.ids[0], 1);
-      await backdate(s.id, 302);
-      expect((await answer(owner, s.id, s.ids[1], 2)).error).toBeNull();
-      await backdate(s.id, 320);
-      expect((await answer(owner, s.id, s.ids[0], 3)).error?.message).toContain("시간이 끝났습니다");
-      expect(await answers(s.id)).toEqual([
-        { question_id: s.ids[0], selected_ord: 1, confused: false, is_correct: null },
-        { question_id: s.ids[1], selected_ord: 2, confused: false, is_correct: null },
-      ]);
+      await answer(owner, s, qs[0], 1);
+      await backdate(s, 302);
+      expect((await answer(owner, s, qs[1], 2)).error).toBeNull();
+      await backdate(s, 320);
+      expect((await answer(owner, s, qs[0], 3)).error?.message).toContain("시간이 끝났습니다");
+      expect((await brief(s)).map((a) => a.selected_ord)).toEqual([1, 2]);
+    });
+
+    it("답안 저장과 제출이 경합해도 제출된 응시의 답안은 모두 answered_at <= submitted_at (10회)", async () => {
+      for (let i = 0; i < 10; i++) {
+        const s = await started();
+        await answer(owner, s, qs[0], 1);
+        await Promise.all([answer(owner, s, qs[1], 1), submit(owner2, s)]);
+        const row = await sitting(s);
+        expect(row.submitted_at).not.toBeNull();
+        for (const a of await answers(s)) {
+          expect(Date.parse(a.answered_at as string)).toBeLessThanOrEqual(Date.parse(row.submitted_at));
+          expect(a.is_correct).not.toBeNull();
+        }
+      }
     });
   });
 
-  describe("exam_submit (ME5·ME6)", () => {
-    it("한 번만 확정 — 두 번째 호출은 첫 결과 그대로 돌려주고 아무것도 바꾸지 않는다", async () => {
+  describe("exam_submit (ME2·ME5·ME6)", () => {
+    it("서버가 catalog 정답으로 채점한다 — 정답 1·오답 1·안 푼 1 → correct_count 1", async () => {
       const s = await started();
-      await answer(owner, s.id, s.ids[0], 1);
-      await answer(owner, s.id, s.ids[1], 2);
-      const first = await submit(owner, s.id, "manual", [
-        { question_id: s.ids[0], is_correct: true },
-        { question_id: s.ids[1], is_correct: false },
-        { question_id: s.ids[2], is_correct: false },
-      ], 1);
-      expect(first.error).toBeNull();
-      expect(first.data).toMatchObject({ id: s.id, submit_reason: "manual", correct_count: 1, score: { correct: 1, total: 3 } });
-      expect(first.data.submitted_at).not.toBeNull();
-      expect(await answers(s.id)).toEqual([
-        { question_id: s.ids[0], selected_ord: 1, confused: false, is_correct: true },
-        { question_id: s.ids[1], selected_ord: 2, confused: false, is_correct: false },
+      await answer(owner, s, qs[0], 1);
+      await answer(owner, s, qs[1], 2);
+      await answer(owner, s, qs[2], null, true);
+      const { data, error } = await submit(owner, s);
+      expect(error).toBeNull();
+      expect(data).toMatchObject({ id: s, submit_reason: "manual", correct_count: 1, total: 3 });
+      expect(await brief(s)).toEqual([
+        { question_id: qs[0], selected_ord: 1, confused: false, is_correct: true },
+        { question_id: qs[1], selected_ord: 2, confused: false, is_correct: false },
+        { question_id: qs[2], selected_ord: null, confused: true, is_correct: false },
       ]);
+    });
 
-      const second = await submit(owner, s.id, "timeout", [{ question_id: s.ids[1], is_correct: true }], 2);
+    it("한 번만 확정 — 두 번째 호출은 첫 결과 그대로", async () => {
+      const s = await started();
+      await answer(owner, s, qs[0], 1);
+      const first = await submit(owner, s);
+      const second = await submit(owner, s, "timeout");
       expect(second.error).toBeNull();
       expect(second.data).toEqual(first.data);
-      expect((await sitting(s.id)).correct_count).toBe(1);
-      expect((await answers(s.id))[1].is_correct).toBe(false);
     });
 
-    it("timeout 이면 submitted_at = 마감(started_at + duration_sec)", async () => {
+    it("동시 제출 두 건은 같은 결과 한 행", async () => {
       const s = await started();
-      await backdate(s.id, 1000);
-      const { data, error } = await submit(owner, s.id, "timeout", [], 0);
-      expect(error).toBeNull();
-      expect(data.submit_reason).toBe("timeout");
-      expect(Date.parse(data.submitted_at)).toBe(Date.parse(data.started_at) + 300_000);
+      await answer(owner, s, qs[0], 1);
+      const [a, b] = await Promise.all([submit(owner, s), submit(owner2, s, "timeout")]);
+      expect([a.error, b.error]).toEqual([null, null]);
+      expect(b.data).toEqual(a.data);
+      expect(a.data.correct_count).toBe(1);
+      expect(await sitting(s)).toEqual(a.data);
     });
 
-    it("마감 + 유예가 지난 응시를 manual 로 제출해도 timeout·마감 시각으로 확정", async () => {
+    it("마감 전에 온 timeout 은 manual 로, submitted_at <= 지금", async () => {
       const s = await started();
-      await backdate(s.id, 320);
-      const { data, error } = await submit(owner, s.id, "manual", [], 0);
+      const { data } = await submit(owner, s, "timeout");
+      expect(data.submit_reason).toBe("manual");
+      expect(Date.parse(data.submitted_at)).toBeLessThanOrEqual(Date.now() + 1000);
+      expect(Date.parse(data.submitted_at)).toBeLessThan(deadline(data));
+    });
+
+    it("마감이 지난 응시는 manual 로 제출해도 timeout·마감 시각으로 확정", async () => {
+      const s = await started();
+      await backdate(s, 320);
+      const { data, error } = await submit(owner, s, "manual");
       expect(error).toBeNull();
       expect(data.submit_reason).toBe("timeout");
-      expect(Date.parse(data.submitted_at)).toBe(Date.parse(data.started_at) + 300_000);
+      expect(Date.parse(data.submitted_at)).toBe(deadline(data));
     });
 
     it("사유가 manual·timeout 이 아니면 거부", async () => {
       const s = await started();
-      expect((await submit(owner, s.id, "other", [], 0)).error).not.toBeNull();
-      expect((await sitting(s.id)).submitted_at).toBeNull();
+      expect((await submit(owner, s, "other")).error).not.toBeNull();
+      expect((await sitting(s)).submitted_at).toBeNull();
     });
   });
 });
