@@ -294,7 +294,8 @@ const listSources = defineTool({
 
 const searchSources = defineTool({
   name: "search_sources",
-  annotations: READ_ONLY,
+  // 읽기 전용이지만 임베딩이 켜진 과목에서는 질의 글을 임베딩 제공자(OpenAI)로 보낸다 → 외부와 닿는 도구 (openWorldHint)
+  annotations: { ...READ_ONLY, openWorldHint: true },
   title: "자료 검색 (RAG)",
   description:
     "질문·주제어로 과목 자료에서 관련 조각을 찾는다. 임베딩이 있는 과목은 벡터+키워드 하이브리드, 없으면 키워드. 출제 근거·해설 근거를 찾을 때 먼저 쓴다. 결과의 app_link 는 앱의 원문 보기 주소, url 은 원 출처. (응답 형식 v2)",

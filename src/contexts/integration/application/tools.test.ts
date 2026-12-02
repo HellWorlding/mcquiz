@@ -100,7 +100,8 @@ describe("도구 목록", () => {
     const writes = TOOL_LIST.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name);
     expect(writes).toEqual(["import_questions", "create_subject", "grant_member"]);
     expect(TOOL_LIST.filter((t) => t.annotations.destructiveHint).map((t) => t.name)).toEqual(["import_questions"]);
-    for (const t of TOOL_LIST) expect(t.annotations.openWorldHint).toBe(false);
+    // search_sources 만 외부(임베딩 제공자)와 닿는다
+    expect(TOOL_LIST.filter((t) => t.annotations.openWorldHint).map((t) => t.name)).toEqual(["search_sources"]);
   });
   it("M7 서버 정보는 등록 목록(TOOL_LIST)에서 만든다", () => {
     expect(serverInfo()).toEqual({ server_version: SERVER_VERSION, tool_count: TOOL_LIST.length, tool_names: TOOL_LIST.map((t) => t.name) });
