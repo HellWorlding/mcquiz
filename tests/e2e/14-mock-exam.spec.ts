@@ -273,6 +273,33 @@ test.describe("14. 모의고사 — 독립 케이스", () => {
       await expect(page.getByRole("button", { name: `답안지 1/${N}`, exact: true })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
     });
+
+    test("10. 이전·다음 버튼: 첫 문항에서 이전, 마지막 문항에서 다음 비활성", async ({ page }) => {
+      await login(page, USER_EMAIL);
+      const id = await insertSitting(0, 600);
+      await page.goto(`/exam/${id}`);
+      await expect(position(page, 1)).toBeVisible();
+      const prev = page.getByRole("button", { name: "이전", exact: true });
+      const next = page.getByRole("button", { name: "다음", exact: true });
+      await expect(prev).toBeDisabled();
+      await expect(next).toBeEnabled();
+      await next.click();
+      await expect(position(page, 2)).toBeVisible();
+      await expect(prev).toBeEnabled();
+      await expect(next).toBeEnabled();
+      await prev.click();
+      await expect(position(page, 1)).toBeVisible();
+      await page.keyboard.press("ArrowRight");
+      await expect(position(page, 2)).toBeVisible();
+      await page.keyboard.press("ArrowLeft");
+      await expect(position(page, 1)).toBeVisible();
+      for (let i = 2; i <= N; i++) {
+        await next.click();
+        await expect(position(page, i)).toBeVisible();
+      }
+      await expect(next).toBeDisabled();
+      await expect(prev).toBeEnabled();
+    });
   });
 
   test("9. 지난 모의고사: 응시 0건 과목·게스트에게는 없음", async ({ page, browser }) => {

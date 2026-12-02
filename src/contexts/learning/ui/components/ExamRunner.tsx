@@ -187,6 +187,17 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
     update(qid, { confused: !answerOf(qid).confused });
   };
   const goTo = (i: number) => setIdx(Math.min(Math.max(0, i), total - 1));
+  // 문항이 바뀌면 새 문항의 머리가 보이게 — 이전·다음 버튼이 카드 아래에 있어 긴 문항 끝에서 누르면 화면 위로 벗어난다
+  const cardTopRef = useRef<HTMLDivElement>(null);
+  const firstIdxRender = useRef(true);
+  useEffect(() => {
+    if (firstIdxRender.current) { firstIdxRender.current = false; return; }
+    const el = cardTopRef.current;
+    if (!el) return;
+    const top = el.getBoundingClientRect().top;
+    const navH = document.querySelector("header")?.getBoundingClientRect().height ?? 0; // 상단 고정 헤더 아래가 보이는 기준
+    if (top < navH || top > window.innerHeight * 0.5) el.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [idx]);
 
   /**
    * 제출. 수동은 먼저 실패분을 다시 저장하고, 실패하면 멈춘다.
@@ -339,19 +350,14 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
             {left === null ? " " : t("exam.run.remaining", { left: clock(left), total: clock(sitting.durationSec) })}
           </span>
         </div>
-        <div className="flex items-center justify-between gap-1 text-sm text-muted">
-          <button type="button" className="btn-ghost btn-sm px-3 aria-disabled:opacity-30" aria-disabled={idx === 0} aria-label={t("common.prev")} title={t("common.prev")} onClick={() => idx > 0 && goTo(idx - 1)}>
-            ‹
-          </button>
+        <div className="flex items-center justify-center text-sm text-muted">
           <span className="whitespace-nowrap tabular-nums" aria-live="polite">
             {t("exam.run.position", { n: idx + 1, total })}
             {pending > 0 && <span className="ml-2 text-xs">{t("exam.run.saving")}</span>}
           </span>
-          <button type="button" className="btn-ghost btn-sm px-3 aria-disabled:opacity-30" aria-disabled={idx + 1 >= total} aria-label={t("common.next")} title={t("common.next")} onClick={() => idx + 1 < total && goTo(idx + 1)}>
-            ›
-          </button>
         </div>
         {expired && <div className="rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">{t("exam.run.expired")}</div>}
+        <div ref={cardTopRef} className="scroll-mt-20" aria-hidden="true" />
         {cur && (
           <ExamQuestionCard
             key={curId}
@@ -365,6 +371,14 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
             onToggleConfused={() => toggleConfused(curId)}
           />
         )}
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn-secondary" disabled={idx === 0} onClick={() => goTo(idx - 1)}>
+            {t("common.prev")}
+          </button>
+          <button type="button" className="btn-primary" disabled={idx + 1 >= total} onClick={() => goTo(idx + 1)}>
+            {t("common.next")}
+          </button>
+        </div>
         <div className="sticky bottom-0 z-10 -mx-4 flex items-center justify-between gap-2 border-t border-border bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:mx-0 md:rounded-xl md:border">
           {submitError && !confirmOpen && (
             <span role="alert" className="min-w-0 flex-1 text-sm text-bad">
