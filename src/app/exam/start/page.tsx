@@ -14,7 +14,7 @@ export default async function ExamStartPage({ searchParams }: { searchParams: Pr
     return (
       <section className="card mx-auto flex w-full max-w-2xl flex-col gap-2">
         <h1 className="text-2xl font-bold">{t("exam.title")}</h1>
-        <p className="text-muted text-sm">{t("exam.not_found")}</p>
+        <p className="text-muted text-sm">{t("exam.start.not_found")}</p>
       </section>
     );
   }
