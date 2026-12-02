@@ -11,7 +11,8 @@ type Props = {
   question: ExamQuestionView | null;
   selectedOrd: number | null;
   confused: boolean;
-  saveFailed: boolean;
+  /** retry: 다시 시도하는 중, final: 재시도도 실패 */
+  saveFailed: "retry" | "final" | null;
   onSelect: (ord: number) => void;
   onToggleConfused: () => void;
 };
@@ -23,10 +24,10 @@ type Props = {
 export function ExamQuestionCard({ number, question, selectedOrd, confused, saveFailed, onSelect, onToggleConfused }: Props) {
   const t = useT();
   if (!question) {
-    // 문항이 빠진 경우(삭제 등): 이동만 가능. 안내 문구 키가 아직 없어 번호와 줄표만 보인다
+    // 문항이 빠진 경우(삭제 등): 안내만, 이동은 ExamRunner 의 ‹ ›
     return (
       <div className="card text-muted">
-        <span className="font-bold tabular-nums">{number}.</span> —
+        <span className="font-bold tabular-nums">{number}.</span> {t("exam.run.missing")}
       </div>
     );
   }
@@ -68,7 +69,7 @@ export function ExamQuestionCard({ number, question, selectedOrd, confused, save
         >
           {confused ? t("exam.run.confused_on") : t("exam.run.confused")}
         </button>
-        {saveFailed && <span className="text-sm text-bad">{t("exam.run.save_failed")}</span>}
+        {saveFailed && <span className="text-sm text-bad">{t(saveFailed === "final" ? "exam.run.save_failed_final" : "exam.run.save_failed")}</span>}
       </div>
     </div>
   );

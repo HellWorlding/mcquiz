@@ -11,6 +11,7 @@ import { OmrPanel, type OmrRow } from "./OmrPanel";
 type Answer = { selectedOrd: number | null; confused: boolean };
 const EMPTY: Answer = { selectedOrd: null, confused: false };
 const RETRY_MS = 1500;
+type SaveFail = "retry" | "final";
 
 /** 초 → m:ss (60분 넘으면 분이 그대로 커진다: 180:00) */
 function clock(sec: number): string {
@@ -64,7 +65,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
   );
   const answersRef = useRef(answers);
   const [idx, setIdx] = useState(0);
-  const [failed, setFailed] = useState<Set<string>>(() => new Set());
+  const [failed, setFailed] = useState<Map<string, SaveFail>>(() => new Map());
   const [pending, setPending] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [expired, setExpired] = useState(false);
@@ -73,11 +74,11 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
   const ids = sitting.questionIds;
   const answerOf = (qid: string): Answer => answers.get(qid) ?? EMPTY;
 
-  const markFailed = (qid: string, on: boolean) =>
+  const markFailed = (qid: string, state: SaveFail | null) =>
     setFailed((prev) => {
-      if (prev.has(qid) === on) return prev;
-      const next = new Set(prev);
-      if (on) next.add(qid);
+      if ((prev.get(qid) ?? null) === state) return prev;
+      const next = new Map(prev);
+      if (state) next.set(qid, state);
       else next.delete(qid);
       return next;
     });
@@ -90,10 +91,10 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
       const a = answersRef.current.get(qid) ?? EMPTY;
       const r = await saveExamAnswerAction({ sittingId: sitting.id, questionId: qid, selectedOrd: a.selectedOrd, confused: a.confused }).catch(() => null);
       if (r?.ok) {
-        markFailed(qid, false);
+        markFailed(qid, null);
         break;
       }
-      markFailed(qid, true);
+      markFailed(qid, attempt === 0 ? "retry" : "final");
     }
     setPending((n) => n - 1);
   };
@@ -199,7 +200,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
             question={cur.question}
             selectedOrd={curAnswer.selectedOrd}
             confused={curAnswer.confused}
-            saveFailed={failed.has(curId)}
+            saveFailed={failed.get(curId) ?? null}
             onSelect={(ord) => choose(curId, ord)}
             onToggleConfused={() => toggleConfused(curId)}
           />

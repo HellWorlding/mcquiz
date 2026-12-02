@@ -73,11 +73,11 @@ export function OmrPanel({ rows, currentIndex, answeredCount, onPick, onJump }: 
                     aria-label={`${r.number} ${CIRCLED[k]}`}
                     aria-pressed={on}
                     onClick={() => onPick(i, pos)}
-                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] leading-none transition ${
-                      on ? "border-accent bg-accent font-bold text-white" : "border-border bg-card text-muted hover:border-accent"
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-base leading-none transition ${
+                      on ? "bg-accent font-bold text-white" : "text-muted hover:text-accent"
                     }`}
                   >
-                    {pos}
+                    {CIRCLED[k]}
                   </button>
                 );
               })}
