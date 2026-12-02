@@ -5,7 +5,7 @@ import { assembleQuiz, deleteSession, getSession, listUnfinishedSessions, record
 import { dismiss, markSaved, savedBox, savedBoxIds, savedBoxSummary, savedIdsFor, undismiss, type SavedBoxOptions, type SavedBoxRow } from "./saved-box";
 import { listNotes, notesFor, saveNote } from "./notes";
 import { questionStats, subjectActivity, unitAttemptCounts, unitProgress, unitRoundScores } from "./stats";
-import { examDefaults, getExamSitting, listExamSittings, saveExamAnswer, startExam, submitExam, type ExamDefaults, type ExamDefaultsInput, type ExamSittingView, type SaveExamAnswerInput, type StartExamInput } from "./exam";
+import { examDefaults, getExamPaper, getExamResult, getExamSitting, listExamSittings, saveExamAnswer, startExam, submitExam, type ExamDefaults, type ExamDefaultsInput, type ExamPaperView, type ExamResultView, type ExamSittingView, type SaveExamAnswerInput, type StartExamInput } from "./exam";
 import { exportSavedBox, learningSummary, type ExportSavedBoxInput, type SavedExportResult } from "./export";
 
 /** Learning 공개 API (PRD-04 §4). 다른 컨텍스트와 MCP 는 이 객체만 쓴다 */
@@ -38,6 +38,10 @@ export type LearningApi = {
   startExam(input: StartExamInput): Promise<Result<{ sittingId: string }>>;
   examDefaults(input: ExamDefaultsInput): Promise<Result<ExamDefaults>>;
   getExamSitting(input: { id: string }): Promise<Result<ExamSittingView>>;
+  /** 응시 화면용 (정답 없음, 미제출만) */
+  getExamPaper(input: { id: string }): Promise<Result<ExamPaperView>>;
+  /** 결과 화면용 (제출된 응시만) */
+  getExamResult(input: { id: string }): Promise<Result<ExamResultView>>;
   saveExamAnswer(input: SaveExamAnswerInput): Promise<Result<void>>;
   submitExam(input: { sittingId: string }): Promise<Result<{ sitting: ExamSittingRow }>>;
   listExamSittings(input: { subjectId: string; limit?: number }): Promise<Result<ExamSittingRow[]>>;
@@ -72,6 +76,8 @@ export function learningApiFrom(deps: LearningDeps): LearningApi {
     startExam: (input) => startExam(deps, input),
     examDefaults: (input) => examDefaults(deps, input),
     getExamSitting: (input) => getExamSitting(deps, input),
+    getExamPaper: (input) => getExamPaper(deps, input),
+    getExamResult: (input) => getExamResult(deps, input),
     saveExamAnswer: (input) => saveExamAnswer(deps, input),
     submitExam: (input) => submitExam(deps, input),
     listExamSittings: (input) => listExamSittings(deps, input),

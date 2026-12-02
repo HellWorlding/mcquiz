@@ -1,6 +1,8 @@
 import { err, ok, type Result } from "@/shared/result";
-import { isExpired, isValidDurationSec, defaultDurationSec, remainingSec } from "../domain/mock-exam";
+import { isExpired, isValidDurationSec, defaultDurationSec, remainingSec, gradeStored, ratioScore, resultGroups, type ExamQuestionStatus, type ExamQuestionView, type ExamScore, type ExamSummary } from "../domain/mock-exam";
+import type { QuizQuestion } from "../domain/types";
 import type { ExamAnswerRow, ExamSittingRow, LearningDeps } from "./ports";
+import { savedBoxIds } from "./saved-box";
 
 /**
  * 모의고사(MockExam) use case. 마감·제출 1회·채점은 DB 함수가 지키고, 여기서는 입력 검사·시험지 구성·지연 확정(ME6)만 한다.
@@ -9,6 +11,9 @@ import type { ExamAnswerRow, ExamSittingRow, LearningDeps } from "./ports";
 
 const LOGIN = "로그인이 필요합니다.";
 const NOT_FOUND = "응시를 찾을 수 없습니다";
+/** 응시 화면(getExamPaper)이 제출된 응시를 받았을 때. 화면은 이 문구로 결과 화면으로 보낸다 */
+export const EXAM_ALREADY_SUBMITTED = "이미 제출된 응시입니다";
+export const EXAM_NOT_SUBMITTED = "아직 제출하지 않은 응시입니다";
 /** 잘못된 id(uuid 형식 오류)는 "없음" 으로 보인다 */
 const msg = (e: unknown) => {
   const m = e instanceof Error ? e.message : String(e);
@@ -114,6 +119,88 @@ export async function listExamSittings(deps: LearningDeps, input: { subjectId: s
     const now = deps.clock.now();
     const rows = await deps.exams.listBySubject(input.subjectId, limit);
     return ok(await Promise.all(rows.map((s) => settle(deps, s, now))));
+  } catch (e) {
+    return err(msg(e));
+  }
+}
+
+/** 시험지 번호(1부터, sitting.questionIds 순서). 삭제·읽을 수 없게 된 문항은 question null — 번호는 그대로 (ME9) */
+export type ExamPaperItem = { number: number; question: ExamQuestionView | null };
+/** 응시 화면 응답: 필요한 필드만 골라 새 객체 (채점 열 isCorrect·correctCount·total 없음) */
+export type ExamPaperView = { sitting: ExamPaperSitting; answers: Pick<ExamAnswerRow, "questionId" | "selectedOrd" | "confused">[]; remainingSec: number; serverNow: string; questions: ExamPaperItem[] };
+export type ExamPaperSitting = Pick<ExamSittingRow, "id" | "subjectId" | "title" | "questionIds" | "durationSec" | "startedAt" | "submittedAt">;
+
+/** 응시 화면용 읽기 (ME1: 정답·해설·힌트·근거·단원 없음). 미제출 응시만 — 제출됐거나 읽는 순간 시간 초과로 확정되면 err */
+export async function getExamPaper(deps: LearningDeps, input: { id: string }): Promise<Result<ExamPaperView>> {
+  const r = await getExamSitting(deps, input);
+  if (!r.ok) return r;
+  if (r.data.sitting.submittedAt !== null) return err(EXAM_ALREADY_SUBMITTED);
+  try {
+    const { sitting: s, answers, remainingSec, serverNow } = r.data;
+    const byId = new Map((await deps.catalog.examQuestionsByIds(s.questionIds)).map((q) => [q.id, q]));
+    const sitting: ExamPaperSitting = { id: s.id, subjectId: s.subjectId, title: s.title, questionIds: s.questionIds, durationSec: s.durationSec, startedAt: s.startedAt, submittedAt: s.submittedAt };
+    const picked = answers.map((a) => ({ questionId: a.questionId, selectedOrd: a.selectedOrd, confused: a.confused }));
+    return ok({ sitting, answers: picked, remainingSec, serverNow, questions: s.questionIds.map((id, i) => ({ number: i + 1, question: byId.get(id) ?? null })) });
+  } catch (e) {
+    return err(msg(e));
+  }
+}
+
+export type ExamResultItem = { number: number; question: QuizQuestion; answer: { selectedOrd: number | null; confused: boolean; isCorrect: boolean }; status: ExamQuestionStatus };
+export type ExamResultView = {
+  sitting: ExamSittingRow;
+  score: ExamScore;
+  summary: ExamSummary;
+  /** 위 묶음: 틀림·안 푼·헷갈림·저장함에 있는 것 / 아래 묶음: 나머지 맞은 문항. 둘 다 시험지 순서 (D-031) */
+  review: ExamResultItem[];
+  rest: ExamResultItem[];
+  /** 삭제·읽을 수 없게 되어 문항 목록에서 뺀 시험지 번호 (머리 점수는 DB 확정값 그대로) */
+  missingNumbers: number[];
+  submitReason: ExamSittingRow["submitReason"];
+  /** 제출 시각 − 시작 시각 (초) */
+  elapsedSec: number;
+};
+
+/**
+ * 결과 화면 (제출된 응시만). 정오는 DB 가 제출 때 채운 exam_answers.is_correct(제출 시점 정답) — attempts·correct_count 와 같은 값.
+ * 화면에 보이는 정답은 catalog 의 현재 correct_choice.
+ * 머리 점수·요약은 DB 확정값(sitting.correctCount·total) — 지난 모의고사 목록과 같다. 빠진 문항은 문항 목록에서만 제외하고 missingNumbers 로 알린다.
+ */
+export async function getExamResult(deps: LearningDeps, input: { id: string }): Promise<Result<ExamResultView>> {
+  const r = await getExamSitting(deps, input);
+  if (!r.ok) return r;
+  const { sitting, answers } = r.data;
+  if (sitting.submittedAt === null) return err(EXAM_NOT_SUBMITTED);
+  try {
+    const [questions, saved] = await Promise.all([deps.catalog.questionsByIds(sitting.questionIds), savedBoxIds(deps, sitting.subjectId, "weak")]);
+    const byId = new Map(questions.map((q) => [q.id, q]));
+    const numberOf = new Map(sitting.questionIds.map((id, i) => [id, i + 1]));
+    const present = sitting.questionIds.filter((id) => byId.has(id)).map((id) => byId.get(id) as QuizQuestion);
+    const g = gradeStored(present.map((q) => ({ id: q.id, points: q.points })), answers);
+    const items = g.perQuestion.map((p) => ({
+      questionId: p.questionId,
+      status: p.status,
+      confused: p.confused,
+      item: { number: numberOf.get(p.questionId) as number, question: byId.get(p.questionId) as QuizQuestion, answer: { selectedOrd: p.selectedOrd, confused: p.confused, isCorrect: p.status === "correct" }, status: p.status },
+    }));
+    const groups = resultGroups(items, new Set(saved.ids));
+    const missingNumbers = sitting.questionIds.flatMap((id, i) => (byId.has(id) ? [] : [i + 1]));
+    const chosen = new Map(answers.map((a) => [a.questionId, a.selectedOrd]));
+    const total = sitting.total;
+    const correct = sitting.correctCount ?? 0;
+    const unanswered = sitting.questionIds.filter((id) => (chosen.get(id) ?? null) === null).length;
+    const summary: ExamSummary = { total, correct, unanswered, wrong: Math.max(0, total - correct - unanswered) };
+    const elapsedSec = Math.max(0, Math.round((Date.parse(sitting.submittedAt) - Date.parse(sitting.startedAt)) / 1000)) || 0;
+    return ok({
+      sitting,
+      score: missingNumbers.length === 0 && g.score.kind === "points" ? g.score : ratioScore(correct, total),
+      summary,
+      review: groups.review.map((x) => x.item),
+      rest: groups.rest.map((x) => x.item),
+      missingNumbers,
+      submitReason: sitting.submitReason,
+      elapsedSec,
+    });
   } catch (e) {
     return err(msg(e));
   }

@@ -3,7 +3,9 @@ import {
   deadlineOf,
   defaultDurationSec,
   EXAM_GRACE_SEC,
+  examQuestionView,
   grade,
+  gradeStored,
   isExpired,
   isValidDurationSec,
   omrScrollStart,
@@ -281,5 +283,54 @@ describe("OMR 스크롤", () => {
         expect(cur).toBeLessThan(s + 20);
       }
     }
+  });
+});
+
+describe("examQuestionView (ME1)", () => {
+  it("id·본문·형식·선지(ord·text)만 남긴다", () => {
+    const v = examQuestionView({
+      id: "q1", subject_id: "S", unit_id: "u", set_id: "s", ord: 1, prompt: "P", correct_choice: 2, explanation: "E", hint: "H",
+      topic: "T", difficulty: "hard", trap_types: ["x"], tags: ["t"], points: 3, needs_review: false, source_quote: "Q", source_page: 4, source_url: "U",
+      format: "plain", choices: [{ ord: 1, text: "가", explanation: "CE" }],
+    });
+    expect(v).toEqual({ id: "q1", prompt: "P", format: "plain", choices: [{ ord: 1, text: "가" }] });
+    expect(Object.keys(v).sort()).toEqual(["choices", "format", "id", "prompt"]);
+    expect(Object.keys(v.choices[0]).sort()).toEqual(["ord", "text"]);
+  });
+});
+
+describe("gradeStored (DB 가 채운 isCorrect 로 채점)", () => {
+  const st = (questionId: string, selectedOrd: number | null, isCorrect: boolean | null, confused = false) => ({ questionId, selectedOrd, isCorrect, confused });
+
+  it("상태: 행 없음·선지 null → 안 품, isCorrect true → 맞음, false·null → 틀림", () => {
+    const g = gradeStored(
+      ["a", "b", "c", "d", "e"].map((id) => ({ id, points: null })),
+      [st("a", 2, true), st("b", 1, false, true), st("c", 3, null), st("d", null, null, true)],
+    );
+    expect(g.perQuestion.map((p) => [p.questionId, p.status, p.selectedOrd, p.confused, p.correctOrd])).toEqual([
+      ["a", "correct", 2, false, null],
+      ["b", "wrong", 1, true, null],
+      ["c", "wrong", 3, false, null],
+      ["d", "unanswered", null, true, null],
+      ["e", "unanswered", null, false, null],
+    ]);
+    expect(g.summary).toEqual({ total: 5, correct: 1, wrong: 2, unanswered: 2 });
+  });
+
+  it("점수: 배점 전부면 points, 하나라도 없으면 ratio", () => {
+    const answers = [st("a", 1, true), st("b", 1, false)];
+    expect(gradeStored([{ id: "a", points: 2 }, { id: "b", points: 3 }], answers).score).toEqual({ kind: "points", earned: 2, max: 5 });
+    expect(gradeStored([{ id: "a", points: 2 }, { id: "b", points: null }, { id: "c", points: 1 }], answers).score).toEqual({ kind: "ratio", correct: 1, total: 3, percent: 33 });
+  });
+
+  it("isCorrect 가 정답과 일치하면 grade() 와 요약·점수·상태가 같다", () => {
+    const qs = [q("a", 1, 2), q("b", 2, 3), q("c", 3, 1), q("d", 4, 4)];
+    const as = [ans("a", 1), ans("b", 1, true), ans("d", 4, true)];
+    const ref = grade(qs, as);
+    const stored = gradeStored(qs.map(({ id, points }) => ({ id, points })), as.map((a) => ({ ...a, isCorrect: a.selectedOrd === qs.find((x) => x.id === a.questionId)?.correctOrd })));
+    expect(stored.summary).toEqual(ref.summary);
+    expect(stored.score).toEqual(ref.score);
+    const view = (g: typeof ref) => g.perQuestion.map((p) => [p.questionId, p.status, p.selectedOrd, p.confused]);
+    expect(view(stored)).toEqual(view(ref));
   });
 });

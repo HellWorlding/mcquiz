@@ -4,6 +4,18 @@
  * 선지 ord 는 1 이상 정수만 고른 것으로 본다. 상한(1..5, 문항 선지 수)은 DB 제약과 use case 가 막는다.
  * 시험지 문항 id 는 서로 다르다(ME11: 시작 때 고정, DB 가 유일 보장) — 여기서 따로 검사하지 않는다.
  */
+import type { QuizQuestion } from "./types";
+
+/**
+ * 응시용 문항 (ME1, D-031). 정답·해설·선지 해설·힌트·근거·단원·주제·태그·난이도·배점은 타입에 없다 —
+ * 화면에서 숨기는 것이 아니라 보내지 않는다.
+ */
+export type ExamQuestionView = { id: string; prompt: string; format: QuizQuestion["format"]; choices: { ord: number; text: string }[] };
+
+/** 풀이용 문항에서 응시에 보낼 필드만 골라 새 객체로 (복사 뒤 지우지 않는다) */
+export function examQuestionView(q: QuizQuestion): ExamQuestionView {
+  return { id: q.id, prompt: q.prompt, format: q.format, choices: q.choices.map((c) => ({ ord: c.ord, text: c.text })) };
+}
 
 /** 시험지의 한 문항. points 는 배점(없으면 null) */
 export type ExamQuestionRef = { id: string; correctOrd: number; points: number | null };
@@ -20,7 +32,8 @@ export type ExamQuestionStatus = "correct" | "wrong" | "unanswered";
 export type GradedExamQuestion = {
   questionId: string;
   selectedOrd: number | null;
-  correctOrd: number;
+  /** gradeStored 는 정답 번호를 보지 않으므로 null */
+  correctOrd: number | null;
   status: ExamQuestionStatus;
   confused: boolean;
 };
@@ -108,7 +121,7 @@ export function unansweredNumbers(questionIds: readonly string[], answers: reado
   return out;
 }
 
-const hasPoints = (q: ExamQuestionRef): boolean => typeof q.points === "number" && Number.isFinite(q.points) && q.points > 0;
+const hasPoints = (q: Pick<ExamQuestionRef, "points">): boolean => typeof q.points === "number" && Number.isFinite(q.points) && q.points > 0;
 
 /** 채점. 답안에 없는 문항은 안 푼 것, 문항 목록에 없는 답안은 무시 */
 export function grade(questions: readonly ExamQuestionRef[], answers: readonly ExamAnswer[]): ExamGrade {
@@ -119,7 +132,26 @@ export function grade(questions: readonly ExamQuestionRef[], answers: readonly E
     const status: ExamQuestionStatus = selectedOrd === null ? "unanswered" : selectedOrd === q.correctOrd ? "correct" : "wrong";
     return { questionId: q.id, selectedOrd, correctOrd: q.correctOrd, status, confused: a?.confused ?? false };
   });
+  return tally(questions, perQuestion);
+}
 
+/** 저장된 답안(DB 가 제출 때 채운 isCorrect)으로 채점. 답안 행 없음·선지 없음 → 안 품, isCorrect true → 맞음, 그 외 → 틀림. 점수 규칙은 grade() 와 같다 */
+export function gradeStored(
+  questions: readonly Pick<ExamQuestionRef, "id" | "points">[],
+  answers: readonly (ExamAnswer & { isCorrect: boolean | null })[],
+): ExamGrade {
+  const byId = new Map(answers.map((a) => [a.questionId, a]));
+  const perQuestion: GradedExamQuestion[] = questions.map((q) => {
+    const a = byId.get(q.id);
+    const selectedOrd = chosenOrd(a);
+    const status: ExamQuestionStatus = selectedOrd === null ? "unanswered" : a?.isCorrect === true ? "correct" : "wrong";
+    return { questionId: q.id, selectedOrd, correctOrd: null, status, confused: a?.confused ?? false };
+  });
+  return tally(questions, perQuestion);
+}
+
+/** 요약과 점수: 시험지 문항 전부에 배점이 있으면 배점 합, 아니면 맞춘 수/전체 + 백분율 */
+function tally(questions: readonly Pick<ExamQuestionRef, "points">[], perQuestion: GradedExamQuestion[]): ExamGrade {
   const summary: ExamSummary = { total: perQuestion.length, correct: 0, wrong: 0, unanswered: 0 };
   for (const g of perQuestion) summary[g.status]++;
 
@@ -132,14 +164,14 @@ export function grade(questions: readonly ExamQuestionRef[], answers: readonly E
       if (perQuestion[i].status === "correct") earned += q.points as number;
     });
     score = { kind: "points", earned, max };
-  } else {
-    // 정수 곱을 먼저 해 부동소수 오차를 피한다. 만점이 아니면 100 으로 반올림하지 않는다(팀장 결정)
-    const { correct, total } = summary;
-    const raw = total === 0 ? 0 : Math.round((correct * 100) / total);
-    const percent = correct < total ? Math.min(99, raw) : raw;
-    score = { kind: "ratio", correct: summary.correct, total: summary.total, percent };
-  }
+  } else score = ratioScore(summary.correct, summary.total);
   return { perQuestion, summary, score };
+}
+
+/** 맞춘 수/전체 + 백분율. 정수 곱을 먼저 해 부동소수 오차를 피한다. 만점이 아니면 100 으로 반올림하지 않는다(팀장 결정) */
+export function ratioScore(correct: number, total: number): ExamScore {
+  const raw = total === 0 ? 0 : Math.round((correct * 100) / total);
+  return { kind: "ratio", correct, total, percent: correct < total ? Math.min(99, raw) : raw };
 }
 
 /** 결과 화면 두 묶음. review = 틀림 ∪ 안 푼 ∪ 헷갈림 ∪ 저장함에 있는 것, rest = 나머지 맞은 문항. 둘 다 시험지 순서 */

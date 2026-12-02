@@ -13,6 +13,7 @@ import type {
   UnitAttemptCount,
   UnitProgressRow,
 } from "../domain/types";
+import type { ExamQuestionView } from "../domain/mock-exam";
 
 export type NewAttempt = { userId: string; questionId: string; selectedOrd: number | null; isCorrect: boolean | null; confused: boolean; elapsedSec: number | null };
 
@@ -66,6 +67,8 @@ export type CatalogScope = Exclude<QuizScope, { kind: "ids" }>;
 export type CatalogQuestions = {
   /** 선지 포함, ids 순서. 읽을 수 없는 문항은 빠진다 (L6) */
   questionsByIds(ids: string[]): Promise<QuizQuestion[]>;
+  /** 응시용(ME1): questionsByIds 를 정답·해설·힌트·근거·단원 없는 모양으로 투영. ids 순서, 읽을 수 없는 문항은 빠진다 */
+  examQuestionsByIds(ids: string[]): Promise<ExamQuestionView[]>;
   /** 범위의 문항 id (정렬 보장) */
   questionIds(scope: CatalogScope): Promise<string[]>;
   listUnits(subjectId: string): Promise<LearningUnit[]>;
