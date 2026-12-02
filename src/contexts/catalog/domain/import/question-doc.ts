@@ -339,29 +339,48 @@ const keyOf = (item: string) => (/^(\S+)/.exec(item)?.[1] ?? "").toLowerCase();
 const valueOf = (item: string) => item.replace(/^\S+[ \t]*/, "");
 const isKey = (frag: string) => REVIEW.test(frag) || META_KEYS.has(keyOf(frag));
 
+/** 값이 자유 글인 키 — 붙은 `·` 가 값의 일부일 수 있다. 난이도·format·검토필요는 값이 정해져 있어 `·` 뒤를 늘 새 항목으로 본다 */
+const FREE_TEXT_KEYS = new Set(["주제", "topic", "태그", "tags", "tag", "힌트", "hint", "함정", "traps", "trap_types"]);
+const TAG_KEYS = new Set(["태그", "tags", "tag"]);
+
 /**
  * `> 메타:` 뒤를 항목으로 나눈다 (I4·S5·T-053). 구분자는 따옴표 밖의 `·` 와 `,`:
- *  - 양쪽에 공백이 있는 ` · ` 는 늘 항목을 나눈다 (출력기가 쓰는 정식 구분자. 모르는 키는 경고로 드러난다)
- *  - 공백 없이 붙은 `·` 는 뒤가 아는 키로 시작할 때만 나누고, 아니면 앞 값에 붙는다 — `주제 정규화·정칙화`, `태그 #a·b`, `함정 범위 확대·축소`
+ *  - 양쪽에 공백이 있는 ` · ` 는 늘 항목을 나눈다 (출력기가 쓰는 정식 구분자. 모르는 키는 경고로 드러난다).
+ *    단 함정 항목 뒤에서 한글 라벨을 이루면(`범위 확대 · 축소`) 다시 붙인다
+ *  - 공백 없이 붙은 `·` 는 앞 항목이 자유 글 키(주제·태그·힌트·함정)이고 뒤가 아는 키로 시작하지 않을 때만 앞 값에 붙는다 —
+ *    `주제 정규화·정칙화`, `태그 #a·b`, `함정 범위 확대·축소`. 태그 항목에 `#` 조각을 붙일 때는 `·` 대신 공백으로 잇는다(`#a·#b` = 태그 a, b)
  *  - `,` 뒤가 아는 키면 거기서도 나뉘고, 아니면 앞 값에 붙는다 (`태그 a, b`). 함정 항목 뒤의 `,` 는 코드 목록이라 나누지 않는다
- * 출력기는 `·`·`,` 가 든 주제·태그를 따옴표로 싸므로 왕복(R1)은 그대로다.
+ * 이어 붙일 때 원문 공백·빈 조각은 그대로 둔다(값은 쓰는 쪽에서 trim). 출력기는 `·`·`,` 가 든 주제·태그를 따옴표로 싸므로 왕복(R1)은 그대로다.
  */
 function metaItems(content: string): string[] {
   const items: string[] = [];
   let cur: string | null = null;
   let prevPart = "";
+  const append = (sep: string, frag: string) => {
+    cur = `${cur}${sep}${frag}`;
+    items[items.length - 1] = cur;
+  };
   for (const part of splitOutsideQuotes(content, "·")) {
     const spaced = /\s$/.test(prevPart) && /^\s/.test(part);
     prevPart = part;
     let sep = "·";
     for (const frag of splitOutsideQuotes(part, ",")) {
       const t = frag.trim();
-      const joins = cur !== null && t !== "" && (sep === "·" ? !spaced && !isKey(t) : TRAP_KEYS.has(keyOf(cur)) || !isKey(t));
-      if (joins) {
-        cur = `${cur}${sep}${frag}`;
-        items[items.length - 1] = cur;
-      } else if (t) {
-        cur = t;
+      // cur 은 원문 공백을 품은 조각이므로 키·값을 볼 때는 trim 한다
+      const key = cur === null ? "" : keyOf(cur.trim());
+      let joins = false;
+      if (cur !== null) {
+        if (sep === "·") {
+          if (spaced) {
+            // ` · ` 는 늘 나눈다. 함정 라벨(`범위 확대 · 축소`)만 예외
+            const prev = valueOf(cur.trim()).split(",").pop()!.trim();
+            joins = TRAP_KEYS.has(key) && TRAP_BY_LABEL.has(`${prev}·${t.split(",")[0].trim()}`);
+          } else joins = FREE_TEXT_KEYS.has(key) && (t === "" || !isKey(t));
+        } else joins = TRAP_KEYS.has(key) || t === "" || !isKey(t);
+      }
+      if (joins) append(sep === "·" && TAG_KEYS.has(key) && t.startsWith("#") ? " " : sep, frag);
+      else if (t) {
+        cur = frag;
         items.push(cur);
       }
       sep = ",";
@@ -409,12 +428,18 @@ function applyMeta(q: ParsedQuestion, content: string, lineNo: number, addHint: 
       let known = 0;
       let unknown = 0;
       for (const x of value.split(",")) {
-        const t = x.trim();
+        // 라벨 안의 `·` 둘레 공백은 무시한다 (`범위 확대 · 축소` = `범위 확대·축소`)
+        const t = x.trim().replace(/\s*·\s*/g, "·");
         if (!t) continue;
         const code = TRAP_TYPES.includes(t) ? t : TRAP_BY_LABEL.get(t);
+        // `reversal·scope_change` 처럼 쉼표 대신 `·` 로 이은 코드 목록도 받는다 (모두 아는 코드일 때만)
+        const dotted = !code && t.includes("·") ? t.split("·").map((x) => x.trim()).map((x) => (TRAP_TYPES.includes(x) ? x : TRAP_BY_LABEL.get(x))) : null;
         if (code) {
           q.trapTypes.push(code);
           known++;
+        } else if (dotted && dotted.length > 1 && dotted.every((x): x is string => typeof x === "string")) {
+          q.trapTypes.push(...dotted);
+          known += dotted.length;
         } else {
           unknown++;
           q.warnings.push(`${lineNo}번째 줄: 함정 유형 "${t}" 는 알려진 코드가 아니라 무시했습니다 (${TRAP_TYPES.join(", ")} 또는 한글 라벨).`);
