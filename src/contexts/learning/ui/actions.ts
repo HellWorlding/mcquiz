@@ -8,6 +8,8 @@ import { deleteSession, recordAttempt, saveProgress, toggleConfused, type Record
 import { dismiss, markSaved, undismiss } from "../application/saved-box";
 import { saveNote } from "../application/notes";
 import { exportSavedBox, type SavedExportResult } from "../application/export";
+import { saveExamAnswer, startExamForSet, submitExam } from "../application/exam";
+import type { ExamSittingRow } from "../application/ports";
 
 /** 답을 고르면 attempts 에 기록한다. 게스트는 저장하지 않고 null */
 export async function recordAttemptAction(input: RecordAttemptInput): Promise<Result<string | null>> {
@@ -56,6 +58,29 @@ export async function exportSavedAction(subjectId: string, questionIds: string[]
 /** 문항 메모 저장. 비우면 삭제 */
 export async function saveNoteAction(questionId: string, content: string): Promise<Result<"saved" | "deleted" | "guest">> {
   return saveNote(await sessionLearningDeps(), questionId, content);
+}
+
+// ---- 모의고사. 응답에 정답·해설을 싣지 않는다 (ME1). 입력은 클라이언트 값이라 모양부터 본다 ----
+
+const str = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 100;
+const BAD_INPUT = { ok: false, error: "입력이 올바르지 않습니다." } as const;
+
+/** 응시 시작. 과목은 서버가 세트에서 구한다 (클라이언트가 보낸 과목을 믿지 않는다) */
+export async function startExamAction(input: { setId: string; durationSec: number }): Promise<Result<{ sittingId: string }>> {
+  if (!str(input?.setId) || typeof input.durationSec !== "number") return BAD_INPUT;
+  return startExamForSet(await sessionLearningDeps(), { setId: input.setId, durationSec: input.durationSec });
+}
+
+/** 답안 저장 (고르는 즉시). 선지 번호 null 은 선택 해제 */
+export async function saveExamAnswerAction(input: { sittingId: string; questionId: string; selectedOrd: number | null; confused?: boolean }): Promise<Result<void>> {
+  if (!str(input?.sittingId) || !str(input.questionId) || !(input.selectedOrd === null || typeof input.selectedOrd === "number") || !(input.confused === undefined || typeof input.confused === "boolean")) return BAD_INPUT;
+  return saveExamAnswer(await sessionLearningDeps(), { sittingId: input.sittingId, questionId: input.questionId, selectedOrd: input.selectedOrd, confused: input.confused });
+}
+
+/** 제출. 응답은 응시 행(요약)뿐 — 문항별 정답은 결과 화면 로더가 준다 */
+export async function submitExamAction(input: { sittingId: string }): Promise<Result<{ sitting: ExamSittingRow }>> {
+  if (!str(input?.sittingId)) return BAD_INPUT;
+  return submitExam(await sessionLearningDeps(), { sittingId: input.sittingId });
 }
 
 // ---- 풀이·저장함 화면이 부르는 Catalog 묶음(Collection) 액션. Catalog 공개 API 를 세션으로 감싼 것 ----

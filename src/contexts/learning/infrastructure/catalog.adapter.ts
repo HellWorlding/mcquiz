@@ -1,5 +1,6 @@
 import type { CatalogQuestions, CatalogScope } from "../application/ports";
 import type { LearningUnit, QuizQuestion } from "../domain/types";
+import { examQuestionView } from "../domain/mock-exam";
 
 /**
  * Catalog 공개 API 중 Learning 이 쓰는 부분 (PRD-04 §4 catalog 의 이름·모양을 구조적으로 선언).
@@ -9,6 +10,7 @@ export type CatalogApiSubset = {
   getSubject(id: string): Promise<{ id: string; name: string } | null>;
   listUnits(subjectId: string): Promise<{ id: string; parentId: string | null; no: number | null; title: string; sort: number; priority: number | null }[]>;
   listSets(subjectId: string): Promise<{ id: string; title: string }[]>;
+  getSet(id: string): Promise<{ id: string; title: string; subjectId: string } | null>;
   questionIds(scope: CatalogScope): Promise<string[]>;
   questionsByIds(ids: string[]): Promise<CatalogQuestionShape[]>;
 };
@@ -69,16 +71,19 @@ export function toLearningUnit(u: Awaited<ReturnType<CatalogApiSubset["listUnits
 
 /** CatalogQuestions 포트 구현 */
 export function catalogQuestions(catalog: CatalogApiSubset): CatalogQuestions {
+  const questionsByIds = async (ids: string[]) => (ids.length === 0 ? [] : (await catalog.questionsByIds(ids)).map(toQuizQuestion));
   return {
-    async questionsByIds(ids) {
-      if (ids.length === 0) return [];
-      return (await catalog.questionsByIds(ids)).map(toQuizQuestion);
-    },
+    questionsByIds,
+    examQuestionsByIds: async (ids) => (await questionsByIds(ids)).map(examQuestionView),
     questionIds: (scope) => catalog.questionIds(scope),
     async listUnits(subjectId) {
       return (await catalog.listUnits(subjectId)).map(toLearningUnit);
     },
     listSets: (subjectId) => catalog.listSets(subjectId),
+    async getSet(setId) {
+      const s = await catalog.getSet(setId);
+      return s ? { id: s.id, title: s.title, subjectId: s.subjectId } : null;
+    },
     getSubject: (id) => catalog.getSubject(id),
   };
 }

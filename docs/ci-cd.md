@@ -56,7 +56,7 @@ Settings → Branches(또는 Rules → Rulesets) → `main`:
 ## 마이그레이션 규칙
 
 - **적용된 파일은 고치지 않는다.** main 에 있는 `supabase/migrations/*.sql` 을 수정·삭제·이름변경하면 CI 가 실패한다. 바꿀 것은 새 파일로 쓴다.
-- **시각 접두어는 main 의 마지막 것보다 뒤.** 이름은 `<YYYYMMDDHHMMSS>_<소문자_이름>.sql`. PR 이 열린 사이 main 에 더 늦은 마이그레이션이 들어왔으면 내 파일의 접두어를 새 시각으로 바꾼다.
+- **시각 접두어는 만든 순간의 실제 시각(UTC 초 단위, `date -u +%Y%m%d%H%M%S` 또는 `npx supabase migration new <이름>`)** 으로 하고 `000000` 처럼 손으로 반올림하지 않는다(병렬 작업 충돌 방지). main 의 마지막 것보다 뒤여야 한다. 이름은 `<YYYYMMDDHHMMSS>_<소문자_이름>.sql`. PR 이 열린 사이 main 에 더 늦은 마이그레이션이 들어왔으면 내 파일의 접두어를 새 시각으로 바꾼다.
 - **확장 → 전환 (expand/contract).** 배포 순서가 DB 먼저, 코드 나중이므로 마이그레이션은 옛 코드와도 돌아야 한다. 열 이름 변경·삭제는 한 번에 하지 않는다: (1) 새 열·테이블·함수를 더하고 옛 것도 유지 → (2) 코드가 새 것을 쓰게 배포 → (3) 다음 PR 에서 옛 것을 지운다.
 - **롤백 짝.** 새 마이그레이션마다 `supabase/rollback/<같은 이름>_down.sql` 을 둔다 (수동 실행용). 없으면 CI 가 경고만 낸다.
 - 검사 스크립트는 로컬에서도 돌릴 수 있다: `BASE=origin/main bash scripts/ci/check-migrations.sh`.

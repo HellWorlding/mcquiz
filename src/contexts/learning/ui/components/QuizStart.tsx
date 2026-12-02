@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { ExamEntryButton } from "./ExamEntryButton";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { subtreeIds, type TreeNode } from "@/shared/tree";
@@ -291,6 +292,7 @@ export function QuizStart({ subject, units, sets, collections, unitCounts, unitR
                 <div className="text-sm text-muted">{t("common.count_questions", { n: s.questionCount ?? 0 })}</div>
               </div>
               <div className="flex gap-2">
+                {user && <ExamEntryButton setId={s.id} />}
                 <Link href={`/quiz?set=${s.id}&count=all&order=seq`} className="btn-secondary btn-sm">
                   {t("start.in_order")}
                 </Link>

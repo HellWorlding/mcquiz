@@ -12,6 +12,9 @@ import { sessionCatalogApi, sessionLearningDeps } from "../infrastructure/sessio
 import { confusedCarryIds, getSession, listUnfinishedSessions as listUnfinished, resolveQuizIds, scopeTitle } from "../application/quiz";
 import { savedBoxIds, savedBoxSummary as summary, savedIdsFor, visibleSavedIds } from "../application/saved-box";
 import { listNotes, notesFor } from "../application/notes";
+import { examDefaults, getExamPaper, getExamResult, listExamSittings, type ExamDefaults, type ExamPaperView, type ExamResultView } from "../application/exam";
+import type { ExamSittingRow } from "../application/ports";
+import { err, ok, type Result } from "@/shared/result";
 import { attemptCounts, subjectActivity as activity, unitAttemptCountMap, unitProgress as progress, unitRoundScoreMap } from "../application/stats";
 
 export type { QuizSearchParams };
@@ -183,4 +186,39 @@ export async function listMyNotes(subjectId: string | null): Promise<NoteItem[]>
 /** 과목별 내 활동 (시작 화면 정렬용) */
 export async function subjectActivity(): Promise<SubjectActivity[]> {
   return activity(await sessionLearningDeps());
+}
+
+export type ExamStartView = { subject: { id: string; name: string }; set: { id: string; title: string }; questionCount: number; defaults: ExamDefaults };
+
+/** 모의고사 시작 전 화면: 세트(catalog 공개 API, RLS)와 그 과목, 문항 수, 기본 시간·이어서 응시할 응시 */
+export async function loadExamStart(setId: string): Promise<Result<ExamStartView>> {
+  const [deps, catalog] = await Promise.all([sessionLearningDeps(), sessionCatalogApi()]);
+  let found: { set: { id: string; title: string }; subject: { id: string; name: string }; questionCount: number } | null;
+  try {
+    const set = await catalog.getSet(setId);
+    const subject = set ? await catalog.getSubject(set.subjectId) : null;
+    found = set && subject ? { set, subject, questionCount: (await deps.catalog.questionIds({ kind: "set", setId: set.id })).length } : null;
+  } catch {
+    return err("시험지를 불러오지 못했습니다");
+  }
+  if (!found) return err("세트를 찾을 수 없습니다");
+  const { set, subject, questionCount } = found;
+  const defaults = await examDefaults(deps, { subjectId: subject.id, setId: set.id, questionCount });
+  if (!defaults.ok) return defaults;
+  return ok({ subject: { id: subject.id, name: subject.name }, set: { id: set.id, title: set.title }, questionCount, defaults: defaults.data });
+}
+
+/** 응시 화면 (정답 없음, 미제출만. 제출됐으면 err EXAM_ALREADY_SUBMITTED) */
+export async function loadExamPaper(id: string): Promise<Result<ExamPaperView>> {
+  return getExamPaper(await sessionLearningDeps(), { id });
+}
+
+/** 결과 화면 (제출된 응시만) */
+export async function loadExamResult(id: string): Promise<Result<ExamResultView>> {
+  return getExamResult(await sessionLearningDeps(), { id });
+}
+
+/** 과목의 지난 모의고사 (최근 순) */
+export async function loadExamHistory(subjectId: string): Promise<Result<ExamSittingRow[]>> {
+  return listExamSittings(await sessionLearningDeps(), { subjectId });
 }

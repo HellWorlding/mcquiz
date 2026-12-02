@@ -2,8 +2,9 @@
 import type { CurrentUser } from "@/contexts/access";
 import { emptyStat } from "../domain/saved-box";
 import { roundScores } from "../domain/round-scores";
+import { examQuestionView } from "../domain/mock-exam";
 import type { Attempt, LearningUnit, MarkKind, QuestionStat, QuizQuestion, QuizSession } from "../domain/types";
-import type { LearningDeps, SessionRow } from "./ports";
+import type { ExamAnswerRow, ExamSittingRow, LearningDeps, SessionRow } from "./ports";
 
 export const user: CurrentUser = { id: "u1", email: "u@x", displayName: null, isAdmin: false, aiLimit: null };
 
@@ -44,6 +45,11 @@ export type FakeState = {
   sessions: QuizSession[];
   /** question_stats 를 흉내 내는 집계 (SQL 대신 테스트가 직접 지정) */
   stats: QuestionStat[];
+  /** 모의고사 응시·답안. examKey 는 채점용 정답표(문항 id → 정답 ord, 없으면 오답) */
+  exams: ExamSittingRow[];
+  examAnswers: (ExamAnswerRow & { sittingId: string })[];
+  examKey: Record<string, number>;
+  sets: { id: string; title: string; subjectId?: string }[];
   now: string;
   seed: number;
 };
@@ -57,11 +63,23 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
     notes: init.notes ?? [],
     sessions: init.sessions ?? [],
     stats: init.stats ?? [],
+    exams: init.exams ?? [],
+    examAnswers: init.examAnswers ?? [],
+    examKey: init.examKey ?? {},
+    sets: init.sets ?? [{ id: "set1", title: "세트 1" }],
     now: init.now ?? "2026-11-28T00:00:00.000Z",
     seed: init.seed ?? 7,
   };
   let seq = 0;
   const byId = new Map(st.questions.map((q) => [q.id, q]));
+  // DB 함수 흉내: 본인만, 유예 5초, 제출 1회, submitted_at = least(지금, 마감), 사유는 시각으로
+  const ms = (t: string) => Date.parse(t);
+  const own = (id: string) => {
+    const s = st.exams.find((x) => x.id === id && x.userId === current?.id);
+    if (!s) throw new Error("응시를 찾을 수 없습니다");
+    return s;
+  };
+  const deadline = (s: ExamSittingRow) => ms(s.startedAt) + s.durationSec * 1000;
   const deps: LearningDeps = {
     user: current,
     attempts: {
@@ -134,6 +152,61 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
         return st.notes.filter((n) => n.userId === userId).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       },
     },
+    exams: {
+      async start(i) {
+        if (!current) throw new Error("로그인이 필요합니다");
+        // 같은 시험지의 미제출 응시: 유예 안이면 그 id, 지났으면 시간 초과 확정 후 새로
+        const open = await deps.exams.findOpen(i.subjectId, i.paperRef);
+        if (open && ms(st.now) <= deadline(open) + 5000) return open.id;
+        if (open) await deps.exams.submit(open.id, "timeout");
+        const id = `exam${++seq}`;
+        st.exams.push({ id, userId: current.id, ...i, startedAt: st.now, submittedAt: null, submitReason: null, correctCount: null, total: i.questionIds.length, createdAt: st.now });
+        return id;
+      },
+      async get(id) {
+        const s = st.exams.find((x) => x.id === id && x.userId === current?.id);
+        return s ? { ...s } : null; // DB 처럼 사본
+      },
+      async answers(id) {
+        // RLS: 남의 응시 답안은 빈 목록
+        if (!st.exams.some((x) => x.id === id && x.userId === current?.id)) return [];
+        return st.examAnswers.filter((a) => a.sittingId === id).map((a) => ({ questionId: a.questionId, selectedOrd: a.selectedOrd, confused: a.confused, answeredAt: a.answeredAt, isCorrect: a.isCorrect }));
+      },
+      async answer({ sittingId, questionId, selectedOrd, confused }) {
+        const s = own(sittingId);
+        if (s.submittedAt) throw new Error("이미 제출한 응시입니다");
+        if (ms(st.now) > deadline(s) + 5000) throw new Error("시험 시간이 끝났습니다");
+        if (!s.questionIds.includes(questionId)) throw new Error("시험지에 없는 문항입니다");
+        if (selectedOrd !== null && !(selectedOrd >= 1 && selectedOrd <= 5)) throw new Error("선지 번호는 1~5 입니다");
+        const a = st.examAnswers.find((x) => x.sittingId === sittingId && x.questionId === questionId);
+        if (a) Object.assign(a, { selectedOrd, confused: confused ?? a.confused, answeredAt: st.now });
+        else st.examAnswers.push({ sittingId, questionId, selectedOrd, confused: confused ?? false, answeredAt: st.now, isCorrect: null });
+      },
+      async submit(id) {
+        const s = own(id);
+        if (s.submittedAt) return { ...s };
+        let correct = 0;
+        for (const a of st.examAnswers.filter((x) => x.sittingId === id)) {
+          a.isCorrect = a.selectedOrd !== null && a.selectedOrd === st.examKey[a.questionId];
+          if (a.isCorrect) correct++;
+        }
+        const now = ms(st.now);
+        const timeout = now >= deadline(s);
+        Object.assign(s, { submittedAt: new Date(Math.min(now, deadline(s))).toISOString(), submitReason: timeout ? "timeout" : "manual", correctCount: correct });
+        return { ...s };
+      },
+      async listBySubject(subjectId, limit) {
+        return [...st.exams].reverse().filter((x) => x.userId === current?.id && x.subjectId === subjectId).sort((a, b) => ms(b.createdAt) - ms(a.createdAt)).slice(0, limit).map((x) => ({ ...x }));
+      },
+      async findOpen(subjectId, paperRef) {
+        const ref = JSON.stringify(paperRef);
+        return (await deps.exams.listBySubject(subjectId, Infinity)).find((x) => x.submittedAt === null && JSON.stringify(x.paperRef) === ref) ?? null;
+      },
+      async lastDurationFor(subjectId, paperRef) {
+        const ref = JSON.stringify(paperRef);
+        return (await deps.exams.listBySubject(subjectId, Infinity)).find((x) => JSON.stringify(x.paperRef) === ref)?.durationSec ?? null;
+      },
+    },
     stats: {
       async questionStats() {
         return st.stats;
@@ -159,6 +232,9 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
       async questionsByIds(ids) {
         return ids.map((id) => byId.get(id)).filter((q): q is QuizQuestion => !!q);
       },
+      async examQuestionsByIds(ids) {
+        return (await deps.catalog.questionsByIds(ids)).map(examQuestionView);
+      },
       async questionIds(scope) {
         if (scope.kind === "subject") return st.questions.filter((q) => q.subject_id === scope.subjectId).map((q) => q.id);
         if (scope.kind === "units") return st.questions.filter((q) => q.subject_id === scope.subjectId && q.unit_id && scope.unitIds.includes(q.unit_id)).map((q) => q.id);
@@ -169,7 +245,11 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
         return st.units;
       },
       async listSets() {
-        return [{ id: "set1", title: "세트 1" }];
+        return st.sets;
+      },
+      async getSet(setId) {
+        const s = st.sets.find((x) => x.id === setId);
+        return s ? { id: s.id, title: s.title, subjectId: s.subjectId ?? "S" } : null;
       },
       async getSubject(id) {
         return id === "S" ? { id, name: "과목 S" } : null;

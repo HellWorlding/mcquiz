@@ -79,6 +79,15 @@
 | 단원 진도 | UnitProgress | 세션별 단원 커버리지 | my_unit_progress | |
 | 메모 | Note | 문항별 사용자 메모 | question_notes, UI "메모", 페이지 "필기" | UI "필기" → "메모" |
 | 내보내기 | Export (SavedExport, LearningSummary) | 저장함·학습 기록 파일 | exportSavedAction, export:learning, get_learning_summary | 세 구현을 하나로 |
+| 모의고사 | MockExam | 제한 시간 + 정답 비공개 + 제출 뒤 채점하는 풀이 방식 | /exam, domain/mock-exam.ts | Quiz 와 구분 (D-031) |
+| 시험지 | ExamPaper | 모의고사의 문항 목록. 종류 `fixed`(고정: 세트 그대로) / `drawn`(추출: 조건으로 뽑음) | exam_sittings.paper_kind, question_ids | 세트(QuestionSet)는 반입 단위로 유지. 1차는 `fixed` 만 |
+| 응시 | ExamSitting | 사용자가 시험지를 한 번 푸는 것(시작~제출) | exam_sittings, exam_start | Attempt(풀이)·QuizSession 과 다른 말. 이어서 풀기 목록에 안 나온다 |
+| 답안 | ExamAnswer | 응시 중 문항별 고른 선지 | exam_answers, exam_answer | SelectedChoice 와 같은 ord 를 쓴다 |
+| 답안지(OMR) | OmrPanel | 번호×선지 버블 패널(UI 용어) | ExamRunner | UI 라벨 "답안지" |
+| 시험 시간 | TimeLimit (duration_sec) | 응시 제한 시간 | exam_sittings.duration_sec | 소요 시간(ElapsedSec)과 구분. 5~180분, 5분 단위 |
+| 마감 시각 | Deadline | started_at + 시험 시간(서버 시각) | deadlineOf | |
+| 제출 / 시간 초과 제출 | Submit / TimeoutSubmit | 응시 종료. 사유 `manual`/`timeout` | exam_submit, submit_reason | 제출은 1회. 마감 지난 미제출은 읽을 때 `timeout` 확정 |
+| 응시 결과 | ExamResult | 점수·오답·단원별 정답률 | /exam/[id]/result | 1차 결과 화면에서 단원별 정답률은 뺀다 |
 
 ## 4. Knowledge (지식) — 자료·조각·검색·근거·챗봇
 

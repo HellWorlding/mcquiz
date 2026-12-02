@@ -52,7 +52,7 @@ export {
 } from "./domain/export";
 export { buildLearningSummary, type LearningSummaryInput } from "./domain/summary";
 
-export type { LearningDeps, AttemptRepo, SessionRepo, MarkRepo, NoteRepo, StatsReadModel, CatalogQuestions, CatalogScope, Clock, Rng } from "./application/ports";
+export type { LearningDeps, AttemptRepo, SessionRepo, MarkRepo, NoteRepo, StatsReadModel, CatalogQuestions, CatalogScope, Clock, Rng, ExamRepo, ExamSittingRow, ExamAnswerRow } from "./application/ports";
 export type { LearningApi } from "./application/api";
 export { learningApiFrom } from "./application/api";
 export { assembleQuiz, resolveQuizIds, scopeTitle, recordAttempt, toggleConfused, saveProgress, deleteSession, listUnfinishedSessions, getSession, type AssembleQuizInput, type RecordAttemptInput, type SaveProgressInput } from "./application/quiz";
@@ -60,3 +60,28 @@ export { markSaved, dismiss, undismiss, savedIdsFor, savedBox, savedBoxIds, save
 export { saveNote, notesFor, listNotes } from "./application/notes";
 export { questionStats, attemptCounts, unitRoundScores, unitRoundScoreMap, unitAttemptCounts, unitAttemptCountMap, unitProgress, subjectActivity } from "./application/stats";
 export { exportSavedBox, learningSummary, questionDocWriter, type ExportSavedBoxInput, type SavedExportResult } from "./application/export";
+export {
+  startExam,
+  startExamForSet,
+  examDefaults,
+  getExamSitting,
+  getExamPaper,
+  getExamResult,
+  saveExamAnswer,
+  submitExam,
+  listExamSittings,
+  EXAM_ALREADY_SUBMITTED,
+  EXAM_NOT_SUBMITTED,
+  type StartExamInput,
+  type StartExamForSetInput,
+  type ExamDefaults,
+  type ExamDefaultsInput,
+  type SaveExamAnswerInput,
+  type ExamSittingView,
+  type ExamPaperItem,
+  type ExamPaperView,
+  type ExamPaperSitting,
+  type ExamResultItem,
+  type ExamResultView,
+} from "./application/exam";
+export { examQuestionView, type ExamQuestionView, type ExamScore, type ExamSummary, type ExamQuestionStatus } from "./domain/mock-exam";

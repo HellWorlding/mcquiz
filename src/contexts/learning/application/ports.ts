@@ -13,6 +13,7 @@ import type {
   UnitAttemptCount,
   UnitProgressRow,
 } from "../domain/types";
+import type { ExamQuestionView } from "../domain/mock-exam";
 
 export type NewAttempt = { userId: string; questionId: string; selectedOrd: number | null; isCorrect: boolean | null; confused: boolean; elapsedSec: number | null };
 
@@ -66,11 +67,54 @@ export type CatalogScope = Exclude<QuizScope, { kind: "ids" }>;
 export type CatalogQuestions = {
   /** 선지 포함, ids 순서. 읽을 수 없는 문항은 빠진다 (L6) */
   questionsByIds(ids: string[]): Promise<QuizQuestion[]>;
+  /** 응시용(ME1): questionsByIds 를 정답·해설·힌트·근거·단원 없는 모양으로 투영. ids 순서, 읽을 수 없는 문항은 빠진다 */
+  examQuestionsByIds(ids: string[]): Promise<ExamQuestionView[]>;
   /** 범위의 문항 id (정렬 보장) */
   questionIds(scope: CatalogScope): Promise<string[]>;
   listUnits(subjectId: string): Promise<LearningUnit[]>;
   listSets(subjectId: string): Promise<{ id: string; title: string }[]>;
+  /** 세트 하나와 그 과목. 읽을 수 없거나 없으면 null */
+  getSet(setId: string): Promise<{ id: string; title: string; subjectId: string } | null>;
   getSubject(id: string): Promise<{ id: string; name: string } | null>;
+};
+
+/** 모의고사 응시 (learning.exam_sittings). 쓰기는 DB 함수(exam_start·exam_answer·exam_submit)로만 한다 */
+export type ExamSittingRow = {
+  id: string;
+  userId: string;
+  subjectId: string;
+  title: string;
+  paperKind: "fixed" | "drawn";
+  paperRef: Record<string, unknown>;
+  questionIds: string[];
+  durationSec: number;
+  startedAt: string;
+  submittedAt: string | null;
+  submitReason: "manual" | "timeout" | null;
+  correctCount: number | null;
+  total: number;
+  createdAt: string;
+};
+/** 답안 한 행. isCorrect 는 제출 확정 때 DB 가 채운다(그 전엔 null) */
+export type ExamAnswerRow = { questionId: string; selectedOrd: number | null; confused: boolean; answeredAt: string; isCorrect: boolean | null };
+export type ExamStartRow = { subjectId: string; title: string; paperKind: ExamSittingRow["paperKind"]; paperRef: Record<string, unknown>; questionIds: string[]; durationSec: number };
+/** DB 함수가 거부하면 그 메시지로 Error 를 던진다 */
+export type ExamRepo = {
+  /** rpc exam_start. 같은 시험지의 미제출 응시가 유예 안이면 그 id 를 돌려준다 */
+  start(i: ExamStartRow): Promise<string>;
+  /** 본인 응시만 (RLS) */
+  get(id: string): Promise<ExamSittingRow | null>;
+  answers(id: string): Promise<ExamAnswerRow[]>;
+  /** rpc exam_answer. confused 를 생략하면 기존 헷갈림 표시를 유지한다 */
+  answer(i: { sittingId: string; questionId: string; selectedOrd: number | null; confused?: boolean }): Promise<void>;
+  /** rpc exam_submit. 이미 제출됐으면 첫 결과를 그대로 돌려준다 (ME5) */
+  submit(id: string, reason: "manual" | "timeout"): Promise<ExamSittingRow>;
+  /** 최근 시작 순 */
+  listBySubject(subjectId: string, limit: number): Promise<ExamSittingRow[]>;
+  /** 같은 과목·시험지(paperRef)의 내 미제출 응시 중 가장 최근 것 */
+  findOpen(subjectId: string, paperRef: Record<string, unknown>): Promise<ExamSittingRow | null>;
+  /** A8: 같은 과목·시험지(paperRef)의 내 마지막 응시 시간 */
+  lastDurationFor(subjectId: string, paperRef: Record<string, unknown>): Promise<number | null>;
 };
 
 export type Clock = { now(): string };
@@ -82,6 +126,7 @@ export type LearningDeps = {
   sessions: SessionRepo;
   marks: MarkRepo;
   notes: NoteRepo;
+  exams: ExamRepo;
   stats: StatsReadModel;
   catalog: CatalogQuestions;
   clock: Clock;
