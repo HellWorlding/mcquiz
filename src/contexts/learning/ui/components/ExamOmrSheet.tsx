@@ -29,10 +29,11 @@ export function ExamOmrSheet({ open, onClose, onJump, ...omr }: Props) {
       <div className={`absolute inset-0 bg-black/40 transition-opacity duration-200 ${open ? "opacity-100" : "opacity-0"}`} onClick={onClose} />
       <div
         ref={boxRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby="exam-sheet-title"
-        className={`absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col rounded-t-2xl border-t border-border bg-background px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-lg transition-transform duration-200 ${open ? "translate-y-0" : "translate-y-full"}`}
+        className={`absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col rounded-t-2xl border-t outline-none border-border bg-background px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-lg transition-transform duration-200 ${open ? "translate-y-0" : "translate-y-full"}`}
       >
         <div aria-hidden className="mx-auto mb-2 h-1.5 w-10 shrink-0 rounded-full bg-border" />
         <div className="mb-2 flex shrink-0 items-center justify-between">

@@ -23,15 +23,28 @@ export function ExamSubmitModal({ open, unanswered, submitting, error, onConfirm
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center" onClick={close}>
-      <div ref={boxRef} className="card w-full max-w-md" role="dialog" aria-modal="true" aria-labelledby="exam-submit-title" onClick={(e) => e.stopPropagation()}>
-        <h2 id="exam-submit-title" className="text-lg font-bold">
-          {t("exam.submit.title")}
-        </h2>
-        {unanswered.length > 0 && (
-          <div className="mt-2 flex flex-col gap-1 text-sm">
-            <p className="break-words tabular-nums">{t("exam.submit.unanswered", { list: unanswered.join(", ") })}</p>
-            <p className="text-muted">{t("exam.submit.unanswered_graded_wrong")}</p>
-          </div>
+      <div
+        ref={boxRef}
+        tabIndex={-1}
+        className="card w-full max-w-md outline-none"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="exam-submit-title"
+        aria-describedby={unanswered.length > 0 ? "exam-submit-desc" : undefined}
+        onClick={(e) => e.stopPropagation()}>
+        {unanswered.length > 0 ? (
+          <>
+            <h2 id="exam-submit-title" className="break-words text-lg font-bold tabular-nums">
+              {t("exam.submit.unanswered", { list: unanswered.join(", ") })}
+            </h2>
+            <p id="exam-submit-desc" className="mt-2 text-sm">
+              <span className="text-muted">{t("exam.submit.unanswered_graded_wrong")}</span> {t("exam.submit.title")}
+            </p>
+          </>
+        ) : (
+          <h2 id="exam-submit-title" className="text-lg font-bold">
+            {t("exam.submit.title")}
+          </h2>
         )}
         {error && (
           <p role="alert" className="mt-2 text-sm text-bad">
