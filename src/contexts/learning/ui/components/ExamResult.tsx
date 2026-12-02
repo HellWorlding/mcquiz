@@ -24,7 +24,7 @@ function mmss(sec: number): string {
 /** 모의고사 결과: 점수 머리 → 다시 볼 문항(틀림·안 푼·헷갈림·저장함) → 맞은 문항. 둘 다 해설까지 (D-031 Q7·Q11) */
 export function ExamResult({ view, units }: Props) {
   const t = useT();
-  const { sitting, score, summary, review, rest, submitReason, elapsedSec } = view;
+  const { sitting, score, summary, review, rest, missingNumbers, submitReason, elapsedSec } = view;
   const [wrongOnly, setWrongOnly] = useState(false);
   const wrongItems = review.filter((it) => it.status !== "correct");
   const shown = wrongOnly ? wrongItems : review;
@@ -46,6 +46,7 @@ export function ExamResult({ view, units }: Props) {
           <span className="font-mono tabular-nums">{t("exam.result.time_used", { time: mmss(elapsedSec), total: mmss(sitting.durationSec) })}</span>
           {submitReason === "timeout" && <span className="badge bg-warn-soft text-warn">{t("exam.result.timeout")}</span>}
         </p>
+        {missingNumbers.length > 0 && <p className="text-sm text-muted">{t("exam.result.missing", { list: missingNumbers.join(", ") })}</p>}
       </div>
 
       {review.length > 0 && (
@@ -65,7 +66,7 @@ export function ExamResult({ view, units }: Props) {
               onClick={() => setWrongOnly(true)}
               className={chip(wrongOnly, "border-bad bg-bad-soft text-bad")}
             >
-              {t("quiz.wrong_list")} · {t("exam.result.unanswered")} {wrongItems.length}
+              {t("exam.result.wrong_only")} {wrongItems.length}
             </button>
           </div>
           <ItemList items={shown} units={units} subjectId={sitting.subjectId} />
