@@ -69,7 +69,7 @@ describe("모의고사 use case", () => {
     expect(rec).toEqual([
       { questionId: "q1", selectedOrd: 1, isCorrect: true, confused: false, elapsedSec: null },
       { questionId: "q2", selectedOrd: 3, isCorrect: false, confused: true, elapsedSec: null },
-      { questionId: "q3", selectedOrd: null, isCorrect: false, confused: false, elapsedSec: null },
+      { questionId: "q3", selectedOrd: null, isCorrect: false, confused: true, elapsedSec: null },
       { questionId: "q4", selectedOrd: null, isCorrect: false, confused: false, elapsedSec: null },
     ]);
     // 다시 읽어도 기록은 늘지 않는다
@@ -96,6 +96,34 @@ describe("모의고사 use case", () => {
     expect(st.attempts).toHaveLength(4);
     // 제출 뒤 답안 저장은 DB 가 거부 → err
     expect(await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrd: 1 })).toEqual({ ok: false, error: "이미 제출한 응시입니다" });
+  });
+
+  it("기록이 실패해도 제출은 ok, 다음 읽기에서 기록된다", async () => {
+    const { deps, st, id } = await started();
+    const add = deps.attempts.add;
+    let down = true; // 제출 때 기록 저장소가 내려가 있다
+    deps.attempts.add = async (x) => {
+      if (down) throw new Error("db down");
+      return add(x);
+    };
+    const r = await submitExam(deps, { sittingId: id });
+    expect(r.ok && r.data.sitting.submitReason).toBe("manual");
+    expect(st.attempts).toHaveLength(0);
+    down = false;
+    expect((await getExamSitting(deps, { id })).ok).toBe(true);
+    expect(st.attempts).toHaveLength(4);
+  });
+
+  it("DB 가 따로 확정한 응시(exam_start 경로)도 처음 읽을 때 기록하고, 두 번째 읽기는 건너뛴다", async () => {
+    const { deps, st, id } = await started();
+    st.now = at(50);
+    await deps.exams.submit(id, "manual"); // use case 밖에서 확정
+    expect(st.attempts).toHaveLength(0);
+    st.now = at(60);
+    await getExamSitting(deps, { id });
+    expect(st.attempts).toHaveLength(4);
+    await getExamSitting(deps, { id });
+    expect(st.attempts).toHaveLength(4);
   });
 
   it("saveExamAnswer: ord 0·소수는 거부, null(선택 해제)은 허용, confused 생략 시 유지", async () => {
