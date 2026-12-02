@@ -97,7 +97,7 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
     },
     questions: {
       byIds: async (ids) => questions.filter((q) => ids.includes(q.id)),
-      idsBySet: async (setId) => questions.filter((q) => q.setId === setId).sort((a, b) => a.ord - b.ord).map((q) => q.id),
+      idsBySet: async (setId) => questions.filter((q) => q.setId === setId).sort((a, b) => a.ord - b.ord || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((q) => q.id),
       idsInUnits: async (sid, unitIds) =>
         questions
           .filter((q) => q.subjectId === sid && q.unitId && unitIds.includes(q.unitId))

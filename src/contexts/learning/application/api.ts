@@ -5,7 +5,7 @@ import { assembleQuiz, deleteSession, getSession, listUnfinishedSessions, record
 import { dismiss, markSaved, savedBox, savedBoxIds, savedBoxSummary, savedIdsFor, undismiss, type SavedBoxOptions, type SavedBoxRow } from "./saved-box";
 import { listNotes, notesFor, saveNote } from "./notes";
 import { questionStats, subjectActivity, unitAttemptCounts, unitProgress, unitRoundScores } from "./stats";
-import { examDefaults, getExamPaper, getExamResult, getExamSitting, listExamSittings, saveExamAnswer, startExam, submitExam, type ExamDefaults, type ExamDefaultsInput, type ExamPaperView, type ExamResultView, type ExamSittingView, type SaveExamAnswerInput, type StartExamInput } from "./exam";
+import { examDefaults, getExamPaper, getExamResult, getExamSitting, listExamSittings, saveExamAnswer, startExam, startExamForSet, submitExam, type ExamDefaults, type ExamDefaultsInput, type ExamPaperView, type ExamResultView, type ExamSittingView, type SaveExamAnswerInput, type StartExamForSetInput, type StartExamInput } from "./exam";
 import { exportSavedBox, learningSummary, type ExportSavedBoxInput, type SavedExportResult } from "./export";
 
 /** Learning 공개 API (PRD-04 §4). 다른 컨텍스트와 MCP 는 이 객체만 쓴다 */
@@ -36,6 +36,7 @@ export type LearningApi = {
   exportSavedBox(input: ExportSavedBoxInput): Promise<Result<SavedExportResult>>;
   learningSummary(subjectId: string, unitId?: string | null, top?: number): Promise<Result<string>>;
   startExam(input: StartExamInput): Promise<Result<{ sittingId: string }>>;
+  startExamForSet(input: StartExamForSetInput): Promise<Result<{ sittingId: string }>>;
   examDefaults(input: ExamDefaultsInput): Promise<Result<ExamDefaults>>;
   getExamSitting(input: { id: string }): Promise<Result<ExamSittingView>>;
   /** 응시 화면용 (정답 없음, 미제출만) */
@@ -74,6 +75,7 @@ export function learningApiFrom(deps: LearningDeps): LearningApi {
     exportSavedBox: (input) => exportSavedBox(deps, input),
     learningSummary: (s, u, top) => learningSummary(deps, s, u ?? null, top),
     startExam: (input) => startExam(deps, input),
+    startExamForSet: (input) => startExamForSet(deps, input),
     examDefaults: (input) => examDefaults(deps, input),
     getExamSitting: (input) => getExamSitting(deps, input),
     getExamPaper: (input) => getExamPaper(deps, input),

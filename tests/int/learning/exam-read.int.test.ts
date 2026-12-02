@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { CurrentUser } from "@/contexts/access";
 import { makeCatalogApi } from "@/contexts/catalog/server";
-import { makeLearningApi } from "@/contexts/learning/server";
-import type { LearningApi } from "@/contexts/learning";
+import { makeLearningApi, makeLearningDeps } from "@/contexts/learning/server";
+import type { LearningApi, LearningDeps } from "@/contexts/learning";
 import { serviceDb, tempSubject, userDb } from "../helpers";
 
 /**
@@ -44,6 +44,7 @@ describe("learning 모의고사 읽기 모델 (ME1)", () => {
   let subject: Awaited<ReturnType<typeof tempSubject>>;
   let paper: Awaited<ReturnType<typeof seedPaper>>;
   let api: LearningApi;
+  let deps: LearningDeps;
 
   beforeAll(async () => {
     subject = await tempSubject("public");
@@ -52,6 +53,7 @@ describe("learning 모의고사 읽기 모델 (ME1)", () => {
     const u = await userDb(email);
     const user: CurrentUser = { id: u.id, email, displayName: null, isAdmin: false, aiLimit: null };
     api = makeLearningApi(u.db, user, { catalog: makeCatalogApi(u.db, user) });
+    deps = makeLearningDeps(u.db, user, { catalog: makeCatalogApi(u.db, user) });
   });
   afterAll(async () => {
     await subject?.cleanup();
@@ -68,6 +70,11 @@ describe("learning 모의고사 읽기 모델 (ME1)", () => {
     if (!p.ok) throw new Error(p.error);
     const json = JSON.stringify(p);
     for (const k of FORBIDDEN) expect(json, k).not.toContain(k);
+    // 금지어 목록에 없는 새 필드도 막는다: 문항·선지는 정해진 키만
+    for (const item of p.data.questions) {
+      expect(Object.keys(item.question ?? {}).sort()).toEqual(["choices", "format", "id", "prompt"]);
+      for (const c of item.question?.choices ?? []) expect(Object.keys(c).sort()).toEqual(["ord", "text"]);
+    }
     expect(p.data.questions.map((x) => [x.number, x.question?.id])).toEqual(paper.ids.map((q, i) => [i + 1, q]));
     expect(p.data.questions[0].question?.choices).toEqual([1, 2, 3, 4].map((ord) => ({ ord, text: `선지${ord}` })));
     expect(p.data.answers.map((a) => [a.questionId, a.selectedOrd]).sort()).toEqual([[paper.ids[0], 1], [paper.ids[1], 2]].sort());
@@ -87,5 +94,16 @@ describe("learning 모의고사 읽기 모델 (ME1)", () => {
     expect(r.data.rest.map((x) => x.number)).toEqual([1]);
     expect(r.data.rest[0].question).toMatchObject({ correct_choice: 1, explanation: "SECRET_EXPLANATION", hint: "SECRET_HINT" });
     expect(r.data.submitReason).toBe("manual");
+  });
+
+  it("저장소 findOpen·lastDurationFor: paperRef jsonb 같음 필터가 PostgREST 에서 동작한다", async () => {
+    const s = await api.startExam({ subjectId: subject.id, setId: paper.setId, durationSec: 900 });
+    if (!s.ok) throw new Error(s.error);
+    const ref = { setId: paper.setId };
+    const other = { setId: "00000000-0000-0000-0000-000000000000" };
+    expect((await deps.exams.findOpen(subject.id, ref))?.id).toBe(s.data.sittingId);
+    expect(await deps.exams.findOpen(subject.id, other)).toBeNull();
+    expect(await deps.exams.lastDurationFor(subject.id, ref)).toBe(900);
+    expect(await deps.exams.lastDurationFor(subject.id, other)).toBeNull();
   });
 });

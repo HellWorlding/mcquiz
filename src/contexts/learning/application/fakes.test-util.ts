@@ -49,7 +49,7 @@ export type FakeState = {
   exams: ExamSittingRow[];
   examAnswers: (ExamAnswerRow & { sittingId: string })[];
   examKey: Record<string, number>;
-  sets: { id: string; title: string }[];
+  sets: { id: string; title: string; subjectId?: string }[];
   now: string;
   seed: number;
 };
@@ -246,6 +246,10 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
       },
       async listSets() {
         return st.sets;
+      },
+      async getSet(setId) {
+        const s = st.sets.find((x) => x.id === setId);
+        return s ? { id: s.id, title: s.title, subjectId: s.subjectId ?? "S" } : null;
       },
       async getSubject(id) {
         return id === "S" ? { id, name: "과목 S" } : null;

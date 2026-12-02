@@ -22,6 +22,7 @@ const msg = (e: unknown) => {
 const timingOf = (s: ExamSittingRow) => ({ startedAt: s.startedAt, durationSec: s.durationSec });
 
 export type StartExamInput = { subjectId: string; setId: string; durationSec: number };
+export type StartExamForSetInput = { setId: string; durationSec: number };
 export type ExamDefaultsInput = { subjectId: string; setId: string; questionCount: number };
 export type ExamDefaults = { durationSec: number; open: ExamSittingRow | null };
 export type SaveExamAnswerInput = { sittingId: string; questionId: string; selectedOrd: number | null; confused?: boolean };
@@ -46,6 +47,17 @@ export async function startExam(deps: LearningDeps, input: StartExamInput): Prom
     if (!questionIds.length) return err("시험지에 문항이 없습니다");
     const sittingId = await deps.exams.start({ subjectId: input.subjectId, title: set.title, paperKind: "fixed", paperRef: fixedRef(input.setId), questionIds, durationSec: input.durationSec });
     return ok({ sittingId });
+  } catch (e) {
+    return err(msg(e));
+  }
+}
+
+/** 세트 id 만으로 시작(화면이 부르는 입구). 과목은 catalog 세트에서 구한다 — 클라이언트가 보내지 않는다 */
+export async function startExamForSet(deps: LearningDeps, input: StartExamForSetInput): Promise<Result<{ sittingId: string }>> {
+  try {
+    const set = await deps.catalog.getSet(input.setId);
+    if (!set) return err("세트를 찾을 수 없습니다");
+    return startExam(deps, { subjectId: set.subjectId, setId: set.id, durationSec: input.durationSec });
   } catch (e) {
     return err(msg(e));
   }
