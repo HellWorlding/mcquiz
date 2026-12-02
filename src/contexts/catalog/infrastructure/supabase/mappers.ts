@@ -1,7 +1,7 @@
 import type { Row } from "@/shared/db/types";
 import type { Choice, Collection, CollectionScope, Question, QuestionSet, Subject, Unit, Visibility } from "../../domain/types";
 
-export const toSubject = (r: Row<"catalog", "subjects">): Subject => ({ id: r.id, name: r.name, visibility: r.visibility as Visibility, createdAt: r.created_at });
+export const toSubject = (r: Row<"catalog", "subjects">): Subject => ({ id: r.id, name: r.name, visibility: r.visibility as Visibility, createdAt: r.created_at, examOnly: r.exam_only });
 
 export const toUnit = (r: Row<"catalog", "units">): Unit => ({ id: r.id, subjectId: r.subject_id, parentId: r.parent_id, no: r.no, title: r.title, sort: r.sort, priority: r.priority });
 

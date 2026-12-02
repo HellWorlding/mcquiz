@@ -7,7 +7,8 @@ import { examQuestionView } from "../domain/mock-exam";
  * 실제 CatalogApi 객체를 그대로 넘기면 된다. 이름이 다르면 typecheck 가 이 파일에서 알려 준다.
  */
 export type CatalogApiSubset = {
-  getSubject(id: string): Promise<{ id: string; name: string } | null>;
+  getSubject(id: string): Promise<{ id: string; name: string; examOnly: boolean } | null>;
+  getCollection(id: string): Promise<{ id: string; subjectId: string } | null>;
   listUnits(subjectId: string): Promise<{ id: string; parentId: string | null; no: number | null; title: string; sort: number; priority: number | null }[]>;
   listSets(subjectId: string): Promise<{ id: string; title: string }[]>;
   getSet(id: string): Promise<{ id: string; title: string; subjectId: string } | null>;
@@ -84,6 +85,13 @@ export function catalogQuestions(catalog: CatalogApiSubset): CatalogQuestions {
       const s = await catalog.getSet(setId);
       return s ? { id: s.id, title: s.title, subjectId: s.subjectId } : null;
     },
-    getSubject: (id) => catalog.getSubject(id),
+    async getSubject(id) {
+      const s = await catalog.getSubject(id);
+      return s ? { id: s.id, name: s.name, examOnly: s.examOnly } : null;
+    },
+    async getCollection(collectionId) {
+      const c = await catalog.getCollection(collectionId);
+      return c ? { id: c.id, subjectId: c.subjectId } : null;
+    },
   };
 }

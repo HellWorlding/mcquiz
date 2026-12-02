@@ -80,6 +80,7 @@
 | 메모 | Note | 문항별 사용자 메모 | question_notes, UI "메모", 페이지 "필기" | UI "필기" → "메모" |
 | 내보내기 | Export (SavedExport, LearningSummary) | 저장함·학습 기록 파일 | exportSavedAction, export:learning, get_learning_summary | 세 구현을 하나로 |
 | 모의고사 | MockExam | 제한 시간 + 정답 비공개 + 제출 뒤 채점하는 풀이 방식 | /exam, domain/mock-exam.ts | Quiz 와 구분 (D-031) |
+| 모의고사 전용 과목 | ExamOnlySubject (`subjects.exam_only`) | 첫 화면에 회차(세트)만 보이고 일반 퀴즈는 서버가 거부하는 과목. 관리자는 예외. 켜기는 CLI `subject exam-only` | catalog Subject.examOnly, learning quiz.ts EXAM_ONLY_ERROR | D-032 |
 | 시험지 | ExamPaper | 모의고사의 문항 목록. 종류 `fixed`(고정: 세트 그대로) / `drawn`(추출: 조건으로 뽑음) | exam_sittings.paper_kind, question_ids | 세트(QuestionSet)는 반입 단위로 유지. 1차는 `fixed` 만 |
 | 응시 | ExamSitting | 사용자가 시험지를 한 번 푸는 것(시작~제출) | exam_sittings, exam_start | Attempt(풀이)·QuizSession 과 다른 말. 이어서 풀기 목록에 안 나온다 |
 | 답안 | ExamAnswer | 응시 중 문항별 고른 선지 | exam_answers, exam_answer | SelectedChoice 와 같은 ord 를 쓴다 |

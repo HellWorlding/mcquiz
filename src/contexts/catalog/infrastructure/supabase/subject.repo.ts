@@ -29,5 +29,8 @@ export function subjectRepo(db: Db): SubjectRepo {
     async setVisibility(id, visibility) {
       check(await t().update({ visibility }).eq("id", id));
     },
+    async setExamOnly(id, on) {
+      check(await t().update({ exam_only: on }).eq("id", id));
+    },
   };
 }

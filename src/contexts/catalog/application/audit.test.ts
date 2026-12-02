@@ -11,8 +11,8 @@ const q = (id: string, subjectId: string, prompt: string, patch: Partial<Questio
   ...patch,
 });
 const subjects = [
-  { id: "s1", name: "나 과목", visibility: "public" as const, createdAt: "" },
-  { id: "s2", name: "가 과목", visibility: "restricted" as const, createdAt: "" },
+  { id: "s1", name: "나 과목", visibility: "public" as const, createdAt: "", examOnly: false },
+  { id: "s2", name: "가 과목", visibility: "restricted" as const, createdAt: "", examOnly: false },
 ];
 /** 가짜 파서: "*" 가 있으면 깨짐 */
 const probe: MarkdownProbe = async (t) => (t.includes("*") ? { changed: true, reasons: ["강조"] } : { changed: false, reasons: [] });

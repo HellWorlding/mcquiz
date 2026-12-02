@@ -21,7 +21,7 @@ export type { CatalogApi } from "./application/api";
 export { makeApi as makeCatalogApiFromDeps } from "./application/api";
 export type { ImportPreview, SaveSummary, PreviewImportInput, ImportReport, SaveResult, ImportQuestionsInput } from "./application/import";
 export { previewImport, commitImport, importQuestions, authoringGuide, saveQuestionSet, classifyQuestion, ensureUnitPath, parseWithFallback } from "./application/import";
-export { listSubjects, getSubject, createSubject, setSubjectVisibility } from "./application/subjects";
+export { listSubjects, getSubject, createSubject, setSubjectVisibility, setSubjectExamOnly } from "./application/subjects";
 export { listUnits, unitTree, expandUnitIds, questionCountsByUnit, createUnit, bulkCreateUnits, renameUnit, moveUnit, deleteUnit, setUnitPriority } from "./application/units";
 export { questionIds, questionsByIds, searchQuestions, listSets, listAllSets, getSet, updateQuestion, updateChoice, deleteQuestion, deleteSet, type UpdateQuestionInput } from "./application/questions";
 export { listCollections, getCollection, questionCountsByCollection, myCollections, createCollection, renameCollection, deleteCollection, addToCollection, removeFromCollection } from "./application/collections";

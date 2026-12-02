@@ -13,7 +13,7 @@ import { Markdown, formatOf } from "@/shared/ui/Markdown";
 import { isKoreanTitle, qNoLabel } from "@/shared/labels";
 import { ReportButton } from "./ReportModal";
 
-type Subject = { id: string; name: string };
+type Subject = { id: string; name: string; examOnly?: boolean };
 
 type Filter = "wrong" | "repeat" | "confused" | "saved";
 
@@ -195,14 +195,17 @@ export function SavedBoxView({
             </div>
           )}
         </div>
-        <div className="ml-auto flex flex-wrap gap-2">
-          <Link href={`/quiz?subject=${subject.id}&mode=saved&count=all&order=random`} className="btn-secondary btn-sm">
-            {t("saved.practice_saved", { n: counts.all })}
-          </Link>
-          <Link href={`/quiz?subject=${subject.id}&mode=weakmix&count=20`} className="btn-primary btn-sm">
-            {t("saved.weak_mix")}
-          </Link>
-        </div>
+        {/* 모의고사 전용 과목은 일반 퀴즈로 풀 수 없어 풀기 버튼을 숨긴다 (목록·해설은 그대로) */}
+        {!subject.examOnly && (
+          <div className="ml-auto flex flex-wrap gap-2">
+            <Link href={`/quiz?subject=${subject.id}&mode=saved&count=all&order=random`} className="btn-secondary btn-sm">
+              {t("saved.practice_saved", { n: counts.all })}
+            </Link>
+            <Link href={`/quiz?subject=${subject.id}&mode=weakmix&count=20`} className="btn-primary btn-sm">
+              {t("saved.weak_mix")}
+            </Link>
+          </div>
+        )}
         {counts.all > 0 && <ExportBar subjectId={subject.id} questionIds={items.map((i) => i.questionId)} filterLabel={filterLabel} />}
       </div>
 
@@ -292,7 +295,7 @@ export function SavedBoxView({
               ))}
             </div>
           )}
-          <SavedList subjectId={subject.id} items={items} groups={visibleGroups} byId={byId} units={units} />
+          <SavedList subjectId={subject.id} examOnly={!!subject.examOnly} items={items} groups={visibleGroups} byId={byId} units={units} />
         </>
       )}
       {tab === "stats" && (
@@ -370,12 +373,14 @@ function ExportBar({ subjectId, questionIds, filterLabel }: { subjectId: string;
 
 function SavedList({
   subjectId,
+  examOnly,
   items,
   groups,
   byId,
   units,
 }: {
   subjectId: string;
+  examOnly: boolean;
   items: SavedItem[];
   groups: { key: string; label: string; items: SavedItem[] }[];
   byId: Map<string, QuestionWithChoices>;
@@ -463,9 +468,11 @@ function SavedList({
                 {t("saved.pick_mode")}
               </button>
               <AddToCollection subjectId={subjectId} questionIds={ids} />
-              <Link href={`/quiz?ids=${ids.join(",")}`} className="btn-primary btn-sm">
-                {t("saved.practice_list")}
-              </Link>
+              {!examOnly && (
+                <Link href={`/quiz?ids=${ids.join(",")}`} className="btn-primary btn-sm">
+                  {t("saved.practice_list")}
+                </Link>
+              )}
             </>
           )}
         </div>

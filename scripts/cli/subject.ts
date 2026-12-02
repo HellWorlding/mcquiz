@@ -1,6 +1,7 @@
 /**
  * subject create "<과목>" [public|restricted]
  * subject visibility "<과목>" public|restricted
+ * subject exam-only "<과목>" [--off]
  * subject grant "<과목>" <이메일>
  * subject revoke "<과목>" <이메일>
  * subject admin <이메일> [--off]
@@ -13,6 +14,7 @@ import { fail, parseArgs, summary } from "./_io";
 const USAGE = `사용법:
   subject create "<과목>" [public|restricted]
   subject visibility "<과목>" public|restricted
+  subject exam-only "<과목>" [--off]
   subject grant "<과목>" <이메일>
   subject revoke "<과목>" <이메일>
   subject admin <이메일> [--off]`;
@@ -53,6 +55,20 @@ export async function run(argv: string[]): Promise<void> {
     const r = await cli.catalog.setSubjectVisibility(subject.id, visibility);
     if (!r.ok) fail(r.error);
     summary(`가시성 ${subject.visibility} → ${visibility}`);
+    return;
+  }
+
+  if (sub === "exam-only" && a) {
+    const on = !p.flags.has("off");
+    const cli = await cliDeps({ ai: false });
+    const subject = await findSubject(cli, a);
+    if (subject.examOnly === on) {
+      summary(`이미 모의고사 전용 ${on ? "켬" : "끔"} 입니다.`);
+      return;
+    }
+    const r = await cli.catalog.setSubjectExamOnly({ id: subject.id, on });
+    if (!r.ok) fail(r.error);
+    summary(`모의고사 전용 ${on ? "켬 — 과목 화면은 회차만, 일반 퀴즈는 거부" : "끔 — 일반 퀴즈로도 풀 수 있음"}`);
     return;
   }
 

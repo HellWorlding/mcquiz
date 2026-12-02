@@ -4,7 +4,7 @@ import { authoringGuide, classifyQuestion, commitImport, importQuestions, previe
 import { questionIds, questionsByIds, deleteSet } from "./questions";
 import { emptyQuestion } from "../domain/import/types";
 
-const subjectA = { id: "s", name: "교직실무", visibility: "public" as const, createdAt: "" };
+const subjectA = { id: "s", name: "교직실무", visibility: "public" as const, createdAt: "", examOnly: false };
 const units = [unit("u1", "s", null, 1, "학교 경영"), unit("u9", "s", null, 9, "장학")];
 const TEXT = `
 [1강] 학교 경영
@@ -205,7 +205,7 @@ describe("import use cases", () => {
     expect(c.ok && c.data.results).toEqual([{ subject: "교직실무", inserted: 3, updated: 0 }]);
   });
   it("D-023 importQuestions(markdown): subjectId 로 과목, ## 로 단원, 문서 오류는 #번호·줄 번호로 problems", async () => {
-    const f = fakeDeps(admin, { subjects: [subjectA, { id: "s2", name: "English", visibility: "public", createdAt: "" }], units });
+    const f = fakeDeps(admin, { subjects: [subjectA, { id: "s2", name: "English", visibility: "public", createdAt: "", examOnly: false }], units });
     const doc = [
       "# 다른 과목 이름은 무시",
       "## 학교 경영",

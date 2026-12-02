@@ -79,7 +79,7 @@ export async function run(): Promise<void> {
   for (const s of subjects) {
     const st = await embedStatus(cli.knowledge, s.id);
     const state = st.total === 0 ? "자료 없음" : !st.model ? `조각 ${st.total} (임베딩 상태는 키가 있어야 확인)` : st.embedded === st.total ? `조각 ${st.total}, 임베딩 완료` : `조각 ${st.total}, 임베딩 ${st.embedded} (대기 ${st.total - st.embedded})`;
-    console.log(`  - ${s.visibility === "public" ? "공개" : "제한"} id=${s.id.slice(0, 8)}… ${state}`);
+    console.log(`  - ${s.visibility === "public" ? "공개" : "제한"}${s.examOnly ? " · 모의고사 전용" : ""} id=${s.id.slice(0, 8)}… ${state}`);
   }
 
   summary(failures ? `doctor: 실패 ${failures}건` : `doctor: 이상 없음 (과목 ${subjects.length}개)`);

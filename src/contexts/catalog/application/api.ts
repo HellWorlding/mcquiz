@@ -30,6 +30,7 @@ export type CatalogApi = {
   // admin
   createSubject(name: string, visibility: Visibility): Promise<Result<Subject>>;
   setSubjectVisibility(id: string, visibility: Visibility): Promise<Result<void>>;
+  setSubjectExamOnly(input: { id: string; on: boolean }): Promise<Result<void>>;
   createUnit(input: { subjectId: string; parentId: string | null; title: string; no: number | null }): Promise<Result<Unit>>;
   bulkCreateUnits(input: { subjectId: string; parentId: string | null; prefix: string; from: number; to: number; suffix?: string }): Promise<Result<number>>;
   renameUnit(id: string, title: string): Promise<Result<void>>;
@@ -75,6 +76,7 @@ export function makeApi(deps: CatalogDeps): CatalogApi {
     searchQuestions: (s, text, limit) => questions.searchQuestions(deps, s, text, limit),
     createSubject: (name, v) => subjects.createSubject(deps, name, v),
     setSubjectVisibility: (id, v) => subjects.setSubjectVisibility(deps, id, v),
+    setSubjectExamOnly: (input) => subjects.setSubjectExamOnly(deps, input),
     createUnit: (input) => units.createUnit(deps, input),
     bulkCreateUnits: (input) => units.bulkCreateUnits(deps, input),
     renameUnit: (id, title) => units.renameUnit(deps, id, title),

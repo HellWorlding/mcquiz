@@ -1,8 +1,46 @@
 import { describe, expect, it } from "vitest";
 import { fakeDeps, makeQuestion, stat, user } from "./fakes.test-util";
-import { assembleQuiz, confusedCarryIds, deleteSession, listUnfinishedSessions, recordAttempt, resolveQuizIds, saveProgress, scopeTitle, toggleConfused } from "./quiz";
+import { assembleQuiz, confusedCarryIds, examOnlyBlock, deleteSession, listUnfinishedSessions, recordAttempt, resolveQuizIds, saveProgress, scopeTitle, toggleConfused } from "./quiz";
 
 const qs = ["q1", "q2", "q3", "q4", "q5", "q6"].map((id) => makeQuestion(id, { difficulty: id === "q2" || id === "q5" ? "hard" : "medium" }));
+
+describe("모의고사 전용 과목은 일반 퀴즈로 풀 수 없다", () => {
+  const exam = (id: string) => makeQuestion(id, { subject_id: "E", set_id: "eset" });
+  const init = { questions: [...qs, exam("e1"), exam("e2")], sets: [{ id: "set1", title: "세트 1", subjectId: "S" }, { id: "eset", title: "1회", subjectId: "E" }], collections: [{ id: "ecol", subjectId: "E" }, { id: "mixedcol", subjectId: "S" }], collectionItems: { mixedcol: ["q1", "e1"] }, examOnlySubjects: ["E"] };
+  const base = { filter: "all", order: { kind: "seq", offset: 0 }, count: "all" } as const;
+  const denied = { ok: false, error: "이 과목은 모의고사로만 풉니다." };
+  it("과목·단원·세트·묶음·ids 범위 → 거부", async () => {
+    const { deps } = fakeDeps(user, init);
+    expect(await resolveQuizIds(deps, { ...base, scope: { kind: "set", setId: "eset" } })).toEqual(denied);
+    expect(await resolveQuizIds(deps, { ...base, scope: { kind: "subject", subjectId: "E" } })).toEqual(denied);
+    expect(await resolveQuizIds(deps, { ...base, scope: { kind: "units", subjectId: "E", unitIds: ["unitA"] } })).toEqual(denied);
+    expect(await resolveQuizIds(deps, { ...base, scope: { kind: "collection", collectionId: "ecol" } })).toEqual(denied);
+    expect(await resolveQuizIds(fakeDeps(null, init).deps, { ...base, scope: { kind: "set", setId: "eset" } })).toEqual(denied);
+    // 일반 과목 문항과 섞여 있어도 하나라도 전용이면 거부 (저장함 목록·다시 풀기·이어서 풀기 경로)
+    expect(await resolveQuizIds(deps, { ...base, scope: { kind: "ids", ids: ["q1", "e1"] } })).toEqual(denied);
+    expect(await examOnlyBlock(deps, ["S", "E", null])).toBe(denied.error);
+  });
+  it("일반 과목의 세트와 ids 범위는 그대로", async () => {
+    const { deps } = fakeDeps(user, init);
+    const r = await resolveQuizIds(deps, { ...base, scope: { kind: "set", setId: "set1" } });
+    expect(r.ok && r.data.total).toBe(6);
+    expect(await resolveQuizIds(deps, { ...base, scope: { kind: "ids", ids: ["q1", "q2"] } })).toEqual({ ok: true, data: { ids: ["q1", "q2"], total: 2 } });
+    expect(await examOnlyBlock(deps, ["S", null])).toBeNull();
+  });
+  it("일반 과목 묶음에 전용 과목 문항이 섞여 있어도 거부 (문항의 과목으로 판단)", async () => {
+    const { deps } = fakeDeps(user, init);
+    expect(await resolveQuizIds(deps, { ...base, scope: { kind: "collection", collectionId: "mixedcol" } })).toEqual(denied);
+    const admin = fakeDeps({ ...user, isAdmin: true }, init).deps;
+    expect((await resolveQuizIds(admin, { ...base, scope: { kind: "collection", collectionId: "mixedcol" } })).ok).toBe(true);
+  });
+
+  it("관리자는 전용 과목도 통과 (세트 미리보기)", async () => {
+    const { deps } = fakeDeps({ ...user, isAdmin: true }, init);
+    expect(await resolveQuizIds(deps, { ...base, scope: { kind: "set", setId: "eset" } })).toEqual({ ok: true, data: { ids: ["e1", "e2"], total: 2 } });
+    expect((await resolveQuizIds(deps, { ...base, scope: { kind: "ids", ids: ["e1"] } })).ok).toBe(true);
+    expect(await examOnlyBlock(deps, ["E"])).toBeNull();
+  });
+});
 
 describe("assembleQuiz (옛 resolveQuiz)", () => {
   it("범위 → 순서대로 offset/count", async () => {

@@ -50,11 +50,12 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
       byId: async (sid, { publicOnly }) => subjects.find((s) => s.id === sid && (!publicOnly || s.visibility === "public")) ?? null,
       byName: async (name) => subjects.find((s) => s.name === name) ?? null,
       create: async (name, visibility) => {
-        const s: Subject = { id: id("s"), name, visibility, createdAt: "" };
+        const s: Subject = { id: id("s"), name, visibility, createdAt: "", examOnly: false };
         subjects.push(s);
         return s;
       },
       setVisibility: async (sid, v) => void (subjects.find((s) => s.id === sid)!.visibility = v),
+      setExamOnly: async (sid, on) => void (subjects.find((s) => s.id === sid)!.examOnly = on),
     },
     units: {
       list: async (sid) => units.filter((u) => u.subjectId === sid),

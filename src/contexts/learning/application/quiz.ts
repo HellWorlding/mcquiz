@@ -27,14 +27,41 @@ function subjectOf(scope: QuizScope): string | null {
   return scope.kind === "subject" || scope.kind === "units" ? scope.subjectId : null;
 }
 
+export const EXAM_ONLY_ERROR = "이 과목은 모의고사로만 풉니다.";
+
+/** 문항들의 과목 중 모의고사 전용이 하나라도 있으면 거부 문구, 아니면 null. 관리자는 통과(세트 미리보기) */
+export async function examOnlyBlock(deps: LearningDeps, subjectIds: (string | null)[]): Promise<string | null> {
+  if (deps.user?.isAdmin) return null;
+  const ids = [...new Set(subjectIds.filter((s): s is string => !!s))];
+  const subjects = await Promise.all(ids.map((id) => deps.catalog.getSubject(id)));
+  return subjects.some((s) => s?.examOnly) ? EXAM_ONLY_ERROR : null;
+}
+
+/** 범위가 가리키는 과목 id. set·collection 은 세트·묶음을 조회한다. 못 찾은 세트·묶음은 null */
+async function scopeSubjectId(deps: LearningDeps, scope: Exclude<QuizScope, { kind: "ids" }>): Promise<string | null> {
+  if (scope.kind === "subject" || scope.kind === "units") return scope.subjectId;
+  if (scope.kind === "set") return (await deps.catalog.getSet(scope.setId))?.subjectId ?? null;
+  return (await deps.catalog.getCollection(scope.collectionId))?.subjectId ?? null;
+}
+
 /**
  * 퀴즈 조립: 범위 → 필터 → (난이도·회수) → 순서/offset → count.
  * 돌려주는 ids 는 Catalog 가 RLS 로 거른 결과다 (L6). total 은 순서·개수 적용 전 문항 수.
+ * 모의고사 전용 과목(examOnly)의 문항이 걸리는 범위는 거부한다 (ids 범위는 문항의 과목으로 판단). 관리자는 통과.
  */
 export async function resolveQuizIds(deps: LearningDeps, input: AssembleQuizInput): Promise<Result<{ ids: string[]; total: number }>> {
   try {
     const { scope, filter } = input;
+    if (!deps.user?.isAdmin && scope.kind !== "ids") {
+      const blocked = await examOnlyBlock(deps, [await scopeSubjectId(deps, scope)]);
+      if (blocked) return err(blocked);
+    }
     let ids: string[] = scope.kind === "ids" ? [...new Set(scope.ids)] : await deps.catalog.questionIds(scope);
+    // ids 는 과목이 없고, 묶음은 다른 과목 문항이 섞일 수 있다 → 문항의 과목으로 한 번 더 판단
+    if (!deps.user?.isAdmin && (scope.kind === "ids" || scope.kind === "collection") && ids.length) {
+      const blocked = await examOnlyBlock(deps, (await deps.catalog.questionsByIds(ids)).map((q) => q.subject_id));
+      if (blocked) return err(blocked);
+    }
     const subjectId = subjectOf(scope);
     // 풀이 기록 필터·약점 섞어 풀기는 과목 단위 집계가 필요하다. 과목이 없는 범위(set/collection/ids)에서는 틀린 결과 대신 거부한다
     if ((filter !== "all" || input.weakMix) && !subjectId) return err("풀이 기록 필터는 과목·단원 범위에서만 쓸 수 있습니다.");
