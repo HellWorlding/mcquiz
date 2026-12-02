@@ -1,6 +1,7 @@
 -- 롤백: 20261202081428_exam_finalize_attempts 를 되돌린다 — exam_finalize 를 풀이 기록 없는 이전 본문으로.
 -- 이미 남은 모의고사 풀이 기록(learning.attempts)은 지우지 않는다(일반 풀이와 구분할 열이 없다).
 -- 실행: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/rollback/20261202081428_exam_finalize_attempts_down.sql
+-- 롤백 뒤 같은 버전을 다시 적용하려면 원격 이력도 되돌린다: `npx supabase migration repair --status reverted 20261202081428 --linked`(캡틴 실행)
 begin;
 
 create or replace function learning.exam_finalize(p_sitting uuid)

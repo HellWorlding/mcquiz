@@ -52,10 +52,11 @@ export function useDialog(open: boolean, onClose: () => void, boxRef: RefObject<
       const first = els[0];
       const last = els[els.length - 1];
       const at = document.activeElement;
-      if (e.shiftKey && (at === first || !box.contains(at))) {
+      // 상자 자체(tabIndex=-1)에 포커스가 있을 때도 경계 — 제출 중 버튼이 꺼졌다 다시 켜진 경우
+      if (e.shiftKey && (at === first || at === box || !box.contains(at))) {
         e.preventDefault();
         last.focus();
-      } else if (!e.shiftKey && (at === last || !box.contains(at))) {
+      } else if (!e.shiftKey && (at === last || at === box || !box.contains(at))) {
         e.preventDefault();
         first.focus();
       }

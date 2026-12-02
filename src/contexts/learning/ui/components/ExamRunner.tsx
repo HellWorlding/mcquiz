@@ -13,6 +13,8 @@ import { ExamOmrSheet } from "./ExamOmrSheet";
 type Answer = { selectedOrd: number | null; confused: boolean };
 const EMPTY: Answer = { selectedOrd: null, confused: false };
 const RETRY_MS = 1500;
+/** 클라이언트 마감을 서버 마감보다 앞당기는 안전 여유 */
+const SAFETY_MS = 1000;
 type SaveFail = "retry" | "final";
 
 /** 초 → m:ss (60분 넘으면 분이 그대로 커진다: 180:00) */
@@ -34,7 +36,9 @@ export function useExamCountdown(startedAt: string, durationSec: number, serverN
   }, [onTimeout]);
   useEffect(() => {
     const skew = Date.now() - Date.parse(serverNow); // 클라이언트 − 서버
-    const deadline = Date.parse(startedAt) + durationSec * 1000 + skew; // 클라이언트 시계 기준 마감
+    // 클라이언트 시계 기준 마감. skew 에는 서버 렌더~마운트 지연도 섞여 마감이 늦어지므로 1초 안전 여유로 보정한다
+    // (서버 유예 5초 — 표시·자동 제출이 서버 마감보다 늦지 않게)
+    const deadline = Date.parse(startedAt) + durationSec * 1000 + skew - SAFETY_MS;
     const tick = () => {
       const sec = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
       setLeft(Number.isFinite(sec) ? sec : 0);

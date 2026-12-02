@@ -1,5 +1,7 @@
 -- 롤백: 20261202081834_question_stats_unanswered_exam 를 되돌린다 — question_stats 를 20261129120000_confused_latest 본문으로.
+-- 이전 정의로 되돌리되, 이미 남은 모의고사 안 푼 문항 행(ord null·is_correct false) 때문에 채점 수 조건은 새 정의를 유지한다 — 되돌리면 오답률 > 100%.
 -- 실행: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/rollback/20261202081834_question_stats_unanswered_exam_down.sql
+-- 롤백 뒤 같은 버전을 다시 적용하려면 원격 이력도 되돌린다: `npx supabase migration repair --status reverted 20261202081834 --linked`(캡틴 실행)
 begin;
 
 create or replace function learning.question_stats(p_subject uuid, p_user uuid default null)
@@ -14,7 +16,7 @@ returns table (
   a as (select a.* from learning.attempts a join q on q.id = a.question_id where a.user_id = (select learning.effective_user(p_user))),
   graded as (
     select question_id,
-      count(*) filter (where selected_ord is not null) as cnt,
+      count(*) filter (where (selected_ord is not null or is_correct is not null)) as cnt,
       count(*) filter (where is_correct = false) as wrong,
       (array_agg(is_correct order by created_at desc) filter (where selected_ord is not null and is_correct is not null))[1] as last_correct,
       max(created_at) filter (where selected_ord is not null) as last_graded_at

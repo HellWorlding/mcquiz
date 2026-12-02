@@ -193,10 +193,16 @@ export type ExamStartView = { subject: { id: string; name: string }; set: { id: 
 /** 모의고사 시작 전 화면: 세트(catalog 공개 API, RLS)와 그 과목, 문항 수, 기본 시간·이어서 응시할 응시 */
 export async function loadExamStart(setId: string): Promise<Result<ExamStartView>> {
   const [deps, catalog] = await Promise.all([sessionLearningDeps(), sessionCatalogApi()]);
-  const set = await catalog.getSet(setId);
-  const subject = set ? await catalog.getSubject(set.subjectId) : null;
-  if (!set || !subject) return err("세트를 찾을 수 없습니다");
-  const questionCount = (await deps.catalog.questionIds({ kind: "set", setId: set.id })).length;
+  let found: { set: { id: string; title: string }; subject: { id: string; name: string }; questionCount: number } | null;
+  try {
+    const set = await catalog.getSet(setId);
+    const subject = set ? await catalog.getSubject(set.subjectId) : null;
+    found = set && subject ? { set, subject, questionCount: (await deps.catalog.questionIds({ kind: "set", setId: set.id })).length } : null;
+  } catch {
+    return err("시험지를 불러오지 못했습니다");
+  }
+  if (!found) return err("세트를 찾을 수 없습니다");
+  const { set, subject, questionCount } = found;
   const defaults = await examDefaults(deps, { subjectId: subject.id, setId: set.id, questionCount });
   if (!defaults.ok) return defaults;
   return ok({ subject: { id: subject.id, name: subject.name }, set: { id: set.id, title: set.title }, questionCount, defaults: defaults.data });

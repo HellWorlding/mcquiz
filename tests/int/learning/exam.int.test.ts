@@ -61,7 +61,10 @@ describe("learning 모의고사 응시·답안", () => {
   const started = async (firstOrd?: number) => {
     const { data, error } = await start(owner);
     if (error) throw error;
-    if (firstOrd !== undefined) await answer(owner, data as string, qs[0], firstOrd);
+    if (firstOrd !== undefined) {
+      const saved = await answer(owner, data as string, qs[0], firstOrd);
+      if (saved.error) throw saved.error;
+    }
     return data as string;
   };
   const answer = (db: Raw, sitting: string, question: string, ord: number | null, confused?: boolean) =>
@@ -84,6 +87,13 @@ describe("learning 모의고사 응시·답안", () => {
     if (error) throw error;
   };
   const deadline = (row: { started_at: string; duration_sec: number }) => Date.parse(row.started_at) + row.duration_sec * 1000;
+  /** 만료 뒤 재시작: 오류 없이 기존과 다른 새 id 이고, 그 응시는 미제출 */
+  const expectRestarted = async (res: { data: unknown; error: unknown }, oldId: string) => {
+    expect(res.error).toBeNull();
+    expect(typeof res.data).toBe("string");
+    expect(res.data).not.toBe(oldId);
+    expect((await sitting(res.data as string)).submitted_at).toBeNull();
+  };
 
   describe("RLS (ME12)", () => {
     it("본인은 읽고, 다른 사용자는 응시·답안 0행", async () => {
@@ -145,8 +155,7 @@ describe("learning 모의고사 응시·답안", () => {
       const a = (await start(owner, { ref })).data as string;
       await answer(owner, a, qs[0], 1);
       await backdate(a, 320);
-      const b = await start(owner, { ref });
-      expect(b.data).not.toBe(a);
+      await expectRestarted(await start(owner, { ref }), a);
       const old = await sitting(a);
       expect(old).toMatchObject({ submit_reason: "timeout", correct_count: 1 });
       expect(Date.parse(old.submitted_at)).toBe(deadline(old));
@@ -156,7 +165,8 @@ describe("learning 모의고사 응시·답안", () => {
       const [extra] = await seedQuestions(pub.id, 1);
       const ref = { set_id: randomUUID() };
       const a = (await start(owner, { ref, ids: [qs[0], extra] })).data as string;
-      await serviceDb().schema("catalog").from("questions").delete().eq("id", extra);
+      expect((await serviceDb().schema("catalog").from("questions").delete().eq("id", extra)).error).toBeNull();
+      expect((await serviceDb().schema("catalog").from("questions").select("id").eq("id", extra)).data).toEqual([]);
       expect((await start(owner, { ref, ids: [qs[0], extra] })).data).toBe(a);
     });
 
@@ -354,7 +364,7 @@ describe("learning 모의고사 응시·답안", () => {
       const { ids, s } = await fresh(2, ref);
       await answer(owner, s, ids[0], 1);
       await backdate(s, 320);
-      expect((await start(owner, { ids, ref })).data).not.toBe(s);
+      await expectRestarted(await start(owner, { ids, ref }), s);
       const old = await sitting(s);
       expect(old.submit_reason).toBe("timeout");
       const rows = await attempts(ids);

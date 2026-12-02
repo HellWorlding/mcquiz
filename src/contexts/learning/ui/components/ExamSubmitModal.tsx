@@ -26,7 +26,7 @@ export function ExamSubmitModal({ open, unanswered, submitting, error, onConfirm
       <div
         ref={boxRef}
         tabIndex={-1}
-        className="card w-full max-w-md outline-none"
+        className="card max-h-[85dvh] w-full max-w-md overflow-y-auto outline-none"
         role="dialog"
         aria-modal="true"
         aria-labelledby="exam-submit-title"
@@ -37,7 +37,7 @@ export function ExamSubmitModal({ open, unanswered, submitting, error, onConfirm
             <h2 id="exam-submit-title" className="break-words text-lg font-bold tabular-nums">
               {t("exam.submit.unanswered", { list: unanswered.join(", ") })}
             </h2>
-            <p id="exam-submit-desc" className="mt-2 text-sm">
+            <p id="exam-submit-desc" className="mt-2 break-words text-sm">
               <span className="text-muted">{t("exam.submit.unanswered_graded_wrong")}</span> {t("exam.submit.title")}
             </p>
           </>
