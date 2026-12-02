@@ -67,6 +67,19 @@ export function examRepo(db: Db): ExamRepo {
       if (error) throw new Error(error.message);
       return (data ?? []).map(toSitting);
     },
+    async findOpen(subjectId, paperRef) {
+      const { data, error } = await s()
+        .from("exam_sittings")
+        .select("*")
+        .eq("subject_id", subjectId)
+        .filter("paper_ref", "eq", JSON.stringify(paperRef))
+        .is("submitted_at", null)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      return data ? toSitting(data) : null;
+    },
     async lastDurationFor(subjectId, paperRef) {
       // jsonb 같음 비교 (PostgREST eq 는 값을 jsonb 로 캐스팅한다)
       const { data, error } = await s()

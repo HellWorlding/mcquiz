@@ -5,7 +5,7 @@ import { assembleQuiz, deleteSession, getSession, listUnfinishedSessions, record
 import { dismiss, markSaved, savedBox, savedBoxIds, savedBoxSummary, savedIdsFor, undismiss, type SavedBoxOptions, type SavedBoxRow } from "./saved-box";
 import { listNotes, notesFor, saveNote } from "./notes";
 import { questionStats, subjectActivity, unitAttemptCounts, unitProgress, unitRoundScores } from "./stats";
-import { examDefaults, getExamSitting, listExamSittings, saveExamAnswer, startExam, submitExam, type ExamDefaultsInput, type ExamSittingView, type SaveExamAnswerInput, type StartExamInput } from "./exam";
+import { examDefaults, getExamSitting, listExamSittings, saveExamAnswer, startExam, submitExam, type ExamDefaults, type ExamDefaultsInput, type ExamSittingView, type SaveExamAnswerInput, type StartExamInput } from "./exam";
 import { exportSavedBox, learningSummary, type ExportSavedBoxInput, type SavedExportResult } from "./export";
 
 /** Learning 공개 API (PRD-04 §4). 다른 컨텍스트와 MCP 는 이 객체만 쓴다 */
@@ -36,7 +36,7 @@ export type LearningApi = {
   exportSavedBox(input: ExportSavedBoxInput): Promise<Result<SavedExportResult>>;
   learningSummary(subjectId: string, unitId?: string | null, top?: number): Promise<Result<string>>;
   startExam(input: StartExamInput): Promise<Result<{ sittingId: string }>>;
-  examDefaults(input: ExamDefaultsInput): Promise<Result<{ durationSec: number }>>;
+  examDefaults(input: ExamDefaultsInput): Promise<Result<ExamDefaults>>;
   getExamSitting(input: { id: string }): Promise<Result<ExamSittingView>>;
   saveExamAnswer(input: SaveExamAnswerInput): Promise<Result<void>>;
   submitExam(input: { sittingId: string }): Promise<Result<{ sitting: ExamSittingRow }>>;

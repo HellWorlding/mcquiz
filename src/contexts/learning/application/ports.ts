@@ -106,6 +106,8 @@ export type ExamRepo = {
   submit(id: string, reason: "manual" | "timeout"): Promise<ExamSittingRow>;
   /** 최근 시작 순 */
   listBySubject(subjectId: string, limit: number): Promise<ExamSittingRow[]>;
+  /** 같은 과목·시험지(paperRef)의 내 미제출 응시 중 가장 최근 것 */
+  findOpen(subjectId: string, paperRef: Record<string, unknown>): Promise<ExamSittingRow | null>;
   /** A8: 같은 과목·시험지(paperRef)의 내 마지막 응시 시간 */
   lastDurationFor(subjectId: string, paperRef: Record<string, unknown>): Promise<number | null>;
 };

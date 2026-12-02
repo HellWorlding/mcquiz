@@ -60,4 +60,4 @@ export { markSaved, dismiss, undismiss, savedIdsFor, savedBox, savedBoxIds, save
 export { saveNote, notesFor, listNotes } from "./application/notes";
 export { questionStats, attemptCounts, unitRoundScores, unitRoundScoreMap, unitAttemptCounts, unitAttemptCountMap, unitProgress, subjectActivity } from "./application/stats";
 export { exportSavedBox, learningSummary, questionDocWriter, type ExportSavedBoxInput, type SavedExportResult } from "./application/export";
-export { startExam, examDefaults, getExamSitting, saveExamAnswer, submitExam, listExamSittings, type StartExamInput, type ExamDefaultsInput, type SaveExamAnswerInput, type ExamSittingView } from "./application/exam";
+export { startExam, examDefaults, getExamSitting, saveExamAnswer, submitExam, listExamSittings, type StartExamInput, type ExamDefaults, type ExamDefaultsInput, type SaveExamAnswerInput, type ExamSittingView } from "./application/exam";

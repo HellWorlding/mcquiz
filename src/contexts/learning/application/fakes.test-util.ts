@@ -48,6 +48,7 @@ export type FakeState = {
   exams: ExamSittingRow[];
   examAnswers: (ExamAnswerRow & { sittingId: string })[];
   examKey: Record<string, number>;
+  sets: { id: string; title: string }[];
   now: string;
   seed: number;
 };
@@ -64,6 +65,7 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
     exams: init.exams ?? [],
     examAnswers: init.examAnswers ?? [],
     examKey: init.examKey ?? {},
+    sets: init.sets ?? [{ id: "set1", title: "세트 1" }],
     now: init.now ?? "2026-11-28T00:00:00.000Z",
     seed: init.seed ?? 7,
   };
@@ -152,6 +154,10 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
     exams: {
       async start(i) {
         if (!current) throw new Error("로그인이 필요합니다");
+        // 같은 시험지의 미제출 응시: 유예 안이면 그 id, 지났으면 시간 초과 확정 후 새로
+        const open = await deps.exams.findOpen(i.subjectId, i.paperRef);
+        if (open && ms(st.now) <= deadline(open) + 5000) return open.id;
+        if (open) await deps.exams.submit(open.id, "timeout");
         const id = `exam${++seq}`;
         st.exams.push({ id, userId: current.id, ...i, startedAt: st.now, submittedAt: null, submitReason: null, correctCount: null, total: i.questionIds.length, createdAt: st.now });
         return id;
@@ -170,6 +176,7 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
         if (s.submittedAt) throw new Error("이미 제출한 응시입니다");
         if (ms(st.now) > deadline(s) + 5000) throw new Error("시험 시간이 끝났습니다");
         if (!s.questionIds.includes(questionId)) throw new Error("시험지에 없는 문항입니다");
+        if (selectedOrd !== null && !(selectedOrd >= 1 && selectedOrd <= 5)) throw new Error("선지 번호는 1~5 입니다");
         const a = st.examAnswers.find((x) => x.sittingId === sittingId && x.questionId === questionId);
         if (a) Object.assign(a, { selectedOrd, confused: confused ?? a.confused, answeredAt: st.now });
         else st.examAnswers.push({ sittingId, questionId, selectedOrd, confused: confused ?? false, answeredAt: st.now, isCorrect: null });
@@ -189,6 +196,10 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
       },
       async listBySubject(subjectId, limit) {
         return [...st.exams].reverse().filter((x) => x.userId === current?.id && x.subjectId === subjectId).sort((a, b) => ms(b.createdAt) - ms(a.createdAt)).slice(0, limit).map((x) => ({ ...x }));
+      },
+      async findOpen(subjectId, paperRef) {
+        const ref = JSON.stringify(paperRef);
+        return (await deps.exams.listBySubject(subjectId, Infinity)).find((x) => x.submittedAt === null && JSON.stringify(x.paperRef) === ref) ?? null;
       },
       async lastDurationFor(subjectId, paperRef) {
         const ref = JSON.stringify(paperRef);
@@ -230,7 +241,7 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
         return st.units;
       },
       async listSets() {
-        return [{ id: "set1", title: "세트 1" }];
+        return st.sets;
       },
       async getSubject(id) {
         return id === "S" ? { id, name: "과목 S" } : null;
