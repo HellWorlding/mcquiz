@@ -52,8 +52,11 @@ test.describe("5. MCP 2.0", () => {
     const session = init.session;
 
     const list = await rpc(request, token, "tools/list", {}, session);
-    const tools = (list.body.result?.tools ?? []) as { name: string }[];
+    const tools = (list.body.result?.tools ?? []) as { name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }[];
     expect(tools.map((t) => t.name)).toEqual(TOOL_NAMES);
+    // T-050: 프로토콜 응답에 힌트가 실린다 — 읽기 10개만 readOnlyHint, import_questions 만 destructiveHint
+    expect(tools.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name)).toEqual(TOOL_NAMES.filter((n) => !["import_questions", "create_subject", "grant_member"].includes(n)));
+    expect(tools.filter((t) => t.annotations?.destructiveHint === true).map((t) => t.name)).toEqual(["import_questions"]);
     expect(tools.map((t) => t.name)).toEqual(expect.arrayContaining(["list_subjects", "search_sources", "get_source", "import_questions"]));
 
     const subjects = toolJson((await rpc(request, token, "tools/call", { name: "list_subjects", arguments: {} }, session)).body) as { server_version: string; tool_count: number; tool_names: string[]; subjects: { id: string }[] };

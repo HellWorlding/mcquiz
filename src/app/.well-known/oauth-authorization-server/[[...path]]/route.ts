@@ -13,7 +13,8 @@ const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods
 export async function GET(): Promise<Response> {
   try {
     const r = await fetch(UPSTREAM, { headers: { accept: "application/json" }, next: { revalidate: 3600 } });
-    if (!r.ok) return new Response(JSON.stringify({ error: "upstream_unavailable" }), { status: 502, headers: { "content-type": "application/json", ...CORS } });
+    // 200 이어도 JSON 이 아니면(리다이렉트 끝의 HTML 등) 메타데이터로 내보내지 않는다
+    if (!r.ok || !(r.headers.get("content-type") ?? "").includes("application/json")) return new Response(JSON.stringify({ error: "upstream_unavailable" }), { status: 502, headers: { "content-type": "application/json", ...CORS } });
     const body = await r.text();
     return new Response(body, { status: 200, headers: { "content-type": "application/json", "cache-control": "public, max-age=3600", ...CORS } });
   } catch {

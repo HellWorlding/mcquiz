@@ -36,20 +36,20 @@ export type ToolContext = {
 export type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 
 /**
- * 도구 성격 힌트 (MCP ToolAnnotations). 클라이언트가 읽기/쓰기를 가르는 기준 — ChatGPT 는 readOnlyHint 가 없으면 쓰기로 보고
+ * 도구 성격 힌트 (MCP 의 ToolAnnotations 와 같은 모양, title 제외). 클라이언트가 읽기/쓰기를 가르는 기준 — ChatGPT 는 readOnlyHint 가 없으면 쓰기로 보고
  * 일부 요금제에서 도구를 숨긴다. 보안 판단에는 쓰지 않는다 (권한은 RLS 가 정한다).
  */
-export type ToolAnnotations = { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
+export type ToolHints = { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
 /** 읽기만 하는 도구 */
-export const READ_ONLY: ToolAnnotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+export const READ_ONLY: ToolHints = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 /** 쓰기 도구: 같은 입력을 다시 보내도 결과가 같은가(idempotent), 기존 데이터를 바꾸거나 지울 수 있는가(destructive) */
-export const WRITE = (o: { destructive: boolean; idempotent: boolean }): ToolAnnotations => ({ readOnlyHint: false, destructiveHint: o.destructive, idempotentHint: o.idempotent, openWorldHint: false });
+export const WRITE = (o: { destructive: boolean; idempotent: boolean }): ToolHints => ({ readOnlyHint: false, destructiveHint: o.destructive, idempotentHint: o.idempotent, openWorldHint: false });
 
 export type ToolDef<S extends z.ZodObject<z.ZodRawShape>> = {
   name: string;
   title: string;
   description: string;
-  annotations: ToolAnnotations;
+  annotations: ToolHints;
   inputSchema: S;
   // 메서드 문법: 서로 다른 입력 타입의 도구를 한 배열(AnyToolDef[])에 담기 위해 (양방향 호환)
   run(ctx: ToolContext, args: z.output<S>): Promise<ToolResult>;
