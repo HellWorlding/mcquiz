@@ -36,8 +36,8 @@ export function ExamOmrSheet({ open, onClose, onJump, ...omr }: Props) {
       >
         <div aria-hidden className="mx-auto mb-2 h-1.5 w-10 shrink-0 rounded-full bg-border" />
         <div className="mb-2 flex shrink-0 items-center justify-between">
-          <h2 id="exam-sheet-title" className="font-bold">
-            {t("exam.run.sheet")}
+          <h2 id="exam-sheet-title" className="font-bold tabular-nums">
+            {t("exam.run.sheet_progress", { done: omr.answeredCount, total: omr.rows.length })}
           </h2>
           <button ref={closeRef} type="button" className="btn-ghost btn-sm text-lg leading-none" aria-label={t("common.close")} onClick={onClose}>
             ×
@@ -46,6 +46,8 @@ export function ExamOmrSheet({ open, onClose, onJump, ...omr }: Props) {
         <div className="min-h-0 overflow-y-auto overscroll-contain">
           <OmrPanel
             {...omr}
+            size="lg"
+            hideHeader
             onJump={(i) => {
               onJump(i);
               onClose();
