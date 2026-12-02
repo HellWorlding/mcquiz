@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   deadlineOf,
   defaultDurationSec,
+  EXAM_GRACE_SEC,
   grade,
   isExpired,
   isValidDurationSec,
@@ -36,10 +37,34 @@ describe("마감·남은 시간", () => {
     expect(remainingSec(timing, "2026-12-02T00:50:00.000Z")).toBe(0);
     expect(remainingSec(timing, "2026-12-02T03:00:00.000Z")).toBe(0);
   });
-  it("만료: 마감 정각은 아직 아님, 1ms 뒤 만료", () => {
-    expect(isExpired(timing, "2026-12-02T00:49:59.999Z")).toBe(false);
-    expect(isExpired(timing, "2026-12-02T00:50:00.000Z")).toBe(false);
-    expect(isExpired(timing, "2026-12-02T00:50:00.001Z")).toBe(true);
+  it("만료(유예 0): 마감 정각은 아직 아님, 1ms 뒤 만료", () => {
+    expect(isExpired(timing, "2026-12-02T00:49:59.999Z", 0)).toBe(false);
+    expect(isExpired(timing, "2026-12-02T00:50:00.000Z", 0)).toBe(false);
+    expect(isExpired(timing, "2026-12-02T00:50:00.001Z", 0)).toBe(true);
+  });
+  it("기본 유예는 EXAM_GRACE_SEC(5초)", () => {
+    expect(EXAM_GRACE_SEC).toBe(5);
+    expect(isExpired(timing, "2026-12-02T00:50:05.000Z")).toBe(false);
+    expect(isExpired(timing, "2026-12-02T00:50:05.001Z")).toBe(true);
+  });
+  it("유예 음수·NaN 은 0 으로 본다", () => {
+    expect(isExpired(timing, "2026-12-02T00:50:00.001Z", -10)).toBe(true);
+    expect(isExpired(timing, "2026-12-02T00:50:00.001Z", NaN)).toBe(true);
+    expect(isExpired(timing, "2026-12-02T00:50:00.000Z", -10)).toBe(false);
+  });
+  it.each([1e13, 0, -60, NaN])("시험 시간 %s 초는 마감 없음이 아니라 닫힌 쪽 (null · 0 · 만료)", (durationSec) => {
+    const t = { startedAt: timing.startedAt, durationSec };
+    expect(deadlineOf(t)).toBeNull();
+    expect(remainingSec(t, timing.startedAt)).toBe(0);
+    expect(isExpired(t, timing.startedAt)).toBe(true);
+  });
+  it("남은 초 > 0 이면 (유예 0 으로도) 만료가 아니다 — 마감 ±2초를 ms 단위로", () => {
+    const end = Date.parse("2026-12-02T00:50:00.000Z");
+    for (let ms = end - 2000; ms <= end + 2000; ms++) {
+      const now = new Date(ms);
+      if (remainingSec(timing, now) > 0) expect(isExpired(timing, now, 0)).toBe(false);
+      if (isExpired(timing, now, 0)) expect(remainingSec(timing, now)).toBe(0);
+    }
   });
   it("유예 초만큼 만료가 늦춰진다", () => {
     expect(isExpired(timing, "2026-12-02T00:50:05.000Z", 5)).toBe(false);
@@ -58,6 +83,8 @@ describe("기본 시험 시간 (문항당 75초, 5분 단위 올림, 5~180분)",
     [144, 10800],
     [145, 10800],
     [1000, 10800],
+    [Infinity, 10800],
+    [NaN, 300],
   ])("%i문항 → %i초", (n, sec) => {
     expect(defaultDurationSec(n)).toBe(sec);
   });
@@ -90,6 +117,9 @@ describe("ME9 안 푼 번호", () => {
   it("같은 문항 답안이 여럿이면 마지막 것", () => {
     expect(unansweredNumbers(["a"], [ans("a", 1), ans("a", null)])).toEqual([1]);
   });
+  it("ord 가 1 이상 정수가 아니면 안 푼 것 (0·NaN·1.5·-1)", () => {
+    expect(unansweredNumbers(["a", "b", "c", "d", "e"], [ans("a", 0), ans("b", NaN), ans("c", 1.5), ans("d", -1), ans("e", 3)])).toEqual([1, 2, 3, 4]);
+  });
 });
 
 describe("채점", () => {
@@ -109,6 +139,45 @@ describe("채점", () => {
   it("안 푼 문항은 점수상 오답 (ratio)", () => {
     expect(grade(qs, [ans("a", 1)]).score).toEqual({ kind: "ratio", correct: 1, total: 4, percent: 25 });
   });
+  it.each([
+    [57, 200, 29],
+    [199, 200, 99],
+    [7, 40, 18],
+    [200, 200, 100],
+  ])("백분율 %i/%i → %i (만점이 아니면 99 상한)", (c, t, pct) => {
+    const qs2 = Array.from({ length: t }, (_, i) => q(`q${i}`, 1));
+    const as2 = qs2.slice(0, c).map((x) => ans(x.id, 1));
+    expect(grade(qs2, as2).score).toEqual({ kind: "ratio", correct: c, total: t, percent: pct });
+  });
+  it("ord 가 1 이상 정수가 아니면 unanswered, selectedOrd 는 null", () => {
+    const g = grade([q("a", 1), q("b", 1), q("c", 1), q("d", 1)], [ans("a", 0), ans("b", NaN), ans("c", 1.5), ans("d", -1)]);
+    expect(g.perQuestion.map((x) => [x.status, x.selectedOrd])).toEqual(Array(4).fill(["unanswered", null]));
+    expect(g.summary.unanswered).toBe(4);
+  });
+  it("같은 문항 답안이 여럿이면 마지막 것으로 채점", () => {
+    expect(grade([q("a", 2)], [ans("a", 2), ans("a", 1, true)]).perQuestion[0]).toMatchObject({ selectedOrd: 1, status: "wrong", confused: true });
+    expect(grade([q("a", 2)], [ans("a", 1), ans("a", 2)]).perQuestion[0].status).toBe("correct");
+  });
+  it("ME14 속성: 무작위 시험지·답안 200회에서 맞음 + 틀림 + 안 푼 = 전체", () => {
+    let seed = 20261202;
+    const rnd = (n: number) => {
+      seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+      return (seed >>> 16) % n;
+    };
+    for (let run = 0; run < 200; run++) {
+      const n = 1 + rnd(12);
+      const qs2 = Array.from({ length: n }, (_, i) => q(`q${i}`, 1 + rnd(5), rnd(3) === 0 ? null : 1 + rnd(4)));
+      const as2: ExamAnswer[] = [];
+      for (let k = rnd(n + 4); k > 0; k--) as2.push(ans(rnd(5) === 0 ? "x" : `q${rnd(n)}`, rnd(4) === 0 ? null : rnd(7), rnd(2) === 0));
+      const g = grade(qs2, as2);
+      const s = g.summary;
+      expect(s.total).toBe(n);
+      expect(s.correct + s.wrong + s.unanswered).toBe(s.total);
+      expect(g.perQuestion.length).toBe(n);
+      if (g.score.kind === "ratio") expect(g.score.total).toBe(n);
+      else expect(qs2.every((x) => x.points !== null)).toBe(true);
+    }
+  });
   it("백분율은 정수 반올림", () => {
     const three = [q("a", 1), q("b", 1), q("c", 1)];
     expect(grade(three, [ans("a", 1), ans("b", 1)]).score).toEqual({ kind: "ratio", correct: 2, total: 3, percent: 67 });
@@ -122,6 +191,11 @@ describe("채점", () => {
   it("모든 문항에 배점이 있으면 배점 합", () => {
     const pts = [q("a", 1, 2), q("b", 2, 3), q("c", 3, 2.5)];
     expect(grade(pts, [ans("a", 1), ans("b", 1), ans("c", 3)]).score).toEqual({ kind: "points", earned: 4.5, max: 7.5 });
+  });
+  it("배점 점수에서 안 푼 문항은 0점", () => {
+    const pts = [q("a", 1, 3), q("b", 2, 4)];
+    expect(grade(pts, [ans("a", 1), ans("b", null)]).score).toEqual({ kind: "points", earned: 3, max: 7 });
+    expect(grade(pts, []).score).toEqual({ kind: "points", earned: 0, max: 7 });
   });
   it("배점이 하나라도 null 이면 ratio", () => {
     const pts = [q("a", 1, 2), q("b", 2, null), q("c", 3, 2)];
@@ -148,6 +222,12 @@ describe("결과 묶음", () => {
     expect(ids.length).toBe(per.length);
     expect(new Set(ids).size).toBe(per.length);
     expect(rest.every((g) => g.status === "correct" && !g.confused)).toBe(true);
+  });
+  it("안 푼+저장함, 틀림+헷갈림 문항은 review 에 한 번만", () => {
+    const g = grade([q("a", 1), q("b", 1), q("c", 1)], [ans("b", 2, true), ans("c", 1)]).perQuestion;
+    const { review, rest } = resultGroups(g, new Set(["a"]));
+    expect(review.map((x) => x.questionId)).toEqual(["a", "b"]);
+    expect(rest.map((x) => x.questionId)).toEqual(["c"]);
   });
   it("저장함이 비고 다 맞으면 review 는 비어 있다", () => {
     const all = grade([q("a", 1), q("b", 2)], [ans("a", 1), ans("b", 2)]).perQuestion;
@@ -178,6 +258,18 @@ describe("OMR 스크롤", () => {
   it("범위를 벗어난 현재 번호는 잘라서 쓴다", () => {
     expect(omrScrollStart(-3, 40)).toBe(0);
     expect(omrScrollStart(99, 40)).toBe(20);
+  });
+  it("묶음이 보이는 행보다 커도 현재 문항은 보인다", () => {
+    const s = omrScrollStart(5, 40, 3, 5);
+    expect(5).toBeGreaterThanOrEqual(s);
+    expect(5).toBeLessThan(s + 3);
+    for (let cur = 0; cur < 40; cur++) {
+      const s12 = omrScrollStart(cur, 40, 12);
+      expect(s12).toBeGreaterThanOrEqual(0);
+      expect(s12).toBeLessThanOrEqual(28);
+      expect(cur).toBeGreaterThanOrEqual(s12);
+      expect(cur).toBeLessThan(s12 + 12);
+    }
   });
   it("현재 문항은 언제나 보이는 범위 안", () => {
     for (const total of [21, 25, 40, 77]) {

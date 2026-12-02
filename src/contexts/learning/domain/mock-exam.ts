@@ -1,6 +1,8 @@
 /**
  * 모의고사(MockExam) 순수 규칙: 마감·남은 시간, 기본 시험 시간, 안 푼 번호, 채점, 결과 묶음, OMR 스크롤.
  * 시계는 인자로 받는다. DB·UI·추출(뽑기)·선지 섞기는 여기 없다.
+ * 선지 ord 는 1 이상 정수만 고른 것으로 본다. 상한(1..5, 문항 선지 수)은 DB 제약과 use case 가 막는다.
+ * 시험지 문항 id 는 서로 다르다(ME11: 시작 때 고정, DB 가 유일 보장) — 여기서 따로 검사하지 않는다.
  */
 
 /** 시험지의 한 문항. points 는 배점(없으면 null) */
@@ -35,16 +37,22 @@ export const EXAM_SEC_PER_QUESTION = 75;
 export const EXAM_DURATION_STEP_SEC = 300;
 export const EXAM_MIN_DURATION_SEC = 5 * 60;
 export const EXAM_MAX_DURATION_SEC = 180 * 60;
+/** 마감 뒤 유예 초. ME4 저장 허용 경계와 ME6 지연 확정이 같은 상수를 쓴다 */
+export const EXAM_GRACE_SEC = 5;
+/** Date 가 표현할 수 있는 최대 |ms| */
+const MAX_DATE_MS = 8.64e15;
 
 const toMs = (t: Date | string): number => (typeof t === "string" ? Date.parse(t) : t.getTime());
 
 function deadlineMs(timing: ExamSittingTiming): number {
   const start = Date.parse(timing.startedAt);
-  if (!Number.isFinite(start) || !Number.isFinite(timing.durationSec)) return NaN;
-  return start + timing.durationSec * 1000;
+  const dur = timing.durationSec;
+  if (!Number.isFinite(start) || !Number.isFinite(dur) || dur <= 0) return NaN;
+  const ms = start + dur * 1000;
+  return Math.abs(ms) <= MAX_DATE_MS ? ms : NaN;
 }
 
-/** 마감 시각(ISO). startedAt·durationSec 가 올바르지 않으면 null */
+/** 마감 시각(ISO). startedAt·durationSec(0 이하 포함)가 올바르지 않거나 Date 범위를 넘으면 null */
 export function deadlineOf(timing: ExamSittingTiming): string | null {
   const ms = deadlineMs(timing);
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
@@ -57,9 +65,10 @@ export function remainingSec(timing: ExamSittingTiming, now: Date | string): num
   return Math.ceil(left / 1000);
 }
 
-/** 마감 + 유예(초)를 지났는가. 마감 시각 정각은 아직 만료 아님(ME4: now ≤ 마감 + 유예 이면 저장 가능). 잘못된 입력은 만료로 본다 */
-export function isExpired(timing: ExamSittingTiming, now: Date | string, graceSec = 0): boolean {
-  const limit = deadlineMs(timing) + graceSec * 1000;
+/** 마감 + 유예(초)를 지났는가. 마감 시각 정각은 아직 만료 아님(ME4: now ≤ 마감 + 유예 이면 저장 가능). 잘못된 입력은 만료로 본다. graceSec 음수·NaN 은 0 */
+export function isExpired(timing: ExamSittingTiming, now: Date | string, graceSec = EXAM_GRACE_SEC): boolean {
+  const grace = Number.isFinite(graceSec) && graceSec > 0 ? graceSec : 0;
+  const limit = deadlineMs(timing) + grace * 1000;
   const n = toMs(now);
   if (!Number.isFinite(limit) || !Number.isFinite(n)) return true;
   return n > limit;
@@ -67,6 +76,7 @@ export function isExpired(timing: ExamSittingTiming, now: Date | string, graceSe
 
 /** 기본 시험 시간: 문항당 75초를 5분 단위로 올림, 5~180분 */
 export function defaultDurationSec(questionCount: number): number {
+  if (questionCount === Infinity) return EXAM_MAX_DURATION_SEC;
   const n = Number.isFinite(questionCount) && questionCount > 0 ? Math.ceil(questionCount) : 0;
   const rounded = Math.ceil((n * EXAM_SEC_PER_QUESTION) / EXAM_DURATION_STEP_SEC) * EXAM_DURATION_STEP_SEC;
   return Math.min(EXAM_MAX_DURATION_SEC, Math.max(EXAM_MIN_DURATION_SEC, rounded));
@@ -82,12 +92,18 @@ function answerMap(answers: readonly ExamAnswer[]): Map<string, ExamAnswer> {
   return new Map(answers.map((a) => [a.questionId, a]));
 }
 
-/** ME9. 답안이 없거나 selectedOrd 가 null 인 문항의 시험지 번호(1부터) 오름차순 */
+/** 고른 선지로 인정하는 ord: 1 이상 정수. 그 밖(null·0·음수·소수·NaN)은 안 푼 것 */
+function chosenOrd(a: ExamAnswer | undefined): number | null {
+  const ord = a?.selectedOrd;
+  return typeof ord === "number" && Number.isInteger(ord) && ord >= 1 ? ord : null;
+}
+
+/** ME9. 답안이 없거나 고른 선지(1 이상 정수)가 없는 문항의 시험지 번호(1부터) 오름차순 */
 export function unansweredNumbers(questionIds: readonly string[], answers: readonly ExamAnswer[]): number[] {
   const byId = answerMap(answers);
   const out: number[] = [];
   questionIds.forEach((id, i) => {
-    if ((byId.get(id)?.selectedOrd ?? null) === null) out.push(i + 1);
+    if (chosenOrd(byId.get(id)) === null) out.push(i + 1);
   });
   return out;
 }
@@ -99,7 +115,7 @@ export function grade(questions: readonly ExamQuestionRef[], answers: readonly E
   const byId = answerMap(answers);
   const perQuestion: GradedExamQuestion[] = questions.map((q) => {
     const a = byId.get(q.id);
-    const selectedOrd = a?.selectedOrd ?? null;
+    const selectedOrd = chosenOrd(a);
     const status: ExamQuestionStatus = selectedOrd === null ? "unanswered" : selectedOrd === q.correctOrd ? "correct" : "wrong";
     return { questionId: q.id, selectedOrd, correctOrd: q.correctOrd, status, confused: a?.confused ?? false };
   });
@@ -117,7 +133,10 @@ export function grade(questions: readonly ExamQuestionRef[], answers: readonly E
     });
     score = { kind: "points", earned, max };
   } else {
-    const percent = summary.total === 0 ? 0 : Math.round((summary.correct / summary.total) * 100);
+    // 정수 곱을 먼저 해 부동소수 오차를 피한다. 만점이 아니면 100 으로 반올림하지 않는다(팀장 결정)
+    const { correct, total } = summary;
+    const raw = total === 0 ? 0 : Math.round((correct * 100) / total);
+    const percent = correct < total ? Math.min(99, raw) : raw;
     score = { kind: "ratio", correct: summary.correct, total: summary.total, percent };
   }
   return { perQuestion, summary, score };
@@ -145,6 +164,11 @@ export function omrScrollStart(currentIndex: number, total: number, visibleRows 
   if (!(total > visibleRows) || visibleRows <= 0 || blockSize <= 0) return 0;
   const cur = Math.min(Math.max(0, Math.floor(Number.isFinite(currentIndex) ? currentIndex : 0)), total - 1);
   const blockStart = Math.floor(cur / blockSize) * blockSize;
-  const start = Math.floor(blockStart - (visibleRows - blockSize) / 2);
-  return Math.min(Math.max(0, start), total - visibleRows);
+  const maxStart = total - visibleRows;
+  let start = Math.floor(blockStart - (visibleRows - blockSize) / 2);
+  start = Math.min(Math.max(0, start), maxStart);
+  // 묶음이 보이는 행보다 커도 현재 문항은 반드시 보이게
+  start = Math.min(start, cur);
+  start = Math.max(start, cur - visibleRows + 1);
+  return Math.min(Math.max(0, start), maxStart);
 }
