@@ -51,6 +51,8 @@ export type FakeState = {
   examKey: Record<string, number>;
   sets: { id: string; title: string; subjectId?: string }[];
   collections: { id: string; subjectId: string }[];
+  /** 묶음 id → 문항 id (questionIds({kind:"collection"}) 용) */
+  collectionItems: Record<string, string[]>;
   /** 모의고사 전용 과목 id */
   examOnlySubjects: string[];
   now: string;
@@ -71,6 +73,7 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
     examKey: init.examKey ?? {},
     sets: init.sets ?? [{ id: "set1", title: "세트 1" }],
     collections: init.collections ?? [],
+    collectionItems: init.collectionItems ?? {},
     examOnlySubjects: init.examOnlySubjects ?? [],
     now: init.now ?? "2026-11-28T00:00:00.000Z",
     seed: init.seed ?? 7,
@@ -244,6 +247,7 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
         if (scope.kind === "subject") return st.questions.filter((q) => q.subject_id === scope.subjectId).map((q) => q.id);
         if (scope.kind === "units") return st.questions.filter((q) => q.subject_id === scope.subjectId && q.unit_id && scope.unitIds.includes(q.unit_id)).map((q) => q.id);
         if (scope.kind === "set") return st.questions.filter((q) => q.set_id === scope.setId).map((q) => q.id);
+        if (scope.kind === "collection") return st.collectionItems[scope.collectionId] ?? [];
         return [];
       },
       async listUnits() {

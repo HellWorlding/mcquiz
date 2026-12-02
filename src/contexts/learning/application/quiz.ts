@@ -57,7 +57,8 @@ export async function resolveQuizIds(deps: LearningDeps, input: AssembleQuizInpu
       if (blocked) return err(blocked);
     }
     let ids: string[] = scope.kind === "ids" ? [...new Set(scope.ids)] : await deps.catalog.questionIds(scope);
-    if (!deps.user?.isAdmin && scope.kind === "ids" && ids.length) {
+    // ids 는 과목이 없고, 묶음은 다른 과목 문항이 섞일 수 있다 → 문항의 과목으로 한 번 더 판단
+    if (!deps.user?.isAdmin && (scope.kind === "ids" || scope.kind === "collection") && ids.length) {
       const blocked = await examOnlyBlock(deps, (await deps.catalog.questionsByIds(ids)).map((q) => q.subject_id));
       if (blocked) return err(blocked);
     }
