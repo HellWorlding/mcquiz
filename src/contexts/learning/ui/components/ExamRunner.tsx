@@ -187,6 +187,16 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
     update(qid, { confused: !answerOf(qid).confused });
   };
   const goTo = (i: number) => setIdx(Math.min(Math.max(0, i), total - 1));
+  // 문항이 바뀌면 새 문항의 머리가 보이게 — 이전·다음 버튼이 카드 아래에 있어 긴 문항 끝에서 누르면 화면 위로 벗어난다
+  const cardTopRef = useRef<HTMLDivElement>(null);
+  const firstIdxRender = useRef(true);
+  useEffect(() => {
+    if (firstIdxRender.current) { firstIdxRender.current = false; return; }
+    const el = cardTopRef.current;
+    if (!el) return;
+    const top = el.getBoundingClientRect().top;
+    if (top < 0 || top > window.innerHeight * 0.5) el.scrollIntoView({ block: "start", behavior: "smooth" });
+  }, [idx]);
 
   /**
    * 제출. 수동은 먼저 실패분을 다시 저장하고, 실패하면 멈춘다.
@@ -346,6 +356,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
           </span>
         </div>
         {expired && <div className="rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">{t("exam.run.expired")}</div>}
+        <div ref={cardTopRef} className="scroll-mt-20" aria-hidden="true" />
         {cur && (
           <ExamQuestionCard
             key={curId}
