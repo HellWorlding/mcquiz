@@ -90,9 +90,17 @@ describe("도구 목록", () => {
   });
   it("M8 도구 집합 스냅숏: 이름 목록이 바뀌면 이 테스트가 깨진다 → SERVER_VERSION 을 올리고 여기 둘 다 고친다", () => {
     expect({ version: SERVER_VERSION, names: TOOL_NAMES.join(",") }).toEqual({
-      version: "2.3.0",
+      version: "2.4.0",
       names: "list_subjects,list_units,list_questions,get_question,search_questions,get_learning_summary,get_authoring_guide,import_questions,create_subject,grant_member,list_sources,search_sources,get_source",
     });
+  });
+  it("도구 힌트: 읽기 도구 10개는 readOnlyHint, 쓰기 도구 3개는 아니다 · import_questions 만 destructive (ChatGPT 가 읽기/쓰기를 가르는 기준)", () => {
+    const readOnly = TOOL_LIST.filter((t) => t.annotations.readOnlyHint).map((t) => t.name);
+    expect(readOnly).toEqual(["list_subjects", "list_units", "list_questions", "get_question", "search_questions", "get_learning_summary", "get_authoring_guide", "list_sources", "search_sources", "get_source"]);
+    const writes = TOOL_LIST.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name);
+    expect(writes).toEqual(["import_questions", "create_subject", "grant_member"]);
+    expect(TOOL_LIST.filter((t) => t.annotations.destructiveHint).map((t) => t.name)).toEqual(["import_questions"]);
+    for (const t of TOOL_LIST) expect(t.annotations.openWorldHint).toBe(false);
   });
   it("M7 서버 정보는 등록 목록(TOOL_LIST)에서 만든다", () => {
     expect(serverInfo()).toEqual({ server_version: SERVER_VERSION, tool_count: TOOL_LIST.length, tool_names: TOOL_LIST.map((t) => t.name) });
