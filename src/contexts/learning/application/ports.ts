@@ -73,6 +73,43 @@ export type CatalogQuestions = {
   getSubject(id: string): Promise<{ id: string; name: string } | null>;
 };
 
+/** 모의고사 응시 (learning.exam_sittings). 쓰기는 DB 함수(exam_start·exam_answer·exam_submit)로만 한다 */
+export type ExamSittingRow = {
+  id: string;
+  userId: string;
+  subjectId: string;
+  title: string;
+  paperKind: "fixed" | "drawn";
+  paperRef: Record<string, unknown>;
+  questionIds: string[];
+  durationSec: number;
+  startedAt: string;
+  submittedAt: string | null;
+  submitReason: "manual" | "timeout" | null;
+  correctCount: number | null;
+  total: number;
+  createdAt: string;
+};
+/** 답안 한 행. isCorrect 는 제출 확정 때 DB 가 채운다(그 전엔 null) */
+export type ExamAnswerRow = { questionId: string; selectedOrd: number | null; confused: boolean; answeredAt: string; isCorrect: boolean | null };
+export type ExamStartRow = { subjectId: string; title: string; paperKind: ExamSittingRow["paperKind"]; paperRef: Record<string, unknown>; questionIds: string[]; durationSec: number };
+/** DB 함수가 거부하면 그 메시지로 Error 를 던진다 */
+export type ExamRepo = {
+  /** rpc exam_start. 같은 시험지의 미제출 응시가 유예 안이면 그 id 를 돌려준다 */
+  start(i: ExamStartRow): Promise<string>;
+  /** 본인 응시만 (RLS) */
+  get(id: string): Promise<ExamSittingRow | null>;
+  answers(id: string): Promise<ExamAnswerRow[]>;
+  /** rpc exam_answer. confused 를 생략하면 기존 헷갈림 표시를 유지한다 */
+  answer(i: { sittingId: string; questionId: string; selectedOrd: number | null; confused?: boolean }): Promise<void>;
+  /** rpc exam_submit. 이미 제출됐으면 첫 결과를 그대로 돌려준다 (ME5) */
+  submit(id: string, reason: "manual" | "timeout"): Promise<ExamSittingRow>;
+  /** 최근 시작 순 */
+  listBySubject(subjectId: string, limit: number): Promise<ExamSittingRow[]>;
+  /** A8: 같은 과목·시험지(paperRef)의 내 마지막 응시 시간 */
+  lastDurationFor(subjectId: string, paperRef: Record<string, unknown>): Promise<number | null>;
+};
+
 export type Clock = { now(): string };
 export type Rng = { seed(): number };
 
@@ -82,6 +119,7 @@ export type LearningDeps = {
   sessions: SessionRepo;
   marks: MarkRepo;
   notes: NoteRepo;
+  exams: ExamRepo;
   stats: StatsReadModel;
   catalog: CatalogQuestions;
   clock: Clock;
