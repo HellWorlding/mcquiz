@@ -2,7 +2,7 @@
 export type Visibility = "public" | "restricted";
 export type CollectionScope = "shared" | "private";
 
-export type Subject = { id: string; name: string; visibility: Visibility; createdAt: string };
+export type Subject = { id: string; name: string; visibility: Visibility; createdAt: string; /** 모의고사 전용: 회차(세트)로만 응시, 일반 퀴즈 거부 */ examOnly: boolean };
 
 export type Unit = {
   id: string;

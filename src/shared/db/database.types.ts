@@ -189,14 +189,14 @@ isOneToOne: false
                   ]
                 },"subjects": {
                   Row: {
-                    "created_at": string,"id": string,"name": string,"visibility": string
+                    "created_at": string,"exam_only": boolean,"id": string,"name": string,"visibility": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"name": string,"visibility"?: string
+                    "created_at"?: string,"exam_only"?: boolean,"id"?: string,"name": string,"visibility"?: string
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"name"?: string,"visibility"?: string
+                    "created_at"?: string,"exam_only"?: boolean,"id"?: string,"name"?: string,"visibility"?: string
                   }
                   Relationships: [
                     

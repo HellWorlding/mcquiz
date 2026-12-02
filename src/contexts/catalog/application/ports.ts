@@ -11,6 +11,7 @@ export type SubjectRepo = {
   byName(name: string): Promise<Subject | null>;
   create(name: string, visibility: Visibility): Promise<Subject>;
   setVisibility(id: string, visibility: Visibility): Promise<void>;
+  setExamOnly(id: string, on: boolean): Promise<void>;
 };
 
 export type UnitInsert = { subjectId: string; parentId: string | null; title: string; no: number | null; sort: number };

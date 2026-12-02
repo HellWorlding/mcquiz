@@ -34,7 +34,10 @@ export function QuizStart({ subject, units, sets, collections, unitCounts, unitR
   const t = useT();
   const lang = useLang();
   const [sessionPending, startSessionTransition] = useTransition();
-  const [tab, setTab] = useState<Tab>(units.length ? "units" : sets.length ? "sets" : "collections");
+  // 모의고사 전용 과목: 탭 없이 회차(세트)만, 각 회차는 모의고사 입구만 (일반 퀴즈는 서버가 거부)
+  const examOnly = subject.examOnly;
+  const [tabState, setTab] = useState<Tab>(units.length ? "units" : sets.length ? "sets" : "collections");
+  const tab: Tab = examOnly ? "sets" : tabState;
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [count, setCount] = useState<(typeof COUNTS)[number]>("all");
   const [order, setOrder] = useState<"seq" | "random">("seq");
@@ -202,7 +205,7 @@ export function QuizStart({ subject, units, sets, collections, unitCounts, unitR
         </div>
       </div>
 
-      {sessions.length > 0 && (
+      {!examOnly && sessions.length > 0 && (
         <div className="card flex flex-col gap-2">
           <div className="font-semibold">{t("start.resume")}</div>
           {sessions.map((s) => (
@@ -228,23 +231,25 @@ export function QuizStart({ subject, units, sets, collections, unitCounts, unitR
         </div>
       )}
 
-      <div className="flex gap-1 rounded-xl bg-card p-1">
-        {(
-          [
-            ["units", t("start.tab_units")],
-            ["collections", t("start.tab_collections")],
-            ["sets", t("start.tab_sets")],
-          ] as [Tab, string][]
-        ).map(([k, label]) => (
-          <button
-            key={k}
-            onClick={() => setTab(k)}
-            className={`flex-1 rounded-lg py-2 text-sm font-semibold ${tab === k ? "bg-accent text-white" : "text-muted"}`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      {!examOnly && (
+        <div className="flex gap-1 rounded-xl bg-card p-1">
+          {(
+            [
+              ["units", t("start.tab_units")],
+              ["collections", t("start.tab_collections")],
+              ["sets", t("start.tab_sets")],
+            ] as [Tab, string][]
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              onClick={() => setTab(k)}
+              className={`flex-1 rounded-lg py-2 text-sm font-semibold ${tab === k ? "bg-accent text-white" : "text-muted"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {tab === "units" && (
         <div className="card">
@@ -291,15 +296,23 @@ export function QuizStart({ subject, units, sets, collections, unitCounts, unitR
                 <div className="font-semibold">{s.title}</div>
                 <div className="text-sm text-muted">{t("common.count_questions", { n: s.questionCount ?? 0 })}</div>
               </div>
-              <div className="flex gap-2">
-                {user && <ExamEntryButton setId={s.id} />}
-                <Link href={`/quiz?set=${s.id}&count=all&order=seq`} className="btn-secondary btn-sm">
-                  {t("start.in_order")}
-                </Link>
-                <Link href={`/quiz?set=${s.id}&count=all&order=random`} className="btn-primary btn-sm">
-                  {t("start.random")}
-                </Link>
-              </div>
+              {examOnly ? (
+                user ? (
+                  <ExamEntryButton setId={s.id} className="btn-primary btn-sm" />
+                ) : (
+                  <span className="text-sm text-muted">{t("exam.login_required")}</span>
+                )
+              ) : (
+                <div className="flex gap-2">
+                  {user && <ExamEntryButton setId={s.id} />}
+                  <Link href={`/quiz?set=${s.id}&count=all&order=seq`} className="btn-secondary btn-sm">
+                    {t("start.in_order")}
+                  </Link>
+                  <Link href={`/quiz?set=${s.id}&count=all&order=random`} className="btn-primary btn-sm">
+                    {t("start.random")}
+                  </Link>
+                </div>
+              )}
             </li>
           ))}
         </ul>

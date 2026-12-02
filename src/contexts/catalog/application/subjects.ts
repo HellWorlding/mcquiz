@@ -25,3 +25,10 @@ export async function setSubjectVisibility(deps: CatalogDeps, id: string, visibi
   if (!g.ok) return g;
   return attempt(() => deps.subjects.setVisibility(id, visibility));
 }
+
+/** 모의고사 전용 켜기/끄기 (관리자). 켜면 일반 퀴즈는 learning 이 거부하고 과목 화면은 회차만 보인다 */
+export async function setSubjectExamOnly(deps: CatalogDeps, input: { id: string; on: boolean }): Promise<Result<void>> {
+  const g = requireAdmin(deps);
+  if (!g.ok) return g;
+  return attempt(() => deps.subjects.setExamOnly(input.id, input.on));
+}

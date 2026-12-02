@@ -119,7 +119,7 @@ describe("list_questions", () => {
     const questionsByIds = vi.fn(async (ids: string[]) => ids.map((id) => questions.find((q) => q.id === id)!));
     const notesFor = vi.fn(async (ids: string[]) => new Map(ids.filter((id) => id === qid(1)).map((id) => [id, "메모 1"])));
     const c = ctx({
-      catalog: { getSubject: async () => ({ id: SUBJECT, name: "과목", visibility: "public", createdAt: "" }), listUnits: async () => units, questionsByIds },
+      catalog: { getSubject: async () => ({ id: SUBJECT, name: "과목", visibility: "public", createdAt: "", examOnly: false }), listUnits: async () => units, questionsByIds },
       learning: { savedBoxIds, questionStats: async () => stats, notesFor },
     });
     return { c, savedBoxIds, questionsByIds, notesFor };
@@ -188,7 +188,7 @@ describe("list_questions", () => {
 describe("get_question", () => {
   it("문항 하나 = id + v2 문항 모양 (+ 본문 형식 format), 없으면 isError", async () => {
     const c = ctx({
-      catalog: { questionsByIds: async (ids) => (ids[0] === qid(1) ? [question(1, { format: "plain" })] : []), getSubject: async () => ({ id: SUBJECT, name: "과목", visibility: "public", createdAt: "" }), listUnits: async () => units },
+      catalog: { questionsByIds: async (ids) => (ids[0] === qid(1) ? [question(1, { format: "plain" })] : []), getSubject: async () => ({ id: SUBJECT, name: "과목", visibility: "public", createdAt: "", examOnly: false }), listUnits: async () => units },
       learning: { questionStats: async () => [stat(1, { attemptCount: 1, wrongCount: 0, lastCorrect: true })], notesFor: async () => new Map([[qid(1), "메모"]]) },
     });
     expect(tools.get_question.inputSchema.parse({ question_id: qid(1) })).toEqual({ question_id: qid(1), format: "json" });
@@ -367,8 +367,8 @@ describe("list_subjects / get_source", () => {
     const c = ctx({
       catalog: {
         listSubjects: async () => [
-          { id: "s2", name: "나", visibility: "restricted", createdAt: "" },
-          { id: "s1", name: "가", visibility: "public", createdAt: "" },
+          { id: "s2", name: "나", visibility: "restricted", createdAt: "", examOnly: false },
+          { id: "s1", name: "가", visibility: "public", createdAt: "", examOnly: false },
         ],
         questionCountsByUnit: async (id) => counts.get(id)!,
       },
@@ -401,7 +401,7 @@ describe("list_subjects / get_source", () => {
   });
 
   describe("create_subject / grant_member (D-019)", () => {
-    const subj = (name: string, minutesAgo: number) => ({ id: `s-${name}`, name, visibility: "restricted" as const, createdAt: new Date(Date.now() - minutesAgo * 60_000).toISOString() });
+    const subj = (name: string, minutesAgo: number) => ({ id: `s-${name}`, name, visibility: "restricted" as const, createdAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(), examOnly: false });
     it("비관리자는 거부", async () => {
       const c = ctx({ user: { ...user, isAdmin: false } });
       expect((await tools.create_subject.run(c, { name: "새 과목", visibility: "restricted" })).isError).toBe(true);
@@ -410,7 +410,7 @@ describe("list_subjects / get_source", () => {
     it("같은 이름이면 만들지 않고 돌려주고, 1시간 5개를 넘기면 거부, 아니면 만든다", async () => {
       const created: string[] = [];
       const base = {
-        createSubject: async (name: string, visibility: "public" | "restricted") => { created.push(name); return { ok: true as const, data: { id: "new", name, visibility, createdAt: new Date().toISOString() } }; },
+        createSubject: async (name: string, visibility: "public" | "restricted") => { created.push(name); return { ok: true as const, data: { id: "new", name, visibility, createdAt: new Date().toISOString(), examOnly: false } }; },
       };
       const c1 = ctx({ user: { ...user, isAdmin: true }, catalog: { ...base, listSubjects: async () => [subj("기존", 500)] } });
       const dup = JSON.parse((await tools.create_subject.run(c1, { name: "기존", visibility: "restricted" })).content[0].text);

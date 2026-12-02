@@ -7,6 +7,7 @@ export const HELP = `mcquiz CLI  (service role · .env.local 을 읽는다 · �
 과목 (subject)
   subject create "<과목>" [public|restricted]      과목 만들기 (이미 있으면 그대로 두고 알려 준다)
   subject visibility "<과목>" public|restricted    공개/제한 바꾸기
+  subject exam-only "<과목>" [--off]               모의고사 전용 켬/끔 (켜면 회차로만 응시, 일반 퀴즈 거부)
   subject grant "<과목>" <이메일>                  제한 과목 멤버 부여 (가입한 계정만)
   subject revoke "<과목>" <이메일>                 멤버 회수
   subject admin <이메일> [--off]                   관리자 플래그 켬/끔

@@ -75,7 +75,10 @@ export type CatalogQuestions = {
   listSets(subjectId: string): Promise<{ id: string; title: string }[]>;
   /** 세트 하나와 그 과목. 읽을 수 없거나 없으면 null */
   getSet(setId: string): Promise<{ id: string; title: string; subjectId: string } | null>;
-  getSubject(id: string): Promise<{ id: string; name: string } | null>;
+  /** examOnly: 모의고사 전용 과목(일반 퀴즈 거부) */
+  getSubject(id: string): Promise<{ id: string; name: string; examOnly: boolean } | null>;
+  /** 묶음 하나의 과목. 읽을 수 없거나 없으면 null */
+  getCollection(collectionId: string): Promise<{ id: string; subjectId: string } | null>;
 };
 
 /** 모의고사 응시 (learning.exam_sittings). 쓰기는 DB 함수(exam_start·exam_answer·exam_submit)로만 한다 */

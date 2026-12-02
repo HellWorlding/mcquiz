@@ -27,13 +27,24 @@ function subjectOf(scope: QuizScope): string | null {
   return scope.kind === "subject" || scope.kind === "units" ? scope.subjectId : null;
 }
 
+/** 범위가 가리키는 과목 id. set·collection 은 세트·묶음을 조회한다. ids 범위와 못 찾은 세트·묶음은 null */
+async function scopeSubjectId(deps: LearningDeps, scope: QuizScope): Promise<string | null> {
+  if (scope.kind === "subject" || scope.kind === "units") return scope.subjectId;
+  if (scope.kind === "set") return (await deps.catalog.getSet(scope.setId))?.subjectId ?? null;
+  if (scope.kind === "collection") return (await deps.catalog.getCollection(scope.collectionId))?.subjectId ?? null;
+  return null;
+}
+
 /**
  * 퀴즈 조립: 범위 → 필터 → (난이도·회수) → 순서/offset → count.
  * 돌려주는 ids 는 Catalog 가 RLS 로 거른 결과다 (L6). total 은 순서·개수 적용 전 문항 수.
+ * 모의고사 전용 과목(examOnly)의 과목·단원·세트·묶음 범위는 거부한다 (ids 범위는 검사하지 않는다).
  */
 export async function resolveQuizIds(deps: LearningDeps, input: AssembleQuizInput): Promise<Result<{ ids: string[]; total: number }>> {
   try {
     const { scope, filter } = input;
+    const owner = await scopeSubjectId(deps, scope);
+    if (owner && (await deps.catalog.getSubject(owner))?.examOnly) return err("이 과목은 모의고사로만 풉니다.");
     let ids: string[] = scope.kind === "ids" ? [...new Set(scope.ids)] : await deps.catalog.questionIds(scope);
     const subjectId = subjectOf(scope);
     // 풀이 기록 필터·약점 섞어 풀기는 과목 단위 집계가 필요하다. 과목이 없는 범위(set/collection/ids)에서는 틀린 결과 대신 거부한다
