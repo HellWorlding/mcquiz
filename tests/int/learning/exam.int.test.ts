@@ -282,4 +282,85 @@ describe("learning 모의고사 응시·답안", () => {
       expect((await sitting(s)).submitted_at).toBeNull();
     });
   });
+
+  describe("풀이 기록 (ME16) — 확정과 같은 트랜잭션에서 문항별 1건", () => {
+    /** 다른 테스트의 기록과 섞이지 않게 문항을 새로 만들어 응시를 시작한다 */
+    const fresh = async (n = 4, ref: unknown = { set_id: randomUUID() }) => {
+      const ids = await seedQuestions(pub.id, n);
+      const { data, error } = await start(owner, { ids, ref });
+      if (error) throw error;
+      return { ids, s: data as string };
+    };
+    const attempts = async (ids: string[]) => {
+      const { data, error } = await admin()
+        .from("attempts")
+        .select("user_id, question_id, selected_ord, is_correct, confused, elapsed_sec, created_at")
+        .in("question_id", ids);
+      if (error) throw error;
+      return data as unknown as Record<string, unknown>[];
+    };
+    const byQ = (rows: Record<string, unknown>[], q: string) => rows.filter((r) => r.question_id === q);
+
+    it("제출하면 문항 수만큼 — 정답·오답·안 푼·헷갈림만 각 1행, 값과 시각이 맞다", async () => {
+      const { ids, s } = await fresh();
+      await answer(owner, s, ids[0], 1);
+      await answer(owner, s, ids[1], 3, true);
+      await answer(owner, s, ids[3], null, true);
+      const { data, error } = await submit(owner, s);
+      expect(error).toBeNull();
+      const rows = await attempts(ids);
+      expect(rows).toHaveLength(4);
+      const at = Date.parse(data.submitted_at);
+      for (const r of rows) {
+        expect(r).toMatchObject({ user_id: ownerId, elapsed_sec: null });
+        expect(Date.parse(r.created_at as string)).toBe(at);
+      }
+      const pick = ({ selected_ord, is_correct, confused }: Record<string, unknown>) => ({ selected_ord, is_correct, confused });
+      expect(byQ(rows, ids[0]).map(pick)).toEqual([{ selected_ord: 1, is_correct: true, confused: false }]);
+      expect(byQ(rows, ids[1]).map(pick)).toEqual([{ selected_ord: 3, is_correct: false, confused: true }]);
+      expect(byQ(rows, ids[2]).map(pick)).toEqual([{ selected_ord: null, is_correct: false, confused: false }]);
+      expect(byQ(rows, ids[3]).map(pick)).toEqual([{ selected_ord: null, is_correct: false, confused: true }]);
+    });
+
+    it("두 번째 제출 호출은 기록을 다시 남기지 않는다", async () => {
+      const { ids, s } = await fresh(2);
+      await submit(owner, s);
+      expect(await attempts(ids)).toHaveLength(2);
+      expect((await submit(owner, s, "timeout")).error).toBeNull();
+      expect(await attempts(ids)).toHaveLength(2);
+    });
+
+    it("동시 제출 두 건이어도 문항 수만큼만", async () => {
+      const { ids, s } = await fresh(3);
+      await answer(owner, s, ids[0], 1);
+      const [a, b] = await Promise.all([submit(owner, s), submit(owner2, s)]);
+      expect([a.error, b.error]).toEqual([null, null]);
+      expect(await attempts(ids)).toHaveLength(3);
+    });
+
+    it("응시 중 삭제된 문항은 건너뛰고 오류 없이 확정 (ME11)", async () => {
+      const { ids, s } = await fresh(3);
+      await answer(owner, s, ids[1], 1);
+      await serviceDb().schema("catalog").from("questions").delete().eq("id", ids[1]);
+      const { data, error } = await submit(owner, s);
+      expect(error).toBeNull();
+      expect(data.submitted_at).not.toBeNull();
+      const rows = await attempts(ids);
+      expect(rows.map((r) => r.question_id).sort()).toEqual([ids[0], ids[2]].sort());
+    });
+
+    it("exam_start 가 마감 지난 응시를 안에서 확정할 때도 기록이 남는다 (ME6)", async () => {
+      const ref = { set_id: randomUUID() };
+      const { ids, s } = await fresh(2, ref);
+      await answer(owner, s, ids[0], 1);
+      await backdate(s, 320);
+      expect((await start(owner, { ids, ref })).data).not.toBe(s);
+      const old = await sitting(s);
+      expect(old.submit_reason).toBe("timeout");
+      const rows = await attempts(ids);
+      expect(rows).toHaveLength(2);
+      expect(rows.every((r) => Date.parse(r.created_at as string) === Date.parse(old.submitted_at))).toBe(true);
+      expect(byQ(rows, ids[0])[0]).toMatchObject({ selected_ord: 1, is_correct: true });
+    });
+  });
 });
