@@ -439,14 +439,14 @@ isOneToOne: false
                   ]
                 },"exam_sittings": {
                   Row: {
-                    "correct_count": number | null,"created_at": string,"duration_sec": number,"id": string,"paper_kind": string,"paper_ref": NonNullable<Json>,"question_ids": (string)[],"score": Json | null,"started_at": string,"subject_id": string,"submit_reason": string | null,"submitted_at": string | null,"title": string,"total": number,"user_id": string
+                    "correct_count": number | null,"created_at": string,"duration_sec": number,"id": string,"paper_kind": string,"paper_ref": NonNullable<Json>,"question_ids": (string)[],"started_at": string,"subject_id": string,"submit_reason": string | null,"submitted_at": string | null,"title": string,"total": number,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "correct_count"?: number | null,"created_at"?: string,"duration_sec": number,"id"?: string,"paper_kind": string,"paper_ref"?: NonNullable<Json>,"question_ids": (string)[],"score"?: Json | null,"started_at"?: string,"subject_id": string,"submit_reason"?: string | null,"submitted_at"?: string | null,"title": string,"total": number,"user_id": string
+                    "correct_count"?: number | null,"created_at"?: string,"duration_sec": number,"id"?: string,"paper_kind": string,"paper_ref"?: NonNullable<Json>,"question_ids": (string)[],"started_at"?: string,"subject_id": string,"submit_reason"?: string | null,"submitted_at"?: string | null,"title": string,"total": number,"user_id": string
                   }
                   Update: {
-                    "correct_count"?: number | null,"created_at"?: string,"duration_sec"?: number,"id"?: string,"paper_kind"?: string,"paper_ref"?: NonNullable<Json>,"question_ids"?: (string)[],"score"?: Json | null,"started_at"?: string,"subject_id"?: string,"submit_reason"?: string | null,"submitted_at"?: string | null,"title"?: string,"total"?: number,"user_id"?: string
+                    "correct_count"?: number | null,"created_at"?: string,"duration_sec"?: number,"id"?: string,"paper_kind"?: string,"paper_ref"?: NonNullable<Json>,"question_ids"?: (string)[],"started_at"?: string,"subject_id"?: string,"submit_reason"?: string | null,"submitted_at"?: string | null,"title"?: string,"total"?: number,"user_id"?: string
                   }
                   Relationships: [
                     
@@ -503,13 +503,10 @@ isOneToOne: false
 { Args: { "p_user": string }; Returns: string
                            },
 "exam_answer":
-{ Args: { "p_confused": boolean,"p_ord": number,"p_question": string,"p_sitting": string }; Returns: undefined
+{ Args: { "p_confused"?: boolean,"p_ord": number,"p_question": string,"p_sitting": string }; Returns: undefined
                            },
-"exam_start":
-{ Args: { "p_duration_sec": number,"p_paper_kind": string,"p_paper_ref": Json,"p_question_ids": (string)[],"p_subject": string,"p_title": string }; Returns: string
-                           },
-"exam_submit":
-{ Args: { "p_correct": number,"p_reason": string,"p_results": Json,"p_score": Json,"p_sitting": string }; Returns: {
+"exam_finalize":
+{ Args: { "p_sitting": string }; Returns: {
               "correct_count": number | null,
 "created_at": string,
 "duration_sec": number,
@@ -517,7 +514,32 @@ isOneToOne: false
 "paper_kind": string,
 "paper_ref": NonNullable<Json>,
 "question_ids": (string)[],
-"score": Json | null,
+"started_at": string,
+"subject_id": string,
+"submit_reason": string | null,
+"submitted_at": string | null,
+"title": string,
+"total": number,
+"user_id": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "exam_sittings"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"exam_start":
+{ Args: { "p_duration_sec": number,"p_paper_kind": string,"p_paper_ref": Json,"p_question_ids": (string)[],"p_subject": string,"p_title": string }; Returns: string
+                           },
+"exam_submit":
+{ Args: { "p_reason": string,"p_sitting": string }; Returns: {
+              "correct_count": number | null,
+"created_at": string,
+"duration_sec": number,
+"id": string,
+"paper_kind": string,
+"paper_ref": NonNullable<Json>,
+"question_ids": (string)[],
 "started_at": string,
 "subject_id": string,
 "submit_reason": string | null,
