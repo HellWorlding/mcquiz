@@ -111,13 +111,16 @@ function ResultItem({ item, units, subjectId }: { item: ExamResultItem; units: E
   const { number, question: q, answer, status } = item;
   const fmt = formatOf(q);
   const unit = q.unit_id ? unitPathLabel(units, q.unit_id) : null;
+  // 채점은 제출 당시 정답(isCorrect), 표시는 현재 정답 — 둘이 어긋나면 알린다
+  const answerChanged = answer.selectedOrd !== null && answer.isCorrect !== (answer.selectedOrd === q.correct_choice);
   return (
     <li className="min-w-0 border-t border-border pt-4 first:border-t-0 first:pt-0">
       <p className="flex flex-wrap items-center gap-1 text-xs">
-        {status === "correct" && <span className="badge bg-ok-soft text-ok">{t("common.correct")}</span>}
+        {status === "correct" && <span className="badge bg-ok-soft text-ok">{t("exam.result.status_correct")}</span>}
         {status === "wrong" && <span className="badge bg-bad-soft text-bad">{t("common.wrong")}</span>}
         {status === "unanswered" && <span className="badge bg-bad-soft text-bad">{t("exam.result.unanswered")}</span>}
         {answer.confused && <span className="badge bg-warn-soft text-warn">{t("quiz.confused_on")}</span>}
+        {q.correct_choice === null && <span className="badge bg-background text-muted">{t("exam.result.no_answer_set")}</span>}
         {unit && <span className="min-w-0 break-words text-muted">{unit}</span>}
       </p>
       <div className="mt-1 flex gap-1 font-semibold">
@@ -146,6 +149,7 @@ function ResultItem({ item, units, subjectId }: { item: ExamResultItem; units: E
           );
         })}
       </ul>
+      {answerChanged && <p className="mt-2 text-sm text-muted">{t("exam.result.answer_changed")}</p>}
       {q.explanation && <Markdown text={q.explanation} format={fmt} className="mt-2 text-sm text-muted" />}
       <SourceQuote q={q} className="mt-1" />
       <div className="mt-1">

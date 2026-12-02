@@ -10,20 +10,21 @@ export default async function SubjectPage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   const subject = await getSubject(id);
   if (!subject) notFound();
-  const [units, sets, collections, unitCounts, collectionCounts, user, sessions, unitRounds, unitProgress, unitRoundScores] = await Promise.all([
+  const userP = getCurrentUser();
+  const [units, sets, collections, unitCounts, collectionCounts, user, sessions, unitRounds, unitProgress, unitRoundScores, history] = await Promise.all([
     getUnitTree(id),
     listSets(id),
     listCollections(id),
     countQuestionsByUnit(id),
     countQuestionsByCollection(id),
-    getCurrentUser(),
+    userP,
     listUnfinishedSessions(id),
     getUnitAttemptCounts(id),
     getUnitProgress(id),
     getUnitRoundScores(id),
+    // 지난 모의고사: 로그인 사용자만 (게스트는 부르지 않는다)
+    userP.then((u) => (u ? loadExamHistory(id) : null)),
   ]);
-  // 지난 모의고사: 로그인 사용자만 (게스트는 부르지 않는다)
-  const history = user ? await loadExamHistory(id) : null;
   return (
     <div className="flex flex-col gap-4">
       <QuizStart
