@@ -7,6 +7,8 @@ import { EXAM_ALREADY_SUBMITTED, type ExamPaperView } from "../../application/ex
 import { saveExamAnswerAction, submitExamAction } from "../actions";
 import { ExamQuestionCard } from "./ExamQuestionCard";
 import { OmrPanel, omrBubbleCount, type OmrRow } from "./OmrPanel";
+import { ExamSubmitModal } from "./ExamSubmitModal";
+import { ExamOmrSheet } from "./ExamOmrSheet";
 
 type Answer = { selectedOrd: number | null; confused: boolean };
 const EMPTY: Answer = { selectedOrd: null, confused: false };
@@ -76,7 +78,13 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
   const [submitting, setSubmitting] = useState(false);
   const [expired, setExpired] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const submittedRef = useRef(false);
+  /** 마감 지남(이후 답 바꾸기·단축키 무시, 제출은 모달 없이 자동 제출) */
+  const expiredRef = useRef(false);
+  /** 수동 제출 진행 중에 마감이 왔다 — 수동이 실패하면 바로 자동 제출로 다시 */
+  const autoPendingRef = useRef(false);
   /** 저장 실패(재시도 대기·최종) 문항 id — 복구 때 최신 값으로 다시 보낸다 */
   const failedIds = useRef(new Set<string>());
   const retryTimers = useRef(new Map<string, number>());
@@ -160,46 +168,74 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
     void persist(qid);
   };
 
+  const locked = () => submittedRef.current || expiredRef.current;
   /** ord 선택(라디오처럼: 같은 선지를 다시 눌러도 유지). 해제는 clearChoice */
   const choose = (qid: string, ord: number) => {
-    if (submittedRef.current || answerOf(qid).selectedOrd === ord) return;
+    if (locked() || answerOf(qid).selectedOrd === ord) return;
     update(qid, { selectedOrd: ord });
   };
   const clearChoice = (qid: string) => {
-    if (submittedRef.current || answerOf(qid).selectedOrd === null) return;
+    if (locked() || answerOf(qid).selectedOrd === null) return;
     update(qid, { selectedOrd: null });
   };
   const toggleConfused = (qid: string) => {
-    if (submittedRef.current) return;
+    if (locked()) return;
     update(qid, { confused: !answerOf(qid).confused });
   };
   const goTo = (i: number) => setIdx(Math.min(Math.max(0, i), total - 1));
 
-  /** 제출. 먼저 실패분을 다시 저장하고, 실패하면 멈춘다(auto=시간 0 은 그대로 제출 — 서버가 저장된 값으로 채점) */
+  /**
+   * 제출. 수동은 먼저 실패분을 다시 저장하고, 실패하면 멈춘다.
+   * auto(마감 뒤)는 저장을 건너뛴다(DB 가 마감 뒤 저장을 거부) — 서버가 저장된 값으로 채점.
+   * 수동 진행 중 마감이 오면 기록해 두었다가 수동이 실패하면 바로 auto 로 다시.
+   */
   const submit = useCallback(
     async (auto: boolean) => {
-      if (submittedRef.current) return;
+      if (submittedRef.current) {
+        if (auto) autoPendingRef.current = true;
+        return;
+      }
       submittedRef.current = true;
       setSubmitting(true);
       setSubmitError(null);
-      const reset = (msg: string) => {
+      let mode = auto;
+      for (;;) {
+        let error: string | null = null;
+        if (mode) {
+          for (const h of retryTimers.current.values()) window.clearTimeout(h);
+          retryTimers.current.clear();
+        } else if (!(await flushRef.current())) error = t("exam.run.save_failed_final");
+        if (!error) {
+          const r = await submitExamAction({ sittingId: sitting.id }).catch(() => null);
+          if (r && (r.ok || r.error === EXAM_ALREADY_SUBMITTED)) return router.replace(resultHref);
+          error = r && !r.ok ? r.error : t("quiz.sync_error");
+        }
+        if (!mode && autoPendingRef.current) {
+          autoPendingRef.current = false;
+          mode = true;
+          continue;
+        }
         submittedRef.current = false;
         setSubmitting(false);
-        setSubmitError(msg);
-      };
-      const saved = await flushRef.current();
-      if (!saved && !auto) return reset(t("exam.run.save_failed_final"));
-      const r = await submitExamAction({ sittingId: sitting.id }).catch(() => null);
-      if (r && (r.ok || r.error === EXAM_ALREADY_SUBMITTED)) router.replace(resultHref);
-      else reset(r && !r.ok ? r.error : t("quiz.sync_error"));
+        setSubmitError(error);
+        return;
+      }
     },
     [sitting.id, router, resultHref, t],
   );
 
-  /** T8: 여기에 확인 모달을 끼운다 */
-  const requestSubmit = () => void submit(false);
-  /** 시간 0 — 모달 없이 즉시 제출 */
+  /** [답안 제출] → 확인 모달(안 푼 번호 목록). 실제 제출은 모달의 확인. 마감 뒤(자동 제출 실패 재시도)는 모달 없이 */
+  const requestSubmit = () => {
+    setSheetOpen(false);
+    if (expiredRef.current) return void submit(true);
+    setSubmitError(null);
+    setConfirmOpen(true);
+  };
+  /** 시간 0 — 모달 없이 즉시 제출(열려 있던 모달·시트는 닫는다) */
   const handleTimeout = useCallback(() => {
+    expiredRef.current = true;
+    setConfirmOpen(false);
+    setSheetOpen(false);
     setExpired(true);
     void submit(true);
   }, [submit]);
@@ -239,10 +275,59 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
   const cur = questions[idx];
   const curId = ids[idx];
   const curAnswer = answers.get(curId) ?? EMPTY;
+  const answeredCount = total - unanswered.length;
+
+  // 응시 화면에서만 당겨서 새로고침·바운스를 끈다(D-026 과 같은 html 클래스)
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.add("quiz-solving");
+    return () => root.classList.remove("quiz-solving");
+  }, []);
+
+  // 시트는 모바일 전용 — 열린 채 md 이상으로 넓어지면 닫는다(본문 잠금이 남지 않게)
+  useEffect(() => {
+    if (!sheetOpen) return;
+    const mq = window.matchMedia("(min-width: 768px)");
+    const onChange = () => mq.matches && setSheetOpen(false);
+    onChange();
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [sheetOpen]);
+
+  /** 단축키: 1~5 선지, ←/→ 이동, Q 헷갈림. Enter 는 쓰지 않는다(오제출 방지). 입력 중·모달/시트 열림 중엔 무시 */
+  useEffect(() => {
+    if (confirmOpen || sheetOpen || expired) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || expiredRef.current) return;
+      const el = e.target as HTMLElement | null;
+      const tag = el?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el?.isContentEditable) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        e.preventDefault();
+        goTo(idx + (e.key === "ArrowRight" ? 1 : -1));
+        return;
+      }
+      // 글자 키는 물리 키로 본다(한글 입력 상태 포함)
+      if (e.code === "KeyQ") {
+        e.preventDefault();
+        toggleConfused(curId);
+        return;
+      }
+      if (/^[1-5]$/.test(e.key)) {
+        const c = cur?.question?.choices[Number(e.key) - 1];
+        if (!c) return;
+        e.preventDefault();
+        choose(curId, c.ord);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
   const warnCls = left === null ? "" : left <= 60 ? "bg-bad-soft text-bad" : left <= 300 ? "bg-warn-soft text-warn" : "";
 
   return (
-    <div className="flex flex-col gap-3 md:flex-row md:items-start">
+    <div className="flex flex-col gap-3 overscroll-y-contain md:flex-row md:items-start">
       <section className="flex min-w-0 flex-1 flex-col gap-3">
         <div className="flex items-center justify-between gap-2 text-sm">
           <h1 className="min-w-0 truncate font-semibold">{sitting.title}</h1>
@@ -277,20 +362,33 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
           />
         )}
         <div className="sticky bottom-0 z-10 -mx-4 flex items-center justify-between gap-2 border-t border-border bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:mx-0 md:rounded-xl md:border">
-          {submitError && (
+          {submitError && !confirmOpen && (
             <span role="alert" className="min-w-0 flex-1 text-sm text-bad">
               {submitError}
             </span>
           )}
-          <span className="min-w-0 text-sm text-muted tabular-nums">{t("exam.run.unanswered", { k: unanswered.length, total })}</span>
+          <span className="hidden min-w-0 text-sm text-muted tabular-nums md:inline">{t("exam.run.unanswered", { k: unanswered.length, total })}</span>
+          <button type="button" className="btn-secondary btn-sm shrink-0 whitespace-nowrap tabular-nums md:hidden" aria-haspopup="dialog" aria-expanded={sheetOpen} onClick={() => setSheetOpen(true)}>
+            {t("exam.run.sheet_progress", { done: answeredCount, total })}
+          </button>
           <button type="button" className="btn-primary btn-sm shrink-0 whitespace-nowrap" disabled={submitting} onClick={requestSubmit}>
             {t("exam.run.submit")}
           </button>
         </div>
+        <p className="hidden text-xs text-muted md:block">{t("exam.run.shortcuts")}</p>
       </section>
       <aside className="sticky top-20 hidden w-56 shrink-0 md:block">
-        <OmrPanel rows={rows} bubbles={bubbles} currentIndex={idx} answeredCount={total - unanswered.length} onPick={pickFromOmr} onJump={goTo} />
+        <OmrPanel rows={rows} bubbles={bubbles} currentIndex={idx} answeredCount={answeredCount} onPick={pickFromOmr} onJump={goTo} />
       </aside>
+      <ExamOmrSheet open={sheetOpen} onClose={() => setSheetOpen(false)} rows={rows} bubbles={bubbles} currentIndex={idx} answeredCount={answeredCount} onPick={pickFromOmr} onJump={goTo} />
+      <ExamSubmitModal
+        open={confirmOpen}
+        unanswered={unanswered}
+        submitting={submitting}
+        error={submitError}
+        onConfirm={() => void submit(false)}
+        onCancel={() => setConfirmOpen(false)}
+      />
     </div>
   );
 }
