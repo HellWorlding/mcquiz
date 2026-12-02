@@ -40,6 +40,8 @@ type Props = {
   guestLimit?: number | null;
   /** 오늘 체험을 이미 써서 잠김 */
   guestLocked?: boolean;
+  /** 퀴즈를 만들 수 없는 이유(서버 문구). 빈 화면에서 quiz.empty 대신 보인다 */
+  error?: string | null;
   /** 게스트 체험 쿠키용 퀴즈 키 */
   guestQuizKey?: string;
   /** 퀴즈 주소 키 (모든 사용자). 탭 스냅샷 키에 쓴다. 없으면 guestQuizKey */
@@ -132,7 +134,7 @@ export function QuizRunner(props: Props) {
   return <QuizRunnerInner key={hydrated ? "client" : "server"} {...props} hydrated={hydrated} urlSession={urlSession} />;
 }
 
-function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestLimit = null, guestLocked = false, guestQuizKey = "", quizKey: quizKeyProp, isAdmin = false, backHref, seed, resume, notes = {}, savedIds: initialSaved = [], unitLabels = {}, confusedIds = [], questionNumbers = {}, hydrated, urlSession }: Props & { hydrated: boolean; urlSession: string | null }) {
+function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestLimit = null, guestLocked = false, error = null, guestQuizKey = "", quizKey: quizKeyProp, isAdmin = false, backHref, seed, resume, notes = {}, savedIds: initialSaved = [], unitLabels = {}, confusedIds = [], questionNumbers = {}, hydrated, urlSession }: Props & { hydrated: boolean; urlSession: string | null }) {
   const t = useT();
   const quizKey = quizKeyProp ?? guestQuizKey;
   // 탭 스냅샷: 서버 세션(resume)보다 우선한다 (이 탭에서 가장 최근 상태). 문항 목록이 다르면 키가 달라 쓰지 않는다
@@ -551,7 +553,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
   if (questions.length === 0) {
     return (
       <div className="card mt-6 text-center">
-        <p className="text-muted">{guestLocked ? t("quiz.guest_locked", { n: guestLimit ?? 5 }) : t("quiz.empty")}</p>
+        <p className="text-muted">{guestLocked ? t("quiz.guest_locked", { n: guestLimit ?? 5 }) : (error ?? t("quiz.empty"))}</p>
         <div className="mt-4 flex flex-wrap justify-center gap-2">
           {guestLocked && (
             <Link href={loginHref} className="btn-primary">

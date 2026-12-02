@@ -19,6 +19,7 @@ export default async function QuizPage({ searchParams }: { searchParams: Promise
       isGuest={!user}
       guestLimit={quiz.guestLimit}
       guestLocked={quiz.guestLocked}
+      error={quiz.error}
       guestQuizKey={quiz.guestQuizKey}
       quizKey={quiz.quizKey}
       isAdmin={user?.isAdmin ?? false}

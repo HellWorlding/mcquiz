@@ -9,7 +9,7 @@ import { parseQuizParams, type QuizSearchParams } from "../domain/quiz";
 import { questionNumbers as numberLabels } from "../domain/runner";
 import type { LearningUnit, NoteItem, QuizQuestion, ResumeState, SavedBoxSummary, SubjectActivity, UnfinishedSession, UnitAttemptCounts, UnitProgressRow, UnitRoundScores } from "../domain/types";
 import { sessionCatalogApi, sessionLearningDeps } from "../infrastructure/session-deps";
-import { confusedCarryIds, getSession, listUnfinishedSessions as listUnfinished, resolveQuizIds, scopeTitle } from "../application/quiz";
+import { confusedCarryIds, examOnlyBlock, getSession, listUnfinishedSessions as listUnfinished, resolveQuizIds, scopeTitle } from "../application/quiz";
 import { savedBoxIds, savedBoxSummary as summary, savedIdsFor, visibleSavedIds } from "../application/saved-box";
 import { listNotes, notesFor } from "../application/notes";
 import { examDefaults, getExamPaper, getExamResult, listExamSittings, type ExamDefaults, type ExamPaperView, type ExamResultView } from "../application/exam";
@@ -31,6 +31,8 @@ export type ResolvedQuiz = {
   quizKey: string;
   /** 순서·개수 적용 전 문항 수 */
   total: number;
+  /** 퀴즈를 만들 수 없는 이유(서버 문구, 예: 모의고사 전용 과목). 없으면 null */
+  error: string | null;
   title: string;
   subjectId: string | null;
   /** 선지 셔플 seed (렌더 밖에서 만든다). 세션이 아니면 문항 뽑기·순서 seed 와 같고 풀이 화면이 주소에 붙인다 (D-026) */
@@ -72,13 +74,14 @@ export async function loadQuiz(params: QuizSearchParams): Promise<ResolvedQuiz> 
   const guestQuizKey = quizKeyOf(params as Record<string, string | string[] | undefined>);
   // 게스트는 하루 한 번만 체험 (쿠키 "날짜:퀴즈키"). 같은 퀴즈는 이어서, 다른 퀴즈를 새로 열면 잠김 카드
   if (isGuest && isTrialUsed((await cookies()).get(GUEST_TRIAL_COOKIE)?.value, new Date(deps.clock.now()), guestQuizKey)) {
-    return { questions: [], total: 0, title: TITLE.quiz, subjectId: p.subjectId ?? null, seed, resume: null, notes: {}, savedIds: [], unitLabels: {}, confusedIds: [], questionNumbers: {}, guestLocked: true, guestLimit: GUEST_TRIAL_LIMIT, guestQuizKey, quizKey: guestQuizKey };
+    return { questions: [], total: 0, title: TITLE.quiz, subjectId: p.subjectId ?? null, seed, resume: null, notes: {}, savedIds: [], unitLabels: {}, confusedIds: [], questionNumbers: {}, guestLocked: true, guestLimit: GUEST_TRIAL_LIMIT, guestQuizKey, quizKey: guestQuizKey, error: null };
   }
   let questions: QuizQuestion[] = [];
   let total = 0;
   let title = TITLE.quiz;
   let resume: ResumeState | null = null;
   let resolvedSeed = seed;
+  let error: string | null = null;
 
   const ses = p.sessionId ? await getSession(deps, p.sessionId) : null;
   if (ses) {
@@ -91,10 +94,19 @@ export async function loadQuiz(params: QuizSearchParams): Promise<ResolvedQuiz> 
     const r = await resolveQuizIds(deps, { scope: p.scope, filter: p.filter, order: p.order, count: p.count, weakMix: p.weakMix, difficulty: p.difficulty, under: p.under });
     const ids = capForGuest(r.ok ? r.data.ids : [], !deps.user);
     total = r.ok ? r.data.total : 0;
+    if (!r.ok) error = r.error;
     title = await scopeTitle(deps, p.scope, TITLE[p.titleKind]);
     if (p.difficulty) title += ` · 난이도 ${difficultyLabel(p.difficulty) ?? p.difficulty}`;
     if (p.under) title += ` · ${p.under}회 미만`;
     questions = await deps.catalog.questionsByIds(ids);
+  }
+  // 모의고사 전용 과목의 문항은 어떤 경로(ids·이어서 풀기 포함)로도 일반 퀴즈로 풀지 않는다 (관리자 제외)
+  const blocked = questions.length ? await examOnlyBlock(deps, questions.map((q) => q.subject_id)) : null;
+  if (blocked) {
+    questions = [];
+    total = 0;
+    resume = null;
+    error = blocked;
   }
 
   const ids = questions.map((q) => q.id);
@@ -108,7 +120,7 @@ export async function loadQuiz(params: QuizSearchParams): Promise<ResolvedQuiz> 
   const unitLabels: Record<string, string> = {};
   for (const q of questions) if (q.unit_id && !(q.unit_id in unitLabels)) unitLabels[q.unit_id] = unitPathLabel(units, q.unit_id) ?? "";
   const questionNumbers = numberLabels(questions, new Map(units.map((u) => [u.id, u.no])));
-  return { questions, total, title, subjectId, seed: resolvedSeed, resume, notes: Object.fromEntries(notes), savedIds, unitLabels, confusedIds, questionNumbers, guestLocked: false, guestLimit: isGuest ? GUEST_TRIAL_LIMIT : null, guestQuizKey, quizKey: guestQuizKey };
+  return { questions, total, title, subjectId, seed: resolvedSeed, resume, notes: Object.fromEntries(notes), savedIds, unitLabels, confusedIds, questionNumbers, guestLocked: false, guestLimit: isGuest ? GUEST_TRIAL_LIMIT : null, guestQuizKey, quizKey: guestQuizKey, error };
 }
 
 /** 과목 목록을 활동순(저장함 많음 → 최근 풀이 → 만든 순)으로. 홈·저장함·메모·AI 질문 페이지가 같이 쓴다 */
