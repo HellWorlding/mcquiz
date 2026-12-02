@@ -340,34 +340,32 @@ const valueOf = (item: string) => item.replace(/^\S+[ \t]*/, "");
 const isKey = (frag: string) => REVIEW.test(frag) || META_KEYS.has(keyOf(frag));
 
 /**
- * `> 메타:` 뒤를 항목으로 나눈다 (I4·S5). `·` 는 늘 항목 구분 (따옴표 밖). `,` 뒤가 아는 키면 거기서도 나뉘고, 아니면 앞 값에 붙는다
- * (`태그 a, b`). 함정 항목 안의 `,` 는 코드 목록이라 나누지 않는다. 함정 라벨 자체의 `·`(범위 확대·축소 등)는 다시 붙인다.
+ * `> 메타:` 뒤를 항목으로 나눈다 (I4·S5·T-053). 구분자는 따옴표 밖의 `·` 와 `,`:
+ *  - 양쪽에 공백이 있는 ` · ` 는 늘 항목을 나눈다 (출력기가 쓰는 정식 구분자. 모르는 키는 경고로 드러난다)
+ *  - 공백 없이 붙은 `·` 는 뒤가 아는 키로 시작할 때만 나누고, 아니면 앞 값에 붙는다 — `주제 정규화·정칙화`, `태그 #a·b`, `함정 범위 확대·축소`
+ *  - `,` 뒤가 아는 키면 거기서도 나뉘고, 아니면 앞 값에 붙는다 (`태그 a, b`). 함정 항목 뒤의 `,` 는 코드 목록이라 나누지 않는다
+ * 출력기는 `·`·`,` 가 든 주제·태그를 따옴표로 싸므로 왕복(R1)은 그대로다.
  */
 function metaItems(content: string): string[] {
   const items: string[] = [];
-  let last: string | null = null;
+  let cur: string | null = null;
+  let prevPart = "";
   for (const part of splitOutsideQuotes(content, "·")) {
-    if (last !== null && TRAP_KEYS.has(keyOf(last))) {
-      const prev = valueOf(last).split(",").pop()!.trim();
-      const head = part.split(",")[0].trim();
-      if (TRAP_BY_LABEL.has(`${prev}·${head}`)) {
-        last = `${last}·${part}`;
-        items[items.length - 1] = last;
-        continue;
-      }
-    }
-    let cur: string | null = null;
+    const spaced = /\s$/.test(prevPart) && /^\s/.test(part);
+    prevPart = part;
+    let sep = "·";
     for (const frag of splitOutsideQuotes(part, ",")) {
       const t = frag.trim();
-      if (cur !== null && (TRAP_KEYS.has(keyOf(cur)) || !isKey(t))) {
-        cur = `${cur},${frag}`;
+      const joins = cur !== null && t !== "" && (sep === "·" ? !spaced && !isKey(t) : TRAP_KEYS.has(keyOf(cur)) || !isKey(t));
+      if (joins) {
+        cur = `${cur}${sep}${frag}`;
         items[items.length - 1] = cur;
       } else if (t) {
         cur = t;
         items.push(cur);
       }
+      sep = ",";
     }
-    last = cur;
   }
   return items;
 }

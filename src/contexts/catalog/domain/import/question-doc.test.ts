@@ -164,6 +164,17 @@ describe("QuestionDoc 파서 (parseQuestionDoc)", () => {
     expect(difficultyFromDoc("5")).toBeNull();
   });
 
+  it("T-053 공백 없이 붙은 `·` 는 뒤가 아는 키일 때만 구분자 — 따옴표 없는 `주제 정규화·정칙화`, `태그 #a·b` 가 잘리지 않는다", () => {
+    const q = parseQuestionDoc("### 1.\n질문\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n> 메타: 주제 정규화·정칙화 · 태그 #a·b #c · 난이도 2 · 함정 reversal·scope_change\n").questions[0];
+    expect(q.topic).toBe("정규화·정칙화");
+    expect(q.tags).toEqual(["a·b", "c"]);
+    expect(q.difficulty).toBe("medium");
+    // 함정 코드 사이의 `·` 는 쉼표가 아니므로 한 토큰 → 모르는 코드 경고 (쉼표로 나눠야 한다)
+    expect(q.trapTypes).toEqual([]);
+    expect(q.warnings).toEqual(['7번째 줄: 함정 유형 "reversal·scope_change" 는 알려진 코드가 아니라 무시했습니다 (concept_swap, number_change, scope_change, subject_change, modality_change, partial_truth, reversal, stage_mixup, law_article_mixup, plausible_synonym, missing_add_on 또는 한글 라벨).']);
+    const q2 = parseQuestionDoc("### 1.\n질문\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n> 메타: 주제 A·B, 태그 #x · 검토필요\n").questions[0];
+    expect([q2.topic, q2.tags, q2.needsReview, q2.warnings]).toEqual(["A·B", ["x"], true, []]);
+  });
   it("D-023 메타 주제·함정·힌트, 태그 `#a #\"b, c\"` (# 우선) · 함정은 한글 라벨도, 모르는 코드는 버리고 경고", () => {
     const q = parseQuestionDoc('### 1.\n질문\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n> 메타: 태그 #가 #"나, 다" · 주제 "쉼표, 주제" · 함정 범위 확대·축소, reversal, 모름 · 힌트 한 줄\n').questions[0];
     expect(q.tags).toEqual(["가", "나, 다"]);
@@ -488,7 +499,7 @@ describe("리뷰 반영 (B1·I1~I6·S1~S9)", () => {
     expect(bad.warnings.join("\n")).toMatch(/format 은 "markdown" 또는 "plain"/);
   });
 
-  it("I4 메타 `·` 는 늘 항목을 나누고, 모르는 키는 어느 자리든 경고 (`,` 뒤 아는 키도 나뉜다)", () => {
+  it("I4 메타 ` · `(양쪽 공백)는 늘 항목을 나누고, 모르는 키는 어느 자리든 경고 (`,` 뒤 아는 키도 나뉜다)", () => {
     const q = parseQuestionDoc(`### 1.\n질문\n${Q4}> 메타: 난이도 2 · 출처 교재 · 태그 a, b, 주제 정규화 · 쪽 7\n`).questions[0];
     expect(q.difficulty).toBe("medium");
     expect(q.tags).toEqual(["a", "b"]);
