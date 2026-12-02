@@ -7,6 +7,8 @@ import { EXAM_ALREADY_SUBMITTED, type ExamPaperView } from "../../application/ex
 import { saveExamAnswerAction, submitExamAction } from "../actions";
 import { ExamQuestionCard } from "./ExamQuestionCard";
 import { OmrPanel, omrBubbleCount, type OmrRow } from "./OmrPanel";
+import { ExamSubmitModal } from "./ExamSubmitModal";
+import { ExamOmrSheet } from "./ExamOmrSheet";
 
 type Answer = { selectedOrd: number | null; confused: boolean };
 const EMPTY: Answer = { selectedOrd: null, confused: false };
@@ -76,6 +78,8 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
   const [submitting, setSubmitting] = useState(false);
   const [expired, setExpired] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const submittedRef = useRef(false);
   /** 저장 실패(재시도 대기·최종) 문항 id — 복구 때 최신 값으로 다시 보낸다 */
   const failedIds = useRef(new Set<string>());
@@ -196,10 +200,16 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
     [sitting.id, router, resultHref, t],
   );
 
-  /** T8: 여기에 확인 모달을 끼운다 */
-  const requestSubmit = () => void submit(false);
-  /** 시간 0 — 모달 없이 즉시 제출 */
+  /** [답안 제출] → 확인 모달(안 푼 번호 목록). 실제 제출은 모달의 확인 */
+  const requestSubmit = () => {
+    setSheetOpen(false);
+    setSubmitError(null);
+    setConfirmOpen(true);
+  };
+  /** 시간 0 — 모달 없이 즉시 제출(열려 있던 모달·시트는 닫는다) */
   const handleTimeout = useCallback(() => {
+    setConfirmOpen(false);
+    setSheetOpen(false);
     setExpired(true);
     void submit(true);
   }, [submit]);
@@ -239,10 +249,48 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
   const cur = questions[idx];
   const curId = ids[idx];
   const curAnswer = answers.get(curId) ?? EMPTY;
+  const answeredCount = total - unanswered.length;
+
+  // 응시 화면에서만 당겨서 새로고침·바운스를 끈다(D-026 과 같은 html 클래스)
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.add("quiz-solving");
+    return () => root.classList.remove("quiz-solving");
+  }, []);
+
+  /** 단축키: 1~5 선지, ←/→ 이동, Q 헷갈림. Enter 는 쓰지 않는다(오제출 방지). 입력 중·모달/시트 열림 중엔 무시 */
+  useEffect(() => {
+    if (confirmOpen || sheetOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      const tag = el?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el?.isContentEditable) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        e.preventDefault();
+        goTo(idx + (e.key === "ArrowRight" ? 1 : -1));
+        return;
+      }
+      // 글자 키는 물리 키로 본다(한글 입력 상태 포함)
+      if (e.code === "KeyQ") {
+        e.preventDefault();
+        toggleConfused(curId);
+        return;
+      }
+      if (/^[1-5]$/.test(e.key)) {
+        const c = cur?.question?.choices[Number(e.key) - 1];
+        if (!c) return;
+        e.preventDefault();
+        choose(curId, c.ord);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
   const warnCls = left === null ? "" : left <= 60 ? "bg-bad-soft text-bad" : left <= 300 ? "bg-warn-soft text-warn" : "";
 
   return (
-    <div className="flex flex-col gap-3 md:flex-row md:items-start">
+    <div className="flex flex-col gap-3 overscroll-y-contain md:flex-row md:items-start">
       <section className="flex min-w-0 flex-1 flex-col gap-3">
         <div className="flex items-center justify-between gap-2 text-sm">
           <h1 className="min-w-0 truncate font-semibold">{sitting.title}</h1>
@@ -282,15 +330,28 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
               {submitError}
             </span>
           )}
-          <span className="min-w-0 text-sm text-muted tabular-nums">{t("exam.run.unanswered", { k: unanswered.length, total })}</span>
+          <span className="hidden min-w-0 text-sm text-muted tabular-nums md:inline">{t("exam.run.unanswered", { k: unanswered.length, total })}</span>
+          <button type="button" className="btn-secondary btn-sm shrink-0 whitespace-nowrap tabular-nums md:hidden" aria-haspopup="dialog" aria-expanded={sheetOpen} onClick={() => setSheetOpen(true)}>
+            {t("exam.run.sheet_progress", { done: answeredCount, total })}
+          </button>
           <button type="button" className="btn-primary btn-sm shrink-0 whitespace-nowrap" disabled={submitting} onClick={requestSubmit}>
             {t("exam.run.submit")}
           </button>
         </div>
+        <p className="hidden text-xs text-muted md:block">{t("exam.run.shortcuts")}</p>
       </section>
       <aside className="sticky top-20 hidden w-56 shrink-0 md:block">
-        <OmrPanel rows={rows} bubbles={bubbles} currentIndex={idx} answeredCount={total - unanswered.length} onPick={pickFromOmr} onJump={goTo} />
+        <OmrPanel rows={rows} bubbles={bubbles} currentIndex={idx} answeredCount={answeredCount} onPick={pickFromOmr} onJump={goTo} />
       </aside>
+      <ExamOmrSheet open={sheetOpen} onClose={() => setSheetOpen(false)} rows={rows} bubbles={bubbles} currentIndex={idx} answeredCount={answeredCount} onPick={pickFromOmr} onJump={goTo} />
+      <ExamSubmitModal
+        open={confirmOpen}
+        unanswered={unanswered}
+        submitting={submitting}
+        error={submitError}
+        onConfirm={() => void submit(false)}
+        onCancel={() => setConfirmOpen(false)}
+      />
     </div>
   );
 }
