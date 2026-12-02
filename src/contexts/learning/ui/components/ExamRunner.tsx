@@ -195,7 +195,8 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
     const el = cardTopRef.current;
     if (!el) return;
     const top = el.getBoundingClientRect().top;
-    if (top < 0 || top > window.innerHeight * 0.5) el.scrollIntoView({ block: "start", behavior: "smooth" });
+    const navH = document.querySelector("header")?.getBoundingClientRect().height ?? 0; // 상단 고정 헤더 아래가 보이는 기준
+    if (top < navH || top > window.innerHeight * 0.5) el.scrollIntoView({ block: "start", behavior: "smooth" });
   }, [idx]);
 
   /**
