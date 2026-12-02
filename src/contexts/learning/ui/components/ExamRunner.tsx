@@ -339,17 +339,11 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
             {left === null ? " " : t("exam.run.remaining", { left: clock(left), total: clock(sitting.durationSec) })}
           </span>
         </div>
-        <div className="flex items-center justify-between gap-1 text-sm text-muted">
-          <button type="button" className="btn-ghost btn-sm px-3 aria-disabled:opacity-30" aria-disabled={idx === 0} aria-label={t("common.prev")} title={t("common.prev")} onClick={() => idx > 0 && goTo(idx - 1)}>
-            ‹
-          </button>
+        <div className="flex items-center justify-center text-sm text-muted">
           <span className="whitespace-nowrap tabular-nums" aria-live="polite">
             {t("exam.run.position", { n: idx + 1, total })}
             {pending > 0 && <span className="ml-2 text-xs">{t("exam.run.saving")}</span>}
           </span>
-          <button type="button" className="btn-ghost btn-sm px-3 aria-disabled:opacity-30" aria-disabled={idx + 1 >= total} aria-label={t("common.next")} title={t("common.next")} onClick={() => idx + 1 < total && goTo(idx + 1)}>
-            ›
-          </button>
         </div>
         {expired && <div className="rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">{t("exam.run.expired")}</div>}
         {cur && (
@@ -365,6 +359,14 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
             onToggleConfused={() => toggleConfused(curId)}
           />
         )}
+        <div className="flex justify-end gap-2">
+          <button type="button" className="btn-secondary btn-sm" disabled={idx === 0} onClick={() => goTo(idx - 1)}>
+            {t("common.prev")}
+          </button>
+          <button type="button" className="btn-primary" disabled={idx + 1 >= total} onClick={() => goTo(idx + 1)}>
+            {t("common.next")}
+          </button>
+        </div>
         <div className="sticky bottom-0 z-10 -mx-4 flex items-center justify-between gap-2 border-t border-border bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:mx-0 md:rounded-xl md:border">
           {submitError && !confirmOpen && (
             <span role="alert" className="min-w-0 flex-1 text-sm text-bad">
