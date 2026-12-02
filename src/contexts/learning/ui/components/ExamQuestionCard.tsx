@@ -15,13 +15,14 @@ type Props = {
   saveFailed: "retry" | "final" | null;
   onSelect: (ord: number) => void;
   onToggleConfused: () => void;
+  onClear: () => void;
 };
 
 /**
  * 응시 중 문항 한 개. 표시 전용 — 상태는 ExamRunner 가 갖는다.
  * 정답·해설·힌트·근거·단원은 받지도 그리지도 않는다(ME1). 선택 색은 "선택됨" 하나뿐.
  */
-export function ExamQuestionCard({ number, question, selectedOrd, confused, saveFailed, onSelect, onToggleConfused }: Props) {
+export function ExamQuestionCard({ number, question, selectedOrd, confused, saveFailed, onSelect, onToggleConfused, onClear }: Props) {
   const t = useT();
   if (!question) {
     // 문항이 빠진 경우(삭제 등): 안내만, 이동은 ExamRunner 의 ‹ ›
@@ -68,6 +69,9 @@ export function ExamQuestionCard({ number, question, selectedOrd, confused, save
           className={`btn-sm rounded-xl border px-3 py-2 font-semibold ${confused ? "border-warn bg-warn-soft text-warn" : "border-border"}`}
         >
           {confused ? t("exam.run.confused_on") : t("exam.run.confused")}
+        </button>
+        <button type="button" className="btn-ghost btn-sm" disabled={selectedOrd === null} onClick={onClear}>
+          {t("exam.run.clear")}
         </button>
         {saveFailed && <span className="text-sm text-bad">{t(saveFailed === "final" ? "exam.run.save_failed_final" : "exam.run.save_failed")}</span>}
       </div>

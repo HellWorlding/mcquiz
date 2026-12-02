@@ -4,17 +4,21 @@ import { useT } from "@/shared/i18n/client";
 import { omrScrollStart } from "../../domain/mock-exam";
 import { CIRCLED } from "./ExamQuestionCard";
 
-/** D-031: 버블 4개 고정, 보이는 높이 20행, 5문항 묶음 */
-export const OMR_BUBBLES = 4;
+/** 보이는 높이 20행, 5문항 묶음. 버블 수는 시험지 최대 선지 수(4~5, 팀장 결정) */
+export function omrBubbleCount(choiceCounts: readonly number[]): number {
+  return Math.min(5, Math.max(4, ...choiceCounts));
+}
 export const OMR_VISIBLE_ROWS = 20;
 export const OMR_BLOCK = 5;
 /** 한 행 높이(px). 클래스 h-6 과 같아야 한다 — 보이는 높이·스크롤 위치 계산에 쓴다 */
 const ROW_PX = 24;
 
-export type OmrRow = { number: number; selectedPos: number | null; confused: boolean; saveFailed: boolean };
+/** choiceCount: 그 문항 선지 수(빠진 문항 0) — 넘는 버블은 비활성 */
+export type OmrRow = { number: number; selectedPos: number | null; choiceCount: number; confused: boolean; saveFailed: boolean };
 
 type Props = {
   rows: OmrRow[];
+  bubbles: number;
   currentIndex: number;
   answeredCount: number;
   /** 버블을 누름: 그 문항으로 이동 + pos(1..4)번 선택 */
@@ -24,7 +28,7 @@ type Props = {
 };
 
 /** PC 답안지(OMR). 표시 전용 — 답안 상태는 ExamRunner 하나에서 온다(ME8) */
-export function OmrPanel({ rows, currentIndex, answeredCount, onPick, onJump }: Props) {
+export function OmrPanel({ rows, bubbles, currentIndex, answeredCount, onPick, onJump }: Props) {
   const t = useT();
   const boxRef = useRef<HTMLDivElement>(null);
   const total = rows.length;
@@ -63,18 +67,20 @@ export function OmrPanel({ rows, currentIndex, answeredCount, onPick, onJump }: 
                 {r.number}
               </button>
               <span className="w-3 shrink-0 text-center text-[10px] font-bold text-warn">{r.confused ? "?" : ""}</span>
-              {Array.from({ length: OMR_BUBBLES }, (_, k) => {
+              {Array.from({ length: bubbles }, (_, k) => {
                 const pos = k + 1;
                 const on = r.selectedPos === pos;
+                const off = pos > r.choiceCount;
                 return (
                   <button
                     key={pos}
                     type="button"
                     aria-label={`${r.number} ${CIRCLED[k]}`}
                     aria-pressed={on}
-                    onClick={() => onPick(i, pos)}
+                    aria-disabled={off || undefined}
+                    onClick={() => !off && onPick(i, pos)}
                     className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-base leading-none transition ${
-                      on ? "bg-accent font-bold text-white" : "text-muted hover:text-accent"
+                      on ? "bg-accent font-bold text-white" : off ? "cursor-default text-muted opacity-30" : "text-muted hover:text-accent"
                     }`}
                   >
                     {CIRCLED[k]}
