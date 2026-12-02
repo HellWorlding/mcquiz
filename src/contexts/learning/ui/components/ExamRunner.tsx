@@ -360,7 +360,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
           />
         )}
         <div className="flex justify-end gap-2">
-          <button type="button" className="btn-secondary btn-sm" disabled={idx === 0} onClick={() => goTo(idx - 1)}>
+          <button type="button" className="btn-secondary" disabled={idx === 0} onClick={() => goTo(idx - 1)}>
             {t("common.prev")}
           </button>
           <button type="button" className="btn-primary" disabled={idx + 1 >= total} onClick={() => goTo(idx + 1)}>
