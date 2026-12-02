@@ -417,6 +417,40 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"exam_answers": {
+                  Row: {
+                    "answered_at": string,"confused": boolean,"is_correct": boolean | null,"question_id": string,"selected_ord": number | null,"sitting_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "answered_at"?: string,"confused"?: boolean,"is_correct"?: boolean | null,"question_id": string,"selected_ord"?: number | null,"sitting_id": string
+                  }
+                  Update: {
+                    "answered_at"?: string,"confused"?: boolean,"is_correct"?: boolean | null,"question_id"?: string,"selected_ord"?: number | null,"sitting_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "exam_answers_sitting_id_fkey"
+      columns: ["sitting_id"]
+isOneToOne: false
+      referencedRelation: "exam_sittings"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"exam_sittings": {
+                  Row: {
+                    "correct_count": number | null,"created_at": string,"duration_sec": number,"id": string,"paper_kind": string,"paper_ref": NonNullable<Json>,"question_ids": (string)[],"started_at": string,"subject_id": string,"submit_reason": string | null,"submitted_at": string | null,"title": string,"total": number,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "correct_count"?: number | null,"created_at"?: string,"duration_sec": number,"id"?: string,"paper_kind": string,"paper_ref"?: NonNullable<Json>,"question_ids": (string)[],"started_at"?: string,"subject_id": string,"submit_reason"?: string | null,"submitted_at"?: string | null,"title": string,"total": number,"user_id": string
+                  }
+                  Update: {
+                    "correct_count"?: number | null,"created_at"?: string,"duration_sec"?: number,"id"?: string,"paper_kind"?: string,"paper_ref"?: NonNullable<Json>,"question_ids"?: (string)[],"started_at"?: string,"subject_id"?: string,"submit_reason"?: string | null,"submitted_at"?: string | null,"title"?: string,"total"?: number,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"marks": {
                   Row: {
                     "at": string,"kind": string,"question_id": string,"user_id": string
@@ -468,6 +502,58 @@ isOneToOne: false
             "effective_user":
 { Args: { "p_user": string }; Returns: string
                            },
+"exam_answer":
+{ Args: { "p_confused"?: boolean,"p_ord": number,"p_question": string,"p_sitting": string }; Returns: undefined
+                           },
+"exam_finalize":
+{ Args: { "p_sitting": string }; Returns: {
+              "correct_count": number | null,
+"created_at": string,
+"duration_sec": number,
+"id": string,
+"paper_kind": string,
+"paper_ref": NonNullable<Json>,
+"question_ids": (string)[],
+"started_at": string,
+"subject_id": string,
+"submit_reason": string | null,
+"submitted_at": string | null,
+"title": string,
+"total": number,
+"user_id": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "exam_sittings"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"exam_start":
+{ Args: { "p_duration_sec": number,"p_paper_kind": string,"p_paper_ref": Json,"p_question_ids": (string)[],"p_subject": string,"p_title": string }; Returns: string
+                           },
+"exam_submit":
+{ Args: { "p_reason": string,"p_sitting": string }; Returns: {
+              "correct_count": number | null,
+"created_at": string,
+"duration_sec": number,
+"id": string,
+"paper_kind": string,
+"paper_ref": NonNullable<Json>,
+"question_ids": (string)[],
+"started_at": string,
+"subject_id": string,
+"submit_reason": string | null,
+"submitted_at": string | null,
+"title": string,
+"total": number,
+"user_id": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "exam_sittings"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "question_stats":
 { Args: { "p_subject": string,"p_user"?: string }; Returns: {
               "attempt_count": number,"confused_after": boolean,"difficulty": string,"last_correct": boolean,"last_graded_at": string,"last_weak_at": string,"question_id": string,"saved": boolean,"set_id": string,"tags": (string)[],"topic": string,"trap_types": (string)[],"unit_id": string,"wrong_after": boolean,"wrong_count": number
