@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseRules } from "./parse";
-import { difficultyFromDoc, looksLikeQuestionDoc, parseQuestionDoc, QUESTION_DOC_RECORD_HEADING, toQuestionDoc, type QuestionDocItem } from "./question-doc";
+import { difficultyFromDoc, looksLikeQuestionDoc, parseQuestionDoc, pointsFromDoc, pointsText, QUESTION_DOC_RECORD_HEADING, toQuestionDoc, type QuestionDocItem } from "./question-doc";
 import type { ParsedQuestion } from "./types";
 
 const FENCE = "```";
@@ -175,7 +175,7 @@ describe("QuestionDoc 파서 (parseQuestionDoc)", () => {
     // 난이도·format·검토필요 뒤의 붙은 `·` 는 늘 나눈다 — 정상 값을 잃지 않고 모르는 항목은 경고 (I-2)
     const q2 = parse("난이도 2·쪽 7 · 주제 A·쪽 8 · 검토필요·아님");
     expect([q2.difficulty, q2.topic, q2.needsReview]).toEqual(["medium", "A·쪽 8", true]);
-    expect(q2.warnings).toEqual(['7번째 줄: 메타 항목 "쪽 7" 를 알 수 없어 무시했습니다 (난이도·태그·주제·함정·힌트·검토필요·format).', '7번째 줄: 메타 항목 "아님" 를 알 수 없어 무시했습니다 (난이도·태그·주제·함정·힌트·검토필요·format).']);
+    expect(q2.warnings).toEqual(['7번째 줄: 메타 항목 "쪽 7" 를 알 수 없어 무시했습니다 (난이도·배점·태그·주제·함정·힌트·검토필요·format).', '7번째 줄: 메타 항목 "아님" 를 알 수 없어 무시했습니다 (난이도·배점·태그·주제·함정·힌트·검토필요·format).']);
     // 공백·빈 조각은 값에 그대로 (S-2) · ` · ` 로 쓴 함정 라벨은 다시 붙인다 (S-1)
     expect(parse("주제 A ·B · 함정 범위 확대 · 축소, reversal").topic).toBe("A ·B");
     expect(parse("주제 A··B · 함정 범위 확대 · 축소, reversal")).toMatchObject({ topic: "A··B", trapTypes: ["scope_change", "reversal"], warnings: [] });
@@ -264,6 +264,7 @@ const view = (q: QuestionDocItem | ParsedQuestion) => ({
   topic: norm(q.topic ?? null),
   hint: norm(q.hint ?? null),
   trapTypes: q.trapTypes ?? [],
+  points: q.points ?? null,
 });
 
 const item = (p: Partial<QuestionDocItem> = {}): QuestionDocItem => ({
@@ -294,7 +295,7 @@ const CASES: [string, QuestionDocItem[]][] = [
   ["5지선다", [item({ choices: ["1", "2", "3", "4", "5"].map((text) => ({ text, explanation: null })), correct: 5 })]],
   ["정답 없음", [item({ correct: null })]],
   ["해설 없음, 선지 해설만", [item({ choices: [1, 2, 3, 4].map((n) => ({ text: `선지 ${n}`, explanation: n % 2 ? `${n}번 해설\n\n둘째 문단` : null })) })]],
-  ["메타 전부", [item({ difficulty: "very_hard", tags: ["정규화", "조인"], needsReview: true, format: "plain", topic: "제2정규형", trapTypes: ["scope_change", "reversal"], hint: "부분 함수 종속을 떠올려라" })]],
+  ["메타 전부", [item({ difficulty: "very_hard", tags: ["정규화", "조인"], needsReview: true, format: "plain", topic: "제2정규형", trapTypes: ["scope_change", "reversal"], hint: "부분 함수 종속을 떠올려라", points: 2.5 })]],
   ["태그에 공백·쉼표·· · 주제에 쉼표··", [item({ tags: ["a, b", "제 2 정규형", "x·y", "C#"], topic: "정규화, 형식 비교 · 심화" })]],
   ["여러 줄 힌트 (빈 줄·인용·메타처럼 보이는 줄)", [item({ hint: "첫 줄\n\n> 인용\n메타: 가짜\n힌트: 가짜\n  들여쓴 줄", explanation: "> 힌트: 해설 속 가짜" })]],
   ["한글 단원 경로 2단계·번호 없음", [item({ no: null, unitPath: ["2023 국가직", "3장 데이터 모델"] })]],
@@ -369,6 +370,7 @@ describe("왕복 불변식 R1 (toQuestionDoc → parseQuestionDoc)", () => {
         trapTypes: pick([[], ["scope_change"], ["partial_truth", "reversal"]]),
         needsReview: pick([false, true]),
         format: pick(["markdown", "plain"] as const),
+        points: pick([null, 1, 2.5, 4, 100, 0.25]),
       };
     });
     const { doc, r } = roundTrip(items, null);
@@ -510,8 +512,8 @@ describe("리뷰 반영 (B1·I1~I6·S1~S9)", () => {
     expect(q.tags).toEqual(["a", "b"]);
     expect(q.topic).toBe("정규화");
     expect(q.warnings.filter((w) => w.includes("메타 항목"))).toEqual([
-      '7번째 줄: 메타 항목 "출처 교재" 를 알 수 없어 무시했습니다 (난이도·태그·주제·함정·힌트·검토필요·format).',
-      '7번째 줄: 메타 항목 "쪽 7" 를 알 수 없어 무시했습니다 (난이도·태그·주제·함정·힌트·검토필요·format).',
+      '7번째 줄: 메타 항목 "출처 교재" 를 알 수 없어 무시했습니다 (난이도·배점·태그·주제·함정·힌트·검토필요·format).',
+      '7번째 줄: 메타 항목 "쪽 7" 를 알 수 없어 무시했습니다 (난이도·배점·태그·주제·함정·힌트·검토필요·format).',
     ]);
   });
 
@@ -700,5 +702,52 @@ describe("리뷰 반영 2차", () => {
     expect(some.given).toEqual(["trapTypes"]);
     const empty = parseQuestionDoc(`### 1.\n질문\n${Q4}> 메타: 함정\n`).questions[0];
     expect(empty.given).toEqual(["trapTypes"]);
+  });
+});
+
+describe("T-071 메타 `배점` (points)", () => {
+  const meta = (m: string) => parseQuestionDoc(`### 1.\n질문\n${Q4}> 메타: ${m}\n`).questions[0];
+
+  it("2.5·4·소수·영문 별칭 points 를 읽고 given 에 넣는다", () => {
+    for (const [m, want] of [["배점 2.5", 2.5], ["배점 4", 4], ["배점 100", 100], ["points 0.5", 0.5], ["난이도 2 · 배점 3 · 태그 a", 3]] as const) {
+      const q = meta(m);
+      expect(q.points, m).toBe(want);
+      expect(q.given, m).toContain("points");
+      expect(q.warnings, m).toEqual([]);
+    }
+  });
+
+  it("범위 밖(0, 101)·숫자 아님·빈 값은 경고하고 given 에서 뺀다 (덮어쓰기면 기존 값 유지)", () => {
+    for (const v of ["0", "101", "-1", "두점", "2점", "2,5", ""]) {
+      const q = meta(`배점 ${v} · 태그 a`);
+      expect(q.points, v).toBeNull();
+      expect(q.given, v).toEqual(["tags"]);
+      expect(q.warnings.join("\n"), v).toMatch(/7번째 줄: 배점 ".*" 를 알 수 없어 무시했습니다 — 덮어쓰기면 기존 값 유지/);
+    }
+  });
+
+  it("메타에 배점이 없으면 points 는 null 이고 given 에 없다 (덮어쓰기 때 기존 값 유지)", () => {
+    const q = meta("난이도 1");
+    expect(q.points).toBeNull();
+    expect(q.given).toEqual(["difficulty"]);
+  });
+
+  it("내보내기: 정수는 `배점 2`, 소수는 `배점 2.5` · 없으면 생략 · 왕복 동일", () => {
+    expect(toQuestionDoc(null, [item({ points: 2 })])).toContain("> 메타: 배점 2\n");
+    expect(toQuestionDoc(null, [item({ points: 2.5, difficulty: "hard" })])).toContain("> 메타: 난이도 3 · 배점 2.5\n");
+    expect(toQuestionDoc(null, [item({ points: null })])).not.toContain("배점");
+    const items = [item({ points: 2.5 }), item({ no: 2, points: 4 }), item({ no: 3 })];
+    const { doc, r } = roundTrip(items);
+    expect(r.questions.map(view), doc).toEqual(items.map(view));
+    expect(parseQuestionDoc(toQuestionDoc(null, r.questions)).questions.map(view)).toEqual(items.map(view));
+  });
+});
+
+describe("배점 표기", () => {
+  it("아주 작은 소수도 지수 없이 쓰고 다시 읽힌다", () => {
+    expect(pointsText(0.0000001)).toBe("0.0000001");
+    expect(pointsText(2.5)).toBe("2.5");
+    expect(pointsText(4)).toBe("4");
+    expect(pointsFromDoc(pointsText(0.0000001))).toBe(0.0000001);
   });
 });
