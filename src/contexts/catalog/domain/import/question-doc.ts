@@ -334,6 +334,12 @@ function parseNumberHeading(text: string): { no: number | null; title: string } 
 
 const TRAP_BY_LABEL = new Map(Object.entries(TRAP_LABELS).map(([code, label]) => [label, code]));
 
+/** 배점을 다시 읽을 수 있는 소수 표기로 (지수 표기 금지: 1e-7 → 0.0000001) */
+export function pointsText(p: number): string {
+  const s = String(p);
+  return s.includes("e") ? p.toFixed(12).replace(/0+$/, "").replace(/\.$/, "") : s;
+}
+
 /** 배점 값: 0 초과 100 이하의 수 (소수 가능). 아니면 null */
 export function pointsFromDoc(raw: string): number | null {
   if (!/^\d+(?:\.\d+)?$/.test(raw)) return null;
@@ -839,7 +845,7 @@ function render(subjectName: string | null, questions: readonly QuestionDocItem[
     const tags = formatTags(q.tags);
     const meta = [
       q.difficulty ? `난이도 ${difficultyToDoc(q.difficulty)}` : null,
-      q.points != null && q.points > 0 ? `배점 ${q.points}` : null,
+      q.points != null && q.points > 0 ? `배점 ${pointsText(q.points)}` : null,
       tags ? `태그 ${tags}` : null,
       topic ? `주제 ${needsQuote(topic) ? quote(topic) : topic}` : null,
       q.trapTypes?.length ? `함정 ${q.trapTypes.join(", ")}` : null,

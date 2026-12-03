@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseRules } from "./parse";
-import { difficultyFromDoc, looksLikeQuestionDoc, parseQuestionDoc, QUESTION_DOC_RECORD_HEADING, toQuestionDoc, type QuestionDocItem } from "./question-doc";
+import { difficultyFromDoc, looksLikeQuestionDoc, parseQuestionDoc, pointsFromDoc, pointsText, QUESTION_DOC_RECORD_HEADING, toQuestionDoc, type QuestionDocItem } from "./question-doc";
 import type { ParsedQuestion } from "./types";
 
 const FENCE = "```";
@@ -740,5 +740,14 @@ describe("T-071 메타 `배점` (points)", () => {
     const { doc, r } = roundTrip(items);
     expect(r.questions.map(view), doc).toEqual(items.map(view));
     expect(parseQuestionDoc(toQuestionDoc(null, r.questions)).questions.map(view)).toEqual(items.map(view));
+  });
+});
+
+describe("배점 표기", () => {
+  it("아주 작은 소수도 지수 없이 쓰고 다시 읽힌다", () => {
+    expect(pointsText(0.0000001)).toBe("0.0000001");
+    expect(pointsText(2.5)).toBe("2.5");
+    expect(pointsText(4)).toBe("4");
+    expect(pointsFromDoc(pointsText(0.0000001))).toBe(0.0000001);
   });
 });
