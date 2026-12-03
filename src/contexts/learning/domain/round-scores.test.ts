@@ -34,6 +34,18 @@ describe("L3 회독 점수", () => {
     const rows = roundScores([at("a", "q1", "u", null, "2026-01-01", null), at("b", "q1", "u", true, "2026-01-02")]);
     expect(rows).toEqual([{ unitId: "u", roundNo: 1, n: 1, nCorrect: 1 }]);
   });
+  it("모의고사에서 안 푼 문항(selectedOrd null · isCorrect false)은 k회독의 틀림으로 센다", () => {
+    const rows = roundScores([
+      at("a", "q1", "u", true, "2026-01-01"),
+      at("b", "q2", "u", false, "2026-01-01", null),
+      at("c", "q3", "u", false, "2026-01-01", null),
+      at("d", "q2", "u", true, "2026-01-02"),
+    ]);
+    expect(rows).toEqual([
+      { unitId: "u", roundNo: 1, n: 3, nCorrect: 1 },
+      { unitId: "u", roundNo: 2, n: 1, nCorrect: 1 },
+    ]);
+  });
   it("k번째는 시각 순(같으면 id 순)으로 정한다", () => {
     const rows = roundScores([at("b", "q1", "u", true, "2026-01-01T00:00:00Z"), at("a", "q1", "u", false, "2026-01-01T00:00:00Z")]);
     expect(rows).toEqual([
