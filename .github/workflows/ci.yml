@@ -80,10 +80,28 @@ jobs:
         with:
           version: ${{ env.SUPABASE_CLI_VERSION }}
       - run: npm ci
+      # 브라우저 바이너리만 캐시한다. 키가 package-lock 해시라 playwright 버전이 바뀌면 새로 받는다
+      - name: Playwright 브라우저 캐시
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - name: Playwright 브라우저 설치
+        if: steps.pw-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
+      # 캐시 적중이어도 OS 의존 패키지(apt)는 러너마다 깔아야 한다
+      - name: Playwright 시스템 의존성 설치
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+      # 포트 충돌 등으로 가끔 실패한다 (T-049) → 한 번 멈췄다가 다시 시작
       - name: 로컬 Supabase 시작 (마이그레이션 적용)
-        run: supabase start -x "$SUPABASE_EXCLUDE"
+        run: |
+          supabase start -x "$SUPABASE_EXCLUDE" || {
+            echo "supabase start 실패 — 정리 후 1회 재시도"
+            supabase stop --no-backup || true
+            supabase start -x "$SUPABASE_EXCLUDE"
+          }
       # playwright.config.ts 가 로컬 키로 개발 서버(3100)를 띄운다
       - run: npm run test:e2e
       - name: 실패 기록 업로드

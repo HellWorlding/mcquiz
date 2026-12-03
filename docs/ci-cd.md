@@ -9,6 +9,7 @@ PR 열기·갱신 ──▶ CI (.github/workflows/ci.yml, 병렬)
                   ├─ check       typecheck · lint · unit · next build (비밀값 없이, 더미 env)
                   ├─ int         로컬 Supabase(Docker) → npm run test:int
                   ├─ e2e         로컬 Supabase + Playwright(chromium) → npm run test:e2e (실패 시 기록 artifact)
+                  │              (브라우저는 ~/.cache/ms-playwright 를 package-lock 해시 키로 캐시, supabase start 는 실패 시 1회 재시도)
                   └─ migrations  scripts/ci/check-migrations.sh (기준 브랜치와 비교)
 
 main 에 병합(또는 직접 푸시) ──▶ Deploy (.github/workflows/deploy.yml, 순서대로)
