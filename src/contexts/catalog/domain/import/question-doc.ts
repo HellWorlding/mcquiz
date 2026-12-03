@@ -8,7 +8,7 @@
  *   - [ ] 선지 / - [x] 정답  ← 줄 머리의 연속한 체크박스 목록 = 선지. 이어 줄은 들여쓴다
  *   문항 해설 (선지 목록 다음부터 첫 `n)` 줄까지)
  *   n) 선지 n 해설
- *   > 메타: 난이도 3 · 태그 #a #b · 주제 … · 함정 scope_change · 검토필요 · format plain
+ *   > 메타: 난이도 3 · 배점 2.5 · 태그 #a #b · 주제 … · 함정 scope_change · 검토필요 · format plain
  *   > 힌트: 첫 줄          ← 선택. 이어지는 `>` 줄까지 여러 줄
  *   ## 풀이 기록             ← 이 절부터 끝까지는 읽지 않는다 (내보내기의 학습 기록)
  *
@@ -52,6 +52,8 @@ export type QuestionDocItem = {
   hint?: string | null;
   /** 함정 유형 코드 (메타 `함정`) */
   trapTypes?: string[];
+  /** 배점 (메타 `배점`, 0 초과 100 이하) */
+  points?: number | null;
 };
 
 export type QuestionDocResult = ParseResult & {
@@ -332,14 +334,21 @@ function parseNumberHeading(text: string): { no: number | null; title: string } 
 
 const TRAP_BY_LABEL = new Map(Object.entries(TRAP_LABELS).map(([code, label]) => [label, code]));
 
-const META_KEYS = new Set(["난이도", "difficulty", "태그", "tags", "tag", "format", "형식", "주제", "topic", "함정", "traps", "trap_types", "힌트", "hint"]);
+/** 배점 값: 0 초과 100 이하의 수 (소수 가능). 아니면 null */
+export function pointsFromDoc(raw: string): number | null {
+  if (!/^\d+(?:\.\d+)?$/.test(raw)) return null;
+  const n = +raw;
+  return n > 0 && n <= 100 ? n : null;
+}
+
+const META_KEYS = new Set(["난이도", "difficulty", "배점", "points", "태그", "tags", "tag", "format", "형식", "주제", "topic", "함정", "traps", "trap_types", "힌트", "hint"]);
 const TRAP_KEYS = new Set(["함정", "traps", "trap_types"]);
 const REVIEW = /^(?:검토[ \t]*필요|needs_review)(?:[ \t]+(.*))?$/i;
 const keyOf = (item: string) => (/^(\S+)/.exec(item)?.[1] ?? "").toLowerCase();
 const valueOf = (item: string) => item.replace(/^\S+[ \t]*/, "");
 const isKey = (frag: string) => REVIEW.test(frag) || META_KEYS.has(keyOf(frag));
 
-/** 값이 자유 글인 키 — 붙은 `·` 가 값의 일부일 수 있다. 난이도·format·검토필요는 값이 정해져 있어 `·` 뒤를 늘 새 항목으로 본다 */
+/** 값이 자유 글인 키 — 붙은 `·` 가 값의 일부일 수 있다. 난이도·배점·format·검토필요는 값이 정해져 있어 `·` 뒤를 늘 새 항목으로 본다 */
 const FREE_TEXT_KEYS = new Set(["주제", "topic", "태그", "tags", "tag", "힌트", "hint", "함정", "traps", "trap_types"]);
 const TAG_KEYS = new Set(["태그", "tags", "tag"]);
 
@@ -396,7 +405,7 @@ const given = (q: ParsedQuestion, f: OptionalField) => {
 
 type AddHint = (text: string, lineNo: number) => void;
 
-/** `> 메타:` 뒤. 키: 난이도 · 태그 · 주제 · 함정 · 힌트(한 줄) · 검토필요 · format. 순서 무관 */
+/** `> 메타:` 뒤. 키: 난이도 · 배점 · 태그 · 주제 · 함정 · 힌트(한 줄) · 검토필요 · format. 순서 무관 */
 function applyMeta(q: ParsedQuestion, content: string, lineNo: number, addHint: AddHint) {
   for (const raw of metaItems(content).map((i) => i.trim()).filter(Boolean)) {
     const rv = REVIEW.exec(raw);
@@ -413,6 +422,12 @@ function applyMeta(q: ParsedQuestion, content: string, lineNo: number, addHint: 
         q.difficulty = d;
         given(q, "difficulty");
       } else q.warnings.push(`${lineNo}번째 줄: 난이도 "${value}" 를 알 수 없어 무시했습니다 — 덮어쓰기면 기존 값 유지 (1~4, easy/medium/hard/very_hard, 하/중/상/최상).`);
+    } else if (key === "배점" || key === "points") {
+      const p = pointsFromDoc(value);
+      if (p !== null) {
+        q.points = p;
+        given(q, "points");
+      } else q.warnings.push(`${lineNo}번째 줄: 배점 "${value}" 를 알 수 없어 무시했습니다 — 덮어쓰기면 기존 값 유지 (0 초과 100 이하의 수, 예: 2.5).`);
     } else if (key === "태그" || key === "tags" || key === "tag") {
       parseTags(value, q.tags);
       given(q, "tags");
@@ -452,7 +467,7 @@ function applyMeta(q: ParsedQuestion, content: string, lineNo: number, addHint: 
       else if (f.ok) q.format = f.value;
       else q.warnings.push(`${lineNo}번째 줄: format 은 "markdown" 또는 "plain" 이어야 합니다 ("${value}" 는 무시 — 새 문항은 markdown, 덮어쓰기면 기존 값 유지).`);
     } else {
-      q.warnings.push(`${lineNo}번째 줄: 메타 항목 "${raw}" 를 알 수 없어 무시했습니다 (난이도·태그·주제·함정·힌트·검토필요·format).`);
+      q.warnings.push(`${lineNo}번째 줄: 메타 항목 "${raw}" 를 알 수 없어 무시했습니다 (난이도·배점·태그·주제·함정·힌트·검토필요·format).`);
     }
   }
 }
@@ -824,6 +839,7 @@ function render(subjectName: string | null, questions: readonly QuestionDocItem[
     const tags = formatTags(q.tags);
     const meta = [
       q.difficulty ? `난이도 ${difficultyToDoc(q.difficulty)}` : null,
+      q.points != null && q.points > 0 ? `배점 ${q.points}` : null,
       tags ? `태그 ${tags}` : null,
       topic ? `주제 ${needsQuote(topic) ? quote(topic) : topic}` : null,
       q.trapTypes?.length ? `함정 ${q.trapTypes.join(", ")}` : null,
