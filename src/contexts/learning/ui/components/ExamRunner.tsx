@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useT } from "@/shared/i18n/client";
 import { unansweredNumbers } from "../../domain/mock-exam";
@@ -187,17 +187,15 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
     update(qid, { confused: !answerOf(qid).confused });
   };
   const goTo = (i: number) => setIdx(Math.min(Math.max(0, i), total - 1));
-  // 문항이 바뀌면 새 문항의 머리가 보이게 — 이전·다음 버튼이 카드 아래에 있어 긴 문항 끝에서 누르면 화면 위로 벗어난다
-  const cardTopRef = useRef<HTMLDivElement>(null);
-  const firstIdxRender = useRef(true);
-  useEffect(() => {
-    if (firstIdxRender.current) { firstIdxRender.current = false; return; }
-    const el = cardTopRef.current;
-    if (!el) return;
-    const top = el.getBoundingClientRect().top;
-    const navH = document.querySelector("header")?.getBoundingClientRect().height ?? 0; // 상단 고정 헤더 아래가 보이는 기준
-    if (top < navH || top > window.innerHeight * 0.5) el.scrollIntoView({ block: "start", behavior: "smooth" });
-  }, [idx]);
+  // 문항이 바뀌면 화면 맨 위부터 — 머리 줄(←/→)과 새 문항 머리가 보이게(풀이 화면과 같다). 이동 경로(위·아래 버튼, 단축키, 답안지)가 모두 idx 를 바꾸므로 여기 한 곳에서.
+  // 그리기 전(layout effect)에 옮겨 옛 위치에서 한 번 그려지는 튐을 막는다. 모바일 답안지 시트가 열려 있으면 뒤 본문을 움직이지 않는다.
+  // 마지막으로 본 idx 와 비교하므로 첫 마운트(StrictMode 이중 실행 포함)·시트 닫힘에서는 스크롤하지 않는다
+  const scrolledIdx = useRef(idx);
+  useLayoutEffect(() => {
+    if (scrolledIdx.current === idx) return;
+    scrolledIdx.current = idx;
+    if (!sheetOpen) window.scrollTo(0, 0);
+  }, [idx, sheetOpen]);
 
   /**
    * 제출. 수동은 먼저 실패분을 다시 저장하고, 실패하면 멈춘다.
@@ -344,20 +342,46 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
   return (
     <div className="flex flex-col gap-3 overscroll-y-contain md:flex-row md:items-start">
       <section className="flex min-w-0 flex-1 flex-col gap-3">
-        <div className="flex items-center justify-between gap-2 text-sm">
+        <div className="flex items-center justify-between gap-2 text-xs">
           <h1 className="min-w-0 truncate font-semibold">{sitting.title}</h1>
-          <span className={`shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 font-mono text-xs tabular-nums ${warnCls}`} aria-live="off">
-            {left === null ? " " : t("exam.run.remaining", { left: clock(left), total: clock(sitting.durationSec) })}
+          {/* 저장 중 표시는 이동 줄 밖에 둔다 — 고를 때마다 가운데 폭이 바뀌어 버튼이 흔들리지 않게 */}
+          <span className="shrink-0 whitespace-nowrap text-muted" aria-live="polite">
+            {pending > 0 ? t("exam.run.saving") : ""}
           </span>
         </div>
-        <div className="flex items-center justify-center text-sm text-muted">
-          <span className="whitespace-nowrap tabular-nums" aria-live="polite">
-            {t("exam.run.position", { n: idx + 1, total })}
-            {pending > 0 && <span className="ml-2 text-xs">{t("exam.run.saving")}</span>}
+        {/* 머리: 큰 ← / → 를 문제 카드 위에 (풀이 화면과 같은 모양). 마지막 문항의 → 는 비활성 — 제출은 아래 고정 줄 */}
+        <div className="flex items-center gap-2 text-sm text-muted">
+          <button
+            type="button"
+            className="btn-secondary min-h-11 min-w-24 shrink-0 grow basis-0 px-3 text-lg leading-6 disabled:opacity-30"
+            disabled={idx === 0}
+            aria-label={t("common.prev")}
+            title={t("common.prev")}
+            onClick={() => goTo(idx - 1)}
+          >
+            ←
+          </button>
+          {/* 좁으면 가운데가 줄어든다(min-w-0 + truncate). 폰에서는 번호 위·남은 시간 아래로 쌓는다 */}
+          <span className="flex min-w-0 shrink flex-col items-center overflow-hidden sm:flex-row sm:gap-2">
+            <span className="min-w-0 max-w-full truncate tabular-nums" aria-live="polite">
+              {t("exam.run.position", { n: idx + 1, total })}
+            </span>
+            <span className={`min-w-0 max-w-full truncate rounded-md px-0.5 py-0.5 font-mono text-xs tabular-nums sm:px-1.5 ${warnCls || "text-foreground"}`} aria-live="off">
+              {left === null ? "\u00a0" : t("exam.run.remaining", { left: clock(left), total: clock(sitting.durationSec) })}
+            </span>
           </span>
+          <button
+            type="button"
+            className={`${curAnswer.selectedOrd !== null ? "btn-primary" : "btn-secondary"} min-h-11 min-w-24 shrink-0 grow basis-0 px-3 text-lg leading-6 disabled:opacity-30`}
+            disabled={idx + 1 >= total}
+            aria-label={t("common.next")}
+            title={t("common.next")}
+            onClick={() => goTo(idx + 1)}
+          >
+            →
+          </button>
         </div>
         {expired && <div className="rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">{t("exam.run.expired")}</div>}
-        <div ref={cardTopRef} className="scroll-mt-20" aria-hidden="true" />
         {cur && (
           <ExamQuestionCard
             key={curId}
