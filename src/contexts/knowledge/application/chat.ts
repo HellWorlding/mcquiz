@@ -199,8 +199,19 @@ async function* run(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptio
     if (!r.ok) console.error("[chat] 부분 답 기록 실패", r.error);
     return r.ok ? r.data.quota : undefined;
   };
+  const abortMessage = (fallback: string) => {
+    const why = ctrl.signal.reason;
+    return why === "deadline" ? CHAT_DEADLINE_MESSAGE : why === "closed" ? CHAT_CANCELLED_MESSAGE : fallback;
+  };
   try {
-    const p = await prepareChat(deps, input);
+    // 준비(한도·검색·질의 임베딩)도 끊김·마감과 경주시킨다. 늦게 끝난 준비 결과는 버리고, 모델은 부르지 않는다(기록 없음)
+    let p: Result<PreparedChat>;
+    try {
+      p = await Promise.race([prepareChat(deps, input), aborted]);
+    } catch {
+      yield { type: "error", message: abortMessage(CHAT_CANCELLED_MESSAGE) };
+      return;
+    }
     if (!p.ok) {
       yield { type: "error", message: p.error };
       return;
@@ -229,8 +240,7 @@ async function* run(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptio
       }
     } catch (e) {
       const quota = await recordPartial();
-      const why = ctrl.signal.reason;
-      const msg = why === "deadline" ? CHAT_DEADLINE_MESSAGE : why === "closed" ? CHAT_CANCELLED_MESSAGE : `AI 호출 실패: ${message(e)}`;
+      const msg = abortMessage(`AI 호출 실패: ${message(e)}`);
       yield quota ? { type: "error", message: msg, quota } : { type: "error", message: msg };
       return;
     }
