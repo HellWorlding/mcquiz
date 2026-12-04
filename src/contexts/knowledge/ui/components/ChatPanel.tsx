@@ -6,8 +6,9 @@ import { Markdown, type TextFormat } from "@/shared/ui/Markdown";
 import type { AiMode } from "../../domain/ai-mode";
 import type { ChatMessage } from "../../domain/chat";
 import type { AiQuota } from "../../domain/quota";
-import type { ChatReply, ChatRequest, ChatStreamEvent } from "../../application/chat";
+import type { ChatReply, ChatRequest } from "../../application/chat";
 import { chatAction } from "../actions";
+import { readChatStream } from "../chat-stream";
 
 /** 화면에 쌓이는 한 턴. saved = 예전에 나눈 대화(DB 에서 불러옴) */
 export type Turn = ChatMessage & { sources?: ChatReply["sources"]; saved?: boolean };
@@ -30,24 +31,6 @@ async function openStream(body: ChatRequest, signal: AbortSignal): Promise<Reada
   } catch (e) {
     if (signal.aborted) throw e;
     return null;
-  }
-}
-
-/** ndjson 줄을 하나씩 꺼낸다. 마지막 줄바꿈 없는 조각은 버퍼에 남겼다가 끝에 처리 */
-async function* readEvents(reader: ReadableStreamDefaultReader<Uint8Array>): AsyncGenerator<ChatStreamEvent> {
-  const decoder = new TextDecoder();
-  let buf = "";
-  const parse = (line: string) => (line.trim() ? (JSON.parse(line) as ChatStreamEvent) : null);
-  for (;;) {
-    const { done, value } = await reader.read();
-    buf += done ? decoder.decode() : decoder.decode(value, { stream: true });
-    const lines = buf.split("\n");
-    buf = done ? "" : (lines.pop() ?? "");
-    for (const l of lines) {
-      const e = parse(l);
-      if (e) yield e;
-    }
-    if (done) return;
   }
 }
 
@@ -118,6 +101,13 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
     return () => cancelAnimationFrame(id);
   }, [turns.length, lastRole]);
 
+  // 오류 문구가 입력줄 뒤에 가려지지 않게 맨 아래로
+  useEffect(() => {
+    if (!error) return;
+    const id = requestAnimationFrame(() => endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" }));
+    return () => cancelAnimationFrame(id);
+  }, [error]);
+
   const canAsk = aiEnabled && quota.remaining > 0 && !pending;
 
   const send = (preset?: string) => {
@@ -131,8 +121,26 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
     setPending(true);
     const ctrl = new AbortController();
     abortRef.current = ctrl;
-    const patchLast = (f: (t: Turn) => Turn) => setTurns((ts) => [...ts.slice(0, -1), f(ts[ts.length - 1])]);
+    // 마지막 턴이 답 턴일 때만 고친다 (사용자 질문 턴에 글자가 붙지 않게)
+    const patchLast = (f: (t: Turn) => Turn) => setTurns((ts) => (ts[ts.length - 1]?.role === "assistant" ? [...ts.slice(0, -1), f(ts[ts.length - 1])] : ts));
     const dropEmptyLast = () => setTurns((ts) => (ts[ts.length - 1]?.role === "assistant" && !ts[ts.length - 1].content ? ts.slice(0, -1) : ts));
+    // delta 는 한 프레임에 한 번만 반영한다 (조각마다 전체를 다시 그리지 않게)
+    let queued = "";
+    let frame = 0;
+    let received = 0;
+    const flush = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      if (!queued) return;
+      const text = queued;
+      queued = "";
+      patchLast((x) => ({ ...x, content: x.content + text }));
+    };
+    const onDelta = (text: string) => {
+      received += text.length;
+      queued += text;
+      if (!frame) frame = requestAnimationFrame(flush);
+    };
     const body: ChatRequest = { subjectId, questionId, revealAnswer: revealed, choiceOrder, messages: next.map(({ role, content }) => ({ role, content })) };
     void (async () => {
       try {
@@ -150,25 +158,22 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
           }
           return;
         }
-        let finished = false;
-        for await (const e of readEvents(reader)) {
-          if (e.type === "delta") patchLast((x) => ({ ...x, content: x.content + e.text }));
-          else if (e.type === "done") {
-            // 원문 조각 대신 서버가 다듬은 최종 답으로 바꾼다
-            patchLast(() => ({ role: "assistant", content: e.answer, sources: e.sources }));
-            setQuota(e.quota);
-            finished = true;
-          } else {
-            dropEmptyLast();
-            setError(e.message);
-            finished = true;
-          }
-        }
-        if (!finished) throw new Error("cut");
+        const end = await readChatStream(reader, onDelta);
+        flush();
+        if (end.kind === "done") {
+          // 원문 조각 대신 서버가 다듬은 최종 답으로 바꾼다
+          patchLast(() => ({ role: "assistant", content: end.event.answer, sources: end.event.sources }));
+          setQuota(end.event.quota);
+        } else if (end.kind === "error") {
+          if (end.quota) setQuota(end.quota);
+          dropEmptyLast();
+          setError(end.message || t("chat.stream_empty"));
+        } else throw new Error("cut");
       } catch {
         // 중단(문항 바뀜·떠남)이면 조용히, 받다가 끊겼으면 받은 데까지 두고 알린다
+        flush();
         dropEmptyLast();
-        if (!ctrl.signal.aborted) setError(t("chat.stream_cut"));
+        if (!ctrl.signal.aborted) setError(t(received > 0 ? "chat.stream_cut" : "chat.stream_empty"));
       } finally {
         if (abortRef.current === ctrl) abortRef.current = null;
         setPending(false);
