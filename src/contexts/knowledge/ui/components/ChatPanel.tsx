@@ -8,7 +8,7 @@ import { CHAT_HISTORY_TURNS, type ChatMessage } from "../../domain/chat";
 import type { AiQuota } from "../../domain/quota";
 import type { ChatReply, ChatRequest } from "../../application/chat";
 import { chatAction } from "../actions";
-import { readChatStream } from "../chat-stream";
+import { classifyChatResponse, readChatStream, type ChatOpen } from "../chat-stream";
 
 /** 화면에 쌓이는 한 턴. saved = 예전에 나눈 대화(DB 에서 불러옴) */
 export type Turn = ChatMessage & { sources?: ChatReply["sources"]; saved?: boolean };
@@ -22,15 +22,14 @@ export type ChatQuestion = {
   format: TextFormat;
 };
 
-/** fetch 가 실패하거나 ndjson 이 아닌 응답이면 null → chatAction 으로 한 번에 받는다 */
-async function openStream(body: ChatRequest, signal: AbortSignal): Promise<ReadableStreamDefaultReader<Uint8Array> | null> {
+/** fetch 가 실패하면 fallback → chatAction 으로 한 번에 받는다. 응답 판정은 classifyChatResponse */
+async function openStream(body: ChatRequest, signal: AbortSignal): Promise<ChatOpen> {
   try {
     const res = await fetch("/api/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
-    if (!res.ok || !res.body || !(res.headers.get("content-type") ?? "").includes("ndjson")) return null;
-    return res.body.getReader();
+    return await classifyChatResponse(res);
   } catch (e) {
     if (signal.aborted) throw e;
-    return null;
+    return { kind: "fallback" };
   }
 }
 
@@ -144,8 +143,14 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
     const body: ChatRequest = { subjectId, questionId, revealAnswer: revealed, choiceOrder, messages: next.slice(-CHAT_HISTORY_TURNS).map(({ role, content }) => ({ role, content })) }; // 서버가 쓰는 최근 턴만 보낸다 (본문 상한 안)
     void (async () => {
       try {
-        const reader = await openStream(body, ctrl.signal);
-        if (!reader) {
+        const opened = await openStream(body, ctrl.signal);
+        if (opened.kind === "refused") {
+          // 서버가 분명히 거절했으면 같은 요청을 대체 경로로 다시 보내지 않는다
+          dropEmptyLast();
+          setError(opened.message || t("chat.stream_empty"));
+          return;
+        }
+        if (opened.kind === "fallback") {
           // 대체 경로: 스트림을 못 열면 서버 액션으로 한 번에 받는다
           const r = await chatAction(body);
           if (ctrl.signal.aborted) return;
@@ -158,7 +163,7 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
           }
           return;
         }
-        const end = await readChatStream(reader, onDelta);
+        const end = await readChatStream(opened.reader, onDelta);
         flush();
         if (end.kind === "done") {
           // 원문 조각 대신 서버가 다듬은 최종 답으로 바꾼다

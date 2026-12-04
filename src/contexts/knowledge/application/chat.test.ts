@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHAT_DEADLINE_MESSAGE, chat, chatContext, chatStream, parseChatRequest, type ChatStreamEvent } from "./chat";
+import { CHAT_DEADLINE_MESSAGE, CHAT_LOG_FAILED_MESSAGE, chat, chatContext, chatStream, parseChatRequest, type ChatStreamEvent } from "./chat";
 import { admin, makeFakeDeps, member, rawHit } from "./fakes.test-util";
 
 describe("chatContext", () => {
@@ -238,6 +238,68 @@ describe("chatStream", () => {
     expect(await collect(chatStream(deps, input("q"), { deadlineMs: 20 }))).toEqual([{ type: "error", message: CHAT_DEADLINE_MESSAGE }]);
     expect(calls.model).toBe(0);
     expect(st.logs).toHaveLength(0);
+  });
+
+  describe("전달 전에 기록(차감)", () => {
+    it("먼저 남기는 기록이 실패하면(없는 과목의 FK 등) 모델을 부르지 않고 error 1줄, 기록 0건", async () => {
+      let called = 0;
+      const { deps, st } = makeFakeDeps(member, { chat: () => "", stream: () => { called++; return pieces(["답"]); } });
+      deps.chatLogs.insertPending = async () => { throw new Error('insert or update on table "chat_logs" violates foreign key constraint'); };
+      expect(await collect(chatStream(deps, input("q")))).toEqual([{ type: "error", message: CHAT_LOG_FAILED_MESSAGE }]);
+      expect(called).toBe(0);
+      expect(st.logs).toHaveLength(0);
+    });
+
+    it("정상: 모델 전에 pending, 끝에 complete 한 번. 최종 행에 답·출처", async () => {
+      let opsAtModel: string[] = [];
+      const { deps, st } = makeFakeDeps(member, { chat: () => "", stream: () => { opsAtModel = [...st.logOps]; return pieces(["**답**"]); } });
+      await deps.sources.insert({ subjectId: "S", unitId: null, kind: "script", title: "t", content: "", pageRange: null, url: null });
+      st.hitsFor = () => [rawHit("c1", { page: 5, kind: "book" })];
+      const events = await collect(chatStream(deps, input("계약 성립 요건")));
+      expect(events.at(-1)).toMatchObject({ type: "done", answer: "'답'", quota: { used: 1 } });
+      expect(opsAtModel).toEqual(["pending"]);
+      expect(st.logOps).toEqual(["pending", "complete"]);
+      expect(st.logs).toEqual([expect.objectContaining({ question: "계약 성립 요건", answer: "'답'", sources: [{ label: "책 p.5", page: 5 }] })]);
+    });
+
+    it("글자 0개로 실패하면 먼저 남긴 기록을 지운다 (최종 0건)", async () => {
+      const { deps, st } = makeFakeDeps(member, { chat: () => "", stream: () => pieces([], new Error("timeout")) });
+      await collect(chatStream(deps, input("q")));
+      expect(st.logOps).toEqual(["pending", "remove"]);
+      expect(st.logs).toHaveLength(0);
+    });
+
+    it("삭제가 실패해도 삼키고 error 로 끝난다", async () => {
+      const { deps, st } = makeFakeDeps(member, { chat: () => "", stream: () => pieces([], new Error("timeout")) });
+      deps.chatLogs.remove = async () => { throw new Error("rls"); };
+      expect(await collect(chatStream(deps, input("q")))).toEqual([{ type: "error", message: "AI 호출 실패: timeout" }]);
+      expect(st.logs).toHaveLength(1); // 지우지 못한 빈 기록
+    });
+
+    it("부분 답은 complete 로 채운다 (차감 유지, error 에 quota)", async () => {
+      const { deps, st } = makeFakeDeps(member, { chat: () => "", stream: () => pieces(["반쪽"], new Error("reset")) });
+      const events = await collect(chatStream(deps, input("q")));
+      expect(events.at(-1)).toMatchObject({ type: "error", quota: { used: 1 } });
+      expect(st.logOps).toEqual(["pending", "complete"]);
+      expect(st.logs.map((l) => l.answer)).toEqual(["반쪽"]);
+    });
+
+    it("호출자가 닫으면 받은 만큼 complete, 이중으로 닫아도 마무리는 한 번", async () => {
+      const { deps, st } = makeFakeDeps(member, { chat: () => "", stream: () => pieces(["가", "나", "다"]) });
+      const g = chatStream(deps, input("q"));
+      await g.next();
+      await g.return();
+      await g.return();
+      expect(st.logOps).toEqual(["pending", "complete"]);
+      expect(st.logs.map((l) => l.answer)).toEqual(["가"]);
+    });
+
+    it("답을 채우는 데 실패해도 답은 done 으로 내고 차감은 유지된다 (기록 행이 남아 있으므로)", async () => {
+      const { deps, st } = makeFakeDeps(member, { chat: () => "", stream: () => pieces(["답"]) });
+      deps.chatLogs.complete = async () => { throw new Error("network"); };
+      expect((await collect(chatStream(deps, input("q")))).at(-1)).toMatchObject({ type: "done", answer: "답", quota: { used: 1 } });
+      expect(st.logs).toHaveLength(1);
+    });
   });
 
   it("AI 가 꺼져 있으면 error 만", async () => {

@@ -8,6 +8,19 @@ export function chatLogRepo(db: Db): ChatLogRepo {
       const { error } = await t().insert({ user_id: row.userId, subject_id: row.subjectId, question_id: row.questionId, question: row.question, answer: row.answer, sources: row.sources });
       if (error) throw new Error(error.message);
     },
+    async insertPending(row) {
+      const { data, error } = await t().insert({ user_id: row.userId, subject_id: row.subjectId, question_id: row.questionId, question: row.question, answer: null, sources: [] }).select("id").single();
+      if (error) throw new Error(error.message);
+      return data.id;
+    },
+    async complete(id, done) {
+      const { error } = await t().update({ answer: done.answer, sources: done.sources }).eq("id", id);
+      if (error) throw new Error(error.message);
+    },
+    async remove(id) {
+      const { error } = await t().delete().eq("id", id);
+      if (error) throw new Error(error.message);
+    },
     async timestampsSince(userId, sinceIso) {
       const { data, error } = await t().select("created_at").eq("user_id", userId).gte("created_at", sinceIso).order("created_at", { ascending: true });
       if (error) throw new Error(error.message);

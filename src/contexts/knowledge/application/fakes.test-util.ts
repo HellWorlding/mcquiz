@@ -11,7 +11,9 @@ export type FakeState = {
   chunks: Map<string, PendingChunk & { embedding: string | null; model: string | null }>;
   files: Map<string, SubjectFile>;
   storage: Map<string, Uint8Array>;
-  logs: { userId: string; subjectId: string; questionId: string | null; question: string; answer: string; createdAt: string }[];
+  logs: { id?: string; userId: string; subjectId: string; questionId: string | null; question: string; answer: string | null; sources?: { label: string; page: number | null }[]; createdAt: string }[];
+  /** chatLogs 호출 순서 (insert / pending / complete / remove) */
+  logOps: string[];
   units: UnitRef[];
   questions: Map<string, QuestionRef>;
   hybridCalls: number;
@@ -25,7 +27,7 @@ const nextId = (p: string) => `${p}${++seq}`;
 
 export function makeFakeDeps(user: CurrentUser | null, opts: { embeddings?: boolean; chat?: (system: string, ctx: string) => string; stream?: (system: string, ctx: string) => AsyncIterable<string>; now?: Date; hasEmbeddings?: boolean } = {}) {
   const now = opts.now ?? new Date("2026-11-28T12:00:00Z");
-  const st: FakeState = { sources: new Map(), chunks: new Map(), files: new Map(), storage: new Map(), logs: [], units: [], questions: new Map(), hybridCalls: 0, keywordCalls: 0, hitsFor: () => [] };
+  const st: FakeState = { sources: new Map(), chunks: new Map(), files: new Map(), storage: new Map(), logs: [], logOps: [], units: [], questions: new Map(), hybridCalls: 0, keywordCalls: 0, hitsFor: () => [] };
   const toChunk = (c: PendingChunk): Chunk => ({ id: c.id, sourceId: c.sourceId, ord: c.ord, page: c.page, heading: c.heading, content: c.content });
   const chunks: ChunkRepo = {
     insertMany: async (rows: NewChunk[]) => rows.forEach((r) => { const id = nextId("c"); st.chunks.set(id, { ...r, id, embedding: null, model: null }); }),
@@ -77,7 +79,26 @@ export function makeFakeDeps(user: CurrentUser | null, opts: { embeddings?: bool
     embeddings: opts.embeddings ? { model: "fake-model", embed: async (texts) => texts.map((_, i) => [i, 0.5]) } : null,
     chatModel: opts.chat ? { complete: async ({ system, userContext }) => opts.chat!(system, userContext), ...(opts.stream ? { stream: ({ system, userContext }) => opts.stream!(system, userContext) } : {}) } : null,
     chatLogs: {
-      insert: async (row) => void st.logs.push({ ...row, createdAt: now.toISOString() }),
+      insert: async (row) => {
+        st.logOps.push("insert");
+        st.logs.push({ ...row, createdAt: now.toISOString() });
+      },
+      insertPending: async (row) => {
+        st.logOps.push("pending");
+        const id = nextId("log");
+        st.logs.push({ ...row, id, answer: null, sources: [], createdAt: now.toISOString() });
+        return id;
+      },
+      complete: async (id, done) => {
+        st.logOps.push("complete");
+        const l = st.logs.find((x) => x.id === id);
+        if (!l) throw new Error("no row");
+        Object.assign(l, done);
+      },
+      remove: async (id) => {
+        st.logOps.push("remove");
+        st.logs = st.logs.filter((x) => x.id !== id);
+      },
       timestampsSince: async (userId, since) => st.logs.filter((l) => l.userId === userId && l.createdAt >= since).map((l) => l.createdAt),
       recentForQuestion: async (userId, questionId, limit) => st.logs.filter((l) => l.userId === userId && l.questionId === questionId).slice(-limit).map((l) => ({ question: l.question, answer: l.answer })),
     } satisfies ChatLogRepo,

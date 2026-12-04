@@ -122,8 +122,15 @@ export type ChatModel = {
   stream?(input: ChatModelInput): AsyncIterable<string>;
 };
 
+export type ChatLogSource = { label: string; page: number | null };
 export type ChatLogRepo = {
-  insert(row: { userId: string; subjectId: string; questionId: string | null; question: string; answer: string; sources: { label: string; page: number | null }[] }): Promise<void>;
+  insert(row: { userId: string; subjectId: string; questionId: string | null; question: string; answer: string; sources: ChatLogSource[] }): Promise<void>;
+  /** 답 없이 먼저 기록한다 (이때부터 한도에 잡힌다). 스트리밍이 모델을 부르기 전에 쓴다. 새 기록 id */
+  insertPending(row: { userId: string; subjectId: string; questionId: string | null; question: string }): Promise<string>;
+  /** 먼저 남긴 기록에 답과 출처를 채운다 */
+  complete(id: string, done: { answer: string; sources: ChatLogSource[] }): Promise<void>;
+  /** 먼저 남긴 기록을 지운다 (글자 하나 못 받고 끝났을 때) */
+  remove(id: string): Promise<void>;
   /** 사용자의 기록 시각들 (sinceIso 이후) */
   timestampsSince(userId: string, sinceIso: string): Promise<string[]>;
   /** 이 문항으로 나눈 최근 대화 limit 건, 오래된 것부터 */
