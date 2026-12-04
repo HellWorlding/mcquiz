@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useT } from "@/shared/i18n/client";
 import { unansweredNumbers } from "../../domain/mock-exam";
@@ -187,12 +187,15 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
     update(qid, { confused: !answerOf(qid).confused });
   };
   const goTo = (i: number) => setIdx(Math.min(Math.max(0, i), total - 1));
-  // 문항이 바뀌면 화면 맨 위부터 — 머리 줄(←/→)과 새 문항 머리가 보이게(풀이 화면과 같다). 이동 경로(위·아래 버튼, 단축키, 답안지)가 모두 idx 를 바꾸므로 여기 한 곳에서
-  const firstIdxRender = useRef(true);
-  useEffect(() => {
-    if (firstIdxRender.current) { firstIdxRender.current = false; return; }
-    window.scrollTo(0, 0);
-  }, [idx]);
+  // 문항이 바뀌면 화면 맨 위부터 — 머리 줄(←/→)과 새 문항 머리가 보이게(풀이 화면과 같다). 이동 경로(위·아래 버튼, 단축키, 답안지)가 모두 idx 를 바꾸므로 여기 한 곳에서.
+  // 그리기 전(layout effect)에 옮겨 옛 위치에서 한 번 그려지는 튐을 막는다. 모바일 답안지 시트가 열려 있으면 뒤 본문을 움직이지 않는다.
+  // 마지막으로 본 idx 와 비교하므로 첫 마운트(StrictMode 이중 실행 포함)·시트 닫힘에서는 스크롤하지 않는다
+  const scrolledIdx = useRef(idx);
+  useLayoutEffect(() => {
+    if (scrolledIdx.current === idx) return;
+    scrolledIdx.current = idx;
+    if (!sheetOpen) window.scrollTo(0, 0);
+  }, [idx, sheetOpen]);
 
   /**
    * 제출. 수동은 먼저 실패분을 다시 저장하고, 실패하면 멈춘다.
@@ -363,7 +366,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
             <span className="min-w-0 max-w-full truncate tabular-nums" aria-live="polite">
               {t("exam.run.position", { n: idx + 1, total })}
             </span>
-            <span className={`min-w-0 max-w-full truncate rounded-md px-1 py-0.5 font-mono text-[11px] tabular-nums sm:px-1.5 sm:text-xs ${warnCls || "text-foreground"}`} aria-live="off">
+            <span className={`min-w-0 max-w-full truncate rounded-md px-0.5 py-0.5 font-mono text-xs tabular-nums sm:px-1.5 ${warnCls || "text-foreground"}`} aria-live="off">
               {left === null ? "\u00a0" : t("exam.run.remaining", { left: clock(left), total: clock(sitting.durationSec) })}
             </span>
           </span>
