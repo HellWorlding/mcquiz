@@ -15,7 +15,8 @@ const line = (e: ChatStreamEvent) => encoder.encode(JSON.stringify(e) + "\n");
 const fail = (status: number, message: string) => Response.json({ type: "error", message } satisfies ChatStreamEvent, { status });
 
 /** /api/chat 요청 본문 상한 (질문 2,000자 + 최근 대화 몇 턴이면 충분하다) */
-export const CHAT_BODY_MAX_BYTES = 64 * 1024;
+/** 본문 상한. 화면은 최근 CHAT_HISTORY_TURNS 턴만 보내므로 8턴 × 긴 한글 답(3바이트)을 넉넉히 덮는 값 */
+export const CHAT_BODY_MAX_BYTES = 256 * 1024;
 const TOO_LARGE = Symbol("too-large");
 
 /** 본문을 직접 읽으며 바이트를 센다. 상한을 넘으면 읽기를 끊는다 (Content-Length 는 믿지 않는다) */

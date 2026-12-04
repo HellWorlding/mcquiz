@@ -25,10 +25,10 @@ describe("makeChatHandler (/api/chat)", () => {
     }
   });
 
-  it("본문이 64 KiB 를 넘으면 413 (Content-Length 없이 스트림으로 와도)", async () => {
+  it("본문이 256 KiB 를 넘으면 413 (Content-Length 없이 스트림으로 와도)", async () => {
     const { deps, st } = makeFakeDeps(member, { chat: () => "답" });
     const { handle } = setup(deps);
-    const big = JSON.stringify({ ...body, messages: [{ role: "user", content: "가".repeat(22_000) }] }); // 약 66 KB
+    const big = JSON.stringify({ ...body, messages: [{ role: "user", content: "가".repeat(90_000) }] }); // 약 270 KB
     expect(new TextEncoder().encode(big).byteLength).toBeGreaterThan(CHAT_BODY_MAX_BYTES);
     const res = await handle(post(big));
     expect(res.status).toBe(413);
@@ -38,7 +38,7 @@ describe("makeChatHandler (/api/chat)", () => {
     const endless = new ReadableStream<Uint8Array>({ pull: (c) => { sent++; c.enqueue(chunk); } });
     const streamed = await handle(new Request(URL_, { method: "POST", body: endless, headers: { "content-type": "application/json" }, duplex: "half" } as RequestInit));
     expect(streamed.status).toBe(413);
-    expect(sent).toBeLessThan(10); // 끝까지 읽지 않고 끊었다
+    expect(sent).toBeLessThan(CHAT_BODY_MAX_BYTES / chunk.byteLength + 4); // 상한 직후 끊었다 (끝까지 읽지 않음)
     expect(st.logs).toHaveLength(0);
   });
 
