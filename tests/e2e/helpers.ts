@@ -42,6 +42,12 @@ export function trackPosts(page: Page) {
 export const choice = (page: Page, text: RegExp) => page.getByRole("button", { name: text });
 
 /** 지금 보이는 문항의 번호 (본문 "E2E 문항 N:" 에서) */
+/** 풀이 화면이 total 개 중 n번째 자리이고, 보이는 문항이 시드의 n번 문항인지 (머리에는 문항 번호가 없다 — 문제 글로 확인) */
+export async function expectQuestion(page: Page, n: number, total: number) {
+  await expect(page.getByText(`${n} / ${total}`, { exact: true })).toBeVisible();
+  await expect(page.getByText(new RegExp(`^E2E 문항 ${n}:`)).first()).toBeVisible();
+}
+
 export async function currentQuestionNo(page: Page): Promise<number> {
   const t = await page.getByText(/^E2E 문항 \d+:/).first().textContent();
   const m = /E2E 문항 (\d+):/.exec(t ?? "");
