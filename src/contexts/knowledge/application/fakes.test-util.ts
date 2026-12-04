@@ -122,9 +122,11 @@ export function makeFakeDeps(user: CurrentUser | null, opts: { embeddings?: bool
     } satisfies ChatLogRepo,
     aiUsage: {
       timestampsSince: async (userId, since) => st.usage.filter((u) => u.userId === userId && u.createdAt >= since).map((u) => u.createdAt),
-      consume: async () => {
+      consume: async (limit) => {
         if (!user) throw new Error("로그인이 필요합니다");
         st.callOrder.push("consume");
+        const since = new Date(now.getTime() - 12 * 3600_000).toISOString();
+        if (st.usage.filter((u) => u.userId === user.id && u.createdAt >= since).length >= limit) return null;
         const createdAt = now.toISOString();
         st.usage.push({ userId: user.id, createdAt });
         return createdAt;

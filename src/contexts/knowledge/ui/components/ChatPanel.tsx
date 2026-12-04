@@ -7,7 +7,7 @@ import type { AiMode } from "../../domain/ai-mode";
 import { CHAT_HISTORY_TURNS, type ChatMessage } from "../../domain/chat";
 import type { AiQuota } from "../../domain/quota";
 import type { ChatReply, ChatRequest } from "../../application/chat";
-import { chatAction } from "../actions";
+import { chatAction, openChatAction } from "../actions";
 import { classifyChatResponse, readChatStream, type ChatOpen } from "../chat-stream";
 
 /** 화면에 쌓이는 한 턴. saved = 예전에 나눈 대화(DB 에서 불러옴) */
@@ -160,6 +160,8 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
           } else {
             dropEmptyLast();
             setError(r.error);
+            // 모델이 실패해도 서버는 1회를 차감했을 수 있다(환불 없음). 남은 횟수를 다시 읽는다 (실패는 무시)
+            void openChatAction(subjectId, null).then((c) => { if (c.ok && !ctrl.signal.aborted) setQuota(c.data.quota); }, () => undefined);
           }
           return;
         }

@@ -97,6 +97,23 @@ describe("chat", () => {
     expect(f.st.logs).toHaveLength(0);
   });
 
+  it("준비 검사 뒤 DB 가 한도에 닿았다고 거절하면(동시 요청) 한도 초과 문구, 모델·기록 없음. consume 에 계정 한도를 넘긴다", async () => {
+    const { deps, st } = makeFakeDeps({ ...member, aiLimit: 3 }, { chat: () => "답" });
+    const limits: number[] = [];
+    deps.aiUsage.consume = async (limit) => { limits.push(limit); return null; };
+    expect(await chat(deps, { subjectId: "S", questionId: null, messages: ask("q") })).toMatchObject({ ok: false, error: expect.stringContaining("12시간에 3회") });
+    expect(limits).toEqual([3]);
+    expect(st.callOrder).toEqual([]);
+    expect(st.logs).toHaveLength(0);
+  });
+
+  it("모델은 성공했지만 기록 insert 가 실패해도 사용량은 남는다", async () => {
+    const { deps, st } = makeFakeDeps(member, { chat: () => "답" });
+    deps.chatLogs.insert = async () => { throw new Error("fk"); };
+    expect((await chat(deps, { subjectId: "S", questionId: null, messages: ask("q") })).ok).toBe(false);
+    expect(st.usage).toHaveLength(1);
+  });
+
   it("대화 기록을 지워도 한도는 돌아오지 않는다 (사용량으로 센다)", async () => {
     const { deps, st } = makeFakeDeps({ ...member, aiLimit: 1 }, { chat: () => "답" });
     expect((await chat(deps, { subjectId: "S", questionId: null, messages: ask("첫") })).ok).toBe(true);
@@ -280,6 +297,15 @@ describe("chatStream", () => {
       const { deps, st } = makeFakeDeps(member, { chat: () => "", stream: () => pieces(["답"]) });
       deps.aiUsage.consume = async () => { throw new Error("rpc"); };
       expect(await collect(chatStream(deps, input("q")))).toEqual([{ type: "error", message: CHAT_LOG_FAILED_MESSAGE }]);
+      expect(st.callOrder).toEqual([]);
+      expect(st.logOps).toEqual(["pending", "remove"]);
+      expect(st.logs).toHaveLength(0);
+    });
+
+    it("DB 가 한도에 닿았다고 거절하면(동시 요청) 먼저 남긴 기록을 지우고 한도 초과 error 1줄, 모델 미호출", async () => {
+      const { deps, st } = makeFakeDeps({ ...member, aiLimit: 2 }, { chat: () => "", stream: () => pieces(["답"]) });
+      deps.aiUsage.consume = async () => null;
+      expect(await collect(chatStream(deps, input("q")))).toEqual([{ type: "error", message: expect.stringContaining("12시간에 2회") }]);
       expect(st.callOrder).toEqual([]);
       expect(st.logOps).toEqual(["pending", "remove"]);
       expect(st.logs).toHaveLength(0);

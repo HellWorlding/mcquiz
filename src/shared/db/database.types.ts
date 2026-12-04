@@ -399,7 +399,7 @@ isOneToOne: false
           }
           Functions: {
             "ai_usage_consume":
-{ Args: Record<PropertyKey, never>; Returns: string
+{ Args: { "p_limit": number }; Returns: string
                            },
 "match_chunks":
 { Args: { "p_embedding"?: string,"p_limit"?: number,"p_subject": string,"p_tokens"?: (string)[],"p_unit_ids"?: (string)[] }; Returns: {
