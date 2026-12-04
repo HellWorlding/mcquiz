@@ -92,3 +92,15 @@ describe("parseChatLine", () => {
     expect(parseChatLine(JSON.stringify({ type: "done" }))).toBeNull();
   });
 });
+
+describe("parseChatLine 모양 검사", () => {
+  it("done 에 quota 나 sources 가 빠지면 건너뛴다 (화면이 깨지지 않게)", () => {
+    expect(parseChatLine(JSON.stringify({ type: "done", answer: "a", sources: [], mode: "open" }))).toBeNull();
+    expect(parseChatLine(JSON.stringify({ type: "done", answer: "a", quota: { remaining: 1, limit: 2, windowHours: 12 }, mode: "open" }))).toBeNull();
+  });
+  it("error 의 quota 는 모양이 맞을 때만 받는다", () => {
+    expect(parseChatLine(JSON.stringify({ type: "error", message: "m", quota: { remaining: "x" } }))).toEqual({ type: "error", message: "m" });
+    const q = { remaining: 1, limit: 2, windowHours: 12 };
+    expect(parseChatLine(JSON.stringify({ type: "error", message: "m", quota: q }))).toEqual({ type: "error", message: "m", quota: q });
+  });
+});

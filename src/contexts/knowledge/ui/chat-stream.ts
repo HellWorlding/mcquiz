@@ -10,6 +10,8 @@ export type ChatStreamEnd =
   | { kind: "cut" };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+/** 뒷단 계약의 AiQuota 모양인지 (숫자 세 개). 모양이 다르면 없는 것으로 본다 */
+const isQuota = (v: unknown): v is AiQuota => isObj(v) && typeof v.remaining === "number" && typeof v.limit === "number" && typeof v.windowHours === "number";
 
 /** 한 줄을 이벤트로. 빈 줄·깨진 JSON·모양이 다른 줄은 null (건너뛴다) */
 export function parseChatLine(line: string): ChatStreamEvent | null {
@@ -22,12 +24,12 @@ export function parseChatLine(line: string): ChatStreamEvent | null {
   }
   if (!isObj(v)) return null;
   if (v.type === "delta") return typeof v.text === "string" ? { type: "delta", text: v.text } : null;
-  if (v.type === "done") return typeof v.answer === "string" ? (v as DoneEvent) : null;
+  // done 은 화면이 quota.remaining·sources 를 바로 그리므로 모양을 검사한다 (빠지면 건너뛰어 cut 으로 끝난다)
+  if (v.type === "done") return typeof v.answer === "string" && isQuota(v.quota) && Array.isArray(v.sources) ? (v as DoneEvent) : null;
   if (v.type === "error") {
-    // 뒷단이 부분 답을 기록해 횟수가 줄었으면 quota 를 함께 싣는다 (선택)
-    const e = { type: "error", message: typeof v.message === "string" ? v.message : "" } as ChatStreamEvent & { quota?: AiQuota };
-    if (isObj(v.quota)) e.quota = v.quota as AiQuota;
-    return e;
+    // 뒷단 계약: 부분 답을 기록해 횟수가 줄었을 때만 quota 가 실린다
+    const message = typeof v.message === "string" ? v.message : "";
+    return isQuota(v.quota) ? { type: "error", message, quota: v.quota } : { type: "error", message };
   }
   return null; // 모르는 type 은 무시
 }
@@ -54,10 +56,7 @@ export async function readChatStream(reader: ReadableStreamDefaultReader<Uint8Ar
       if (!e) continue;
       if (e.type === "delta") onDelta(e.text);
       else if (e.type === "done") return finish({ kind: "done", event: e });
-      else if (e.type === "error") {
-        const quota = (e as { quota?: AiQuota }).quota;
-        return finish(quota ? { kind: "error", message: e.message, quota } : { kind: "error", message: e.message });
-      }
+      else if (e.type === "error") return finish(e.quota ? { kind: "error", message: e.message, quota: e.quota } : { kind: "error", message: e.message });
     }
     if (done) return { kind: "cut" };
   }
