@@ -50,6 +50,15 @@ export async function aiQuota(deps: KnowledgeDeps, user: NonNullable<KnowledgeDe
   return computeQuota(now, stamps, quotaLimit(user));
 }
 
+/** DB 가 한도에 닿았다고 거절했을 때(동시 요청) 안내 문구. 최신 한도로 쓰고, 못 읽으면 준비 때 것으로 */
+async function limitReachedMessage(deps: KnowledgeDeps, p: PreparedChat): Promise<string> {
+  try {
+    return quotaExceededMessage(await aiQuota(deps, p.user));
+  } catch {
+    return quotaExceededMessage(p.quota);
+  }
+}
+
 export async function aiMode(deps: KnowledgeDeps, subjectId: string): Promise<AiMode> {
   return aiModeFor(await deps.sources.countBySubject(subjectId));
 }
@@ -143,12 +152,14 @@ export async function chat(deps: KnowledgeDeps, input: ChatInput): Promise<Resul
   const p = await prepareChat(deps, input);
   if (!p.ok) return p;
   // 모델을 부르기 전에 사용량 1회를 남긴다. 못 남기면 모델을 부르지 않는다. 환불 없음: 모델이 실패해도 그대로 (D-035)
+  let charged: string | null;
   try {
-    await deps.aiUsage.consume();
+    charged = await deps.aiUsage.consume(quotaLimit(p.data.user));
   } catch (e) {
     console.error("[chat] 사용량 기록 실패", message(e));
     return err(CHAT_LOG_FAILED_MESSAGE);
   }
+  if (charged === null) return err(await limitReachedMessage(deps, p.data));
   let raw: string;
   try {
     raw = await p.data.model.complete(p.data.modelInput);
@@ -257,10 +268,16 @@ async function* run(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptio
       yield { type: "error", message: CHAT_LOG_FAILED_MESSAGE };
       return;
     }
+    let charged: string | null = null;
+    let failure = CHAT_LOG_FAILED_MESSAGE;
     try {
-      await deps.aiUsage.consume();
+      charged = await deps.aiUsage.consume(quotaLimit(p.data.user));
+      // 준비 때 검사는 통과했지만 동시 요청이 먼저 한도를 채웠다
+      if (charged === null) failure = await limitReachedMessage(deps, p.data);
     } catch (e) {
       console.error("[chat] 사용량 기록 실패", message(e));
+    }
+    if (charged === null) {
       const orphan = logId;
       logId = null;
       try {
@@ -268,7 +285,7 @@ async function* run(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptio
       } catch (e2) {
         console.error("[chat] 빈 기록 삭제 실패", message(e2));
       }
-      yield { type: "error", message: CHAT_LOG_FAILED_MESSAGE };
+      yield { type: "error", message: failure };
       return;
     }
     prep = p.data;

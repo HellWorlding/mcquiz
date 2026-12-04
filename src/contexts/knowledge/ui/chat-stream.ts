@@ -27,7 +27,7 @@ export function parseChatLine(line: string): ChatStreamEvent | null {
   // done 은 화면이 quota.remaining·sources 를 바로 그리므로 모양을 검사한다 (빠지면 건너뛰어 cut 으로 끝난다)
   if (v.type === "done") return typeof v.answer === "string" && isQuota(v.quota) && Array.isArray(v.sources) ? (v as DoneEvent) : null;
   if (v.type === "error") {
-    // 뒷단 계약: 부분 답을 기록해 횟수가 줄었을 때만 quota 가 실린다
+    // 뒷단 계약: 횟수가 줄었을 때(사용량을 남긴 뒤의 모델 쪽 실패·마감·끊김)만 quota 가 실린다
     const message = typeof v.message === "string" ? v.message : "";
     return isQuota(v.quota) ? { type: "error", message, quota: v.quota } : { type: "error", message };
   }
