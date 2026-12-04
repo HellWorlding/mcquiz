@@ -411,6 +411,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
   /** 문항을 넘기면 화면 맨 위부터 (이전 문항의 스크롤 위치가 남지 않게). 저장(persist) 뒤에 부른다. 첫 렌더·복원에서는 부르지 않는다 */
   const toTop = () => window.scrollTo(0, 0);
   const goPrev = () => {
+    if (idx <= 0) return;
     goTo(idx - 1);
     toTop();
   };
@@ -744,18 +745,18 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
         >
           ←
         </button>
-        {/* 버튼은 폭 하한(min-w-24 = "결과 보기" 가 들어가는 폭)을 지키고, 좁으면 가운데 정보가 줄어든다(min-w-0 + truncate, 타이머는 뒤의 "· 전체" 부터 잘린다).
+        {/* 버튼은 폭 하한(min-w-24, 마지막 문항의 결과 보기는 min-w-28 + px-2 = 영어 "See results" 도 들어가는 폭)을 지키고, 좁으면 가운데 정보가 줄어든다(min-w-0 + truncate, 타이머는 뒤의 "· 전체" 부터 잘린다).
             폰에서는 번호 위·타이머 아래로 쌓아 버튼 폭을 넓힌다 */}
         <span className="flex min-w-0 shrink flex-col items-center overflow-hidden sm:flex-row sm:gap-2">
+          {/* 문항 번호(questionNumbers)는 머리에 두지 않는다 — 번호판·저장함에서만 보인다 (캡틴 결정 2026-12-05) */}
           <span className="min-w-0 max-w-full truncate tabular-nums">
             {idx + 1} / {questions.length}
-            {questionNumbers[q.id] ? ` · ${questionNumbers[q.id]}` : ""}
           </span>
           {timerChip}
         </span>
         <button
           type="button"
-          className={`${answered ? "btn-primary" : "btn-secondary"} min-h-11 min-w-24 shrink-0 grow basis-0 px-3 ${idx + 1 >= questions.length ? "" : "text-lg leading-6"}`}
+          className={`${answered ? "btn-primary" : "btn-secondary"} min-h-11 shrink-0 grow basis-0 ${idx + 1 >= questions.length ? "min-w-28 px-2" : "min-w-24 px-3 text-lg leading-6"}`}
           aria-label={idx + 1 >= questions.length ? t("quiz.results") : answered ? t("common.next") : t("quiz.skip")}
           title={idx + 1 >= questions.length ? t("quiz.results") : answered ? t("common.next") : t("quiz.skip")}
           onClick={goNext}

@@ -1,11 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 import { USER_EMAIL } from "./env";
 import { correctText, QUESTION_COUNT, seed } from "./seed";
-import { choice, login, trackPosts } from "./helpers";
+import { choice, expectQuestion, login, trackPosts } from "./helpers";
 
 /** 지금 화면이 n번 문항이고, 옆 칸의 답한 수가 answered 인지 */
 async function expectAt(page: Page, n: number, total: number, answered: number) {
-  await expect(page.getByText(`${n} / ${total} · 1.${n}`, { exact: false })).toBeVisible();
+  await expectQuestion(page, n, total);
   await expect(page.locator("aside").getByText(`${answered}/${total}`, { exact: true })).toBeVisible();
 }
 

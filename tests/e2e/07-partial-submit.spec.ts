@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { USER_EMAIL } from "./env";
 import { correctText, QUESTION_COUNT, seed } from "./seed";
-import { choice, login, trackPosts } from "./helpers";
+import { choice, expectQuestion, login, trackPosts } from "./helpers";
 
 test.describe("7. 덜 풀고 제출 → 이어서 풀기", () => {
   test("원래 번호(단원.문항) · 단축키 q/w/x · 빼기가 저장을 덮음 · 미응답이 남으면 이어서 풀기 목록에 남고 첫 미응답부터 연다 · 헷갈림 유지", async ({ page }) => {
@@ -10,15 +10,15 @@ test.describe("7. 덜 풀고 제출 → 이어서 풀기", () => {
     await login(page, USER_EMAIL);
 
     await page.goto(`/quiz?subject=${s.publicSubject.id}&count=all&order=seq`);
-    // 헤더: "1 / 8 · 1.1" (단원 번호 1, 문항 번호 1)
-    await expect(page.getByText(`1 / ${QUESTION_COUNT} · 1.1`, { exact: false })).toBeVisible();
+    // 머리 "1 / 8" + 1번 문항 글 (머리에는 문항 번호가 없다)
+    await expectQuestion(page, 1, QUESTION_COUNT);
     await choice(page, new RegExp(`${correctText(1)}$`)).click();
     await expect(page.getByText("정답!", { exact: true })).toBeVisible();
     await settle();
 
     // 5번 문항 (다른 시나리오가 저장하지 않은 문항) 에 답하고 단축키 확인
     await page.locator("aside").getByRole("button", { name: "5", exact: true }).click();
-    await expect(page.getByText(`5 / ${QUESTION_COUNT} · 1.5`, { exact: false })).toBeVisible();
+    await expectQuestion(page, 5, QUESTION_COUNT);
     await choice(page, new RegExp(`${correctText(5)}$`)).click();
     await expect(page.getByText("정답!", { exact: true })).toBeVisible();
     await settle();
@@ -41,7 +41,7 @@ test.describe("7. 덜 풀고 제출 → 이어서 풀기", () => {
     // 6번 문항 (다른 시나리오가 헷갈림을 켜지 않은 문항): 단축키 q 로 헷갈림 켜기 (답은 고르지 않는다)
     const grid = page.locator("aside");
     await grid.getByRole("button", { name: "6", exact: true }).click();
-    await expect(page.getByText(`6 / ${QUESTION_COUNT} · 1.6`, { exact: false })).toBeVisible();
+    await expectQuestion(page, 6, QUESTION_COUNT);
     await expect(page.getByRole("button", { name: "헷갈림 체크", exact: true })).toBeVisible();
     await page.keyboard.press("q");
     await expect(page.getByRole("button", { name: "✓ 헷갈림", exact: true })).toBeVisible();
@@ -58,7 +58,7 @@ test.describe("7. 덜 풀고 제출 → 이어서 풀기", () => {
     expect(sessionId).toBeTruthy();
     // 결과 화면 버튼 → 같은 퀴즈를 첫 미응답(2번)부터
     await resume.click();
-    await expect(page.getByText(`2 / ${QUESTION_COUNT} · 1.2`, { exact: false })).toBeVisible();
+    await expectQuestion(page, 2, QUESTION_COUNT);
     await settle();
 
     // 시작 화면 "이어서 풀기" 목록에 남는다 (위치 = 첫 미응답 2번)
@@ -70,12 +70,12 @@ test.describe("7. 덜 풀고 제출 → 이어서 풀기", () => {
     // 목록에서 열면 첫 미응답 문항(2번)부터
     await link.click();
     await page.waitForURL(/\/quiz\?session=/);
-    await expect(page.getByText(`2 / ${QUESTION_COUNT} · 1.2`, { exact: false })).toBeVisible();
+    await expectQuestion(page, 2, QUESTION_COUNT);
 
     // 새 퀴즈를 열어도 6번은 헷갈림을 켠 채로 시작한다 (다시 끄기 전까지 유지)
     await page.goto(`/quiz?subject=${s.publicSubject.id}&count=all&order=seq`);
     await page.locator("aside").getByRole("button", { name: "6", exact: true }).click();
-    await expect(page.getByText(`6 / ${QUESTION_COUNT} · 1.6`, { exact: false })).toBeVisible();
+    await expectQuestion(page, 6, QUESTION_COUNT);
     await expect(page.getByRole("button", { name: "✓ 헷갈림", exact: true })).toBeVisible();
   });
 });
