@@ -4,8 +4,10 @@ import { seed } from "./seed";
 import { login } from "./helpers";
 
 /**
- * 13. 좁은 폰(390px) 에서 짧은 라벨이 꺾이지 않는지 (T-048 UI 점검 후속).
- * - 상단 메뉴 각 항목, 풀이 머리 줄(← · n/N·타이머 · → 또는 결과 보기) 의 글자는 한 줄이고 머리 줄은 버튼 한 줄 높이
+ * 13. 좁은 폰(390px, 머리 줄은 360px 도) 에서 짧은 라벨이 꺾이지 않는지 (T-048 UI 점검 후속).
+ * - 상단 메뉴 각 항목, 풀이 머리 줄(← · n/N·타이머 · → 또는 결과 보기) 의 글자는 한 줄
+ * - 머리 줄의 두 버튼·가운데 정보는 글자가 상자 밖으로 넘치지 않고(scrollWidth ≤ clientWidth), 버튼 폭은 44px 이상 (T-078)
+ * - 아래 다음(건너뛰기) 버튼으로 넘기면 화면 맨 위로 (T-078)
  * - 마크다운 표의 긴 칸이 단어 하나씩 세로로 쌓이지 않는다 (셀 높이 120px 이하)
  * - 페이지 가로 넘침 없음 (넘치는 것은 표·코드 같은 스크롤 상자 안에서만)
  */
@@ -36,6 +38,74 @@ async function expectNoPageOverflow(page: Page) {
 /** 풀이 머리 줄: 큰 ← (이전) 버튼의 부모 줄. 나가기는 아래 동작 줄 밑으로 옮겼다 (T-078) */
 const topBar = (page: Page) => page.getByRole("button", { name: "이전", exact: true }).first().locator("..");
 
+/**
+ * 머리 줄 세 칸(←, 가운데 정보, →)의 넘침·폭 검사.
+ * longTimer 면 타이머 칩 글자를 가장 긴 꼴("10분+ · 전체 1:23:45")로 바꾼 직후 같은 작업 안에서 잰다 (React 가 다음 초에 되돌린다)
+ */
+async function expectBarFits(bar: Locator, opts: { longTimer?: boolean } = {}) {
+  const boxes = await bar.evaluate((node, longTimer) => {
+    if (longTimer) {
+      const chip = node.querySelector(":scope > span > button");
+      const walker = document.createTreeWalker(chip ?? node, NodeFilter.SHOW_TEXT);
+      const times: Text[] = [];
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) if (/^\d+:\d\d$/.test((n.nodeValue ?? "").trim())) times.push(n as Text);
+      if (times.length !== 2) throw new Error(`타이머 글자 노드 ${times.length}개`);
+      times[0].nodeValue = "10분+";
+      times[1].nodeValue = "1:23:45";
+    }
+    return Array.from(node.children).map((el) => {
+      // 가운데 정렬 버튼은 왼쪽으로 넘친 만큼이 scrollWidth 에 안 잡히므로 글자 폭을 직접 재서 안쪽 폭(패딩 뺀 값)과 비교한다
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const cs = getComputedStyle(el);
+      return {
+        text: (el.textContent ?? "").trim(),
+        sw: el.scrollWidth,
+        cw: el.clientWidth,
+        w: el.getBoundingClientRect().width,
+        ink: range.getBoundingClientRect().width,
+        inner: el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
+      };
+    });
+  }, !!opts.longTimer);
+  expect(boxes).toHaveLength(3);
+  for (const b of boxes) expect(b.sw, `넘침: "${b.text}" scrollWidth ${b.sw} > clientWidth ${b.cw}`).toBeLessThanOrEqual(b.cw);
+  for (const b of [boxes[0], boxes[2]]) {
+    expect(b.w, `버튼 폭: "${b.text}" ${b.w}`).toBeGreaterThanOrEqual(44);
+    expect(b.ink, `버튼 글자가 안쪽 폭을 넘음: "${b.text}" ${b.ink} > ${b.inner}`).toBeLessThanOrEqual(b.inner + 0.5);
+  }
+}
+
+/** 풀이 화면 머리 줄: 첫 문항 → 마지막 문항("결과 보기") 까지 한 줄·넘침 없음 */
+async function checkQuizHeader(page: Page) {
+  const s = seed();
+  await login(page, USER_EMAIL);
+  await page.goto(`/quiz?subject=${s.markdown.subjectId}&count=all&order=seq`);
+  await expect(page.getByText("1 / 2", { exact: false }).first()).toBeVisible();
+
+  const bar = topBar(page);
+  await expect(bar.locator(":scope > *")).toHaveCount(3);
+  // 글자를 담은 요소: ← · (n / N, 타이머 칩) · → 또는 결과 보기
+  const parts = bar.locator(":scope > button, :scope > span > *");
+  await expect(parts).toHaveCount(4);
+  const checkAll = async () => {
+    for (let i = 0; i < 4; i++) await expectOneLine(parts.nth(i));
+    await expectBarFits(bar);
+  };
+  await checkAll();
+  // 타이머 칩 "⏱ 0:00 · 전체 0:00"
+  await expect(bar.locator(":scope > span > button")).toContainText("전체");
+  await expectNoPageOverflow(page);
+
+  // 마지막 문항: 위쪽 → 가 "결과 보기" 로 바뀐 뒤에도 한 줄, 가장 긴 타이머여도 버튼 밖으로 글자가 안 나간다
+  await bar.getByRole("button", { name: "건너뛰기", exact: true }).click();
+  await expect(page.getByText("2 / 2", { exact: false }).first()).toBeVisible();
+  await expect(bar.getByRole("button", { name: "결과 보기", exact: true })).toBeVisible();
+  await checkAll();
+  await expectBarFits(bar, { longTimer: true });
+  await expectNoPageOverflow(page);
+}
+
 test.describe("13. 390px 줄바꿈·넘침 (T-048)", () => {
   test("상단 메뉴 항목이 한 줄이고 페이지가 가로로 넘치지 않는다", async ({ page }) => {
     await login(page, USER_EMAIL);
@@ -47,41 +117,40 @@ test.describe("13. 390px 줄바꿈·넘침 (T-048)", () => {
     await expectNoPageOverflow(page);
   });
 
-  test("풀이 상단 바 요소가 한 줄이고, 마크다운 표 칸이 비정상으로 높지 않다", async ({ page }) => {
+  test("풀이 머리 줄 요소가 한 줄이고 넘치지 않는다", async ({ page }) => {
+    await checkQuizHeader(page);
+  });
+
+  test("마크다운 표 칸이 비정상으로 높지 않다", async ({ page }) => {
     const s = seed();
     await login(page, USER_EMAIL);
     await page.goto(`/quiz?subject=${s.markdown.subjectId}&count=all&order=seq`);
-    await expect(page.getByText("1 / 2", { exact: false }).first()).toBeVisible();
-
-    const bar = topBar(page);
-    await expect(bar.locator(":scope > *")).toHaveCount(3);
-    // 글자를 담은 요소: ← · (n / N, 타이머 칩) · → 또는 결과 보기
-    const parts = bar.locator(":scope > button, :scope > span > *");
-    await expect(parts).toHaveCount(4);
-    const checkAll = async () => {
-      for (let i = 0; i < 4; i++) await expectOneLine(parts.nth(i));
-    };
-    await checkAll();
-    // 타이머 칩 "⏱ 0:00 · 전체 0:00"
-    await expect(bar.locator(":scope > span > button")).toContainText("전체");
-    // 세 요소가 같은 줄에 있다 (바 높이가 큰 버튼 한 줄 높이 정도: 아래 이전·다음과 같은 48~50px, 꺾이면 90px 이상)
-    const barBox = await bar.boundingBox();
-    expect(barBox?.height ?? 999).toBeLessThanOrEqual(56);
-
     // 표: 긴 칸이 단어 하나씩 쌓이지 않는다
     const cells = page.locator(".md-table").first().locator("th, td");
     await expect(cells.first()).toBeVisible();
     const heights = await cells.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
     expect(Math.max(...heights), `표 칸 높이 ${heights.join(",")}`).toBeLessThanOrEqual(120);
     await expectNoPageOverflow(page);
+  });
 
-    // 마지막 문항: 위쪽 → 가 "결과 보기" 로 바뀐 뒤에도 한 줄
-    await bar.getByRole("button", { name: "건너뛰기", exact: true }).click();
+  test("아래 다음(건너뛰기) 버튼으로 넘기면 화면 맨 위로 (T-078)", async ({ page }) => {
+    const s = seed();
+    await login(page, USER_EMAIL);
+    await page.goto(`/quiz?subject=${s.markdown.subjectId}&count=all&order=seq`);
+    await expect(page.getByText("1 / 2", { exact: false }).first()).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    // 아래 동작 줄의 버튼 (위쪽 → 는 aria-label 이 같으므로 마지막 것)
+    await page.getByRole("button", { name: "건너뛰기", exact: true }).last().click();
     await expect(page.getByText("2 / 2", { exact: false }).first()).toBeVisible();
-    await expect(bar.getByRole("button", { name: "결과 보기", exact: true })).toBeVisible();
-    await checkAll();
-    const barBox2 = await bar.boundingBox();
-    expect(barBox2?.height ?? 999).toBeLessThanOrEqual(56);
-    await expectNoPageOverflow(page);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  });
+});
+
+test.describe("13. 360px 머리 줄 (T-078)", () => {
+  test.use({ viewport: { width: 360, height: 780 } });
+
+  test("풀이 머리 줄 요소가 한 줄이고 넘치지 않는다 (가장 긴 타이머·결과 보기 포함)", async ({ page }) => {
+    await checkQuizHeader(page);
   });
 });

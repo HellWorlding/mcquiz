@@ -407,8 +407,12 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     setShowAll(false);
     setChatOpen(false); // 문항이 바뀌면 채팅은 접고 새 문항 맥락으로 다시 시작
     setIdx(i);
-    // 문항을 넘기면 화면 맨 위부터 (이전 문항의 스크롤 위치가 남지 않게). 첫 렌더·복원은 goTo 를 거치지 않는다
-    window.scrollTo({ top: 0, behavior: "instant" });
+  };
+  /** 문항을 넘기면 화면 맨 위부터 (이전 문항의 스크롤 위치가 남지 않게). 저장(persist) 뒤에 부른다. 첫 렌더·복원에서는 부르지 않는다 */
+  const toTop = () => window.scrollTo(0, 0);
+  const goPrev = () => {
+    goTo(idx - 1);
+    toTop();
   };
 
   const select = useCallback(
@@ -470,12 +474,12 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
         answers,
       );
       setFinished(true);
-      window.scrollTo({ top: 0, behavior: "instant" });
       persist(questions, first >= 0 ? first : idx, answers, first < 0);
     } else {
       goTo(idx + 1);
       persist(questions, idx + 1, answers, false);
     }
+    toTop();
   };
 
   /** 풀이 화면: 저장함에서 빼기 / 되돌리기 (답을 고른 뒤에만) */
@@ -504,7 +508,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       if (e.key === "ArrowLeft") {
         if (idx > 0) {
           e.preventDefault();
-          goTo(idx - 1);
+          goPrev();
         }
         return;
       }
@@ -551,6 +555,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     sessionRef.current = null;
     setSessionId(null);
     persist(wrong, 0, {}, false);
+    toTop();
   };
 
   if (questions.length === 0) {
@@ -581,6 +586,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     setFinished(false);
     goTo(first);
     persist(questions, first, answers, false);
+    toTop();
   };
 
   if (finished) {
@@ -674,6 +680,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
   const jump = (i: number) => {
     goTo(i);
     persist(questions, i, answers, false);
+    toTop();
   };
   const navGrid = (
     <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-8 lg:grid-cols-5">
@@ -708,7 +715,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       type="button"
       onClick={toggleTimer}
       title={t("quiz.timer_hide")}
-      className={`whitespace-nowrap rounded-md px-1 py-0.5 font-mono text-[11px] tabular-nums sm:px-1.5 sm:text-xs ${answered ? "text-muted" : "bg-card text-foreground"}`}
+      className={`min-w-0 max-w-full truncate rounded-md px-1 py-0.5 font-mono text-[11px] tabular-nums sm:px-1.5 sm:text-xs ${answered ? "text-muted" : "bg-card text-foreground"}`}
     >
       ⏱ {formatElapsed(elapsed[q.id] ?? 0, t("quiz.timer_cap"))}
       <span className="ml-1 text-muted sm:ml-1.5">
@@ -729,17 +736,18 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       <div className="flex items-center gap-2 text-sm text-muted">
         <button
           type="button"
-          className="btn-secondary min-h-11 min-w-0 flex-1 px-3 text-lg leading-6 disabled:opacity-30"
+          className="btn-secondary min-h-11 min-w-24 shrink-0 grow basis-0 px-3 text-lg leading-6 disabled:opacity-30"
           disabled={idx === 0}
           aria-label={t("common.prev")}
           title={t("common.prev")}
-          onClick={() => goTo(idx - 1)}
+          onClick={goPrev}
         >
           ←
         </button>
-        {/* 가운데 정보는 줄어들 수 있게(min-w-0 + overflow-hidden). 폰에서는 번호 위·타이머 아래로 쌓아 버튼 폭을 넓힌다 */}
+        {/* 버튼은 폭 하한(min-w-24 = "결과 보기" 가 들어가는 폭)을 지키고, 좁으면 가운데 정보가 줄어든다(min-w-0 + truncate, 타이머는 뒤의 "· 전체" 부터 잘린다).
+            폰에서는 번호 위·타이머 아래로 쌓아 버튼 폭을 넓힌다 */}
         <span className="flex min-w-0 shrink flex-col items-center overflow-hidden sm:flex-row sm:gap-2">
-          <span className="whitespace-nowrap tabular-nums">
+          <span className="min-w-0 max-w-full truncate tabular-nums">
             {idx + 1} / {questions.length}
             {questionNumbers[q.id] ? ` · ${questionNumbers[q.id]}` : ""}
           </span>
@@ -747,7 +755,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
         </span>
         <button
           type="button"
-          className={`${answered ? "btn-primary" : "btn-secondary"} min-h-11 min-w-0 flex-1 px-3 ${idx + 1 >= questions.length ? "" : "text-lg leading-6"}`}
+          className={`${answered ? "btn-primary" : "btn-secondary"} min-h-11 min-w-24 shrink-0 grow basis-0 px-3 ${idx + 1 >= questions.length ? "" : "text-lg leading-6"}`}
           aria-label={idx + 1 >= questions.length ? t("quiz.results") : answered ? t("common.next") : t("quiz.skip")}
           title={idx + 1 >= questions.length ? t("quiz.results") : answered ? t("common.next") : t("quiz.skip")}
           onClick={goNext}
@@ -914,7 +922,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
         </button>
         <div className="ml-auto flex gap-2">
           {idx > 0 && (
-            <button className="btn-secondary btn-sm" onClick={() => goTo(idx - 1)}>
+            <button className="btn-secondary btn-sm" onClick={goPrev}>
               {t("common.prev")}
             </button>
           )}

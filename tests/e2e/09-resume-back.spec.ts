@@ -68,7 +68,7 @@ test.describe("9. 뒤로가기·새로고침에서 풀이 이어가기 (D-021)",
     await expect(page.getByText("정답!", { exact: true })).toBeVisible();
     expect(await choiceOrder()).toEqual(order);
 
-    // 답을 고르지 않고 옮긴 위치(‹ 로 2번)도 남는다 — 서버 세션은 답할 때·다음으로 넘길 때만 위치를 저장한다
+    // 답을 고르지 않고 옮긴 위치(위쪽 ← 로 2번)도 남는다 — 서버 세션은 답할 때·다음으로 넘길 때만 위치를 저장한다
     await page.getByRole("button", { name: "이전", exact: true }).first().click();
     await expectAt(page, 2, QUESTION_COUNT, 2);
     await page.reload();
