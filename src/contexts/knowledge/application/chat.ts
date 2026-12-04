@@ -4,7 +4,7 @@ import { buildChatPrompt, CHAT_HISTORY_TURNS, CHAT_MAX_CHARS, historyToMessages,
 import { plainText } from "../domain/plain";
 import { computeQuota, consumeQuota, quotaExceededMessage, quotaLimit, quotaWindowStart, type AiQuota } from "../domain/quota";
 import { message, requireUser } from "./guards";
-import type { KnowledgeDeps } from "./ports";
+import type { ChatModel, ChatModelInput, KnowledgeDeps } from "./ports";
 import { searchSources } from "./search";
 
 export type ChatInput = {
@@ -18,6 +18,13 @@ export type ChatInput = {
   lang?: ChatLang;
 };
 export type ChatReply = { answer: string; sources: ChatSource[]; quota: AiQuota; mode: AiMode };
+/**
+ * 스트리밍 챗봇(/api/chat)이 내는 이벤트. 한 줄에 JSON 하나(ndjson).
+ * delta 가 0개 이상 온 뒤 done 또는 error 한 줄로 끝난다. delta 는 모델 원문 조각이고, done.answer 는 plainText 를 거친 최종 답
+ */
+export type ChatStreamEvent = { type: "delta"; text: string } | ({ type: "done" } & ChatReply) | { type: "error"; message: string };
+/** /api/chat 요청 본문 (chatAction 입력과 같다. 언어는 서버가 쿠키로 정한다) */
+export type ChatRequest = Omit<ChatInput, "lang">;
 export type ChatContext = { mode: AiMode; quota: AiQuota; aiEnabled: boolean; history: ChatMessage[] };
 
 /** K5. 사용자의 현재 한도 (12시간 창) */
@@ -44,15 +51,26 @@ export async function chatContext(deps: KnowledgeDeps, subjectId: string, questi
   }
 }
 
-/**
- * K5. 챗봇. grounded 과목은 질문(과 문항 맥락)으로 자료를 검색한 뒤 찾은 조각만 근거로 답하고 출처를 돌려준다.
- * open 과목은 AI 의 일반 지식으로 답한다. 한도를 넘으면 거부. 로그인 필요
- */
-export async function chat(deps: KnowledgeDeps, input: ChatInput): Promise<Result<ChatReply>> {
+/** 모델을 부르기 직전까지 준비된 것 */
+export type PreparedChat = {
+  user: NonNullable<KnowledgeDeps["user"]>;
+  model: ChatModel;
+  subjectId: string;
+  questionId: string | null;
+  question: string;
+  quota: AiQuota;
+  mode: AiMode;
+  sources: ChatSource[];
+  modelInput: ChatModelInput;
+};
+
+/** 로그인·AI 켜짐·질문·한도를 확인하고, 모드·문항 맥락·자료 검색으로 프롬프트까지 만든다 */
+export async function prepareChat(deps: KnowledgeDeps, input: ChatInput): Promise<Result<PreparedChat>> {
   const g = requireUser(deps);
   if (!g.ok) return g;
   const user = g.data;
-  if (!deps.chatModel) return err("AI 기능이 꺼져 있습니다 (OPENAI_API_KEY 없음). 근거 찾기는 AI 없이도 됩니다.");
+  const model = deps.chatModel;
+  if (!model) return err("AI 기능이 꺼져 있습니다 (OPENAI_API_KEY 없음). 근거 찾기는 AI 없이도 됩니다.");
   const last = lastUserMessage(input.messages);
   if (!last?.content.trim()) return err("질문을 입력하세요.");
   if (last.content.length > CHAT_MAX_CHARS) return err(`질문이 너무 깁니다 (${CHAT_MAX_CHARS.toLocaleString()}자 이내).`);
@@ -73,18 +91,116 @@ export async function chat(deps: KnowledgeDeps, input: ChatInput): Promise<Resul
     }
     const hits = mode === "grounded" ? await searchSources(deps, { subjectId: input.subjectId, unitIds, query: `${last.content} ${context}`, limit: 8 }) : [];
     const prompt = buildChatPrompt({ mode, lang: input.lang ?? "ko", reveal, context, passages: passagesText(hits) });
-
-    let answer: string;
-    try {
-      const raw = await deps.chatModel.complete({ system: prompt.system, userContext: prompt.userContext, messages: input.messages.slice(-CHAT_HISTORY_TURNS) });
-      answer = plainText(raw) || "답을 만들지 못했습니다.";
-    } catch (e) {
-      return err(`AI 호출 실패: ${message(e)}`);
-    }
-    const sources = hitsToChatSources(hits);
-    await deps.chatLogs.insert({ userId: user.id, subjectId: input.subjectId, questionId: input.questionId, question: last.content.trim(), answer, sources: sources.map((s) => ({ label: s.label, page: s.page })) });
-    return ok({ answer, sources, mode, quota: consumeQuota(quota) });
+    return ok({
+      user,
+      model,
+      subjectId: input.subjectId,
+      questionId: input.questionId,
+      question: last.content.trim(),
+      quota,
+      mode,
+      sources: hitsToChatSources(hits),
+      modelInput: { system: prompt.system, userContext: prompt.userContext, messages: input.messages.slice(-CHAT_HISTORY_TURNS) },
+    });
   } catch (e) {
     return err(message(e));
   }
+}
+
+/** 모델 원문을 평문으로 바꿔 기록(한도 1회 소비)하고 답을 돌려준다 */
+export async function recordChat(deps: KnowledgeDeps, p: PreparedChat, rawAnswer: string): Promise<Result<ChatReply>> {
+  const answer = plainText(rawAnswer) || "답을 만들지 못했습니다.";
+  try {
+    await deps.chatLogs.insert({ userId: p.user.id, subjectId: p.subjectId, questionId: p.questionId, question: p.question, answer, sources: p.sources.map((s) => ({ label: s.label, page: s.page })) });
+  } catch (e) {
+    return err(message(e));
+  }
+  return ok({ answer, sources: p.sources, mode: p.mode, quota: consumeQuota(p.quota) });
+}
+
+/**
+ * K5. 챗봇. grounded 과목은 질문(과 문항 맥락)으로 자료를 검색한 뒤 찾은 조각만 근거로 답하고 출처를 돌려준다.
+ * open 과목은 AI 의 일반 지식으로 답한다. 한도를 넘으면 거부. 로그인 필요
+ */
+export async function chat(deps: KnowledgeDeps, input: ChatInput): Promise<Result<ChatReply>> {
+  const p = await prepareChat(deps, input);
+  if (!p.ok) return p;
+  let raw: string;
+  try {
+    raw = await p.data.model.complete(p.data.modelInput);
+  } catch (e) {
+    return err(`AI 호출 실패: ${message(e)}`);
+  }
+  return recordChat(deps, p.data, raw);
+}
+
+/**
+ * K5. 챗봇 스트리밍. chat 과 같은 규칙으로 delta 를 내고 done 으로 끝난다. 실패는 error 한 줄.
+ * 기록은 정확히 한 번: 모델이 도중에 실패하거나 호출자가 return() 으로 닫아도 그때까지 받은 부분 답을 기록한다(한도 회피 방지).
+ * 받은 글자가 없으면 기록하지 않는다
+ */
+export async function* chatStream(deps: KnowledgeDeps, input: ChatInput): AsyncGenerator<ChatStreamEvent, void, undefined> {
+  const p = await prepareChat(deps, input);
+  if (!p.ok) {
+    yield { type: "error", message: p.error };
+    return;
+  }
+  const prep = p.data;
+  let raw = "";
+  let recorded = false;
+  const recordPartial = async () => {
+    if (recorded || !plainText(raw)) return;
+    recorded = true;
+    await recordChat(deps, prep, raw);
+  };
+  try {
+    try {
+      if (prep.model.stream) {
+        for await (const text of prep.model.stream(prep.modelInput)) {
+          if (!text) continue;
+          raw += text;
+          yield { type: "delta", text };
+        }
+      } else {
+        raw = await prep.model.complete(prep.modelInput);
+        if (raw) yield { type: "delta", text: raw };
+      }
+    } catch (e) {
+      await recordPartial();
+      yield { type: "error", message: `AI 호출 실패: ${message(e)}` };
+      return;
+    }
+    recorded = true;
+    const r = await recordChat(deps, prep, raw);
+    yield r.ok ? { type: "done", ...r.data } : { type: "error", message: r.error };
+  } finally {
+    // 호출자가 delta 를 받던 중에 닫은 경우
+    await recordPartial();
+  }
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** /api/chat 요청 본문 검사. 모르는 키는 버린다 */
+export function parseChatRequest(body: unknown): Result<ChatRequest> {
+  const bad = (why: string) => err(`잘못된 요청입니다 (${why}).`);
+  if (!isObj(body)) return bad("본문");
+  const { subjectId, questionId, revealAnswer, choiceOrder, messages } = body;
+  if (typeof subjectId !== "string" || !subjectId) return bad("subjectId");
+  if (questionId !== undefined && questionId !== null && typeof questionId !== "string") return bad("questionId");
+  if (revealAnswer !== undefined && typeof revealAnswer !== "boolean") return bad("revealAnswer");
+  if (choiceOrder !== undefined && !(Array.isArray(choiceOrder) && choiceOrder.every((n) => Number.isInteger(n)))) return bad("choiceOrder");
+  if (!Array.isArray(messages)) return bad("messages");
+  const msgs: ChatMessage[] = [];
+  for (const m of messages) {
+    if (!isObj(m) || (m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string") return bad("messages");
+    msgs.push({ role: m.role, content: m.content });
+  }
+  return ok({
+    subjectId,
+    questionId: questionId || null,
+    messages: msgs,
+    ...(revealAnswer !== undefined ? { revealAnswer } : {}),
+    ...(choiceOrder !== undefined ? { choiceOrder: choiceOrder as number[] } : {}),
+  });
 }

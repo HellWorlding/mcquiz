@@ -108,8 +108,12 @@ export type EmbeddingProvider = {
   embed(texts: string[]): Promise<number[][]>;
 };
 
+export type ChatModelInput = { system: string; userContext: string; messages: { role: "user" | "assistant"; content: string }[] };
+
 export type ChatModel = {
-  complete(input: { system: string; userContext: string; messages: { role: "user" | "assistant"; content: string }[] }): Promise<string>;
+  complete(input: ChatModelInput): Promise<string>;
+  /** 답을 글자 조각(delta)으로 낸다. 없으면 complete 로 한 번에 받는다. 실패는 예외로 (use case 가 잡는다) */
+  stream?(input: ChatModelInput): AsyncIterable<string>;
 };
 
 export type ChatLogRepo = {

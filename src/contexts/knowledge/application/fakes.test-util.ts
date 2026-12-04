@@ -23,7 +23,7 @@ export type FakeState = {
 let seq = 0;
 const nextId = (p: string) => `${p}${++seq}`;
 
-export function makeFakeDeps(user: CurrentUser | null, opts: { embeddings?: boolean; chat?: (system: string, ctx: string) => string; now?: Date; hasEmbeddings?: boolean } = {}) {
+export function makeFakeDeps(user: CurrentUser | null, opts: { embeddings?: boolean; chat?: (system: string, ctx: string) => string; stream?: (system: string, ctx: string) => AsyncIterable<string>; now?: Date; hasEmbeddings?: boolean } = {}) {
   const now = opts.now ?? new Date("2026-11-28T12:00:00Z");
   const st: FakeState = { sources: new Map(), chunks: new Map(), files: new Map(), storage: new Map(), logs: [], units: [], questions: new Map(), hybridCalls: 0, keywordCalls: 0, hitsFor: () => [] };
   const toChunk = (c: PendingChunk): Chunk => ({ id: c.id, sourceId: c.sourceId, ord: c.ord, page: c.page, heading: c.heading, content: c.content });
@@ -75,7 +75,7 @@ export function makeFakeDeps(user: CurrentUser | null, opts: { embeddings?: bool
     extractor: { extract: async (filename, bytes) => ({ text: new TextDecoder().decode(bytes), pageRange: /\.pdf$/i.test(filename) ? "1-3" : null }) },
     pdf: { pageCount: async () => 10, slice: async (_b, first, last) => new Uint8Array(last - first + 1) },
     embeddings: opts.embeddings ? { model: "fake-model", embed: async (texts) => texts.map((_, i) => [i, 0.5]) } : null,
-    chatModel: opts.chat ? { complete: async ({ system, userContext }) => opts.chat!(system, userContext) } : null,
+    chatModel: opts.chat ? { complete: async ({ system, userContext }) => opts.chat!(system, userContext), ...(opts.stream ? { stream: ({ system, userContext }) => opts.stream!(system, userContext) } : {}) } : null,
     chatLogs: {
       insert: async (row) => void st.logs.push({ ...row, createdAt: now.toISOString() }),
       timestampsSince: async (userId, since) => st.logs.filter((l) => l.userId === userId && l.createdAt >= since).map((l) => l.createdAt),
