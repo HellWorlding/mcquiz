@@ -6,6 +6,7 @@ import { catalogAdapter, type CatalogApiLike } from "./catalog-adapter";
 import { openaiChat } from "./openai-chat";
 import { openaiEmbeddings } from "./openai-embeddings";
 import { pdfSplitter } from "./pdf-split";
+import { aiUsageRepo } from "./supabase/ai-usage.repo";
 import { chatLogRepo } from "./supabase/chat-log.repo";
 import { chunkRepo } from "./supabase/chunk.repo";
 import { fileRepo } from "./supabase/file.repo";
@@ -33,6 +34,7 @@ export function makeKnowledgeDeps(db: Db, user: CurrentUser | null, extra: Knowl
     embeddings: openaiEmbeddings(),
     chatModel: openaiChat(),
     chatLogs: chatLogRepo(db),
+    aiUsage: aiUsageRepo(db),
     catalog: catalogAdapter(extra.catalog),
   };
 }

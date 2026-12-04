@@ -316,7 +316,21 @@ isOneToOne: false
           }
         },"knowledge": {
           Tables: {
-            "chat_logs": {
+            "ai_usage": {
+                  Row: {
+                    "created_at": string,"id": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: string,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"chat_logs": {
                   Row: {
                     "answer": string | null,"created_at": string,"id": string,"question": string,"question_id": string | null,"sources": NonNullable<Json>,"subject_id": string | null,"user_id": string
                   }
@@ -384,7 +398,10 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "match_chunks":
+            "ai_usage_consume":
+{ Args: Record<PropertyKey, never>; Returns: string
+                           },
+"match_chunks":
 { Args: { "p_embedding"?: string,"p_limit"?: number,"p_subject": string,"p_tokens"?: (string)[],"p_unit_ids"?: (string)[] }; Returns: {
               "chunk_id": string,"content": string,"heading": string,"kind": string,"kw_rank": number,"ord": number,"page": number,"score": number,"source_id": string,"source_title": string,"source_url": string,"unit_id": string,"unit_no": number,"vec_rank": number
             }[]
