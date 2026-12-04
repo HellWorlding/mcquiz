@@ -213,6 +213,33 @@ describe("chatStream", () => {
     expect(st.logs).toHaveLength(1);
   });
 
+  /** 한도 조회(준비 단계)가 끝나지 않는 deps. 모델 호출 수를 센다 */
+  const stuckPrepare = () => {
+    const { deps, st } = makeFakeDeps(member, { chat: () => "" });
+    const calls = { model: 0 };
+    deps.chatLogs.timestampsSince = () => new Promise<string[]>(() => undefined);
+    deps.chatModel = { complete: async () => { calls.model++; return "x"; }, stream: () => { calls.model++; return pieces(["x"]); } };
+    return { deps, st, calls };
+  };
+
+  it("준비 단계에서 return() 하면 기다리지 않고 취소 error 1줄, 모델 미호출, 기록 없음", async () => {
+    const { deps, st, calls } = stuckPrepare();
+    const g = chatStream(deps, input("q"));
+    const pending = g.next();
+    await g.return();
+    expect(await pending).toEqual({ done: false, value: { type: "error", message: "요청이 취소되었습니다." } });
+    expect((await g.next()).done).toBe(true);
+    expect(calls.model).toBe(0);
+    expect(st.logs).toHaveLength(0);
+  });
+
+  it("준비 단계에서 마감이 지나면 마감 error 1줄, 모델 미호출, 기록 없음", async () => {
+    const { deps, st, calls } = stuckPrepare();
+    expect(await collect(chatStream(deps, input("q"), { deadlineMs: 20 }))).toEqual([{ type: "error", message: CHAT_DEADLINE_MESSAGE }]);
+    expect(calls.model).toBe(0);
+    expect(st.logs).toHaveLength(0);
+  });
+
   it("AI 가 꺼져 있으면 error 만", async () => {
     const { deps, st } = makeFakeDeps(member);
     expect(await collect(chatStream(deps, input("q")))).toEqual([{ type: "error", message: expect.stringContaining("AI 기능이 꺼져") }]);

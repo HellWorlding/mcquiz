@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { makeFakeDeps, member } from "../application/fakes.test-util";
 import type { KnowledgeDeps } from "../application/ports";
-import { makeChatHandler } from "./chat-handler";
+import { CHAT_BODY_MAX_BYTES, makeChatHandler } from "./chat-handler";
 
 const URL_ = "http://app.test/api/chat";
 const body = { subjectId: "S", questionId: null, messages: [{ role: "user", content: "왜?" }] };
@@ -23,6 +23,23 @@ describe("makeChatHandler (/api/chat)", () => {
       expect(res.status).toBe(400);
       expect(await res.json()).toMatchObject({ type: "error", message: expect.stringContaining("잘못된 요청") });
     }
+  });
+
+  it("본문이 256 KiB 를 넘으면 413 (Content-Length 없이 스트림으로 와도)", async () => {
+    const { deps, st } = makeFakeDeps(member, { chat: () => "답" });
+    const { handle } = setup(deps);
+    const big = JSON.stringify({ ...body, messages: [{ role: "user", content: "가".repeat(90_000) }] }); // 약 270 KB
+    expect(new TextEncoder().encode(big).byteLength).toBeGreaterThan(CHAT_BODY_MAX_BYTES);
+    const res = await handle(post(big));
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({ type: "error", message: "요청이 너무 큽니다." });
+    const chunk = new TextEncoder().encode("x".repeat(16 * 1024));
+    let sent = 0;
+    const endless = new ReadableStream<Uint8Array>({ pull: (c) => { sent++; c.enqueue(chunk); } });
+    const streamed = await handle(new Request(URL_, { method: "POST", body: endless, headers: { "content-type": "application/json" }, duplex: "half" } as RequestInit));
+    expect(streamed.status).toBe(413);
+    expect(sent).toBeLessThan(CHAT_BODY_MAX_BYTES / chunk.byteLength + 4); // 상한 직후 끊었다 (끝까지 읽지 않음)
+    expect(st.logs).toHaveLength(0);
   });
 
   it("다른 출처는 403, 같은 출처·Origin 없음은 통과", async () => {

@@ -14,6 +14,40 @@ const encoder = new TextEncoder();
 const line = (e: ChatStreamEvent) => encoder.encode(JSON.stringify(e) + "\n");
 const fail = (status: number, message: string) => Response.json({ type: "error", message } satisfies ChatStreamEvent, { status });
 
+/** /api/chat 요청 본문 상한 (질문 2,000자 + 최근 대화 몇 턴이면 충분하다) */
+/** 본문 상한. 화면은 최근 CHAT_HISTORY_TURNS 턴만 보내므로 8턴 × 긴 한글 답(3바이트)을 넉넉히 덮는 값 */
+export const CHAT_BODY_MAX_BYTES = 256 * 1024;
+const TOO_LARGE = Symbol("too-large");
+
+/** 본문을 직접 읽으며 바이트를 센다. 상한을 넘으면 읽기를 끊는다 (Content-Length 는 믿지 않는다) */
+async function readBodyCapped(req: Request, max: number): Promise<string | typeof TOO_LARGE> {
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > max) {
+        void reader.cancel().catch(() => undefined);
+        return TOO_LARGE;
+      }
+      parts.push(value);
+    }
+  } catch {
+    return ""; // 읽다 끊긴 본문은 빈 본문으로 (→ 400)
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    all.set(p, at);
+    at += p.byteLength;
+  }
+  return new TextDecoder().decode(all);
+}
+
 /**
  * Origin 이 있으면 그 호스트가 요청받은 호스트와 같아야 한다 (서버 액션과 같은 기준: x-forwarded-host, 없으면 host).
  * req.url 의 호스트는 개발 서버에서 localhost 로 바뀌어 들어올 수 있어 헤더를 먼저 본다. Origin 이 없으면 통과
@@ -39,9 +73,11 @@ export function sameOrigin(req: Request): boolean {
 export function makeChatHandler(env: ChatHandlerEnv): (req: Request) => Promise<Response> {
   return async (req) => {
     if (!sameOrigin(req)) return fail(403, "허용되지 않은 출처입니다.");
+    const text = await readBodyCapped(req, CHAT_BODY_MAX_BYTES);
+    if (text === TOO_LARGE) return fail(413, "요청이 너무 큽니다.");
     let body: unknown;
     try {
-      body = await req.json();
+      body = JSON.parse(text);
     } catch {
       body = undefined;
     }

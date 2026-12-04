@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useT } from "@/shared/i18n/client";
 import { Markdown, type TextFormat } from "@/shared/ui/Markdown";
 import type { AiMode } from "../../domain/ai-mode";
-import type { ChatMessage } from "../../domain/chat";
+import { CHAT_HISTORY_TURNS, type ChatMessage } from "../../domain/chat";
 import type { AiQuota } from "../../domain/quota";
 import type { ChatReply, ChatRequest } from "../../application/chat";
 import { chatAction } from "../actions";
@@ -141,7 +141,7 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
       queued += text;
       if (!frame) frame = requestAnimationFrame(flush);
     };
-    const body: ChatRequest = { subjectId, questionId, revealAnswer: revealed, choiceOrder, messages: next.map(({ role, content }) => ({ role, content })) };
+    const body: ChatRequest = { subjectId, questionId, revealAnswer: revealed, choiceOrder, messages: next.slice(-CHAT_HISTORY_TURNS).map(({ role, content }) => ({ role, content })) }; // 서버가 쓰는 최근 턴만 보낸다 (본문 상한 안)
     void (async () => {
       try {
         const reader = await openStream(body, ctrl.signal);
