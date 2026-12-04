@@ -1,12 +1,12 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useT } from "@/shared/i18n/client";
 import { Markdown, type TextFormat } from "@/shared/ui/Markdown";
 import type { AiMode } from "../../domain/ai-mode";
 import type { ChatMessage } from "../../domain/chat";
 import type { AiQuota } from "../../domain/quota";
-import type { ChatReply } from "../../application/chat";
+import type { ChatReply, ChatRequest, ChatStreamEvent } from "../../application/chat";
 import { chatAction } from "../actions";
 
 /** 화면에 쌓이는 한 턴. saved = 예전에 나눈 대화(DB 에서 불러옴) */
@@ -20,6 +20,36 @@ export type ChatQuestion = {
   /** 문항 본문 형식. 질문문·선지·해설만 이 형식으로 그린다 (AI 답은 늘 plain) */
   format: TextFormat;
 };
+
+/** fetch 가 실패하거나 ndjson 이 아닌 응답이면 null → chatAction 으로 한 번에 받는다 */
+async function openStream(body: ChatRequest, signal: AbortSignal): Promise<ReadableStreamDefaultReader<Uint8Array> | null> {
+  try {
+    const res = await fetch("/api/chat", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
+    if (!res.ok || !res.body || !(res.headers.get("content-type") ?? "").includes("ndjson")) return null;
+    return res.body.getReader();
+  } catch (e) {
+    if (signal.aborted) throw e;
+    return null;
+  }
+}
+
+/** ndjson 줄을 하나씩 꺼낸다. 마지막 줄바꿈 없는 조각은 버퍼에 남겼다가 끝에 처리 */
+async function* readEvents(reader: ReadableStreamDefaultReader<Uint8Array>): AsyncGenerator<ChatStreamEvent> {
+  const decoder = new TextDecoder();
+  let buf = "";
+  const parse = (line: string) => (line.trim() ? (JSON.parse(line) as ChatStreamEvent) : null);
+  for (;;) {
+    const { done, value } = await reader.read();
+    buf += done ? decoder.decode() : decoder.decode(value, { stream: true });
+    const lines = buf.split("\n");
+    buf = done ? "" : (lines.pop() ?? "");
+    for (const l of lines) {
+      const e = parse(l);
+      if (e) yield e;
+    }
+    if (done) return;
+  }
+}
 
 const FOLLOWUPS_AFTER = ["chat.q_why", "chat.q_others", "chat.q_similar", "chat.q_examples", "chat.q_mistakes"] as const;
 const FOLLOWUPS_BEFORE = ["chat.q_hint", "chat.q_concept", "chat.q_similar"] as const;
@@ -49,7 +79,9 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
   const [turns, setTurns] = useState<Turn[]>(initialTurns);
   const [input, setInput] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
+  // 스트림이 도는 동안 입력을 잠근다 (useTransition 은 await 사이 setState 를 묶어 글자가 한꺼번에 나타난다)
+  const [pending, setPending] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const lastRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLTextAreaElement>(null);
@@ -67,37 +99,81 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
   }, [input]);
   const firstRun = useRef(true);
 
-  // 내가 보내면 맨 아래(생각 중…)로, 답이 오면 그 답의 첫 줄이 보이게 스크롤
+  // 문항이 바뀌거나 화면을 떠나면 받던 답을 끊는다 (서버는 받은 데까지 기록)
+  useEffect(() => () => abortRef.current?.abort(), [questionId]);
+
+  // 턴이 늘거나 줄 때만: 답 턴이 생기면 그 첫 줄이 보이게, 아니면 맨 아래(오류)로.
+  // 글자가 이어 붙는 동안에는 따라 내리지 않는다 (읽는 위치를 빼앗지 않게)
+  const lastRole = turns[turns.length - 1]?.role;
   useEffect(() => {
     if (firstRun.current) {
       firstRun.current = false;
       return;
     }
-    const last = turns[turns.length - 1];
-    if (!last) return;
+    if (!lastRole) return;
     const id = requestAnimationFrame(() => {
-      if (last.role === "assistant") lastRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+      if (lastRole === "assistant") lastRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
       else endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
     });
     return () => cancelAnimationFrame(id);
-  }, [turns, pending]);
+  }, [turns.length, lastRole]);
 
   const canAsk = aiEnabled && quota.remaining > 0 && !pending;
 
   const send = (preset?: string) => {
     const text = (preset ?? input).trim();
-    if (!text || !canAsk) return;
+    if (!text || !canAsk || abortRef.current) return; // 같은 틱에 두 번 눌러도 한 번만
     const next: Turn[] = [...turns, { role: "user", content: text }];
-    setTurns(next);
+    // 답 턴을 빈 내용으로 먼저 깔고, 글자가 오면 마지막 턴만 바꿔 끼운다
+    setTurns([...next, { role: "assistant", content: "" }]);
     setInput("");
     setError(null);
-    startTransition(async () => {
-      const r = await chatAction({ subjectId, questionId, revealAnswer: revealed, choiceOrder, messages: next.map(({ role, content }) => ({ role, content })) });
-      if (r.ok) {
-        setTurns([...next, { role: "assistant", content: r.data.answer, sources: r.data.sources }]);
-        setQuota(r.data.quota);
-      } else setError(r.error);
-    });
+    setPending(true);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    const patchLast = (f: (t: Turn) => Turn) => setTurns((ts) => [...ts.slice(0, -1), f(ts[ts.length - 1])]);
+    const dropEmptyLast = () => setTurns((ts) => (ts[ts.length - 1]?.role === "assistant" && !ts[ts.length - 1].content ? ts.slice(0, -1) : ts));
+    const body: ChatRequest = { subjectId, questionId, revealAnswer: revealed, choiceOrder, messages: next.map(({ role, content }) => ({ role, content })) };
+    void (async () => {
+      try {
+        const reader = await openStream(body, ctrl.signal);
+        if (!reader) {
+          // 대체 경로: 스트림을 못 열면 서버 액션으로 한 번에 받는다
+          const r = await chatAction(body);
+          if (ctrl.signal.aborted) return;
+          if (r.ok) {
+            patchLast(() => ({ role: "assistant", content: r.data.answer, sources: r.data.sources }));
+            setQuota(r.data.quota);
+          } else {
+            dropEmptyLast();
+            setError(r.error);
+          }
+          return;
+        }
+        let finished = false;
+        for await (const e of readEvents(reader)) {
+          if (e.type === "delta") patchLast((x) => ({ ...x, content: x.content + e.text }));
+          else if (e.type === "done") {
+            // 원문 조각 대신 서버가 다듬은 최종 답으로 바꾼다
+            patchLast(() => ({ role: "assistant", content: e.answer, sources: e.sources }));
+            setQuota(e.quota);
+            finished = true;
+          } else {
+            dropEmptyLast();
+            setError(e.message);
+            finished = true;
+          }
+        }
+        if (!finished) throw new Error("cut");
+      } catch {
+        // 중단(문항 바뀜·떠남)이면 조용히, 받다가 끊겼으면 받은 데까지 두고 알린다
+        dropEmptyLast();
+        if (!ctrl.signal.aborted) setError(t("chat.stream_cut"));
+      } finally {
+        if (abortRef.current === ctrl) abortRef.current = null;
+        setPending(false);
+      }
+    })();
   };
 
   const followups = question ? (revealed ? FOLLOWUPS_AFTER : FOLLOWUPS_BEFORE) : [];
@@ -140,38 +216,44 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
 
       <div className="flex flex-col gap-3">
         {hasHistory && <div className="text-center text-xs text-muted">{t("chat.history")}</div>}
-        {turns.map((turn, i) => (
-          <div
-            key={i}
-            ref={i === turns.length - 1 ? lastRef : undefined}
-            className={`max-w-[92%] scroll-mt-2 rounded-2xl px-4 py-3 ${turn.role === "user" ? "self-end bg-accent text-white" : "self-start bg-card border border-border"} ${turn.saved ? "opacity-80" : ""}`}
-          >
-            {/* 내 질문도 AI 답도 글자 그대로: 서버가 plainText 로 마크다운을 걷어 낸 답이라 다시 해석하면 들여쓰기가 사라진다 */}
-            <Markdown text={turn.content} format="plain" className="leading-relaxed" />
-            {turn.sources && turn.sources.length > 0 && (
-              <details className="mt-2 text-sm">
-                <summary className="cursor-pointer text-muted">{t("chat.sources", { n: turn.sources.length })}</summary>
-                <ul className="mt-1 flex flex-col gap-1">
-                  {turn.sources.map((s, j) => (
-                    <li key={j} className="rounded-lg bg-background p-2">
-                      <Link
-                        href={s.kind === "book" && s.page ? `/sources/pdf?subject=${subjectId}&page=${s.page}` : `/sources/${s.sourceId}?chunk=${s.chunkId}${s.page ? `&page=${s.page}` : ""}`}
-                        target="_blank"
-                        rel="noopener"
-                        className="badge mr-1 bg-accent-soft text-accent hover:underline"
-                        title={t("source.open")}
-                      >
-                        [{j + 1}] {s.label} ↗
-                      </Link>
-                      <span className="text-muted">{s.snippet}</span>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-          </div>
-        ))}
-        {pending && <div className="self-start rounded-2xl border border-border bg-card px-4 py-3 text-muted">{t(mode === "grounded" ? "chat.thinking" : "chat.thinking_open")}</div>}
+        {turns.map((turn, i) => {
+          const streaming = pending && i === turns.length - 1 && turn.role === "assistant";
+          return (
+            <div
+              key={i}
+              ref={i === turns.length - 1 ? lastRef : undefined}
+              className={`max-w-[92%] scroll-mt-2 rounded-2xl px-4 py-3 ${turn.role === "user" ? "self-end bg-accent text-white" : "self-start bg-card border border-border"} ${turn.saved ? "opacity-80" : ""}`}
+            >
+              {/* 내 질문도 AI 답도 글자 그대로: 서버가 plainText 로 마크다운을 걷어 낸 답이라 다시 해석하면 들여쓰기가 사라진다 */}
+              {streaming && !turn.content ? (
+                <span className="text-muted">{t(mode === "grounded" ? "chat.thinking" : "chat.thinking_open")}</span>
+              ) : (
+                <Markdown text={streaming ? `${turn.content}▍` : turn.content} format="plain" className="leading-relaxed" />
+              )}
+              {turn.sources && turn.sources.length > 0 && (
+                <details className="mt-2 text-sm">
+                  <summary className="cursor-pointer text-muted">{t("chat.sources", { n: turn.sources.length })}</summary>
+                  <ul className="mt-1 flex flex-col gap-1">
+                    {turn.sources.map((s, j) => (
+                      <li key={j} className="rounded-lg bg-background p-2">
+                        <Link
+                          href={s.kind === "book" && s.page ? `/sources/pdf?subject=${subjectId}&page=${s.page}` : `/sources/${s.sourceId}?chunk=${s.chunkId}${s.page ? `&page=${s.page}` : ""}`}
+                          target="_blank"
+                          rel="noopener"
+                          className="badge mr-1 bg-accent-soft text-accent hover:underline"
+                          title={t("source.open")}
+                        >
+                          [{j + 1}] {s.label} ↗
+                        </Link>
+                        <span className="text-muted">{s.snippet}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
+          );
+        })}
         {error && <p className="text-sm text-bad">{error}</p>}
         <div ref={endRef} />
       </div>
