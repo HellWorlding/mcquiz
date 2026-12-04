@@ -108,6 +108,7 @@
 | 대화 기록 | ChatLog | 챗봇 대화 1건 (한도 계산용) | ai_questions | 테이블 `chat_logs` 로 변경 |
 | AI 모드 | AiMode grounded / open | 자료 있으면 자료 기반, 없으면 자유 | mode.ts | |
 | AI 한도 | AiQuota | 12시간 창 사용 횟수 | quota.ts, profiles.ai_limit | |
+| 답변 스트리밍 | ChatStream | 챗봇 답이 글자 단위로 이어서 도착하는 것. 끊겨도 받은 데까지 대화 기록 1건 | chatStream, POST /api/chat(ndjson), ui/chat-stream.ts | 스트림을 못 쓰면 chatAction 대체 경로 |
 
 ## 5. Community (게시판)
 
