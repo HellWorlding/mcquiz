@@ -407,6 +407,8 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     setShowAll(false);
     setChatOpen(false); // 문항이 바뀌면 채팅은 접고 새 문항 맥락으로 다시 시작
     setIdx(i);
+    // 문항을 넘기면 화면 맨 위부터 (이전 문항의 스크롤 위치가 남지 않게). 첫 렌더·복원은 goTo 를 거치지 않는다
+    window.scrollTo({ top: 0, behavior: "instant" });
   };
 
   const select = useCallback(
@@ -468,6 +470,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
         answers,
       );
       setFinished(true);
+      window.scrollTo({ top: 0, behavior: "instant" });
       persist(questions, first >= 0 ? first : idx, answers, first < 0);
     } else {
       goTo(idx + 1);
@@ -722,39 +725,35 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
   return (
     <div className="flex flex-col gap-3 pb-20 lg:flex-row lg:items-start">
     <section className="flex min-w-0 flex-1 flex-col gap-3">
-      <div className="flex items-center justify-between gap-1 text-sm text-muted">
-        <Link href={backHref} className="btn-ghost btn-sm shrink-0 px-2 sm:px-3">
-          {t("quiz.exit")}
-        </Link>
-        {/* 이전/다음을 위에도 둔다: 폰에서 해설을 읽고 다시 아래까지 안 내려가도 넘길 수 있게 */}
-        <span className="flex shrink-0 items-center gap-0.5 sm:gap-1">
-          <button
-            type="button"
-            className="btn-ghost btn-sm px-2 disabled:opacity-30"
-            disabled={idx === 0}
-            aria-label={t("common.prev")}
-            title={t("common.prev")}
-            onClick={() => goTo(idx - 1)}
-          >
-            ‹
-          </button>
+      {/* 머리: 큰 ← / → 를 문제 카드 위에 둔다 (폰에서 엄지로 넘기기 쉽게, 아래 이전·다음과 같은 높이) */}
+      <div className="flex items-center gap-2 text-sm text-muted">
+        <button
+          type="button"
+          className="btn-secondary min-h-11 min-w-0 flex-1 px-3 text-lg leading-6 disabled:opacity-30"
+          disabled={idx === 0}
+          aria-label={t("common.prev")}
+          title={t("common.prev")}
+          onClick={() => goTo(idx - 1)}
+        >
+          ←
+        </button>
+        {/* 가운데 정보는 줄어들 수 있게(min-w-0 + overflow-hidden). 폰에서는 번호 위·타이머 아래로 쌓아 버튼 폭을 넓힌다 */}
+        <span className="flex min-w-0 shrink flex-col items-center overflow-hidden sm:flex-row sm:gap-2">
           <span className="whitespace-nowrap tabular-nums">
             {idx + 1} / {questions.length}
             {questionNumbers[q.id] ? ` · ${questionNumbers[q.id]}` : ""}
-            {sessionId && <span className="ml-1 text-xs text-muted">{t("quiz.saved_badge")}</span>}
           </span>
-          <button
-            type="button"
-            className={`btn-ghost btn-sm px-2 ${answered && idx + 1 < questions.length ? "text-accent" : ""}`}
-            aria-label={idx + 1 >= questions.length ? t("quiz.results") : answered ? t("common.next") : t("quiz.skip")}
-            title={idx + 1 >= questions.length ? t("quiz.results") : answered ? t("common.next") : t("quiz.skip")}
-            onClick={goNext}
-          >
-            {idx + 1 >= questions.length ? t("quiz.results") : "›"}
-          </button>
+          {timerChip}
         </span>
-        {/* 타이머는 줄어들 수 있게(min-w-0 + overflow-hidden): 긴 문항 번호와 겹치지 않는다 */}
-        <span className="flex min-w-0 shrink justify-end overflow-hidden">{timerChip}</span>
+        <button
+          type="button"
+          className={`${answered ? "btn-primary" : "btn-secondary"} min-h-11 min-w-0 flex-1 px-3 ${idx + 1 >= questions.length ? "" : "text-lg leading-6"}`}
+          aria-label={idx + 1 >= questions.length ? t("quiz.results") : answered ? t("common.next") : t("quiz.skip")}
+          title={idx + 1 >= questions.length ? t("quiz.results") : answered ? t("common.next") : t("quiz.skip")}
+          onClick={goNext}
+        >
+          {idx + 1 >= questions.length ? t("quiz.results") : "→"}
+        </button>
       </div>
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-border">
         <div className="h-full bg-accent transition-all" style={{ width: `${((idx + (answered ? 1 : 0)) / questions.length) * 100}%` }} />
@@ -924,7 +923,12 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
           </button>
         </div>
       </div>
-      <p className="hidden text-right text-xs text-muted sm:block">{t("quiz.shortcuts")}</p>
+      <div className="flex items-center justify-between gap-2">
+        <Link href={backHref} className="btn-ghost btn-sm shrink-0 px-2 sm:px-3">
+          {t("quiz.exit")}
+        </Link>
+        <p className="hidden text-right text-xs text-muted sm:block">{t("quiz.shortcuts")}</p>
+      </div>
       {showHint && q.hint && <Markdown text={q.hint} format={formatOf(q)} className="card text-base" />}
       <div className="card lg:hidden">
         <div className="mb-2 flex items-center justify-between text-xs text-muted">

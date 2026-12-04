@@ -5,7 +5,7 @@ import { login } from "./helpers";
 
 /**
  * 13. 좁은 폰(390px) 에서 짧은 라벨이 꺾이지 않는지 (T-048 UI 점검 후속).
- * - 상단 메뉴 각 항목, 풀이 상단 바(나가기·‹ n/N ›·결과 보기·타이머) 는 한 줄
+ * - 상단 메뉴 각 항목, 풀이 머리 줄(← · n/N·타이머 · → 또는 결과 보기) 의 글자는 한 줄이고 머리 줄은 버튼 한 줄 높이
  * - 마크다운 표의 긴 칸이 단어 하나씩 세로로 쌓이지 않는다 (셀 높이 120px 이하)
  * - 페이지 가로 넘침 없음 (넘치는 것은 표·코드 같은 스크롤 상자 안에서만)
  */
@@ -33,8 +33,8 @@ async function expectNoPageOverflow(page: Page) {
   expect(o.scroll, "페이지 가로 넘침").toBeLessThanOrEqual(o.client);
 }
 
-/** 풀이 상단 바: 나가기 링크의 부모 줄 */
-const topBar = (page: Page) => page.getByRole("link", { name: "← 나가기", exact: true }).locator("..");
+/** 풀이 머리 줄: 큰 ← (이전) 버튼의 부모 줄. 나가기는 아래 동작 줄 밑으로 옮겼다 (T-078) */
+const topBar = (page: Page) => page.getByRole("button", { name: "이전", exact: true }).first().locator("..");
 
 test.describe("13. 390px 줄바꿈·넘침 (T-048)", () => {
   test("상단 메뉴 항목이 한 줄이고 페이지가 가로로 넘치지 않는다", async ({ page }) => {
@@ -55,18 +55,18 @@ test.describe("13. 390px 줄바꿈·넘침 (T-048)", () => {
 
     const bar = topBar(page);
     await expect(bar.locator(":scope > *")).toHaveCount(3);
-    // 글자를 담은 요소: 나가기 · (‹, n / N, › 또는 결과 보기) · 타이머 칩
-    const parts = bar.locator(":scope > a, :scope > span:nth-child(2) > *, :scope > span:last-child > button");
-    await expect(parts).toHaveCount(5);
+    // 글자를 담은 요소: ← · (n / N, 타이머 칩) · → 또는 결과 보기
+    const parts = bar.locator(":scope > button, :scope > span > *");
+    await expect(parts).toHaveCount(4);
     const checkAll = async () => {
-      for (let i = 0; i < 5; i++) await expectOneLine(parts.nth(i));
+      for (let i = 0; i < 4; i++) await expectOneLine(parts.nth(i));
     };
     await checkAll();
     // 타이머 칩 "⏱ 0:00 · 전체 0:00"
-    await expect(parts.nth(4)).toContainText("전체");
-    // 세 요소가 같은 줄에 있다 (바 높이가 버튼 한 줄 높이 정도)
+    await expect(bar.locator(":scope > span > button")).toContainText("전체");
+    // 세 요소가 같은 줄에 있다 (바 높이가 큰 버튼 한 줄 높이 정도: 아래 이전·다음과 같은 48~50px, 꺾이면 90px 이상)
     const barBox = await bar.boundingBox();
-    expect(barBox?.height ?? 999).toBeLessThanOrEqual(48);
+    expect(barBox?.height ?? 999).toBeLessThanOrEqual(56);
 
     // 표: 긴 칸이 단어 하나씩 쌓이지 않는다
     const cells = page.locator(".md-table").first().locator("th, td");
@@ -75,13 +75,13 @@ test.describe("13. 390px 줄바꿈·넘침 (T-048)", () => {
     expect(Math.max(...heights), `표 칸 높이 ${heights.join(",")}`).toBeLessThanOrEqual(120);
     await expectNoPageOverflow(page);
 
-    // 마지막 문항: 위쪽 › 가 "결과 보기" 로 바뀐 뒤에도 한 줄
+    // 마지막 문항: 위쪽 → 가 "결과 보기" 로 바뀐 뒤에도 한 줄
     await bar.getByRole("button", { name: "건너뛰기", exact: true }).click();
     await expect(page.getByText("2 / 2", { exact: false }).first()).toBeVisible();
     await expect(bar.getByRole("button", { name: "결과 보기", exact: true })).toBeVisible();
     await checkAll();
     const barBox2 = await bar.boundingBox();
-    expect(barBox2?.height ?? 999).toBeLessThanOrEqual(48);
+    expect(barBox2?.height ?? 999).toBeLessThanOrEqual(56);
     await expectNoPageOverflow(page);
   });
 });
