@@ -116,6 +116,8 @@ describe("classifyChatResponse", () => {
     const ok = await classifyChatResponse(new Response('{"type":"delta","text":"a"}\n', { headers: { "content-type": "application/x-ndjson; charset=utf-8" } }));
     expect(ok.kind).toBe("stream");
     expect((await classifyChatResponse(json(500, { message: "x" }))).kind).toBe("fallback");
+    expect((await classifyChatResponse(json(404, { message: "x" }))).kind).toBe("fallback"); // 처리기가 내지 않는 4xx 는 대체 경로
+    expect((await classifyChatResponse(json(429, { message: "x" }))).kind).toBe("fallback");
     expect((await classifyChatResponse(new Response("<html>", { status: 200, headers: { "content-type": "text/html" } }))).kind).toBe("fallback");
   });
 });

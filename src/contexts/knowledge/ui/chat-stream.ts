@@ -66,11 +66,12 @@ export async function readChatStream(reader: ReadableStreamDefaultReader<Uint8Ar
 export type ChatOpen = { kind: "stream"; reader: ReadableStreamDefaultReader<Uint8Array> } | { kind: "refused"; message: string } | { kind: "fallback" };
 
 /**
- * 4xx(잘못된 본문 400·다른 출처 403·너무 큼 413)는 같은 요청을 다시 보내도 거절되므로 그 메시지를 보여 준다 (본문을 못 읽으면 빈 문자열).
- * 200 ndjson 은 스트림, 그 밖(5xx·ndjson 아닌 200·본문 없음)은 대체 경로
+ * 처리기가 실제로 내는 거절(잘못된 본문 400·다른 출처 403·너무 큼 413)은 같은 요청을 다시 보내도 거절되므로 그 메시지를 보여 준다 (본문을 못 읽으면 빈 문자열).
+ * 200 ndjson 은 스트림, 그 밖(5xx·404·405·429 같은 플랫폼 응답·ndjson 아닌 200·본문 없음)은 대체 경로
  */
+const REFUSED_STATUSES = new Set([400, 403, 413]);
 export async function classifyChatResponse(res: Response): Promise<ChatOpen> {
-  if (res.status >= 400 && res.status < 500) {
+  if (REFUSED_STATUSES.has(res.status)) {
     let message = "";
     try {
       const v: unknown = await res.json();

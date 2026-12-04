@@ -18,8 +18,13 @@ describe("knowledge chat_logs — pending · complete · remove", () => {
     other = { db: b.db as unknown as Db, id: b.id };
   });
   afterAll(async () => {
-    await serviceDb().schema("knowledge").from("chat_logs").delete().in("user_id", [me.id, other.id]);
-    await subject.cleanup();
+    // beforeAll 이 중간에 실패해도 임시 과목은 반드시 지운다
+    try {
+      const ids = [me?.id, other?.id].filter((x): x is string => typeof x === "string");
+      if (ids.length) await serviceDb().schema("knowledge").from("chat_logs").delete().in("user_id", ids);
+    } finally {
+      await subject?.cleanup();
+    }
   });
 
   it("pending 은 답 없이 남고 한도에 잡힌다. complete 로 답·출처를 채운다", async () => {
