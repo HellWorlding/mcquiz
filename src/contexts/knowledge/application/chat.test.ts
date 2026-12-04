@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chat, chatContext } from "./chat";
+import { CHAT_DEADLINE_MESSAGE, chat, chatContext, chatStream, parseChatRequest, type ChatStreamEvent } from "./chat";
 import { admin, makeFakeDeps, member, rawHit } from "./fakes.test-util";
 
 describe("chatContext", () => {
@@ -82,5 +82,161 @@ describe("chat", () => {
     const { deps, st } = makeFakeDeps(member, { chat: () => { throw new Error("timeout"); } });
     expect(await chat(deps, { subjectId: "S", questionId: null, messages: ask("q") })).toEqual({ ok: false, error: "AI 호출 실패: timeout" });
     expect(st.logs).toHaveLength(0);
+  });
+});
+
+describe("chatStream", () => {
+  const input = (text: string) => ({ subjectId: "S", questionId: null, messages: [{ role: "user" as const, content: text }] });
+  const collect = async (g: AsyncGenerator<ChatStreamEvent>) => {
+    const out: ChatStreamEvent[] = [];
+    for await (const e of g) out.push(e);
+    return out;
+  };
+  async function* pieces(parts: string[], failAfter?: Error) {
+    for (const p of parts) yield p;
+    if (failAfter) throw failAfter;
+  }
+
+  it("delta 여러 개 뒤 done. answer 는 평문으로, 기록은 1건", async () => {
+    const { deps, st } = makeFakeDeps(member, { chat: () => "안 쓰임", stream: () => pieces(["**정", "답**은", "", " 2번"]) });
+    const events = await collect(chatStream(deps, input("왜?")));
+    expect(events.slice(0, 3)).toEqual([{ type: "delta", text: "**정" }, { type: "delta", text: "답**은" }, { type: "delta", text: " 2번" }]);
+    expect(events[3]).toMatchObject({ type: "done", answer: "'정답'은 2번", sources: [], mode: "open", quota: { used: 1, remaining: 9 } });
+    expect(events).toHaveLength(4);
+    expect(st.logs).toHaveLength(1);
+    expect(st.logs[0]).toMatchObject({ question: "왜?", answer: "'정답'은 2번" });
+  });
+
+  it("모델이 도중에 실패하면 부분 답을 기록하고 error 한 줄로 끝난다", async () => {
+    const { deps, st } = makeFakeDeps(member, { chat: () => "", stream: () => pieces(["앞부분", "까지"], new Error("reset")) });
+    const events = await collect(chatStream(deps, input("q")));
+    expect(events).toEqual([{ type: "delta", text: "앞부분" }, { type: "delta", text: "까지" }, { type: "error", message: "AI 호출 실패: reset", quota: expect.objectContaining({ used: 1, remaining: 9 }) }]);
+    expect(st.logs.map((l) => l.answer)).toEqual(["앞부분까지"]);
+  });
+
+  it("글자를 받기 전에 실패하면 기록하지 않는다", async () => {
+    const { deps, st } = makeFakeDeps(member, { chat: () => "", stream: () => pieces([], new Error("timeout")) });
+    expect(await collect(chatStream(deps, input("q")))).toEqual([{ type: "error", message: "AI 호출 실패: timeout" }]);
+    expect(st.logs).toHaveLength(0);
+  });
+
+  it("호출자가 중간에 닫아도 받은 만큼 1건 기록한다", async () => {
+    let closed = false;
+    async function* endless() {
+      try {
+        for (let i = 0; ; i++) yield `조각${i} `;
+      } finally {
+        closed = true;
+      }
+    }
+    const { deps, st } = makeFakeDeps(member, { chat: () => "", stream: () => endless() });
+    const g = chatStream(deps, input("q"));
+    expect((await g.next()).value).toEqual({ type: "delta", text: "조각0 " });
+    await g.next();
+    await g.return();
+    await g.return();
+    expect(closed).toBe(true);
+    expect(st.logs).toHaveLength(1);
+    expect(st.logs[0].answer).toBe("조각0 조각1");
+    expect((await g.next()).done).toBe(true);
+  });
+
+  it("준비 단계 실패(한도 소진·로그인)는 error 만, 모델을 부르지 않는다", async () => {
+    let called = 0;
+    const { deps, st } = makeFakeDeps({ ...member, aiLimit: 1 }, { chat: () => "", stream: () => { called++; return pieces(["답"]); } });
+    await collect(chatStream(deps, input("첫")));
+    const events = await collect(chatStream(deps, input("둘째")));
+    expect(events).toEqual([{ type: "error", message: expect.stringContaining("12시간에 1회") }]);
+    expect(called).toBe(1);
+    expect(st.logs).toHaveLength(1);
+    expect(await collect(chatStream(makeFakeDeps(null, { chat: () => "" }).deps, input("q")))).toEqual([{ type: "error", message: "로그인이 필요합니다." }]);
+  });
+
+  it("stream 이 없는 모델은 complete 로 받아 delta 1개 + done", async () => {
+    const { deps, st } = makeFakeDeps(member, { chat: () => "**한 번에**" });
+    const events = await collect(chatStream(deps, input("q")));
+    expect(events).toEqual([{ type: "delta", text: "**한 번에**" }, expect.objectContaining({ type: "done", answer: "'한 번에'" })]);
+    expect(st.logs).toHaveLength(1);
+  });
+
+  /** 첫 조각 뒤 signal 이 올 때까지 멈추는 모델. 받은 signal 을 남긴다 */
+  const stuckModel = (seen: { signal?: AbortSignal; aborted?: boolean }) => (input: { signal?: AbortSignal }) => {
+    seen.signal = input.signal;
+    return (async function* () {
+      yield "앞";
+      await new Promise<void>((resolve) => input.signal?.addEventListener("abort", () => { seen.aborted = true; resolve(); }));
+      await new Promise(() => undefined); // signal 을 받아도 스스로 끝내지 않는 모델
+    })();
+  };
+
+  it("모델이 멈춘 동안 return() 해도 바로 끊고(모델에 abort), 받은 만큼 기록한 뒤에 풀린다", async () => {
+    const seen: { signal?: AbortSignal; aborted?: boolean } = {};
+    const { deps, st } = makeFakeDeps(member, { chat: () => "" });
+    deps.chatModel = { complete: async () => "", stream: stuckModel(seen) };
+    const g = chatStream(deps, input("q"));
+    expect((await g.next()).value).toEqual({ type: "delta", text: "앞" });
+    const pending = g.next();
+    await g.return();
+    expect(seen.aborted).toBe(true);
+    expect(st.logs.map((l) => l.answer)).toEqual(["앞"]);
+    expect((await pending).value).toMatchObject({ type: "error", message: "요청이 취소되었습니다." });
+  });
+
+  it("마감을 넘기면 모델을 끊고 부분 답 기록 + 마감 문구 error (quota 포함)", async () => {
+    const seen: { signal?: AbortSignal; aborted?: boolean } = {};
+    const { deps, st } = makeFakeDeps(member, { chat: () => "" });
+    deps.chatModel = { complete: async () => "", stream: stuckModel(seen) };
+    const events = await collect(chatStream(deps, input("q"), { deadlineMs: 20 }));
+    expect(events).toEqual([{ type: "delta", text: "앞" }, { type: "error", message: CHAT_DEADLINE_MESSAGE, quota: expect.objectContaining({ used: 1 }) }]);
+    expect(seen.aborted).toBe(true);
+    expect(st.logs).toHaveLength(1);
+  });
+
+  it("마감은 complete 경로도 끊는다. 글자가 없으면 기록 없이 error 만", async () => {
+    const { deps, st } = makeFakeDeps(member, { chat: () => "" });
+    deps.chatModel = { complete: () => new Promise<string>(() => undefined) };
+    expect(await collect(chatStream(deps, input("q"), { deadlineMs: 20 }))).toEqual([{ type: "error", message: CHAT_DEADLINE_MESSAGE }]);
+    expect(st.logs).toHaveLength(0);
+  });
+
+  it("바깥 signal 이 오면 끊고 부분 기록", async () => {
+    const seen: { signal?: AbortSignal; aborted?: boolean } = {};
+    const { deps, st } = makeFakeDeps(member, { chat: () => "" });
+    deps.chatModel = { complete: async () => "", stream: stuckModel(seen) };
+    const outer = new AbortController();
+    const g = chatStream(deps, input("q"), { signal: outer.signal });
+    await g.next();
+    const pending = g.next();
+    outer.abort();
+    expect((await pending).value).toMatchObject({ type: "error", message: "요청이 취소되었습니다.", quota: { used: 1 } });
+    expect(seen.aborted).toBe(true);
+    expect(st.logs).toHaveLength(1);
+  });
+
+  it("AI 가 꺼져 있으면 error 만", async () => {
+    const { deps, st } = makeFakeDeps(member);
+    expect(await collect(chatStream(deps, input("q")))).toEqual([{ type: "error", message: expect.stringContaining("AI 기능이 꺼져") }]);
+    expect(st.logs).toHaveLength(0);
+  });
+
+  it("빈 답은 chat 과 같이 대체 문구로 기록한다", async () => {
+    const { deps, st } = makeFakeDeps(member, { chat: () => "", stream: () => pieces([]) });
+    expect(await collect(chatStream(deps, input("q")))).toEqual([expect.objectContaining({ type: "done", answer: "답을 만들지 못했습니다." })]);
+    expect(st.logs).toHaveLength(1);
+  });
+});
+
+describe("parseChatRequest", () => {
+  it("정상 본문은 필요한 키만 남긴다", () => {
+    expect(parseChatRequest({ subjectId: "S", questionId: "q", revealAnswer: false, choiceOrder: [2, 1], messages: [{ role: "user", content: "왜?", x: 1 }], lang: "en" })).toEqual({
+      ok: true,
+      data: { subjectId: "S", questionId: "q", revealAnswer: false, choiceOrder: [2, 1], messages: [{ role: "user", content: "왜?" }] },
+    });
+    expect(parseChatRequest({ subjectId: "S", messages: [] })).toEqual({ ok: true, data: { subjectId: "S", questionId: null, messages: [] } });
+  });
+  it("잘못된 본문은 오류", () => {
+    for (const b of [null, "x", [], { messages: [] }, { subjectId: "S" }, { subjectId: "S", messages: [{ role: "system", content: "x" }] }, { subjectId: "S", messages: [], choiceOrder: ["1"] }, { subjectId: "S", messages: [], revealAnswer: "no" }, { subjectId: "S", questionId: 3, messages: [] }]) {
+      expect(parseChatRequest(b).ok).toBe(false);
+    }
   });
 });

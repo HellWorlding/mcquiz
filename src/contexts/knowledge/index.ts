@@ -7,13 +7,13 @@ export type { AiMode } from "./domain/ai-mode";
 export type { AiQuota } from "./domain/quota";
 export type { EmbedProgress } from "./domain/embedding";
 export type { ChatMessage, ChatSource, ChatLang } from "./domain/chat";
-export type { ChatInput, ChatReply, ChatContext } from "./application/chat";
+export type { ChatInput, ChatReply, ChatContext, ChatRequest, ChatStreamEvent, ChatStreamOptions } from "./application/chat";
 export type { RegisterInput, RegisterResult } from "./application/register-source";
 export type { SearchInput, LocateInput, LocateResult } from "./application/search";
 export type { EmbedTarget, EmbedOptions } from "./application/embed";
 export type { FilePage, SplitResult } from "./application/files";
 export type { KnowledgeApi } from "./application/api";
-export type { KnowledgeDeps, SubjectFile, CatalogPort, EmbeddingProvider, ChatModel, FileStorage, TextExtractor, PdfSplitter } from "./application/ports";
+export type { KnowledgeDeps, SubjectFile, CatalogPort, EmbeddingProvider, ChatModel, ChatModelInput, FileStorage, TextExtractor, PdfSplitter } from "./application/ports";
 
 // 순수 함수 (스크립트·다른 컨텍스트가 쓸 수 있는 것)
 export { SOURCE_KINDS, toSourceKind } from "./domain/source";
@@ -27,7 +27,7 @@ export { registerSource, registerSources, deleteSource } from "./application/reg
 export { embedPending, embedStatus } from "./application/embed";
 export { listSources, getSource, getSourceWithContent, readChunks } from "./application/sources";
 export { searchSources, findEvidence, locateChunk } from "./application/search";
-export { chat, chatContext, aiQuota, aiMode } from "./application/chat";
+export { chat, chatStream, chatContext, aiQuota, aiMode, parseChatRequest } from "./application/chat";
 export { filePage, filePageUrl, hasFileForPage, uploadWholeFile, splitBookFile } from "./application/files";
 export { knowledgeApi } from "./application/api";
 
