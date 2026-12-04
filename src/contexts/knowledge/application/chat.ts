@@ -34,6 +34,8 @@ export type ChatStreamOptions = {
   deadlineMs?: number;
 };
 export const CHAT_STREAM_DEADLINE_MS = 50_000;
+/** 첫 글자 전에 사용자가 닫았을 때 기록에 남기는 답 (차감 유지) */
+export const CHAT_CLOSED_EARLY_ANSWER = "(답을 받기 전에 닫았습니다)";
 export const CHAT_DEADLINE_MESSAGE = "답이 너무 길어 중간에 끊었습니다. 받은 데까지 보여 줍니다.";
 const CHAT_CANCELLED_MESSAGE = "요청이 취소되었습니다.";
 export const CHAT_LOG_FAILED_MESSAGE = "AI 기록을 만들지 못했습니다.";
@@ -201,12 +203,18 @@ async function* run(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptio
       answer = raw.trim();
     }
     if (!normal && !answer) {
-      try {
-        await deps.chatLogs.remove(logId);
-      } catch (e) {
-        console.error("[chat] 빈 기록 삭제 실패", message(e));
+      // 사용자가 첫 글자 전에 닫은 경우는 차감을 유지한다 (캡틴 결정 2026-12-05: 반복해서 끊어 무료로 쓰는 것 방지).
+      // 모델 쪽 실패(예외·마감)만 빈 기록을 지워 차감을 취소한다
+      if (ctrl.signal.reason === "closed") {
+        answer = CHAT_CLOSED_EARLY_ANSWER;
+      } else {
+        try {
+          await deps.chatLogs.remove(logId);
+        } catch (e) {
+          console.error("[chat] 빈 기록 삭제 실패", message(e));
+        }
+        return null;
       }
-      return null;
     }
     answer ||= "답을 만들지 못했습니다.";
     try {

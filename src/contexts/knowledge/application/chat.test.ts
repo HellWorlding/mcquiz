@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHAT_DEADLINE_MESSAGE, CHAT_LOG_FAILED_MESSAGE, chat, chatContext, chatStream, parseChatRequest, type ChatStreamEvent } from "./chat";
+import { CHAT_DEADLINE_MESSAGE, CHAT_LOG_FAILED_MESSAGE, chat, chatContext, chatStream, parseChatRequest, type ChatStreamEvent, CHAT_CLOSED_EARLY_ANSWER } from "./chat";
 import { admin, makeFakeDeps, member, rawHit } from "./fakes.test-util";
 
 describe("chatContext", () => {
@@ -292,6 +292,18 @@ describe("chatStream", () => {
       await g.return();
       expect(st.logOps).toEqual(["pending", "complete"]);
       expect(st.logs.map((l) => l.answer)).toEqual(["가"]);
+    });
+
+    it("첫 글자 전에 호출자가 닫으면 지우지 않고 빈 답으로 complete 한다 (차감 유지)", async () => {
+      const hang = () => (async function* () { await new Promise<never>(() => undefined); yield ""; })();
+      const { deps, st } = makeFakeDeps(member, { chat: () => "", stream: hang });
+      const g = chatStream(deps, input("q"));
+      const first = g.next(); // 기록을 남기고 모델에서 멈춘다
+      await new Promise((r) => setTimeout(r, 20));
+      await g.return();
+      await first.catch(() => undefined);
+      expect(st.logOps).toEqual(["pending", "complete"]);
+      expect(st.logs.map((l) => l.answer)).toEqual([CHAT_CLOSED_EARLY_ANSWER]);
     });
 
     it("답을 채우는 데 실패해도 답은 done 으로 내고 차감은 유지된다 (기록 행이 남아 있으므로)", async () => {
