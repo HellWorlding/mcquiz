@@ -4,7 +4,7 @@ import { correctText, QUESTION_COUNT, seed, serviceDb, wrongText } from "./seed"
 import { choice, login, trackPosts } from "./helpers";
 
 const N = QUESTION_COUNT;
-/** 응시 화면 위치 표시 "n / N" (뒤에 "저장 중…" 이 붙을 수 있다) */
+/** 응시 화면 위치 표시 "n / N" (머리 줄 가운데. "저장 중…" 은 제목 줄에 따로 뜬다) */
 const position = (page: Page, n: number) => page.getByText(new RegExp(`^${n} / ${N}`));
 const omr = (page: Page) => page.locator("aside");
 const bubble = (page: Page, row: number, circled: string) => omr(page).getByRole("button", { name: `${row} ${circled}`, exact: true });
@@ -287,6 +287,10 @@ test.describe("14. 모의고사 — 독립 케이스", () => {
       const [topPrev, topNext, prev, next] = [prevs.first(), nexts.first(), prevs.last(), nexts.last()];
       for (const b of [topPrev, prev]) await expect(b).toBeDisabled();
       for (const b of [topNext, next]) await expect(b).toBeEnabled();
+      // 위 → 는 풀이 화면처럼 현재 문항에 답이 있으면 btn-primary
+      await expect(topNext).not.toHaveClass(/\bbtn-primary\b/);
+      await choice(page, new RegExp(`${correctText(1)}$`)).click();
+      await expect(topNext).toHaveClass(/\bbtn-primary\b/);
       await topNext.click();
       await expect(position(page, 2)).toBeVisible();
       for (const b of [topPrev, prev, topNext, next]) await expect(b).toBeEnabled();
@@ -310,12 +314,14 @@ test.describe("14. 모의고사 — 독립 케이스", () => {
     });
   });
 
-  for (const width of [390, 360]) {
-    test.describe(`모바일 ${width}px 머리 줄`, () => {
+  // 390px 10분은 남은 시간이 다 보인다. 360px(10분·180분)은 남은 시간 뒤쪽 "(전체)" 가 잘려도 되지만(글꼴에 따라 몇 px 차이), 버튼은 밀리지 않고 앞부분 "남은 m:ss" 는 보인다
+  for (const [width, durationSec] of [[390, 600], [360, 600], [360, 10800]] as const) {
+    const clipOk = width < 390;
+    test.describe(`모바일 ${width}px 머리 줄 (${durationSec / 60}분)`, () => {
       test.use({ viewport: { width, height: 800 }, isMobile: true, hasTouch: true });
-      test(`11. 머리 줄(← · n/N·남은 시간 · →) 한 줄, 넘침 없음, 버튼 44px 이상 (${width}px)`, async ({ page }) => {
+      test(`11. 머리 줄(← · n/N·남은 시간 · →): 버튼 44px 높이·96px 폭 이상, 넘침 없음 (${width}px, ${durationSec / 60}분)`, async ({ page }) => {
         await login(page, USER_EMAIL);
-        const id = await insertSitting(0, 600);
+        const id = await insertSitting(0, durationSec);
         await page.goto(`/exam/${id}`);
         await expect(position(page, 1)).toBeVisible();
         const bar = page.getByRole("button", { name: "이전", exact: true }).first().locator("..");
@@ -324,24 +330,30 @@ test.describe("14. 모의고사 — 독립 케이스", () => {
         const check = async () => {
           const r = await bar.evaluate((node) => {
             const kids = Array.from(node.children) as HTMLElement[];
-            const leaves = [kids[0], ...Array.from(kids[1].children), kids[2]] as HTMLElement[];
-            return {
-              barH: node.getBoundingClientRect().height,
-              items: leaves.map((el) => {
-                const range = document.createRange();
-                range.selectNodeContents(el);
-                const cs = getComputedStyle(el);
-                const lh = cs.lineHeight === "normal" ? parseFloat(cs.fontSize) * 1.5 : parseFloat(cs.lineHeight);
-                return { text: (el.textContent ?? "").trim(), sw: el.scrollWidth, cw: el.clientWidth, w: el.getBoundingClientRect().width, h: range.getBoundingClientRect().height, lh, button: el.tagName === "BUTTON" };
-              }),
+            const [pos, timer] = Array.from(kids[1].children) as HTMLElement[];
+            const box = (el: HTMLElement) => {
+              const b = el.getBoundingClientRect();
+              return { text: (el.textContent ?? "").trim(), sw: el.scrollWidth, cw: el.clientWidth, w: b.width, h: b.height };
             };
+            // 남은 시간 앞부분("남은 179:59")만 같은 글꼴로 그려 잰 폭 — 타이머 칸이 이보다 넓으면 앞부분이 보인다
+            const probe = timer.cloneNode() as HTMLElement;
+            probe.textContent = (timer.textContent ?? "").split(" (")[0];
+            Object.assign(probe.style, { position: "absolute", visibility: "hidden", maxWidth: "none", width: "auto" });
+            document.body.appendChild(probe);
+            const headW = probe.getBoundingClientRect().width;
+            probe.remove();
+            return { barH: node.getBoundingClientRect().height, buttons: [box(kids[0]), box(kids[2])], center: box(kids[1]), pos: box(pos), timer: { ...box(timer), headW, font: parseFloat(getComputedStyle(timer).fontSize) } };
           });
           expect(r.barH, "머리 줄 높이").toBeLessThanOrEqual(60);
-          for (const b of r.items) {
+          for (const b of r.buttons) {
+            expect(b.h, `버튼 높이: "${b.text}"`).toBeGreaterThanOrEqual(44);
+            expect(b.w, `버튼 폭: "${b.text}"`).toBeGreaterThanOrEqual(96);
             expect(b.sw, `넘침: "${b.text}"`).toBeLessThanOrEqual(b.cw);
-            expect(b.h, `한 줄: "${b.text}"`).toBeLessThanOrEqual(b.lh * 1.2);
-            if (b.button) expect(b.w, `버튼 폭: "${b.text}"`).toBeGreaterThanOrEqual(44);
           }
+          for (const b of [r.center, r.pos]) expect(b.sw, `넘침: "${b.text}"`).toBeLessThanOrEqual(b.cw);
+          expect(r.timer.font, "남은 시간 글자 12px 이상").toBeGreaterThanOrEqual(12);
+          if (clipOk) expect(r.timer.cw, `남은 시간 앞부분이 보임: "${r.timer.text}"`).toBeGreaterThanOrEqual(r.timer.headW - 0.5);
+          else expect(r.timer.sw, `넘침: "${r.timer.text}"`).toBeLessThanOrEqual(r.timer.cw);
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
         };
         await check();
