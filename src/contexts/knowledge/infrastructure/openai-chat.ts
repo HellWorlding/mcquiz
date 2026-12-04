@@ -19,12 +19,12 @@ export function openaiChat(): ChatModel | null {
   if (!hasOpenAI()) return null;
   return {
     async complete(input) {
-      const res = await (await client()).responses.create({ model: env.openaiModel, input: toInput(input) });
+      const res = await (await client()).responses.create({ model: env.openaiModel, input: toInput(input) }, { signal: input.signal });
       return res.output_text ?? "";
     },
-    // for await 를 중간에 빠져나가면(호출자가 닫음) SDK 가 HTTP 스트림을 끊는다
+    // signal 이 오거나 for await 를 빠져나가면 SDK 가 HTTP 를 끊는다
     async *stream(input) {
-      const events = await (await client()).responses.create({ model: env.openaiModel, input: toInput(input), stream: true });
+      const events = await (await client()).responses.create({ model: env.openaiModel, input: toInput(input), stream: true }, { signal: input.signal });
       for await (const e of events) {
         if (e.type === "response.output_text.delta") yield e.delta;
         else if (e.type === "error") throw new Error(e.message);

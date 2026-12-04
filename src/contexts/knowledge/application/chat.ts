@@ -22,7 +22,20 @@ export type ChatReply = { answer: string; sources: ChatSource[]; quota: AiQuota;
  * 스트리밍 챗봇(/api/chat)이 내는 이벤트. 한 줄에 JSON 하나(ndjson).
  * delta 가 0개 이상 온 뒤 done 또는 error 한 줄로 끝난다. delta 는 모델 원문 조각이고, done.answer 는 plainText 를 거친 최종 답
  */
-export type ChatStreamEvent = { type: "delta"; text: string } | ({ type: "done" } & ChatReply) | { type: "error"; message: string };
+export type ChatStreamEvent =
+  | { type: "delta"; text: string }
+  | ({ type: "done" } & ChatReply)
+  /** quota 는 부분 답을 기록해 횟수가 줄었을 때만 실린다 (준비 단계 실패에는 없다) */
+  | { type: "error"; message: string; quota?: AiQuota };
+export type ChatStreamOptions = {
+  /** 이 신호가 오면 모델 호출을 끊는다 (라우트의 req.signal) */
+  signal?: AbortSignal;
+  /** 시작부터 이 시간(ms)이 지나면 모델을 끊고 받은 데까지 기록한다. 플랫폼 상한(maxDuration)보다 짧게 */
+  deadlineMs?: number;
+};
+export const CHAT_STREAM_DEADLINE_MS = 50_000;
+export const CHAT_DEADLINE_MESSAGE = "답이 너무 길어 중간에 끊었습니다. 받은 데까지 보여 줍니다.";
+const CHAT_CANCELLED_MESSAGE = "요청이 취소되었습니다.";
 /** /api/chat 요청 본문 (chatAction 입력과 같다. 언어는 서버가 쿠키로 정한다) */
 export type ChatRequest = Omit<ChatInput, "lang">;
 export type ChatContext = { mode: AiMode; quota: AiQuota; aiEnabled: boolean; history: ChatMessage[] };
@@ -109,8 +122,9 @@ export async function prepareChat(deps: KnowledgeDeps, input: ChatInput): Promis
 
 /** 모델 원문을 평문으로 바꿔 기록(한도 1회 소비)하고 답을 돌려준다 */
 export async function recordChat(deps: KnowledgeDeps, p: PreparedChat, rawAnswer: string): Promise<Result<ChatReply>> {
-  const answer = plainText(rawAnswer) || "답을 만들지 못했습니다.";
+  let answer: string;
   try {
+    answer = plainText(rawAnswer) || "답을 만들지 못했습니다.";
     await deps.chatLogs.insert({ userId: p.user.id, subjectId: p.subjectId, questionId: p.questionId, question: p.question, answer, sources: p.sources.map((s) => ({ label: s.label, page: s.page })) });
   } catch (e) {
     return err(message(e));
@@ -136,44 +150,96 @@ export async function chat(deps: KnowledgeDeps, input: ChatInput): Promise<Resul
 
 /**
  * K5. 챗봇 스트리밍. chat 과 같은 규칙으로 delta 를 내고 done 으로 끝난다. 실패는 error 한 줄.
- * 기록은 정확히 한 번: 모델이 도중에 실패하거나 호출자가 return() 으로 닫아도 그때까지 받은 부분 답을 기록한다(한도 회피 방지).
- * 받은 글자가 없으면 기록하지 않는다
+ * 기록은 정확히 한 번: 모델이 도중에 실패하거나, 마감(deadlineMs)을 넘기거나, 호출자가 return() 으로 닫거나 signal 이 와도
+ * 그때까지 받은 부분 답을 기록한다(한도 회피 방지). 받은 글자가 없으면 기록하지 않는다.
+ * return() 은 모델 호출을 곧바로 끊고(다음 조각을 기다리지 않음), 돌려준 약속은 기록이 끝난 뒤에 풀린다
  */
-export async function* chatStream(deps: KnowledgeDeps, input: ChatInput): AsyncGenerator<ChatStreamEvent, void, undefined> {
-  const p = await prepareChat(deps, input);
-  if (!p.ok) {
-    yield { type: "error", message: p.error };
-    return;
-  }
-  const prep = p.data;
+export function chatStream(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptions = {}): AsyncGenerator<ChatStreamEvent, void, undefined> {
+  const ctrl = new AbortController();
+  const abort = (why: "closed" | "deadline") => {
+    if (!ctrl.signal.aborted) ctrl.abort(why);
+  };
+  const g = run(deps, input, opts, ctrl, abort);
+  const origReturn = g.return.bind(g);
+  g.return = (value) => {
+    abort("closed");
+    return origReturn(value);
+  };
+  return g;
+}
+
+async function* run(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptions, ctrl: AbortController, abort: (why: "closed" | "deadline") => void): AsyncGenerator<ChatStreamEvent, void, undefined> {
+  const onExternal = () => abort("closed");
+  opts.signal?.addEventListener("abort", onExternal, { once: true });
+  if (opts.signal?.aborted) abort("closed");
+  const timer = setTimeout(() => abort("deadline"), opts.deadlineMs ?? CHAT_STREAM_DEADLINE_MS);
+  // 끊기면 모델의 다음 조각을 기다리지 않고 바로 빠져나오게 경주시킨다
+  const aborted = new Promise<never>((_, reject) => {
+    const fail = () => reject(new Error(String(ctrl.signal.reason)));
+    if (ctrl.signal.aborted) fail();
+    else ctrl.signal.addEventListener("abort", fail, { once: true });
+  });
+  aborted.catch(() => undefined);
+
+  let prep: PreparedChat | null = null;
   let raw = "";
   let recorded = false;
-  const recordPartial = async () => {
-    if (recorded || !plainText(raw)) return;
+  /** 부분 답 기록. 기록했으면 줄어든 한도 */
+  const recordPartial = async (): Promise<AiQuota | undefined> => {
+    if (recorded || !prep) return undefined;
+    let text = "";
+    try {
+      text = plainText(raw);
+    } catch {
+      text = raw.trim();
+    }
+    if (!text) return undefined;
     recorded = true;
-    await recordChat(deps, prep, raw);
+    const r = await recordChat(deps, prep, raw);
+    if (!r.ok) console.error("[chat] 부분 답 기록 실패", r.error);
+    return r.ok ? r.data.quota : undefined;
   };
   try {
+    const p = await prepareChat(deps, input);
+    if (!p.ok) {
+      yield { type: "error", message: p.error };
+      return;
+    }
+    prep = p.data;
+    const modelInput = { ...prep.modelInput, signal: ctrl.signal };
     try {
+      if (ctrl.signal.aborted) await aborted;
       if (prep.model.stream) {
-        for await (const text of prep.model.stream(prep.modelInput)) {
-          if (!text) continue;
-          raw += text;
-          yield { type: "delta", text };
+        const it = prep.model.stream(modelInput)[Symbol.asyncIterator]();
+        try {
+          for (;;) {
+            const r = await Promise.race([it.next(), aborted]);
+            if (r.done) break;
+            if (!r.value) continue;
+            raw += r.value;
+            yield { type: "delta", text: r.value };
+          }
+        } finally {
+          // 모델 반복자를 닫는다(SDK 는 HTTP 를 끊는다). 멈춘 모델을 기다리지는 않는다
+          void Promise.resolve(it.return?.()).catch(() => undefined);
         }
       } else {
-        raw = await prep.model.complete(prep.modelInput);
+        raw = await Promise.race([prep.model.complete(modelInput), aborted]);
         if (raw) yield { type: "delta", text: raw };
       }
     } catch (e) {
-      await recordPartial();
-      yield { type: "error", message: `AI 호출 실패: ${message(e)}` };
+      const quota = await recordPartial();
+      const why = ctrl.signal.reason;
+      const msg = why === "deadline" ? CHAT_DEADLINE_MESSAGE : why === "closed" ? CHAT_CANCELLED_MESSAGE : `AI 호출 실패: ${message(e)}`;
+      yield quota ? { type: "error", message: msg, quota } : { type: "error", message: msg };
       return;
     }
     recorded = true;
     const r = await recordChat(deps, prep, raw);
     yield r.ok ? { type: "done", ...r.data } : { type: "error", message: r.error };
   } finally {
+    clearTimeout(timer);
+    opts.signal?.removeEventListener("abort", onExternal);
     // 호출자가 delta 를 받던 중에 닫은 경우
     await recordPartial();
   }

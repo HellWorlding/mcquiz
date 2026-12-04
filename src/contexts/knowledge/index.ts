@@ -7,7 +7,7 @@ export type { AiMode } from "./domain/ai-mode";
 export type { AiQuota } from "./domain/quota";
 export type { EmbedProgress } from "./domain/embedding";
 export type { ChatMessage, ChatSource, ChatLang } from "./domain/chat";
-export type { ChatInput, ChatReply, ChatContext, ChatRequest, ChatStreamEvent } from "./application/chat";
+export type { ChatInput, ChatReply, ChatContext, ChatRequest, ChatStreamEvent, ChatStreamOptions } from "./application/chat";
 export type { RegisterInput, RegisterResult } from "./application/register-source";
 export type { SearchInput, LocateInput, LocateResult } from "./application/search";
 export type { EmbedTarget, EmbedOptions } from "./application/embed";

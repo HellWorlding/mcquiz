@@ -108,7 +108,13 @@ export type EmbeddingProvider = {
   embed(texts: string[]): Promise<number[][]>;
 };
 
-export type ChatModelInput = { system: string; userContext: string; messages: { role: "user" | "assistant"; content: string }[] };
+export type ChatModelInput = {
+  system: string;
+  userContext: string;
+  messages: { role: "user" | "assistant"; content: string }[];
+  /** 오면 요청을 끊는다 (사용자가 떠남·마감) */
+  signal?: AbortSignal;
+};
 
 export type ChatModel = {
   complete(input: ChatModelInput): Promise<string>;
