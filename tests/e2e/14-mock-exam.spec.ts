@@ -274,33 +274,83 @@ test.describe("14. 모의고사 — 독립 케이스", () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
     });
 
-    test("10. 이전·다음 버튼: 첫 문항에서 이전, 마지막 문항에서 다음 비활성", async ({ page }) => {
+    test("10. 이전·다음 버튼(위 큰 ←/→ · 아래): 첫 문항에서 이전, 마지막 문항에서 다음 비활성, 아래 다음은 맨 위로", async ({ page }) => {
       await login(page, USER_EMAIL);
       const id = await insertSitting(0, 600);
       await page.goto(`/exam/${id}`);
       await expect(position(page, 1)).toBeVisible();
-      const prev = page.getByRole("button", { name: "이전", exact: true });
-      const next = page.getByRole("button", { name: "다음", exact: true });
-      await expect(prev).toBeDisabled();
-      await expect(next).toBeEnabled();
-      await next.click();
+      // 위 머리 줄의 ←/→ 와 카드 아래 이전·다음은 이름이 같다 — first = 위, last = 아래
+      const prevs = page.getByRole("button", { name: "이전", exact: true });
+      const nexts = page.getByRole("button", { name: "다음", exact: true });
+      await expect(prevs).toHaveCount(2);
+      await expect(nexts).toHaveCount(2);
+      const [topPrev, topNext, prev, next] = [prevs.first(), nexts.first(), prevs.last(), nexts.last()];
+      for (const b of [topPrev, prev]) await expect(b).toBeDisabled();
+      for (const b of [topNext, next]) await expect(b).toBeEnabled();
+      await topNext.click();
       await expect(position(page, 2)).toBeVisible();
-      await expect(prev).toBeEnabled();
-      await expect(next).toBeEnabled();
-      await prev.click();
+      for (const b of [topPrev, prev, topNext, next]) await expect(b).toBeEnabled();
+      await topPrev.click();
       await expect(position(page, 1)).toBeVisible();
       await page.keyboard.press("ArrowRight");
       await expect(position(page, 2)).toBeVisible();
       await page.keyboard.press("ArrowLeft");
       await expect(position(page, 1)).toBeVisible();
+      // 아래 다음: 화면 맨 위로 (머리 줄이 보이게). 짧은 문항도 스크롤이 생기게 화면을 낮춘다
+      await page.setViewportSize({ width: 390, height: 400 });
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
       for (let i = 2; i <= N; i++) {
         await next.click();
         await expect(position(page, i)).toBeVisible();
+        if (i === 2) await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
       }
-      await expect(next).toBeDisabled();
-      await expect(prev).toBeEnabled();
+      for (const b of [topNext, next]) await expect(b).toBeDisabled();
+      for (const b of [topPrev, prev]) await expect(b).toBeEnabled();
     });
   });
+
+  for (const width of [390, 360]) {
+    test.describe(`모바일 ${width}px 머리 줄`, () => {
+      test.use({ viewport: { width, height: 800 }, isMobile: true, hasTouch: true });
+      test(`11. 머리 줄(← · n/N·남은 시간 · →) 한 줄, 넘침 없음, 버튼 44px 이상 (${width}px)`, async ({ page }) => {
+        await login(page, USER_EMAIL);
+        const id = await insertSitting(0, 600);
+        await page.goto(`/exam/${id}`);
+        await expect(position(page, 1)).toBeVisible();
+        const bar = page.getByRole("button", { name: "이전", exact: true }).first().locator("..");
+        await expect(bar.locator(":scope > *")).toHaveCount(3);
+        await expect(bar).toContainText(/남은 \d+:\d\d/);
+        const check = async () => {
+          const r = await bar.evaluate((node) => {
+            const kids = Array.from(node.children) as HTMLElement[];
+            const leaves = [kids[0], ...Array.from(kids[1].children), kids[2]] as HTMLElement[];
+            return {
+              barH: node.getBoundingClientRect().height,
+              items: leaves.map((el) => {
+                const range = document.createRange();
+                range.selectNodeContents(el);
+                const cs = getComputedStyle(el);
+                const lh = cs.lineHeight === "normal" ? parseFloat(cs.fontSize) * 1.5 : parseFloat(cs.lineHeight);
+                return { text: (el.textContent ?? "").trim(), sw: el.scrollWidth, cw: el.clientWidth, w: el.getBoundingClientRect().width, h: range.getBoundingClientRect().height, lh, button: el.tagName === "BUTTON" };
+              }),
+            };
+          });
+          expect(r.barH, "머리 줄 높이").toBeLessThanOrEqual(60);
+          for (const b of r.items) {
+            expect(b.sw, `넘침: "${b.text}"`).toBeLessThanOrEqual(b.cw);
+            expect(b.h, `한 줄: "${b.text}"`).toBeLessThanOrEqual(b.lh * 1.2);
+            if (b.button) expect(b.w, `버튼 폭: "${b.text}"`).toBeGreaterThanOrEqual(44);
+          }
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        };
+        await check();
+        await page.getByRole("button", { name: "다음", exact: true }).first().click();
+        await expect(position(page, 2)).toBeVisible();
+        await check();
+      });
+    });
+  }
 
   test("9. 지난 모의고사: 응시 0건 과목·게스트에게는 없음", async ({ page, browser }) => {
     const s = seed();
