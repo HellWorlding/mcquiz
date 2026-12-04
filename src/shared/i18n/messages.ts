@@ -296,6 +296,8 @@ const M = {
   "chat.placeholder_q": ["이 문항에 대해 물어보세요 (예: 왜 3번이 틀렸어?)", "Ask about this question (e.g. why is 3 wrong?)"],
   "chat.placeholder": ["궁금한 내용을 물어보세요", "Ask anything about the material"],
   "chat.send": ["보내기", "Send"],
+  "chat.stream_empty": ["답을 받지 못했습니다. 다시 시도해 주세요.", "No answer was received. Please try again."],
+  "chat.stream_cut": ["답을 받는 중에 연결이 끊겼습니다. 받은 데까지만 보여 줍니다.", "The connection dropped while receiving the answer. Showing what arrived."],
   "chat.followups": ["꼬리 질문", "Follow-ups"],
   "chat.q_why": ["왜 이게 정답이야?", "Why is this the correct answer?"],
   "chat.q_others": ["다른 보기는 왜 틀렸어?", "Why are the other options wrong?"],
