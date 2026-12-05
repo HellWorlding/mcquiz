@@ -1,4 +1,8 @@
--- 롤백: 옛 knowledge.ai_usage_consume(int) 를 20261204201008 의 정의 그대로 되살린다
+-- 롤백: 20261205070054_knowledge_ai_usage_drop_old_consume 를 되돌린다 — 옛 knowledge.ai_usage_consume(int) 를 20261204201008 의 정의 그대로 재생성.
+-- 순서: 040703(_counted) 롤백보다 **먼저** 실행한다. 040703_down 만 먼저 돌리면 사용량을 늘리는 함수가 하나도 남지 않아 AI 챗이 전부 멈춘다.
+-- 앱 롤백(Vercel 인스턴트 롤백 포함)으로 #50 이전 빌드를 되살릴 때도 이 파일을 먼저 적용해야 한다 — 그 빌드는 옛 함수를 부른다.
+-- 실행: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/rollback/20261205070054_knowledge_ai_usage_drop_old_consume_down.sql
+-- 롤백 뒤 같은 버전을 다시 적용하려면 원격 이력도 되돌린다: `npx supabase migration repair --status reverted 20261205070054 --linked`(캡틴 실행)
 create function knowledge.ai_usage_consume(p_limit int)
 returns timestamptz language plpgsql volatile security definer set search_path = '' as $$
 declare

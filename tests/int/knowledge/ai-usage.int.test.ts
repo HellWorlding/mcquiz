@@ -119,14 +119,17 @@ describe("knowledge ai_usage — 지울 수 없는 사용량", () => {
     expect(await countAll(race.id)).toBe(2);
   });
 
-  it("비로그인(anon)·service role 호출은 거부되고, 옛 ai_usage_consume 은 더 없다 (T-089)", async () => {
+  it("비로그인(anon)·service role 호출은 권한 없음(42501)으로 거부된다", async () => {
+    for (const db of [anon(), serviceDb()]) {
+      const r = await db.schema("knowledge").rpc("ai_usage_consume_counted", { p_limit: BIG });
+      expect(r.error?.code).toBe("42501");
+    }
+  });
+
+  it("옛 ai_usage_consume(int) 은 더 없다 (T-089)", async () => {
     // 타입에서 빠진 이름을 일부러 부른다 → PostgREST 가 함수 없음(PGRST202)
     const loose = lim.db.schema("knowledge") as unknown as { rpc: (fn: string, args: object) => PromiseLike<{ error: { code?: string } | null }> };
     const gone = await loose.rpc("ai_usage_consume", { p_limit: BIG });
     expect(gone.error?.code).toBe("PGRST202");
-    for (const db of [anon(), serviceDb()]) {
-      const r = await db.schema("knowledge").rpc("ai_usage_consume_counted", { p_limit: BIG });
-      expect(r.error).not.toBeNull();
-    }
   });
 });
