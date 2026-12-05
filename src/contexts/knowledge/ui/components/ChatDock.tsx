@@ -55,6 +55,9 @@ export function ChatDock({
   useEffect(() => {
     if (!open) return;
     let alive = true;
+    // 옛 ctx 로 ChatThread 가 먼저 마운트되면 initialQuota·initialTurns 가 useState 초기값이라 새 값이 반영되지 않는다 → 비우고 새 조회 뒤 마운트
+    setCtx(null);
+    setError(null);
     startTransition(async () => {
       const r = await openChatAction(subjectId, qid);
       if (!alive) return;
