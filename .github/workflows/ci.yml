@@ -17,8 +17,9 @@ env:
   NODE_VERSION: "22"
   SUPABASE_CLI_VERSION: "3.4.0"
   # 통합·e2e 에 필요 없는 로컬 Supabase 서비스 (mailpit 은 비밀번호 재설정 메일 때문에 남긴다)
-  # inbucket(메일)은 테스트에 쓰지 않는다 — 러너에서 54324 포트 충돌로 시작이 실패한 적 있음 (T-084)
-  SUPABASE_EXCLUDE: studio,postgres-meta,imgproxy,realtime,storage-api,edge-runtime,logflare,vector,supavisor,inbucket
+  SUPABASE_EXCLUDE: studio,postgres-meta,imgproxy,realtime,storage-api,edge-runtime,logflare,vector,supavisor
+  # 통합 잡은 메일(mailpit, 54324)을 쓰지 않는다 — 러너에서 그 포트 충돌로 시작이 실패한 적 있음 (T-084). e2e 는 비밀번호 재설정 메일 때문에 유지
+  SUPABASE_EXCLUDE_INT: studio,postgres-meta,imgproxy,realtime,storage-api,edge-runtime,logflare,vector,supavisor,mailpit
 
 jobs:
   check:
@@ -62,10 +63,10 @@ jobs:
       # 포트 충돌 등으로 가끔 실패한다 (T-049·T-084) → 한 번 멈췄다가 다시 시작 (e2e 잡과 같은 블록)
       - name: 로컬 Supabase 시작 (마이그레이션 적용)
         run: |
-          supabase start -x "$SUPABASE_EXCLUDE" || {
+          supabase start -x "$SUPABASE_EXCLUDE_INT" || {
             echo "supabase start 실패 — 정리 후 1회 재시도"
             supabase stop --no-backup || true
-            supabase start -x "$SUPABASE_EXCLUDE"
+            supabase start -x "$SUPABASE_EXCLUDE_INT"
           }
       # tests/int/setup.ts 가 로컬 기본 URL·데모 키를 쓴다 (.env.test 없음)
       - run: npm run test:int
