@@ -79,9 +79,10 @@ describe("chat", () => {
     expect(sys).toContain("Answer in English");
   });
 
-  it("모델 호출 실패는 오류로, 기록은 남기지 않지만 사용량은 남는다 (환불 없음)", async () => {
+  it("모델 호출 실패는 오류로, 먼저 남긴 기록은 지우지만 사용량은 남는다 (환불 없음)", async () => {
     const { deps, st } = makeFakeDeps(member, { chat: () => { throw new Error("timeout"); } });
     expect(await chat(deps, { subjectId: "S", questionId: null, messages: ask("q") })).toEqual({ ok: false, error: "AI 호출 실패: timeout" });
+    expect(st.logOps).toEqual(["pending", "remove"]);
     expect(st.logs).toHaveLength(0);
     expect(st.usage).toHaveLength(1);
   });
@@ -94,6 +95,7 @@ describe("chat", () => {
     f.deps.aiUsage.consume = async () => { throw new Error("rpc"); };
     expect(await chat(f.deps, { subjectId: "S", questionId: null, messages: ask("q") })).toEqual({ ok: false, error: CHAT_LOG_FAILED_MESSAGE });
     expect(f.st.callOrder).toEqual([]);
+    expect(f.st.logOps).toEqual(["pending", "remove"]);
     expect(f.st.logs).toHaveLength(0);
   });
 
@@ -107,11 +109,45 @@ describe("chat", () => {
     expect(st.logs).toHaveLength(0);
   });
 
-  it("모델은 성공했지만 기록 insert 가 실패해도 사용량은 남는다", async () => {
+  it("기록 선삽입 → 사용량 → 모델 → 답 채우기 순서 (스트림과 같다)", async () => {
+    let opsAtModel: string[] = [];
+    let opsAtConsume: string[] = [];
+    const { deps, st } = makeFakeDeps(member, { chat: () => { opsAtModel = [...st.logOps]; return "**답**"; } });
+    const consume = deps.aiUsage.consume;
+    deps.aiUsage.consume = async (limit) => { opsAtConsume = [...st.logOps]; return consume(limit); };
+    const r = await chat(deps, { subjectId: "S", questionId: null, messages: ask("q") });
+    expect(r.ok && r.data.answer).toBe("'답'");
+    expect(opsAtConsume).toEqual(["pending"]);
+    expect(opsAtModel).toEqual(["pending"]);
+    expect(st.logOps).toEqual(["pending", "complete"]);
+    expect(st.logs).toEqual([expect.objectContaining({ question: "q", answer: "'답'" })]);
+  });
+
+  it("기록을 먼저 남기지 못하면(삭제된 문항의 FK 등) 차감도 모델 호출도 없다", async () => {
     const { deps, st } = makeFakeDeps(member, { chat: () => "답" });
-    deps.chatLogs.insert = async () => { throw new Error("fk"); };
-    expect((await chat(deps, { subjectId: "S", questionId: null, messages: ask("q") })).ok).toBe(false);
-    expect(st.usage).toHaveLength(1);
+    deps.chatLogs.insertPending = async () => { throw new Error("fk"); };
+    expect(await chat(deps, { subjectId: "S", questionId: "gone", messages: ask("q") })).toEqual({ ok: false, error: CHAT_LOG_FAILED_MESSAGE });
+    expect(st.usage).toHaveLength(0);
+    expect(st.callOrder).toEqual([]);
+  });
+
+  it("응답 quota 는 준비 시점 +1 이 아니라 consume 이 돌려준 used 기준 (동시 요청)", async () => {
+    const { deps } = makeFakeDeps({ ...member, aiLimit: 3 }, { chat: () => "답" });
+    // 준비 때는 used 0 이었지만 그 사이 다른 요청이 먼저 1회 썼다
+    deps.aiUsage.consume = async () => ({ at: deps.now().toISOString(), used: 2 });
+    const r = await chat(deps, { subjectId: "S", questionId: null, messages: ask("q") });
+    expect(r.ok && r.data.quota).toMatchObject({ limit: 3, used: 2, remaining: 1, resetAt: expect.any(String) });
+  });
+
+  it("답 채우기가 한 번 실패하면 같은 기록 id 로 1회 다시 시도한다", async () => {
+    const { deps, st } = makeFakeDeps(member, { chat: () => "답" });
+    const complete = deps.chatLogs.complete;
+    const ids: string[] = [];
+    deps.chatLogs.complete = async (id, done) => { ids.push(id); if (ids.length === 1) throw new Error("network"); return complete(id, done); };
+    expect((await chat(deps, { subjectId: "S", questionId: null, messages: ask("q") })).ok).toBe(true);
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toBe(ids[1]);
+    expect(st.logs.map((l) => l.answer)).toEqual(["답"]);
   });
 
   it("대화 기록을 지워도 한도는 돌아오지 않는다 (사용량으로 센다)", async () => {
@@ -398,11 +434,32 @@ describe("chatStream", () => {
       expect(st.logs.map((l) => l.answer)).toEqual([CHAT_CLOSED_EARLY_ANSWER]);
     });
 
-    it("답을 채우는 데 실패해도 답은 done 으로 내고 차감은 유지된다 (기록 행이 남아 있으므로)", async () => {
+    it("답을 채우는 데 실패하면 1회 다시 시도하고, 끝내 실패해도 답은 done 으로 내고 차감은 유지된다", async () => {
       const { deps, st } = makeFakeDeps(member, { chat: () => "", stream: () => pieces(["답"]) });
-      deps.chatLogs.complete = async () => { throw new Error("network"); };
+      let tries = 0;
+      deps.chatLogs.complete = async () => { tries++; throw new Error("network"); };
       expect((await collect(chatStream(deps, input("q")))).at(-1)).toMatchObject({ type: "done", answer: "답", quota: { used: 1 } });
+      expect(tries).toBe(2);
       expect(st.logs).toHaveLength(1);
+    });
+
+    it("부분 답 기록도 재시도한다 (두 번째에 성공)", async () => {
+      const { deps, st } = makeFakeDeps(member, { chat: () => "", stream: () => pieces(["반쪽"], new Error("reset")) });
+      const complete = deps.chatLogs.complete;
+      let tries = 0;
+      deps.chatLogs.complete = async (id, done) => { tries++; if (tries === 1) throw new Error("network"); return complete(id, done); };
+      await collect(chatStream(deps, input("q")));
+      expect(tries).toBe(2);
+      expect(st.logs.map((l) => l.answer)).toEqual(["반쪽"]);
+    });
+
+    it("done·error 의 quota 는 consume 이 돌려준 used 기준 (준비 때 used 0, consume 결과 used 2)", async () => {
+      const good = makeFakeDeps({ ...member, aiLimit: 3 }, { chat: () => "", stream: () => pieces(["답"]) });
+      good.deps.aiUsage.consume = async () => ({ at: good.deps.now().toISOString(), used: 2 });
+      expect((await collect(chatStream(good.deps, input("q")))).at(-1)).toMatchObject({ type: "done", quota: { used: 2, remaining: 1 } });
+      const bad = makeFakeDeps({ ...member, aiLimit: 3 }, { chat: () => "", stream: () => pieces([], new Error("timeout")) });
+      bad.deps.aiUsage.consume = async () => ({ at: bad.deps.now().toISOString(), used: 2 });
+      expect(await collect(chatStream(bad.deps, input("q")))).toEqual([{ type: "error", message: "AI 호출 실패: timeout", quota: expect.objectContaining({ used: 2, remaining: 1 }) }]);
     });
   });
 

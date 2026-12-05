@@ -126,10 +126,11 @@ export function makeFakeDeps(user: CurrentUser | null, opts: { embeddings?: bool
         if (!user) throw new Error("로그인이 필요합니다");
         st.callOrder.push("consume");
         const since = new Date(now.getTime() - 12 * 3600_000).toISOString();
-        if (st.usage.filter((u) => u.userId === user.id && u.createdAt >= since).length >= limit) return null;
+        const used = st.usage.filter((u) => u.userId === user.id && u.createdAt >= since).length;
+        if (used >= limit) return null;
         const createdAt = now.toISOString();
         st.usage.push({ userId: user.id, createdAt });
-        return createdAt;
+        return { at: createdAt, used: used + 1 };
       },
     } satisfies AiUsageRepo,
     catalog: {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyChatResponse, parseChatLine, readChatStream } from "./chat-stream";
+import { classifyChatResponse, isLatestRequest, nextRequestSeq, parseChatLine, readChatStream } from "./chat-stream";
 
 const enc = new TextEncoder();
 const quota = { remaining: 3, limit: 10, windowHours: 12 };
@@ -119,5 +119,17 @@ describe("classifyChatResponse", () => {
     expect((await classifyChatResponse(json(404, { message: "x" }))).kind).toBe("fallback"); // 처리기가 내지 않는 4xx 는 대체 경로
     expect((await classifyChatResponse(json(429, { message: "x" }))).kind).toBe("fallback");
     expect((await classifyChatResponse(new Response("<html>", { status: 200, headers: { "content-type": "text/html" } }))).kind).toBe("fallback");
+  });
+});
+
+describe("요청 순번", () => {
+  it("새 요청이 시작되면 앞 요청(과 그 재조회)의 늦은 결과는 최신이 아니다", () => {
+    const ref = { current: 0 };
+    const a = nextRequestSeq(ref);
+    expect(isLatestRequest(ref, a)).toBe(true); // 새 요청이 없으면 재조회 결과를 반영한다
+    const b = nextRequestSeq(ref);
+    expect(isLatestRequest(ref, a)).toBe(false); // a 의 늦은 재조회는 버린다
+    expect(isLatestRequest(ref, b)).toBe(true);
+    expect(b).toBeGreaterThan(a);
   });
 });
