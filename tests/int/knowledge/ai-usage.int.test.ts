@@ -8,7 +8,7 @@ import { serviceDb, tempSubject, userDb } from "../helpers";
 
 const anon = () => createClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
 
-/** D-035: 한도는 올리기만 되는 사용량(knowledge.ai_usage)으로 센다. 사용자는 읽기만, 늘리기는 ai_usage_consume 뿐 */
+/** D-035: 한도는 올리기만 되는 사용량(knowledge.ai_usage)으로 센다. 사용자는 읽기만, 늘리기는 ai_usage_consume_counted 뿐 */
 describe("knowledge ai_usage — 지울 수 없는 사용량", () => {
   let subject: Awaited<ReturnType<typeof tempSubject>>;
   let me: { db: Db; id: string };
@@ -109,9 +109,6 @@ describe("knowledge ai_usage — 지울 수 없는 사용량", () => {
     expect(await repo.consume(2)).toBeNull();
     const raw = await lim.db.schema("knowledge").rpc("ai_usage_consume_counted", { p_limit: 2 });
     expect(raw.error).toMatchObject({ code: "P0001", message: "ai_limit_exceeded" });
-    // 옛 함수(배포 창 동안 옛 앱용)도 같은 원장·같은 한도를 본다
-    const old = await lim.db.schema("knowledge").rpc("ai_usage_consume", { p_limit: 2 });
-    expect(old.error).toMatchObject({ code: "P0001", message: "ai_limit_exceeded" });
     expect(await countAll(lim.id)).toBe(2);
   });
 
@@ -122,11 +119,11 @@ describe("knowledge ai_usage — 지울 수 없는 사용량", () => {
     expect(await countAll(race.id)).toBe(2);
   });
 
-  it("비로그인(anon)·service role 호출은 거부된다", async () => {
-    const a = await anon().schema("knowledge").rpc("ai_usage_consume", { p_limit: BIG });
-    expect(a.error).not.toBeNull();
-    const s = await serviceDb().schema("knowledge").rpc("ai_usage_consume", { p_limit: BIG });
-    expect(s.error).not.toBeNull();
+  it("비로그인(anon)·service role 호출은 거부되고, 옛 ai_usage_consume 은 더 없다 (T-089)", async () => {
+    // 타입에서 빠진 이름을 일부러 부른다 → PostgREST 가 함수 없음(PGRST202)
+    const loose = lim.db.schema("knowledge") as unknown as { rpc: (fn: string, args: object) => PromiseLike<{ error: { code?: string } | null }> };
+    const gone = await loose.rpc("ai_usage_consume", { p_limit: BIG });
+    expect(gone.error?.code).toBe("PGRST202");
     for (const db of [anon(), serviceDb()]) {
       const r = await db.schema("knowledge").rpc("ai_usage_consume_counted", { p_limit: BIG });
       expect(r.error).not.toBeNull();
