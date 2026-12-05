@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseChatLine, readChatStream } from "./chat-stream";
+import { classifyChatResponse, parseChatLine, readChatStream } from "./chat-stream";
 
 const enc = new TextEncoder();
 const quota = { remaining: 3, limit: 10, windowHours: 12 };
@@ -102,5 +102,22 @@ describe("parseChatLine 모양 검사", () => {
     expect(parseChatLine(JSON.stringify({ type: "error", message: "m", quota: { remaining: "x" } }))).toEqual({ type: "error", message: "m" });
     const q = { remaining: 1, limit: 2, windowHours: 12 };
     expect(parseChatLine(JSON.stringify({ type: "error", message: "m", quota: q }))).toEqual({ type: "error", message: "m", quota: q });
+  });
+});
+
+describe("classifyChatResponse", () => {
+  const json = (status: number, v: unknown) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
+  it("4xx 는 서버 메시지로 거절 (대체 경로로 다시 보내지 않는다)", async () => {
+    expect(await classifyChatResponse(json(413, { type: "error", message: "요청이 너무 큽니다." }))).toEqual({ kind: "refused", message: "요청이 너무 큽니다." });
+    expect(await classifyChatResponse(json(400, { type: "error", message: "잘못된 요청입니다 (subjectId)." }))).toEqual({ kind: "refused", message: "잘못된 요청입니다 (subjectId)." });
+    expect(await classifyChatResponse(new Response("<html>", { status: 403 }))).toEqual({ kind: "refused", message: "" });
+  });
+  it("200 ndjson 은 스트림, 5xx·ndjson 아닌 200 은 대체 경로", async () => {
+    const ok = await classifyChatResponse(new Response('{"type":"delta","text":"a"}\n', { headers: { "content-type": "application/x-ndjson; charset=utf-8" } }));
+    expect(ok.kind).toBe("stream");
+    expect((await classifyChatResponse(json(500, { message: "x" }))).kind).toBe("fallback");
+    expect((await classifyChatResponse(json(404, { message: "x" }))).kind).toBe("fallback"); // 처리기가 내지 않는 4xx 는 대체 경로
+    expect((await classifyChatResponse(json(429, { message: "x" }))).kind).toBe("fallback");
+    expect((await classifyChatResponse(new Response("<html>", { status: 200, headers: { "content-type": "text/html" } }))).kind).toBe("fallback");
   });
 });

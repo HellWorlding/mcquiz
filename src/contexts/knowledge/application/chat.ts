@@ -34,8 +34,11 @@ export type ChatStreamOptions = {
   deadlineMs?: number;
 };
 export const CHAT_STREAM_DEADLINE_MS = 50_000;
+/** 첫 글자 전에 사용자가 닫았을 때 기록에 남기는 답 (차감 유지) */
+export const CHAT_CLOSED_EARLY_ANSWER = "(답을 받기 전에 닫았습니다)";
 export const CHAT_DEADLINE_MESSAGE = "답이 너무 길어 중간에 끊었습니다. 받은 데까지 보여 줍니다.";
 const CHAT_CANCELLED_MESSAGE = "요청이 취소되었습니다.";
+export const CHAT_LOG_FAILED_MESSAGE = "AI 기록을 만들지 못했습니다.";
 /** /api/chat 요청 본문 (chatAction 입력과 같다. 언어는 서버가 쿠키로 정한다) */
 export type ChatRequest = Omit<ChatInput, "lang">;
 export type ChatContext = { mode: AiMode; quota: AiQuota; aiEnabled: boolean; history: ChatMessage[] };
@@ -150,8 +153,9 @@ export async function chat(deps: KnowledgeDeps, input: ChatInput): Promise<Resul
 
 /**
  * K5. 챗봇 스트리밍. chat 과 같은 규칙으로 delta 를 내고 done 으로 끝난다. 실패는 error 한 줄.
- * 기록은 정확히 한 번: 모델이 도중에 실패하거나, 마감(deadlineMs)을 넘기거나, 호출자가 return() 으로 닫거나 signal 이 와도
- * 그때까지 받은 부분 답을 기록한다(한도 회피 방지). 받은 글자가 없으면 기록하지 않는다.
+ * 기록(= 한도 차감)은 모델을 부르기 전에 답 없이 먼저 남기고(insertPending), 못 남기면 모델을 부르지 않는다.
+ * 끝날 때 정확히 한 번 마무리한다: 정상 완료면 답을 채우고, 모델이 도중에 실패하거나 마감(deadlineMs)을 넘기거나
+ * 호출자가 return() 으로 닫거나 signal 이 와도 받은 부분 답으로 채운다(한도 회피 방지). 받은 글자가 없으면 그 기록을 지운다.
  * return() 은 모델 호출을 곧바로 끊고(다음 조각을 기다리지 않음), 돌려준 약속은 기록이 끝난 뒤에 풀린다
  */
 export function chatStream(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptions = {}): AsyncGenerator<ChatStreamEvent, void, undefined> {
@@ -182,22 +186,43 @@ async function* run(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptio
   aborted.catch(() => undefined);
 
   let prep: PreparedChat | null = null;
+  let logId: string | null = null;
   let raw = "";
-  let recorded = false;
-  /** 부분 답 기록. 기록했으면 줄어든 한도 */
-  const recordPartial = async (): Promise<AiQuota | undefined> => {
-    if (recorded || !prep) return undefined;
-    let text = "";
+  let settled = false;
+  /**
+   * 먼저 남긴 기록을 마무리한다 (정확히 한 번). 정상 완료거나 받은 글자가 있으면 답을 채우고(차감 유지),
+   * 글자 하나 못 받고 끝났으면 지운다(차감 취소). 답을 채우지 못해도 기록은 남아 있으므로 한도는 줄어든 것으로 본다
+   */
+  const settle = async (normal: boolean): Promise<ChatReply | null> => {
+    if (settled || !prep || !logId) return null;
+    settled = true;
+    let answer = "";
     try {
-      text = plainText(raw);
+      answer = plainText(raw);
     } catch {
-      text = raw.trim();
+      answer = raw.trim();
     }
-    if (!text) return undefined;
-    recorded = true;
-    const r = await recordChat(deps, prep, raw);
-    if (!r.ok) console.error("[chat] 부분 답 기록 실패", r.error);
-    return r.ok ? r.data.quota : undefined;
+    if (!normal && !answer) {
+      // 사용자가 첫 글자 전에 닫은 경우는 차감을 유지한다 (캡틴 결정 2026-12-05: 반복해서 끊어 무료로 쓰는 것 방지).
+      // 모델 쪽 실패(예외·마감)만 빈 기록을 지워 차감을 취소한다
+      if (ctrl.signal.reason === "closed") {
+        answer = CHAT_CLOSED_EARLY_ANSWER;
+      } else {
+        try {
+          await deps.chatLogs.remove(logId);
+        } catch (e) {
+          console.error("[chat] 빈 기록 삭제 실패", message(e));
+        }
+        return null;
+      }
+    }
+    answer ||= "답을 만들지 못했습니다.";
+    try {
+      await deps.chatLogs.complete(logId, { answer, sources: prep.sources.map((s) => ({ label: s.label, page: s.page })) });
+    } catch (e) {
+      console.error("[chat] 답 기록 실패", message(e));
+    }
+    return { answer, sources: prep.sources, mode: prep.mode, quota: consumeQuota(prep.quota) };
   };
   const abortMessage = (fallback: string) => {
     const why = ctrl.signal.reason;
@@ -214,6 +239,14 @@ async function* run(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptio
     }
     if (!p.ok) {
       yield { type: "error", message: p.error };
+      return;
+    }
+    // 글자를 내보내기 전에 기록(= 한도 차감)부터 한다. 못 남기면(없는 과목의 FK·RLS 등) 모델을 부르지 않는다
+    try {
+      logId = await deps.chatLogs.insertPending({ userId: p.data.user.id, subjectId: p.data.subjectId, questionId: p.data.questionId, question: p.data.question });
+    } catch (e) {
+      console.error("[chat] 기록 생성 실패", message(e));
+      yield { type: "error", message: CHAT_LOG_FAILED_MESSAGE };
       return;
     }
     prep = p.data;
@@ -239,19 +272,18 @@ async function* run(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptio
         if (raw) yield { type: "delta", text: raw };
       }
     } catch (e) {
-      const quota = await recordPartial();
+      const kept = await settle(false);
       const msg = abortMessage(`AI 호출 실패: ${message(e)}`);
-      yield quota ? { type: "error", message: msg, quota } : { type: "error", message: msg };
+      yield kept ? { type: "error", message: msg, quota: kept.quota } : { type: "error", message: msg };
       return;
     }
-    recorded = true;
-    const r = await recordChat(deps, prep, raw);
-    yield r.ok ? { type: "done", ...r.data } : { type: "error", message: r.error };
+    const reply = await settle(true);
+    if (reply) yield { type: "done", ...reply };
   } finally {
     clearTimeout(timer);
     opts.signal?.removeEventListener("abort", onExternal);
-    // 호출자가 delta 를 받던 중에 닫은 경우
-    await recordPartial();
+    // 호출자가 delta 를 받던 중에 닫은 경우: 받은 만큼 채우거나, 없으면 지운다
+    await settle(false);
   }
 }
 
