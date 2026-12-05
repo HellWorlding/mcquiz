@@ -27,7 +27,7 @@ export function parseChatLine(line: string): ChatStreamEvent | null {
   // done 은 화면이 quota.remaining·sources 를 바로 그리므로 모양을 검사한다 (빠지면 건너뛰어 cut 으로 끝난다)
   if (v.type === "done") return typeof v.answer === "string" && isQuota(v.quota) && Array.isArray(v.sources) ? (v as DoneEvent) : null;
   if (v.type === "error") {
-    // 뒷단 계약: 횟수가 줄었을 때(사용량을 남긴 뒤의 모델 쪽 실패·마감·끊김)만 quota 가 실린다
+    // 뒷단 계약: 사용량을 남긴 뒤의 실패(모델 쪽 실패·마감·끊김)에는 원장 기준 quota 가 실린다. 없으면 화면이 다시 읽는다
     const message = typeof v.message === "string" ? v.message : "";
     return isQuota(v.quota) ? { type: "error", message, quota: v.quota } : { type: "error", message };
   }
@@ -83,4 +83,17 @@ export async function classifyChatResponse(res: Response): Promise<ChatOpen> {
   }
   if (res.ok && res.body && (res.headers.get("content-type") ?? "").includes("ndjson")) return { kind: "stream", reader: res.body.getReader() };
   return { kind: "fallback" };
+}
+
+/**
+ * 화면의 요청 순번 (useRef 와 같은 모양). 질문을 보낼 때마다 하나 올리고, 남은 횟수를 바꾸는 결과(done·error·대체 경로·재조회)는
+ * 그 결과를 부른 요청의 순번이 아직 최신일 때만 반영한다 → 늦게 도착한 재조회가 더 새 요청의 값을 덮지 않는다
+ */
+export type RequestSeq = { current: number };
+export function nextRequestSeq(r: RequestSeq): number {
+  r.current += 1;
+  return r.current;
+}
+export function isLatestRequest(r: RequestSeq, seq: number): boolean {
+  return r.current === seq;
 }

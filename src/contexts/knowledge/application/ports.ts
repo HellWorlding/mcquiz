@@ -1,4 +1,5 @@
 import type { CurrentUser } from "@/contexts/access";
+import type { AiCharge } from "../domain/quota";
 import type { Chunk, Source, SourceKind } from "../domain/source";
 import type { TocRow } from "../domain/toc";
 
@@ -142,10 +143,10 @@ export type AiUsageRepo = {
   /** 사용자의 사용 시각들 (sinceIso 이후, 오래된 것부터) */
   timestampsSince(userId: string, sinceIso: string): Promise<string[]>;
   /**
-   * 현재 로그인한 사용자에게 1회를 남기고 그 시각(ISO)을 돌려준다. 되돌리는 방법은 없다(환불 없음).
+   * 현재 로그인한 사용자에게 1회를 남기고 그 시각(ISO)과 창 안 사용 횟수(방금 것 포함)를 돌려준다. 되돌리는 방법은 없다(환불 없음).
    * 지난 12시간 사용이 이미 limit 이상이면 남기지 않고 null (동시 요청도 DB 가 한 줄로 세운다)
    */
-  consume(limit: number): Promise<string | null>;
+  consume(limit: number): Promise<AiCharge | null>;
 };
 
 /** Catalog 가 공급하는 것 (make-deps 에서 CatalogApi 로 구현) */

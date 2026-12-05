@@ -2,7 +2,7 @@ import { err, ok, type Result } from "@/shared/result";
 import { aiModeFor, type AiMode } from "../domain/ai-mode";
 import { buildChatPrompt, CHAT_HISTORY_TURNS, CHAT_MAX_CHARS, historyToMessages, hitsToChatSources, lastUserMessage, passagesText, questionContextText, type ChatLang, type ChatMessage, type ChatSource } from "../domain/chat";
 import { plainText } from "../domain/plain";
-import { computeQuota, consumeQuota, quotaExceededMessage, quotaLimit, quotaWindowStart, type AiQuota } from "../domain/quota";
+import { computeQuota, quotaAfterCharge, quotaExceededMessage, quotaLimit, quotaWindowStart, type AiQuota } from "../domain/quota";
 import { message, requireUser } from "./guards";
 import type { ChatModel, ChatModelInput, KnowledgeDeps } from "./ports";
 import { searchSources } from "./search";
@@ -25,7 +25,7 @@ export type ChatReply = { answer: string; sources: ChatSource[]; quota: AiQuota;
 export type ChatStreamEvent =
   | { type: "delta"; text: string }
   | ({ type: "done" } & ChatReply)
-  /** quota 는 횟수가 줄었을 때(사용량을 남긴 뒤의 실패)만 실린다 (준비 단계·기록 실패에는 없다) */
+  /** quota 는 사용량을 남긴 뒤의 실패에는 항상 실린다(원장 기준). 준비 단계·기록 실패·consume 실패에는 없다 → 화면이 다시 읽는다 */
   | { type: "error"; message: string; quota?: AiQuota };
 export type ChatStreamOptions = {
   /** 이 신호가 오면 모델 호출을 끊는다 (라우트의 req.signal) */
@@ -39,6 +39,8 @@ export const CHAT_CLOSED_EARLY_ANSWER = "(답을 받기 전에 닫았습니다)"
 export const CHAT_DEADLINE_MESSAGE = "답이 너무 길어 중간에 끊었습니다. 받은 데까지 보여 줍니다.";
 const CHAT_CANCELLED_MESSAGE = "요청이 취소되었습니다.";
 export const CHAT_LOG_FAILED_MESSAGE = "AI 기록을 만들지 못했습니다.";
+/** 답 채우기(complete)가 실패하면 이만큼 기다렸다가 같은 기록 id 로 한 번 더 */
+export const CHAT_COMPLETE_RETRY_MS = 300;
 /** /api/chat 요청 본문 (chatAction 입력과 같다. 언어는 서버가 쿠키로 정한다) */
 export type ChatRequest = Omit<ChatInput, "lang">;
 export type ChatContext = { mode: AiMode; quota: AiQuota; aiEnabled: boolean; history: ChatMessage[] };
@@ -132,41 +134,81 @@ export async function prepareChat(deps: KnowledgeDeps, input: ChatInput): Promis
   }
 }
 
-/** 모델 원문을 평문으로 바꿔 기록하고 답을 돌려준다. 한도 차감(consume)은 모델을 부르기 전에 이미 했다 */
-export async function recordChat(deps: KnowledgeDeps, p: PreparedChat, rawAnswer: string): Promise<Result<ChatReply>> {
-  let answer: string;
+type LogSources = { label: string; page: number | null }[];
+const logSources = (p: PreparedChat): LogSources => p.sources.map((s) => ({ label: s.label, page: s.page }));
+
+/** 먼저 남긴 기록에 답을 채운다. 실패하면 CHAT_COMPLETE_RETRY_MS 뒤 같은 id 로 1회 더. 끝내 실패해도 답은 돌려주고 차감은 유지(로그만) */
+async function completeLog(deps: KnowledgeDeps, logId: string, done: { answer: string; sources: LogSources }): Promise<void> {
   try {
-    answer = plainText(rawAnswer) || "답을 만들지 못했습니다.";
-    await deps.chatLogs.insert({ userId: p.user.id, subjectId: p.subjectId, questionId: p.questionId, question: p.question, answer, sources: p.sources.map((s) => ({ label: s.label, page: s.page })) });
+    await deps.chatLogs.complete(logId, done);
+    return;
   } catch (e) {
-    return err(message(e));
+    console.error("[chat] 답 기록 실패, 다시 시도", message(e));
   }
-  return ok({ answer, sources: p.sources, mode: p.mode, quota: consumeQuota(p.quota) });
+  await new Promise((r) => setTimeout(r, CHAT_COMPLETE_RETRY_MS));
+  try {
+    await deps.chatLogs.complete(logId, done);
+  } catch (e) {
+    console.error("[chat] 답 기록 재시도 실패", message(e));
+  }
+}
+
+async function removeLog(deps: KnowledgeDeps, logId: string): Promise<void> {
+  try {
+    await deps.chatLogs.remove(logId);
+  } catch (e) {
+    console.error("[chat] 빈 기록 삭제 실패", message(e));
+  }
 }
 
 /**
- * K5. 챗봇. grounded 과목은 질문(과 문항 맥락)으로 자료를 검색한 뒤 찾은 조각만 근거로 답하고 출처를 돌려준다.
- * open 과목은 AI 의 일반 지식으로 답한다. 한도를 넘으면 거부. 로그인 필요
+ * 모델 전 단계: 기록을 답 없이 먼저 남기고(insertPending) 사용량 1회를 남긴다(consume = 한도 차감).
+ * 기록을 못 남기면(삭제된 문항·없는 과목의 FK 등) 차감도 모델 호출도 하지 않는다. consume 이 실패·거절하면 기록을 지운다.
+ * 성공하면 원장이 돌려준 사용 횟수로 만든 한도를 함께 돌려준다
+ */
+async function openLogAndCharge(deps: KnowledgeDeps, p: PreparedChat): Promise<Result<{ logId: string; quota: AiQuota }>> {
+  let logId: string;
+  try {
+    logId = await deps.chatLogs.insertPending({ userId: p.user.id, subjectId: p.subjectId, questionId: p.questionId, question: p.question });
+  } catch (e) {
+    console.error("[chat] 기록 생성 실패", message(e));
+    return err(CHAT_LOG_FAILED_MESSAGE);
+  }
+  let failure = CHAT_LOG_FAILED_MESSAGE;
+  try {
+    const charge = await deps.aiUsage.consume(quotaLimit(p.user));
+    if (charge) return ok({ logId, quota: quotaAfterCharge(p.quota, charge) });
+    // 준비 때 검사는 통과했지만 동시 요청이 먼저 한도를 채웠다
+    failure = await limitReachedMessage(deps, p);
+  } catch (e) {
+    console.error("[chat] 사용량 기록 실패", message(e));
+  }
+  await removeLog(deps, logId);
+  return err(failure);
+}
+
+/**
+ * K5. 챗봇 (스트림을 못 쓸 때의 대체 경로). grounded 과목은 질문(과 문항 맥락)으로 자료를 검색한 뒤 찾은 조각만 근거로 답하고 출처를 돌려준다.
+ * open 과목은 AI 의 일반 지식으로 답한다. 한도를 넘으면 거부. 로그인 필요.
+ * 순서는 스트림과 같다: 기록 선삽입 → 사용량 1회 → 모델 → 답 채우기. 환불 없음: 모델이 실패해도 차감은 그대로 (D-035).
+ * 모델이 실패하면 빈 기록은 지우고 오류만 돌려준다(Result 에 한도를 실을 수 없어 화면이 다시 읽는다)
  */
 export async function chat(deps: KnowledgeDeps, input: ChatInput): Promise<Result<ChatReply>> {
   const p = await prepareChat(deps, input);
   if (!p.ok) return p;
-  // 모델을 부르기 전에 사용량 1회를 남긴다. 못 남기면 모델을 부르지 않는다. 환불 없음: 모델이 실패해도 그대로 (D-035)
-  let charged: string | null;
+  const opened = await openLogAndCharge(deps, p.data);
+  if (!opened.ok) return opened;
+  const { logId, quota } = opened.data;
+  let answer: string;
   try {
-    charged = await deps.aiUsage.consume(quotaLimit(p.data.user));
+    const raw = await p.data.model.complete(p.data.modelInput);
+    answer = plainText(raw) || "답을 만들지 못했습니다.";
   } catch (e) {
-    console.error("[chat] 사용량 기록 실패", message(e));
-    return err(CHAT_LOG_FAILED_MESSAGE);
-  }
-  if (charged === null) return err(await limitReachedMessage(deps, p.data));
-  let raw: string;
-  try {
-    raw = await p.data.model.complete(p.data.modelInput);
-  } catch (e) {
+    await removeLog(deps, logId);
     return err(`AI 호출 실패: ${message(e)}`);
   }
-  return recordChat(deps, p.data, raw);
+  await completeLog(deps, logId, { answer, sources: logSources(p.data) });
+  return ok({ answer, sources: p.data.sources, mode: p.data.mode, quota });
 }
 
 /**
@@ -206,6 +248,8 @@ async function* run(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptio
 
   let prep: PreparedChat | null = null;
   let logId: string | null = null;
+  /** 사용량을 남긴 뒤의 한도 (원장 기준) */
+  let quota: AiQuota | null = null;
   let raw = "";
   let settled = false;
   /**
@@ -213,7 +257,7 @@ async function* run(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptio
    * 모델 쪽 실패로 글자 하나 못 받았으면 기록을 지운다. 한도는 사용량(ai_usage)으로 세므로 어느 경우든 차감은 유지된다
    */
   const settle = async (normal: boolean): Promise<ChatReply | null> => {
-    if (settled || !prep || !logId) return null;
+    if (settled || !prep || !logId || !quota) return null;
     settled = true;
     let answer = "";
     try {
@@ -227,21 +271,13 @@ async function* run(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptio
       if (ctrl.signal.reason === "closed") {
         answer = CHAT_CLOSED_EARLY_ANSWER;
       } else {
-        try {
-          await deps.chatLogs.remove(logId);
-        } catch (e) {
-          console.error("[chat] 빈 기록 삭제 실패", message(e));
-        }
+        await removeLog(deps, logId);
         return null;
       }
     }
     answer ||= "답을 만들지 못했습니다.";
-    try {
-      await deps.chatLogs.complete(logId, { answer, sources: prep.sources.map((s) => ({ label: s.label, page: s.page })) });
-    } catch (e) {
-      console.error("[chat] 답 기록 실패", message(e));
-    }
-    return { answer, sources: prep.sources, mode: prep.mode, quota: consumeQuota(prep.quota) };
+    await completeLog(deps, logId, { answer, sources: logSources(prep) });
+    return { answer, sources: prep.sources, mode: prep.mode, quota };
   };
   const abortMessage = (fallback: string) => {
     const why = ctrl.signal.reason;
@@ -261,33 +297,13 @@ async function* run(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptio
       return;
     }
     // 글자를 내보내기 전에 기록과 사용량(= 한도 차감)부터 남긴다. 못 남기면(없는 과목의 FK·RLS 등) 모델을 부르지 않는다
-    try {
-      logId = await deps.chatLogs.insertPending({ userId: p.data.user.id, subjectId: p.data.subjectId, questionId: p.data.questionId, question: p.data.question });
-    } catch (e) {
-      console.error("[chat] 기록 생성 실패", message(e));
-      yield { type: "error", message: CHAT_LOG_FAILED_MESSAGE };
+    const opened = await openLogAndCharge(deps, p.data);
+    if (!opened.ok) {
+      yield { type: "error", message: opened.error };
       return;
     }
-    let charged: string | null = null;
-    let failure = CHAT_LOG_FAILED_MESSAGE;
-    try {
-      charged = await deps.aiUsage.consume(quotaLimit(p.data.user));
-      // 준비 때 검사는 통과했지만 동시 요청이 먼저 한도를 채웠다
-      if (charged === null) failure = await limitReachedMessage(deps, p.data);
-    } catch (e) {
-      console.error("[chat] 사용량 기록 실패", message(e));
-    }
-    if (charged === null) {
-      const orphan = logId;
-      logId = null;
-      try {
-        await deps.chatLogs.remove(orphan);
-      } catch (e2) {
-        console.error("[chat] 빈 기록 삭제 실패", message(e2));
-      }
-      yield { type: "error", message: failure };
-      return;
-    }
+    logId = opened.data.logId;
+    quota = opened.data.quota;
     prep = p.data;
     const modelInput = { ...prep.modelInput, signal: ctrl.signal };
     try {
@@ -313,7 +329,7 @@ async function* run(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptio
     } catch (e) {
       await settle(false);
       // 사용량은 이미 남았으므로 기록을 지웠더라도 줄어든 횟수를 알린다
-      yield { type: "error", message: abortMessage(`AI 호출 실패: ${message(e)}`), quota: consumeQuota(prep.quota) };
+      yield { type: "error", message: abortMessage(`AI 호출 실패: ${message(e)}`), quota };
       return;
     }
     const reply = await settle(true);

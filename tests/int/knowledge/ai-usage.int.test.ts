@@ -52,12 +52,13 @@ describe("knowledge ai_usage — 지울 수 없는 사용량", () => {
 
   it("consume 은 호출자 본인 행 1건을 남기고 그 시각을 돌려준다. 본인은 읽고, 남의 행은 안 보인다", async () => {
     const before = await countAll(me.id);
-    const at = await aiUsageRepo(me.db).consume(BIG);
-    expect(at).not.toBeNull();
-    expect(Number.isNaN(Date.parse(at!))).toBe(false);
+    const charge = await aiUsageRepo(me.db).consume(BIG);
+    expect(charge).not.toBeNull();
+    const at = charge!.at;
+    expect(Number.isNaN(Date.parse(at))).toBe(false);
     expect(await countAll(me.id)).toBe(before + 1);
     const mine = await aiUsageRepo(me.db).timestampsSince(me.id, since());
-    expect(mine.map((s) => Date.parse(s))).toContain(Date.parse(at!));
+    expect(mine.map((s) => Date.parse(s))).toContain(Date.parse(at));
     await aiUsageRepo(other.db).consume(BIG);
     expect(await aiUsageRepo(me.db).timestampsSince(other.id, since())).toEqual([]);
     const { data } = await me.db.schema("knowledge").from("ai_usage").select("user_id");
@@ -101,20 +102,23 @@ describe("knowledge ai_usage — 지울 수 없는 사용량", () => {
     expect((await aiUsageRepo(me.db).timestampsSince(me.id, since())).length).toBe(before);
   });
 
-  it("한도 2 로 세 번 부르면 세 번째는 남기지 않고 null (ai_limit_exceeded)", async () => {
+  it("한도 2 로 세 번 부르면 used 1, 2 를 돌려주고 세 번째는 남기지 않고 null (ai_limit_exceeded)", async () => {
     const repo = aiUsageRepo(lim.db);
-    expect(await repo.consume(2)).not.toBeNull();
-    expect(await repo.consume(2)).not.toBeNull();
+    expect(await repo.consume(2)).toMatchObject({ used: 1 });
+    expect(await repo.consume(2)).toMatchObject({ used: 2 });
     expect(await repo.consume(2)).toBeNull();
-    const raw = await lim.db.schema("knowledge").rpc("ai_usage_consume", { p_limit: 2 });
+    const raw = await lim.db.schema("knowledge").rpc("ai_usage_consume_counted", { p_limit: 2 });
     expect(raw.error).toMatchObject({ code: "P0001", message: "ai_limit_exceeded" });
+    // 옛 함수(배포 창 동안 옛 앱용)도 같은 원장·같은 한도를 본다
+    const old = await lim.db.schema("knowledge").rpc("ai_usage_consume", { p_limit: 2 });
+    expect(old.error).toMatchObject({ code: "P0001", message: "ai_limit_exceeded" });
     expect(await countAll(lim.id)).toBe(2);
   });
 
   it("동시 5건(한도 2)은 2건만 성공한다 (사용자별 잠금)", async () => {
     const repo = aiUsageRepo(race.db);
     const results = await Promise.all(Array.from({ length: 5 }, () => repo.consume(2)));
-    expect(results.filter((r) => r !== null)).toHaveLength(2);
+    expect(results.filter((r) => r !== null).map((r) => r!.used).sort()).toEqual([1, 2]);
     expect(await countAll(race.id)).toBe(2);
   });
 
@@ -123,5 +127,9 @@ describe("knowledge ai_usage — 지울 수 없는 사용량", () => {
     expect(a.error).not.toBeNull();
     const s = await serviceDb().schema("knowledge").rpc("ai_usage_consume", { p_limit: BIG });
     expect(s.error).not.toBeNull();
+    for (const db of [anon(), serviceDb()]) {
+      const r = await db.schema("knowledge").rpc("ai_usage_consume_counted", { p_limit: BIG });
+      expect(r.error).not.toBeNull();
+    }
   });
 });

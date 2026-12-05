@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useT } from "@/shared/i18n/client";
 import type { TextFormat } from "@/shared/ui/Markdown";
 import type { ChatContext } from "../../application/chat";
@@ -25,7 +25,7 @@ function toChatQuestion(q: ChatDockQuestion, displayOrder?: number[]): ChatQuest
 
 /**
  * 우하단 둥근 AI 버튼 + 채팅 모달. 문항이 바뀌면 부모가 key 를 바꿔서 대화를 새로 시작한다.
- * 열 때 한 번만 서버에서 남은 횟수·모드·이 문항의 예전 대화를 불러온다.
+ * 열 때마다 서버에서 남은 횟수·모드·이 문항의 예전 대화를 다시 불러온다 (DockBody).
  */
 export function ChatDock({
   subjectId,
@@ -46,21 +46,7 @@ export function ChatDock({
   displayOrder?: number[];
 }) {
   const t = useT();
-  const [ctx, setCtx] = useState<ChatContext | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, startTransition] = useTransition();
-  const requested = useRef(false);
   const qid = question?.id ?? null;
-
-  useEffect(() => {
-    if (!open || requested.current) return;
-    requested.current = true;
-    startTransition(async () => {
-      const r = await openChatAction(subjectId, qid);
-      if (r.ok) setCtx(r.data);
-      else setError(r.error);
-    });
-  }, [open, subjectId, qid]);
 
   // ESC 로 닫기
   useEffect(() => {
@@ -103,27 +89,64 @@ export function ChatDock({
               </button>
             </div>
             <div className="flex-1 overflow-y-auto px-4 pb-2 pt-3">
-              {pending && !ctx && <p className="text-sm text-muted">{t("common.loading")}</p>}
-              {error && <p className="text-sm text-bad">{error}</p>}
-              {ctx && (
-                <ChatThread
-                  embedded
-                  subjectId={subjectId}
-                  subjectName={subjectName}
-                  questionId={qid}
-                  question={question ? toChatQuestion(question, displayOrder) : null}
-                  choiceOrder={displayOrder}
-                  aiEnabled={ctx.aiEnabled}
-                  initialQuota={ctx.quota}
-                  mode={ctx.mode}
-                  revealed={revealed}
-                  initialTurns={ctx.history.map((m) => ({ ...m, saved: true }))}
-                />
-              )}
+              <DockBody subjectId={subjectId} subjectName={subjectName} qid={qid} question={question} revealed={revealed} displayOrder={displayOrder} />
             </div>
           </div>
         </>
       )}
+    </>
+  );
+}
+
+/**
+ * 열려 있는 동안만 마운트되는 몸통. 열 때마다 새로 마운트되므로 남은 횟수·이 문항의 예전 대화를 서버에서 다시 읽는다
+ * (전에는 첫 1회만 읽어 닫았다 열면 옛 값이 남았다). 조회가 끝난 뒤에야 ChatThread 를 마운트해 useState 초기값이 최신 값이 되게 한다.
+ */
+function DockBody({ subjectId, subjectName, qid, question, revealed, displayOrder }: {
+  subjectId: string;
+  subjectName: string;
+  qid: string | null;
+  question: ChatDockQuestion | null;
+  revealed: boolean;
+  displayOrder?: number[];
+}) {
+  const t = useT();
+  const [ctx, setCtx] = useState<ChatContext | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  useEffect(() => {
+    let alive = true;
+    startTransition(async () => {
+      const r = await openChatAction(subjectId, qid);
+      if (!alive) return;
+      if (r.ok) setCtx(r.data);
+      else setError(r.error);
+    });
+    return () => { alive = false; };
+  }, [subjectId, qid]);
+
+  if (ctx) {
+    return (
+      <ChatThread
+        embedded
+        subjectId={subjectId}
+        subjectName={subjectName}
+        questionId={qid}
+        question={question ? toChatQuestion(question, displayOrder) : null}
+        choiceOrder={displayOrder}
+        aiEnabled={ctx.aiEnabled}
+        initialQuota={ctx.quota}
+        mode={ctx.mode}
+        revealed={revealed}
+        initialTurns={ctx.history.map((m) => ({ ...m, saved: true }))}
+      />
+    );
+  }
+  return (
+    <>
+      {pending && <p className="text-sm text-muted">{t("common.loading")}</p>}
+      {error && <p className="text-sm text-bad">{error}</p>}
     </>
   );
 }

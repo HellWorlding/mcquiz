@@ -8,7 +8,7 @@ import { CHAT_HISTORY_TURNS, type ChatMessage } from "../../domain/chat";
 import type { AiQuota } from "../../domain/quota";
 import type { ChatReply, ChatRequest } from "../../application/chat";
 import { chatAction, openChatAction } from "../actions";
-import { classifyChatResponse, readChatStream, type ChatOpen } from "../chat-stream";
+import { classifyChatResponse, isLatestRequest, nextRequestSeq, readChatStream, type ChatOpen } from "../chat-stream";
 
 /** 화면에 쌓이는 한 턴. saved = 예전에 나눈 대화(DB 에서 불러옴) */
 export type Turn = ChatMessage & { sources?: ChatReply["sources"]; saved?: boolean };
@@ -64,6 +64,8 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
   // 스트림이 도는 동안 입력을 잠근다 (useTransition 은 await 사이 setState 를 묶어 글자가 한꺼번에 나타난다)
   const [pending, setPending] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  /** 요청 순번: 남은 횟수는 최신 요청(과 그 재조회)의 결과만 반영한다 */
+  const seqRef = useRef(0);
   const endRef = useRef<HTMLDivElement>(null);
   const lastRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLTextAreaElement>(null);
@@ -120,6 +122,12 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
     setPending(true);
     const ctrl = new AbortController();
     abortRef.current = ctrl;
+    const seq = nextRequestSeq(seqRef);
+    const applyQuota = (q: AiQuota) => {
+      if (isLatestRequest(seqRef, seq)) setQuota(q);
+    };
+    // 응답에 한도가 없는데 서버가 1회를 차감했을 수 있을 때(환불 없음) 남은 횟수를 다시 읽는다. 실패는 무시
+    const refetchQuota = () => void openChatAction(subjectId, null).then((c) => { if (c.ok) applyQuota(c.data.quota); }, () => undefined);
     // 마지막 턴이 답 턴일 때만 고친다 (사용자 질문 턴에 글자가 붙지 않게)
     const patchLast = (f: (t: Turn) => Turn) => setTurns((ts) => (ts[ts.length - 1]?.role === "assistant" ? [...ts.slice(0, -1), f(ts[ts.length - 1])] : ts));
     const dropEmptyLast = () => setTurns((ts) => (ts[ts.length - 1]?.role === "assistant" && !ts[ts.length - 1].content ? ts.slice(0, -1) : ts));
@@ -156,12 +164,12 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
           if (ctrl.signal.aborted) return;
           if (r.ok) {
             patchLast(() => ({ role: "assistant", content: r.data.answer, sources: r.data.sources }));
-            setQuota(r.data.quota);
+            applyQuota(r.data.quota);
           } else {
             dropEmptyLast();
             setError(r.error);
-            // 모델이 실패해도 서버는 1회를 차감했을 수 있다(환불 없음). 남은 횟수를 다시 읽는다 (실패는 무시)
-            void openChatAction(subjectId, null).then((c) => { if (c.ok && !ctrl.signal.aborted) setQuota(c.data.quota); }, () => undefined);
+            // 모델이 실패해도 서버는 1회를 차감했을 수 있다(환불 없음)
+            refetchQuota();
           }
           return;
         }
@@ -170,9 +178,11 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
         if (end.kind === "done") {
           // 원문 조각 대신 서버가 다듬은 최종 답으로 바꾼다
           patchLast(() => ({ role: "assistant", content: end.event.answer, sources: end.event.sources }));
-          setQuota(end.event.quota);
+          applyQuota(end.event.quota);
         } else if (end.kind === "error") {
-          if (end.quota) setQuota(end.quota);
+          // quota 가 없는 error(차감 응답 유실 등)는 다시 읽는다
+          if (end.quota) applyQuota(end.quota);
+          else refetchQuota();
           dropEmptyLast();
           setError(end.message || t("chat.stream_empty"));
         } else throw new Error("cut");
@@ -180,7 +190,11 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
         // 중단(문항 바뀜·떠남)이면 조용히, 받다가 끊겼으면 받은 데까지 두고 알린다
         flush();
         dropEmptyLast();
-        if (!ctrl.signal.aborted) setError(t(received > 0 ? "chat.stream_cut" : "chat.stream_empty"));
+        if (!ctrl.signal.aborted) {
+          setError(t(received > 0 ? "chat.stream_cut" : "chat.stream_empty"));
+          // done 도 error 도 못 받고 끊김: 서버는 차감했을 수 있다
+          refetchQuota();
+        }
       } finally {
         if (abortRef.current === ctrl) abortRef.current = null;
         setPending(false);

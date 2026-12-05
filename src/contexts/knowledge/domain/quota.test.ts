@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AI_LIMIT_ADMIN, AI_LIMIT_USER, computeQuota, consumeQuota, quotaExceededMessage, quotaLimit } from "./quota";
+import { AI_LIMIT_ADMIN, AI_LIMIT_USER, computeQuota, quotaAfterCharge, quotaExceededMessage, quotaLimit } from "./quota";
 
 const now = new Date("2026-11-28T12:00:00Z");
 const h = (hoursAgo: number) => new Date(now.getTime() - hoursAgo * 3600 * 1000).toISOString();
@@ -24,10 +24,15 @@ describe("K5 AI 한도", () => {
   it("한도를 넘어도 remaining 은 0 아래로 가지 않는다", () => {
     const q = computeQuota(now, [h(1), h(2), h(3)], 2);
     expect(q.remaining).toBe(0);
-    expect(consumeQuota(q).remaining).toBe(0);
+    expect(quotaAfterCharge(q, { at: now.toISOString(), used: 4 }).remaining).toBe(0);
     expect(quotaExceededMessage(q)).toContain("12시간에 2회");
   });
-  it("consumeQuota 는 사용 1 증가, 남은 1 감소", () => {
-    expect(consumeQuota({ limit: 10, used: 3, remaining: 7, windowHours: 12, resetAt: null })).toMatchObject({ used: 4, remaining: 6 });
+  it("quotaAfterCharge 는 준비 시점 값이 아니라 원장의 used 로 남은 횟수를 만든다 (동시 요청)", () => {
+    const prep = { limit: 2, used: 0, remaining: 2, windowHours: 12, resetAt: null };
+    expect(quotaAfterCharge(prep, { at: "2026-12-05T00:00:00.000Z", used: 2 })).toEqual({ limit: 2, used: 2, remaining: 0, windowHours: 12, resetAt: "2026-12-05T12:00:00.000Z" });
+  });
+  it("quotaAfterCharge 는 준비 때 resetAt 이 있으면 그대로 둔다", () => {
+    const prep = { limit: 10, used: 3, remaining: 7, windowHours: 12, resetAt: "2026-12-05T09:00:00.000Z" };
+    expect(quotaAfterCharge(prep, { at: "2026-12-05T01:00:00.000Z", used: 4 })).toMatchObject({ used: 4, remaining: 6, resetAt: "2026-12-05T09:00:00.000Z" });
   });
 });

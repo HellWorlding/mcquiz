@@ -401,6 +401,9 @@ isOneToOne: false
             "ai_usage_consume":
 { Args: { "p_limit": number }; Returns: string
                            },
+"ai_usage_consume_counted":
+{ Args: { "p_limit": number }; Returns: Json
+                           },
 "match_chunks":
 { Args: { "p_embedding"?: string,"p_limit"?: number,"p_subject": string,"p_tokens"?: (string)[],"p_unit_ids"?: (string)[] }; Returns: {
               "chunk_id": string,"content": string,"heading": string,"kind": string,"kw_rank": number,"ord": number,"page": number,"score": number,"source_id": string,"source_title": string,"source_url": string,"unit_id": string,"unit_no": number,"vec_rank": number

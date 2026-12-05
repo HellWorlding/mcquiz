@@ -27,9 +27,16 @@ export function computeQuota(now: Date, timestamps: string[], limit: number, win
   return { limit, used, remaining: Math.max(0, limit - used), windowHours, resetAt };
 }
 
-/** 질문 1건을 쓴 뒤의 한도 (응답에 바로 반영) */
-export function consumeQuota(q: AiQuota): AiQuota {
-  return { ...q, used: q.used + 1, remaining: Math.max(0, q.remaining - 1) };
+/** 사용량 1회를 남긴 결과 (DB 가 잠금 안에서 센 창 안 사용 횟수, 방금 것 포함) */
+export type AiCharge = { at: string; used: number };
+
+/**
+ * 질문 1건을 쓴 뒤의 한도 (응답에 바로 반영). 준비 시점 값 +1 이 아니라 원장이 돌려준 used 로 만든다 —
+ * 그 사이 같은 사용자의 다른 요청이 먼저 차감했어도 화면이 서버와 맞는다. resetAt 은 준비 때 것을, 없었으면 방금 사용 + 창
+ */
+export function quotaAfterCharge(q: AiQuota, charge: AiCharge): AiQuota {
+  const resetAt = q.resetAt ?? new Date(new Date(charge.at).getTime() + q.windowHours * 3600 * 1000).toISOString();
+  return { ...q, used: charge.used, remaining: Math.max(0, q.limit - charge.used), resetAt };
 }
 
 /** 한도 초과 안내 문구 (옛 chatAction 과 같은 문장) */
