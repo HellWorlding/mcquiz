@@ -7,7 +7,7 @@ import { hashString, shuffled } from "../../domain/shuffle";
 import { firstUnansweredIndex, unansweredCount, visibleMarks } from "../../domain/runner";
 import { acceptAddressSnapshot, listHashOf, snapshotKey, type QuizSnapshot } from "../../domain/snapshot";
 import { readSnapshot, removeSnapshot, tabStore, writeSnapshot } from "../snapshot-store";
-import { dismissQuestionsAction, recordAttemptAction, saveProgressAction, saveQuestionAction, setConfusedAction, undismissQuestionsAction, markGuestTrialAction } from "../actions";
+import { dismissQuestionsAction, recordAttemptAction, saveProgressAction, saveQuestionAction, setConfusedAction, undismissQuestionsAction } from "../actions";
 import { QuestionBadges, SourceQuote } from "@/shared/ui/QuestionMeta";
 import { Markdown, formatOf } from "@/shared/ui/Markdown";
 import { EvidencePanel, ChatDock, type ChatDockQuestion } from "@/contexts/knowledge/ui";
@@ -315,7 +315,8 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
   const markTrial = useCallback(() => {
     if (!isGuest || trialMarked.current) return;
     trialMarked.current = true;
-    void markGuestTrialAction(guestQuizKey);
+    // 서버 액션이 아니라 라우트로 쿠키를 적는다: 서버 액션에서 쿠키를 바꾸면 Next 가 화면을 다시 조립해(새 seed → 다른 세트) 방금 고른 답이 사라진다 (T-081)
+    void fetch("/api/guest-trial", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ quizKey: guestQuizKey }) }).catch(() => {});
   }, [isGuest, guestQuizKey]);
   const pathname = usePathname();
   const search = useSearchParams();
@@ -323,7 +324,8 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
   const [salt, setSalt] = useState(restored?.salt ?? seed);
 
   // D-026: 첫 답을 저장하기 전(주소가 아직 ?subject=… 일 때) 다시 로드돼도 같은 세트가 나오게 주소에 seed 를 붙인다.
-  // 라우터 이동 없이 주소만 바꾼다 (아래 persist 의 ?session= 교체와 같은 방식). 세션 주소·이미 seed 가 있는 주소는 그대로
+  // 라우터 이동(서버 요청) 없이 주소만 바꾸되, state 를 null 로 넘겨 Next 라우터도 새 주소(seed 포함)를 알게 한다 — 라우터가 화면을 다시
+  // 조립할 일이 생겨도 같은 seed 로 같은 세트가 온다 (T-081). 세션 주소·이미 seed 가 있는 주소는 그대로
   // 주소 키 사본으로 세션을 이어 받았으면(첫 저장과 새로고침이 겹친 경우) 첫 저장 때처럼 세션 주소로 바꾼다
   const restoredSession = fromAddress ? (restored?.sessionId ?? null) : null;
   useEffect(() => {
@@ -333,7 +335,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       const sp = new URLSearchParams(qs);
       if (path !== "/quiz" || sp.has("session")) return;
       if (restoredSession) window.history.replaceState(window.history.state, "", `/quiz?session=${restoredSession}`);
-      else if (!sp.has("seed")) window.history.replaceState(window.history.state, "", `${path}${qs ? `${qs}&` : "?"}seed=${seed}${hash}`);
+      else if (!sp.has("seed")) window.history.replaceState(null, "", `${path}${qs ? `${qs}&` : "?"}seed=${seed}${hash}`);
     } catch {
       // 주소 교체 실패는 무시
     }
@@ -418,7 +420,8 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
 
   const select = useCallback(
     async (choice: Choice) => {
-      if (!q || answered) return;
+      // hydration 직후 첫 그림(서버 key)은 곧 새로 마운트되므로 거기서 고른 답은 사라진다 → 클라이언트 그림에서만 받는다 (T-054)
+      if (!hydrated || !q || answered) return;
       const isCorrect = q.correct_choice === null ? null : choice.ord === q.correct_choice;
       const prev = answers[q.id];
       const confused = prev?.confused ?? false;
@@ -440,7 +443,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
         setSyncError(true);
       }
     },
-    [q, answered, answers, isGuest, persist, questions, idx, elapsed, markTrial],
+    [hydrated, q, answered, answers, isGuest, persist, questions, idx, elapsed, markTrial],
   );
 
   const toggleConfused = async () => {
@@ -814,7 +817,8 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
                   )}
                   <button
                     onClick={() => select(c)}
-                    disabled={answered || out}
+                    // 클라이언트 그림이 뜨기 전에는 누를 수 없다 (그 사이 고른 답은 새로 마운트되며 사라진다, T-054)
+                    disabled={!hydrated || answered || out}
                     className={`min-w-0 flex-1 rounded-xl border-2 px-4 py-3 text-left text-lg transition ${cls} ${!answered && !out ? "active:scale-[0.99] hover:border-accent" : ""}`}
                   >
                     <span className="mr-2 font-bold text-muted">{i + 1}</span>

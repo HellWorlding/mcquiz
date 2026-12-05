@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { USER_EMAIL } from "./env";
 import { correctText, QUESTION_COUNT, seed } from "./seed";
-import { choice, expectQuestion, login, trackPosts } from "./helpers";
+import { choice, currentQuestionNo, expectQuestion, login, trackPosts } from "./helpers";
 
 /** 지금 화면이 n번 문항이고, 옆 칸의 답한 수가 answered 인지 */
 async function expectAt(page: Page, n: number, total: number, answered: number) {
@@ -96,6 +96,36 @@ test.describe("9. 뒤로가기·새로고침에서 풀이 이어가기 (D-021)",
     await page.waitForURL(/\/subjects\//);
     await page.goBack();
     await expectAt(page, 2, 5, 2);
+    await expect(page.getByText("정답!", { exact: true })).toBeVisible();
+  });
+
+  test("게스트: 무작위 순서에서 1번 답을 골라도 같은 문항·정답! 이 남고 주소의 seed 가 그대로 (T-081)", async ({ page }) => {
+    const s = seed();
+    const settle = trackPosts(page);
+    // 체험 쿠키는 라우트로 적는다 — 풀이 화면 주소로 서버 액션(화면 다시 조립)이 가지 않아야 한다
+    const quizPosts: string[] = [];
+    page.on("request", (r) => {
+      if (r.method() === "POST" && new URL(r.url()).pathname === "/quiz") quizPosts.push(r.url());
+    });
+    await page.goto(`/quiz?subject=${s.publicSubject.id}&count=all&order=random`);
+    await expect(page).toHaveURL(/[?&]seed=\d+/);
+    const url = page.url();
+    const n = await currentQuestionNo(page);
+    const trial = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/guest-trial");
+    await choice(page, new RegExp(`${correctText(n)}$`)).click();
+    await expect(page.getByText("정답!", { exact: true })).toBeVisible();
+    expect((await trial).status()).toBe(204);
+    await settle();
+    await page.waitForTimeout(500);
+    expect(await currentQuestionNo(page)).toBe(n);
+    await expect(page.getByText("정답!", { exact: true })).toBeVisible();
+    await expect(page.locator("aside").getByText("1/5", { exact: true })).toBeVisible();
+    expect(page.url()).toBe(url);
+    expect(quizPosts).toEqual([]);
+
+    // 새로고침해도 같은 세트·같은 답 (주소 seed + 탭 스냅샷), 체험 쿠키가 같은 퀴즈를 잠그지 않는다
+    await page.reload();
+    expect(await currentQuestionNo(page)).toBe(n);
     await expect(page.getByText("정답!", { exact: true })).toBeVisible();
   });
 });
