@@ -42,9 +42,7 @@ test.describe("1. 게스트 체험", () => {
     await expect(page.getByRole("link", { name: "로그인하고 계속 풀기" })).toHaveAttribute("href", /^\/login\?next=/);
   });
 
-  // 앱 버그(보고함): 첫 답에서 markGuestTrialAction 이 쿠키를 쓰면 서버 액션이 현재 경로를 다시 그리고,
-  // loadQuiz 가 "오늘 체험 사용" 으로 보아 문항 0 → 잠김 카드로 바뀐다. 2번째 문항부터 풀 수 없다.
-  // 고쳐지면 이 test.fail 을 지운다 (그때는 "expected to fail" 이 깨져 알려 준다).
+  // 체험 쿠키는 첫 답에서 라우트(/api/guest-trial)로 적는다 — 화면을 다시 조립하지 않아 5문항까지 이어 푼다 (T-081)
   test("5문항을 끝까지 풀면 체험 완료 카드와 로그인 링크", async ({ page }) => {
     test.setTimeout(40_000);
     await startFromHome(page);
