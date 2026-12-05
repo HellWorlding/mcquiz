@@ -108,16 +108,44 @@ export type EmbeddingProvider = {
   embed(texts: string[]): Promise<number[][]>;
 };
 
-export type ChatModel = {
-  complete(input: { system: string; userContext: string; messages: { role: "user" | "assistant"; content: string }[] }): Promise<string>;
+export type ChatModelInput = {
+  system: string;
+  userContext: string;
+  messages: { role: "user" | "assistant"; content: string }[];
+  /** 오면 요청을 끊는다 (사용자가 떠남·마감) */
+  signal?: AbortSignal;
 };
 
+export type ChatModel = {
+  complete(input: ChatModelInput): Promise<string>;
+  /** 답을 글자 조각(delta)으로 낸다. 없으면 complete 로 한 번에 받는다. 실패는 예외로 (use case 가 잡는다) */
+  stream?(input: ChatModelInput): AsyncIterable<string>;
+};
+
+export type ChatLogSource = { label: string; page: number | null };
 export type ChatLogRepo = {
-  insert(row: { userId: string; subjectId: string; questionId: string | null; question: string; answer: string; sources: { label: string; page: number | null }[] }): Promise<void>;
-  /** 사용자의 기록 시각들 (sinceIso 이후) */
-  timestampsSince(userId: string, sinceIso: string): Promise<string[]>;
+  insert(row: { userId: string; subjectId: string; questionId: string | null; question: string; answer: string; sources: ChatLogSource[] }): Promise<void>;
+  /** 답 없이 먼저 기록한다 (이때부터 한도에 잡힌다). 스트리밍이 모델을 부르기 전에 쓴다. 새 기록 id */
+  insertPending(row: { userId: string; subjectId: string; questionId: string | null; question: string }): Promise<string>;
+  /** 먼저 남긴 기록에 답과 출처를 채운다 */
+  complete(id: string, done: { answer: string; sources: ChatLogSource[] }): Promise<void>;
+  /** 먼저 남긴 기록을 지운다 (글자 하나 못 받고 끝났을 때) */
+  remove(id: string): Promise<void>;
   /** 이 문항으로 나눈 최근 대화 limit 건, 오래된 것부터 */
   recentForQuestion(userId: string, questionId: string, limit: number): Promise<{ question: string; answer: string | null }[]>;
+};
+
+/**
+ * AI 사용량 (한도의 기준). 올리기만 된다: 사용자는 지우거나 고칠 수 없고, 한 건 늘리는 것은 consume 뿐이다 (D-035)
+ */
+export type AiUsageRepo = {
+  /** 사용자의 사용 시각들 (sinceIso 이후, 오래된 것부터) */
+  timestampsSince(userId: string, sinceIso: string): Promise<string[]>;
+  /**
+   * 현재 로그인한 사용자에게 1회를 남기고 그 시각(ISO)을 돌려준다. 되돌리는 방법은 없다(환불 없음).
+   * 지난 12시간 사용이 이미 limit 이상이면 남기지 않고 null (동시 요청도 DB 가 한 줄로 세운다)
+   */
+  consume(limit: number): Promise<string | null>;
 };
 
 /** Catalog 가 공급하는 것 (make-deps 에서 CatalogApi 로 구현) */
@@ -153,5 +181,6 @@ export type KnowledgeDeps = {
   embeddings: EmbeddingProvider | null;
   chatModel: ChatModel | null;
   chatLogs: ChatLogRepo;
+  aiUsage: AiUsageRepo;
   catalog: CatalogPort;
 };

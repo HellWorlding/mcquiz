@@ -4,7 +4,7 @@ import { buildChatPrompt, CHAT_HISTORY_TURNS, CHAT_MAX_CHARS, historyToMessages,
 import { plainText } from "../domain/plain";
 import { computeQuota, consumeQuota, quotaExceededMessage, quotaLimit, quotaWindowStart, type AiQuota } from "../domain/quota";
 import { message, requireUser } from "./guards";
-import type { KnowledgeDeps } from "./ports";
+import type { ChatModel, ChatModelInput, KnowledgeDeps } from "./ports";
 import { searchSources } from "./search";
 
 export type ChatInput = {
@@ -18,13 +18,45 @@ export type ChatInput = {
   lang?: ChatLang;
 };
 export type ChatReply = { answer: string; sources: ChatSource[]; quota: AiQuota; mode: AiMode };
+/**
+ * 스트리밍 챗봇(/api/chat)이 내는 이벤트. 한 줄에 JSON 하나(ndjson).
+ * delta 가 0개 이상 온 뒤 done 또는 error 한 줄로 끝난다. delta 는 모델 원문 조각이고, done.answer 는 plainText 를 거친 최종 답
+ */
+export type ChatStreamEvent =
+  | { type: "delta"; text: string }
+  | ({ type: "done" } & ChatReply)
+  /** quota 는 횟수가 줄었을 때(사용량을 남긴 뒤의 실패)만 실린다 (준비 단계·기록 실패에는 없다) */
+  | { type: "error"; message: string; quota?: AiQuota };
+export type ChatStreamOptions = {
+  /** 이 신호가 오면 모델 호출을 끊는다 (라우트의 req.signal) */
+  signal?: AbortSignal;
+  /** 시작부터 이 시간(ms)이 지나면 모델을 끊고 받은 데까지 기록한다. 플랫폼 상한(maxDuration)보다 짧게 */
+  deadlineMs?: number;
+};
+export const CHAT_STREAM_DEADLINE_MS = 50_000;
+/** 첫 글자 전에 사용자가 닫았을 때 기록에 남기는 답 (차감 유지) */
+export const CHAT_CLOSED_EARLY_ANSWER = "(답을 받기 전에 닫았습니다)";
+export const CHAT_DEADLINE_MESSAGE = "답이 너무 길어 중간에 끊었습니다. 받은 데까지 보여 줍니다.";
+const CHAT_CANCELLED_MESSAGE = "요청이 취소되었습니다.";
+export const CHAT_LOG_FAILED_MESSAGE = "AI 기록을 만들지 못했습니다.";
+/** /api/chat 요청 본문 (chatAction 입력과 같다. 언어는 서버가 쿠키로 정한다) */
+export type ChatRequest = Omit<ChatInput, "lang">;
 export type ChatContext = { mode: AiMode; quota: AiQuota; aiEnabled: boolean; history: ChatMessage[] };
 
-/** K5. 사용자의 현재 한도 (12시간 창) */
+/** K5. 사용자의 현재 한도 (12시간 창). 대화 기록이 아니라 지울 수 없는 사용량(ai_usage)으로 센다 (D-035) */
 export async function aiQuota(deps: KnowledgeDeps, user: NonNullable<KnowledgeDeps["user"]>): Promise<AiQuota> {
   const now = deps.now();
-  const stamps = await deps.chatLogs.timestampsSince(user.id, quotaWindowStart(now).toISOString());
+  const stamps = await deps.aiUsage.timestampsSince(user.id, quotaWindowStart(now).toISOString());
   return computeQuota(now, stamps, quotaLimit(user));
+}
+
+/** DB 가 한도에 닿았다고 거절했을 때(동시 요청) 안내 문구. 최신 한도로 쓰고, 못 읽으면 준비 때 것으로 */
+async function limitReachedMessage(deps: KnowledgeDeps, p: PreparedChat): Promise<string> {
+  try {
+    return quotaExceededMessage(await aiQuota(deps, p.user));
+  } catch {
+    return quotaExceededMessage(p.quota);
+  }
 }
 
 export async function aiMode(deps: KnowledgeDeps, subjectId: string): Promise<AiMode> {
@@ -44,15 +76,26 @@ export async function chatContext(deps: KnowledgeDeps, subjectId: string, questi
   }
 }
 
-/**
- * K5. 챗봇. grounded 과목은 질문(과 문항 맥락)으로 자료를 검색한 뒤 찾은 조각만 근거로 답하고 출처를 돌려준다.
- * open 과목은 AI 의 일반 지식으로 답한다. 한도를 넘으면 거부. 로그인 필요
- */
-export async function chat(deps: KnowledgeDeps, input: ChatInput): Promise<Result<ChatReply>> {
+/** 모델을 부르기 직전까지 준비된 것 */
+export type PreparedChat = {
+  user: NonNullable<KnowledgeDeps["user"]>;
+  model: ChatModel;
+  subjectId: string;
+  questionId: string | null;
+  question: string;
+  quota: AiQuota;
+  mode: AiMode;
+  sources: ChatSource[];
+  modelInput: ChatModelInput;
+};
+
+/** 로그인·AI 켜짐·질문·한도를 확인하고, 모드·문항 맥락·자료 검색으로 프롬프트까지 만든다 */
+export async function prepareChat(deps: KnowledgeDeps, input: ChatInput): Promise<Result<PreparedChat>> {
   const g = requireUser(deps);
   if (!g.ok) return g;
   const user = g.data;
-  if (!deps.chatModel) return err("AI 기능이 꺼져 있습니다 (OPENAI_API_KEY 없음). 근거 찾기는 AI 없이도 됩니다.");
+  const model = deps.chatModel;
+  if (!model) return err("AI 기능이 꺼져 있습니다 (OPENAI_API_KEY 없음). 근거 찾기는 AI 없이도 됩니다.");
   const last = lastUserMessage(input.messages);
   if (!last?.content.trim()) return err("질문을 입력하세요.");
   if (last.content.length > CHAT_MAX_CHARS) return err(`질문이 너무 깁니다 (${CHAT_MAX_CHARS.toLocaleString()}자 이내).`);
@@ -73,18 +116,238 @@ export async function chat(deps: KnowledgeDeps, input: ChatInput): Promise<Resul
     }
     const hits = mode === "grounded" ? await searchSources(deps, { subjectId: input.subjectId, unitIds, query: `${last.content} ${context}`, limit: 8 }) : [];
     const prompt = buildChatPrompt({ mode, lang: input.lang ?? "ko", reveal, context, passages: passagesText(hits) });
-
-    let answer: string;
-    try {
-      const raw = await deps.chatModel.complete({ system: prompt.system, userContext: prompt.userContext, messages: input.messages.slice(-CHAT_HISTORY_TURNS) });
-      answer = plainText(raw) || "답을 만들지 못했습니다.";
-    } catch (e) {
-      return err(`AI 호출 실패: ${message(e)}`);
-    }
-    const sources = hitsToChatSources(hits);
-    await deps.chatLogs.insert({ userId: user.id, subjectId: input.subjectId, questionId: input.questionId, question: last.content.trim(), answer, sources: sources.map((s) => ({ label: s.label, page: s.page })) });
-    return ok({ answer, sources, mode, quota: consumeQuota(quota) });
+    return ok({
+      user,
+      model,
+      subjectId: input.subjectId,
+      questionId: input.questionId,
+      question: last.content.trim(),
+      quota,
+      mode,
+      sources: hitsToChatSources(hits),
+      modelInput: { system: prompt.system, userContext: prompt.userContext, messages: input.messages.slice(-CHAT_HISTORY_TURNS) },
+    });
   } catch (e) {
     return err(message(e));
   }
+}
+
+/** 모델 원문을 평문으로 바꿔 기록하고 답을 돌려준다. 한도 차감(consume)은 모델을 부르기 전에 이미 했다 */
+export async function recordChat(deps: KnowledgeDeps, p: PreparedChat, rawAnswer: string): Promise<Result<ChatReply>> {
+  let answer: string;
+  try {
+    answer = plainText(rawAnswer) || "답을 만들지 못했습니다.";
+    await deps.chatLogs.insert({ userId: p.user.id, subjectId: p.subjectId, questionId: p.questionId, question: p.question, answer, sources: p.sources.map((s) => ({ label: s.label, page: s.page })) });
+  } catch (e) {
+    return err(message(e));
+  }
+  return ok({ answer, sources: p.sources, mode: p.mode, quota: consumeQuota(p.quota) });
+}
+
+/**
+ * K5. 챗봇. grounded 과목은 질문(과 문항 맥락)으로 자료를 검색한 뒤 찾은 조각만 근거로 답하고 출처를 돌려준다.
+ * open 과목은 AI 의 일반 지식으로 답한다. 한도를 넘으면 거부. 로그인 필요
+ */
+export async function chat(deps: KnowledgeDeps, input: ChatInput): Promise<Result<ChatReply>> {
+  const p = await prepareChat(deps, input);
+  if (!p.ok) return p;
+  // 모델을 부르기 전에 사용량 1회를 남긴다. 못 남기면 모델을 부르지 않는다. 환불 없음: 모델이 실패해도 그대로 (D-035)
+  let charged: string | null;
+  try {
+    charged = await deps.aiUsage.consume(quotaLimit(p.data.user));
+  } catch (e) {
+    console.error("[chat] 사용량 기록 실패", message(e));
+    return err(CHAT_LOG_FAILED_MESSAGE);
+  }
+  if (charged === null) return err(await limitReachedMessage(deps, p.data));
+  let raw: string;
+  try {
+    raw = await p.data.model.complete(p.data.modelInput);
+  } catch (e) {
+    return err(`AI 호출 실패: ${message(e)}`);
+  }
+  return recordChat(deps, p.data, raw);
+}
+
+/**
+ * K5. 챗봇 스트리밍. chat 과 같은 규칙으로 delta 를 내고 done 으로 끝난다. 실패는 error 한 줄.
+ * 모델을 부르기 전에 기록을 답 없이 먼저 남기고(insertPending) 사용량 1회를 남긴다(aiUsage.consume = 한도 차감).
+ * 둘 중 하나라도 못 남기면 모델을 부르지 않는다. 사용량은 어떤 경우에도 되돌리지 않는다(환불 없음, D-035).
+ * 끝날 때 정확히 한 번 마무리한다: 정상 완료면 답을 채우고, 모델이 도중에 실패하거나 마감(deadlineMs)을 넘기거나
+ * 호출자가 return() 으로 닫거나 signal 이 와도 받은 부분 답으로 채운다. 모델 쪽 실패로 받은 글자가 없으면 그 기록만 지운다(사용량은 남는다).
+ * return() 은 모델 호출을 곧바로 끊고(다음 조각을 기다리지 않음), 돌려준 약속은 기록이 끝난 뒤에 풀린다
+ */
+export function chatStream(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptions = {}): AsyncGenerator<ChatStreamEvent, void, undefined> {
+  const ctrl = new AbortController();
+  const abort = (why: "closed" | "deadline") => {
+    if (!ctrl.signal.aborted) ctrl.abort(why);
+  };
+  const g = run(deps, input, opts, ctrl, abort);
+  const origReturn = g.return.bind(g);
+  g.return = (value) => {
+    abort("closed");
+    return origReturn(value);
+  };
+  return g;
+}
+
+async function* run(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptions, ctrl: AbortController, abort: (why: "closed" | "deadline") => void): AsyncGenerator<ChatStreamEvent, void, undefined> {
+  const onExternal = () => abort("closed");
+  opts.signal?.addEventListener("abort", onExternal, { once: true });
+  if (opts.signal?.aborted) abort("closed");
+  const timer = setTimeout(() => abort("deadline"), opts.deadlineMs ?? CHAT_STREAM_DEADLINE_MS);
+  // 끊기면 모델의 다음 조각을 기다리지 않고 바로 빠져나오게 경주시킨다
+  const aborted = new Promise<never>((_, reject) => {
+    const fail = () => reject(new Error(String(ctrl.signal.reason)));
+    if (ctrl.signal.aborted) fail();
+    else ctrl.signal.addEventListener("abort", fail, { once: true });
+  });
+  aborted.catch(() => undefined);
+
+  let prep: PreparedChat | null = null;
+  let logId: string | null = null;
+  let raw = "";
+  let settled = false;
+  /**
+   * 먼저 남긴 기록을 마무리한다 (정확히 한 번). 정상 완료거나 받은 글자가 있으면 답을 채우고,
+   * 모델 쪽 실패로 글자 하나 못 받았으면 기록을 지운다. 한도는 사용량(ai_usage)으로 세므로 어느 경우든 차감은 유지된다
+   */
+  const settle = async (normal: boolean): Promise<ChatReply | null> => {
+    if (settled || !prep || !logId) return null;
+    settled = true;
+    let answer = "";
+    try {
+      answer = plainText(raw);
+    } catch {
+      answer = raw.trim();
+    }
+    if (!normal && !answer) {
+      // 사용자가 첫 글자 전에 닫은 경우는 차감을 유지한다 (캡틴 결정 2026-12-05: 반복해서 끊어 무료로 쓰는 것 방지).
+      // 모델 쪽 실패(예외·마감)는 빈 기록만 지운다. 사용량(ai_usage)은 남으므로 차감은 유지된다 (D-035 환불 없음)
+      if (ctrl.signal.reason === "closed") {
+        answer = CHAT_CLOSED_EARLY_ANSWER;
+      } else {
+        try {
+          await deps.chatLogs.remove(logId);
+        } catch (e) {
+          console.error("[chat] 빈 기록 삭제 실패", message(e));
+        }
+        return null;
+      }
+    }
+    answer ||= "답을 만들지 못했습니다.";
+    try {
+      await deps.chatLogs.complete(logId, { answer, sources: prep.sources.map((s) => ({ label: s.label, page: s.page })) });
+    } catch (e) {
+      console.error("[chat] 답 기록 실패", message(e));
+    }
+    return { answer, sources: prep.sources, mode: prep.mode, quota: consumeQuota(prep.quota) };
+  };
+  const abortMessage = (fallback: string) => {
+    const why = ctrl.signal.reason;
+    return why === "deadline" ? CHAT_DEADLINE_MESSAGE : why === "closed" ? CHAT_CANCELLED_MESSAGE : fallback;
+  };
+  try {
+    // 준비(한도·검색·질의 임베딩)도 끊김·마감과 경주시킨다. 늦게 끝난 준비 결과는 버리고, 모델은 부르지 않는다(기록 없음)
+    let p: Result<PreparedChat>;
+    try {
+      p = await Promise.race([prepareChat(deps, input), aborted]);
+    } catch {
+      yield { type: "error", message: abortMessage(CHAT_CANCELLED_MESSAGE) };
+      return;
+    }
+    if (!p.ok) {
+      yield { type: "error", message: p.error };
+      return;
+    }
+    // 글자를 내보내기 전에 기록과 사용량(= 한도 차감)부터 남긴다. 못 남기면(없는 과목의 FK·RLS 등) 모델을 부르지 않는다
+    try {
+      logId = await deps.chatLogs.insertPending({ userId: p.data.user.id, subjectId: p.data.subjectId, questionId: p.data.questionId, question: p.data.question });
+    } catch (e) {
+      console.error("[chat] 기록 생성 실패", message(e));
+      yield { type: "error", message: CHAT_LOG_FAILED_MESSAGE };
+      return;
+    }
+    let charged: string | null = null;
+    let failure = CHAT_LOG_FAILED_MESSAGE;
+    try {
+      charged = await deps.aiUsage.consume(quotaLimit(p.data.user));
+      // 준비 때 검사는 통과했지만 동시 요청이 먼저 한도를 채웠다
+      if (charged === null) failure = await limitReachedMessage(deps, p.data);
+    } catch (e) {
+      console.error("[chat] 사용량 기록 실패", message(e));
+    }
+    if (charged === null) {
+      const orphan = logId;
+      logId = null;
+      try {
+        await deps.chatLogs.remove(orphan);
+      } catch (e2) {
+        console.error("[chat] 빈 기록 삭제 실패", message(e2));
+      }
+      yield { type: "error", message: failure };
+      return;
+    }
+    prep = p.data;
+    const modelInput = { ...prep.modelInput, signal: ctrl.signal };
+    try {
+      if (ctrl.signal.aborted) await aborted;
+      if (prep.model.stream) {
+        const it = prep.model.stream(modelInput)[Symbol.asyncIterator]();
+        try {
+          for (;;) {
+            const r = await Promise.race([it.next(), aborted]);
+            if (r.done) break;
+            if (!r.value) continue;
+            raw += r.value;
+            yield { type: "delta", text: r.value };
+          }
+        } finally {
+          // 모델 반복자를 닫는다(SDK 는 HTTP 를 끊는다). 멈춘 모델을 기다리지는 않는다
+          void Promise.resolve(it.return?.()).catch(() => undefined);
+        }
+      } else {
+        raw = await Promise.race([prep.model.complete(modelInput), aborted]);
+        if (raw) yield { type: "delta", text: raw };
+      }
+    } catch (e) {
+      await settle(false);
+      // 사용량은 이미 남았으므로 기록을 지웠더라도 줄어든 횟수를 알린다
+      yield { type: "error", message: abortMessage(`AI 호출 실패: ${message(e)}`), quota: consumeQuota(prep.quota) };
+      return;
+    }
+    const reply = await settle(true);
+    if (reply) yield { type: "done", ...reply };
+  } finally {
+    clearTimeout(timer);
+    opts.signal?.removeEventListener("abort", onExternal);
+    // 호출자가 delta 를 받던 중에 닫은 경우: 받은 만큼 채우거나, 없으면 지운다
+    await settle(false);
+  }
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** /api/chat 요청 본문 검사. 모르는 키는 버린다 */
+export function parseChatRequest(body: unknown): Result<ChatRequest> {
+  const bad = (why: string) => err(`잘못된 요청입니다 (${why}).`);
+  if (!isObj(body)) return bad("본문");
+  const { subjectId, questionId, revealAnswer, choiceOrder, messages } = body;
+  if (typeof subjectId !== "string" || !subjectId) return bad("subjectId");
+  if (questionId !== undefined && questionId !== null && typeof questionId !== "string") return bad("questionId");
+  if (revealAnswer !== undefined && typeof revealAnswer !== "boolean") return bad("revealAnswer");
+  if (choiceOrder !== undefined && !(Array.isArray(choiceOrder) && choiceOrder.every((n) => Number.isInteger(n)))) return bad("choiceOrder");
+  if (!Array.isArray(messages)) return bad("messages");
+  const msgs: ChatMessage[] = [];
+  for (const m of messages) {
+    if (!isObj(m) || (m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string") return bad("messages");
+    msgs.push({ role: m.role, content: m.content });
+  }
+  return ok({
+    subjectId,
+    questionId: questionId || null,
+    messages: msgs,
+    ...(revealAnswer !== undefined ? { revealAnswer } : {}),
+    ...(choiceOrder !== undefined ? { choiceOrder: choiceOrder as number[] } : {}),
+  });
 }

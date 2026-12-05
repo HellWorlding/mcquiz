@@ -1,7 +1,7 @@
 /** 테스트용 인메모리 포트 구현 (application 테스트 전용) */
 import type { CurrentUser } from "@/contexts/access";
 import type { Chunk, Source } from "../domain/source";
-import type { CatalogPort, ChatLogRepo, ChunkRepo, FileRepo, FileStorage, KnowledgeDeps, NewChunk, PendingChunk, QuestionRef, RawHit, SourceWithContent, SubjectFile, UnitRef } from "./ports";
+import type { AiUsageRepo, CatalogPort, ChatLogRepo, ChunkRepo, FileRepo, FileStorage, KnowledgeDeps, NewChunk, PendingChunk, QuestionRef, RawHit, SourceWithContent, SubjectFile, UnitRef } from "./ports";
 
 export const admin: CurrentUser = { id: "admin", email: "a@x", displayName: null, isAdmin: true, aiLimit: null };
 export const member: CurrentUser = { id: "u1", email: "u@x", displayName: null, isAdmin: false, aiLimit: null };
@@ -11,7 +11,13 @@ export type FakeState = {
   chunks: Map<string, PendingChunk & { embedding: string | null; model: string | null }>;
   files: Map<string, SubjectFile>;
   storage: Map<string, Uint8Array>;
-  logs: { userId: string; subjectId: string; questionId: string | null; question: string; answer: string; createdAt: string }[];
+  logs: { id?: string; userId: string; subjectId: string; questionId: string | null; question: string; answer: string | null; sources?: { label: string; page: number | null }[]; createdAt: string }[];
+  /** chatLogs 호출 순서 (insert / pending / complete / remove) */
+  logOps: string[];
+  /** ai_usage 행 (올리기만). consume 이 늘린다 */
+  usage: { userId: string; createdAt: string }[];
+  /** chatLogs·aiUsage 호출 순서와 모델 호출을 한 줄로 (consume / model) */
+  callOrder: string[];
   units: UnitRef[];
   questions: Map<string, QuestionRef>;
   hybridCalls: number;
@@ -23,9 +29,9 @@ export type FakeState = {
 let seq = 0;
 const nextId = (p: string) => `${p}${++seq}`;
 
-export function makeFakeDeps(user: CurrentUser | null, opts: { embeddings?: boolean; chat?: (system: string, ctx: string) => string; now?: Date; hasEmbeddings?: boolean } = {}) {
+export function makeFakeDeps(user: CurrentUser | null, opts: { embeddings?: boolean; chat?: (system: string, ctx: string) => string; stream?: (system: string, ctx: string) => AsyncIterable<string>; now?: Date; hasEmbeddings?: boolean } = {}) {
   const now = opts.now ?? new Date("2026-11-28T12:00:00Z");
-  const st: FakeState = { sources: new Map(), chunks: new Map(), files: new Map(), storage: new Map(), logs: [], units: [], questions: new Map(), hybridCalls: 0, keywordCalls: 0, hitsFor: () => [] };
+  const st: FakeState = { sources: new Map(), chunks: new Map(), files: new Map(), storage: new Map(), logs: [], logOps: [], usage: [], callOrder: [], units: [], questions: new Map(), hybridCalls: 0, keywordCalls: 0, hitsFor: () => [] };
   const toChunk = (c: PendingChunk): Chunk => ({ id: c.id, sourceId: c.sourceId, ord: c.ord, page: c.page, heading: c.heading, content: c.content });
   const chunks: ChunkRepo = {
     insertMany: async (rows: NewChunk[]) => rows.forEach((r) => { const id = nextId("c"); st.chunks.set(id, { ...r, id, embedding: null, model: null }); }),
@@ -75,12 +81,57 @@ export function makeFakeDeps(user: CurrentUser | null, opts: { embeddings?: bool
     extractor: { extract: async (filename, bytes) => ({ text: new TextDecoder().decode(bytes), pageRange: /\.pdf$/i.test(filename) ? "1-3" : null }) },
     pdf: { pageCount: async () => 10, slice: async (_b, first, last) => new Uint8Array(last - first + 1) },
     embeddings: opts.embeddings ? { model: "fake-model", embed: async (texts) => texts.map((_, i) => [i, 0.5]) } : null,
-    chatModel: opts.chat ? { complete: async ({ system, userContext }) => opts.chat!(system, userContext) } : null,
+    chatModel: opts.chat
+      ? {
+          complete: async ({ system, userContext }) => {
+            st.callOrder.push("model");
+            return opts.chat!(system, userContext);
+          },
+          ...(opts.stream
+            ? {
+                stream: ({ system, userContext }) => {
+                  st.callOrder.push("model");
+                  return opts.stream!(system, userContext);
+                },
+              }
+            : {}),
+        }
+      : null,
     chatLogs: {
-      insert: async (row) => void st.logs.push({ ...row, createdAt: now.toISOString() }),
-      timestampsSince: async (userId, since) => st.logs.filter((l) => l.userId === userId && l.createdAt >= since).map((l) => l.createdAt),
+      insert: async (row) => {
+        st.logOps.push("insert");
+        st.logs.push({ ...row, createdAt: now.toISOString() });
+      },
+      insertPending: async (row) => {
+        st.logOps.push("pending");
+        const id = nextId("log");
+        st.logs.push({ ...row, id, answer: null, sources: [], createdAt: now.toISOString() });
+        return id;
+      },
+      complete: async (id, done) => {
+        st.logOps.push("complete");
+        const l = st.logs.find((x) => x.id === id);
+        if (!l) throw new Error("no row");
+        Object.assign(l, done);
+      },
+      remove: async (id) => {
+        st.logOps.push("remove");
+        st.logs = st.logs.filter((x) => x.id !== id);
+      },
       recentForQuestion: async (userId, questionId, limit) => st.logs.filter((l) => l.userId === userId && l.questionId === questionId).slice(-limit).map((l) => ({ question: l.question, answer: l.answer })),
     } satisfies ChatLogRepo,
+    aiUsage: {
+      timestampsSince: async (userId, since) => st.usage.filter((u) => u.userId === userId && u.createdAt >= since).map((u) => u.createdAt),
+      consume: async (limit) => {
+        if (!user) throw new Error("로그인이 필요합니다");
+        st.callOrder.push("consume");
+        const since = new Date(now.getTime() - 12 * 3600_000).toISOString();
+        if (st.usage.filter((u) => u.userId === user.id && u.createdAt >= since).length >= limit) return null;
+        const createdAt = now.toISOString();
+        st.usage.push({ userId: user.id, createdAt });
+        return createdAt;
+      },
+    } satisfies AiUsageRepo,
     catalog: {
       questionById: async (id) => st.questions.get(id) ?? null,
       listUnits: async (subjectId) => st.units.filter(() => !!subjectId),
