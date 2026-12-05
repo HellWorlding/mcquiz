@@ -398,10 +398,7 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "ai_usage_consume":
-{ Args: { "p_limit": number }; Returns: string
-                           },
-"ai_usage_consume_counted":
+            "ai_usage_consume_counted":
 { Args: { "p_limit": number }; Returns: Json
                            },
 "match_chunks":
