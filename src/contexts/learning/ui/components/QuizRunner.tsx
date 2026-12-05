@@ -316,7 +316,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     if (!isGuest || trialMarked.current) return;
     trialMarked.current = true;
     // 서버 액션이 아니라 라우트로 쿠키를 적는다: 서버 액션에서 쿠키를 바꾸면 Next 가 화면을 다시 조립해(새 seed → 다른 세트) 방금 고른 답이 사라진다 (T-081)
-    void fetch("/api/guest-trial", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ quizKey: guestQuizKey }) }).catch(() => {});
+    void fetch("/api/guest-trial", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ quizKey: guestQuizKey }) }).catch(() => {});
   }, [isGuest, guestQuizKey]);
   const pathname = usePathname();
   const search = useSearchParams();
@@ -493,6 +493,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
   useEffect(() => {
     if (finished || !q) return;
     const onKey = (e: KeyboardEvent) => {
+      if (!hydrated) return; // 클라이언트 그림 전(key=server 인스턴스)의 입력은 새 마운트에서 사라지고 서버 기록만 남는다 (검토 사소 1)
       const el = e.target as HTMLElement | null;
       const tag = el?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el?.isContentEditable) return;

@@ -12,9 +12,20 @@ export function makeGuestTrialHandler(now: () => Date = () => new Date()) {
   return async function handleGuestTrial(req: Request): Promise<Response> {
     const site = req.headers.get("sec-fetch-site");
     if (site && site !== "same-origin") return new Response(null, { status: 403 });
+    // sec-fetch-site 를 안 보내는 옛 브라우저용: Origin 이 있으면 요청 호스트와 같아야 하고, 본문은 JSON 이어야 한다 (text/plain 폼 POST 차단)
+    const origin = req.headers.get("origin");
+    if (origin) {
+      const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? new URL(req.url).host;
+      let originHost: string | null = null;
+      try { originHost = new URL(origin).host; } catch { originHost = null; }
+      if (!originHost || originHost !== host) return new Response(null, { status: 403 });
+    }
+    if (!(req.headers.get("content-type") ?? "").includes("application/json")) return new Response(null, { status: 415 });
     let quizKey: unknown;
     try {
-      quizKey = ((await req.json()) as { quizKey?: unknown } | null)?.quizKey;
+      const raw = await req.text();
+      if (raw.length > 1024) return new Response(null, { status: 413 });
+      quizKey = (JSON.parse(raw) as { quizKey?: unknown } | null)?.quizKey;
     } catch {
       return new Response(null, { status: 400 });
     }

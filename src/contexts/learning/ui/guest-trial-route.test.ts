@@ -34,3 +34,21 @@ describe("POST /api/guest-trial", () => {
     }
   });
 });
+
+describe("POST /api/guest-trial — 출처·형식 방어 (검토 반영)", () => {
+  it("sec-fetch-site 가 없어도 Origin 이 호스트와 다르면 403, 같으면 통과", async () => {
+    expect((await post({ quizKey: "abc" }, { origin: "https://evil.test" })).status).toBe(403);
+    expect((await post({ quizKey: "abc" }, { origin: "http://127.0.0.1:3100", host: "127.0.0.1:3100" })).status).toBe(204);
+    expect((await post({ quizKey: "abc" }, { origin: "null" })).status).toBe(403);
+  });
+  it("JSON 이 아닌 본문(text/plain 폼)은 415, 1KB 넘으면 413", async () => {
+    const plain = handle(new Request("http://127.0.0.1:3100/api/guest-trial", { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ quizKey: "abc" }) }));
+    expect((await plain).status).toBe(415);
+    expect((await post({ quizKey: "abc", pad: "x".repeat(2000) })).status).toBe(413);
+  });
+  it("쿠키 속성: Max-Age 36시간, SameSite=Lax", async () => {
+    const c = (await post({ quizKey: "abc" })).headers.get("set-cookie") ?? "";
+    expect(c).toContain("Max-Age=129600");
+    expect(c).toContain("SameSite=Lax");
+  });
+});
