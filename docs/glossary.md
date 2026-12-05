@@ -105,9 +105,11 @@
 | 원문 보기 | SourceReader | 자료를 조각 순서로 읽는 화면 | /sources/[id] | |
 | 교재 파일 | SubjectFile | 쪽 범위가 있는 PDF 원본 | subject_files | 2단계에서 Source 의 첨부 파일로 통합 |
 | 자료 등록 | RegisterSource | 파일 → 자료+조각+임베딩 | uploadSourcesAction, importSourceFile | "업로드"는 전송 행위, 결과는 "등록" |
-| 대화 기록 | ChatLog | 챗봇 대화 1건 (한도 계산용) | ai_questions | 테이블 `chat_logs` 로 변경 |
+| 대화 기록 | ChatLog | 챗봇 대화 1건 (역사, 사용자가 지울 수 있음) | knowledge.chat_logs | 2026-12-05 부터 한도 계산에 쓰지 않음 |
+| 사용량 기록 | AiUsage | AI 질문 1회당 1건 남는 지울 수 없는 기록. 한도는 이것을 센다 | knowledge.ai_usage, ai_usage_consume() | 사용자는 읽기만, 쓰기는 함수로만 (D-035) |
 | AI 모드 | AiMode grounded / open | 자료 있으면 자료 기반, 없으면 자유 | mode.ts | |
-| AI 한도 | AiQuota | 12시간 창 사용 횟수 | quota.ts, profiles.ai_limit | |
+| AI 한도 | AiQuota | 12시간 창 사용 횟수 (사용량 기록 기준) | quota.ts, profiles.ai_limit, ai_usage | |
+| 답변 스트리밍 | ChatStream | 챗봇 답이 글자 단위로 이어서 도착하는 것. 끊겨도 받은 데까지 대화 기록 1건 | chatStream, POST /api/chat(ndjson), ui/chat-stream.ts | 스트림을 못 쓰면 chatAction 대체 경로 |
 
 ## 5. Community (게시판)
 
