@@ -2,6 +2,27 @@ import { GUEST_TRIAL_COOKIE, trialCookieValue } from "../domain/guest";
 
 /** 체험 쿠키 수명: 36시간 (날짜 키가 바뀌면 isTrialUsed 가 알아서 무시한다) */
 const TRIAL_MAX_AGE = 60 * 60 * 36;
+/** 본문 상한. {quizKey:"…32자"} 는 50바이트 안쪽 */
+const BODY_MAX_BYTES = 1024;
+
+/** 본문을 바이트 단위로 세며 읽고, 상한을 넘으면 읽기를 끊고 null (전체를 버퍼링한 뒤 재는 req.text() 대신) */
+async function readBodyCapped(req: Request, max: number): Promise<string | null> {
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) { await reader.cancel().catch(() => {}); return null; }
+    parts.push(value);
+  }
+  const buf = new Uint8Array(size);
+  let off = 0;
+  for (const p of parts) { buf.set(p, off); off += p.byteLength; }
+  return new TextDecoder().decode(buf);
+}
 
 /**
  * POST /api/guest-trial {quizKey} → 체험 쿠키(httpOnly) "날짜:퀴즈키" (D-009).
@@ -21,10 +42,12 @@ export function makeGuestTrialHandler(now: () => Date = () => new Date()) {
       if (!originHost || originHost !== host) return new Response(null, { status: 403 });
     }
     if (!(req.headers.get("content-type") ?? "").includes("application/json")) return new Response(null, { status: 415 });
+    const declared = Number(req.headers.get("content-length") ?? 0); // 미리 알려 온 크기는 읽기 전에 거른다
+    if (declared > BODY_MAX_BYTES) return new Response(null, { status: 413 });
+    const raw = await readBodyCapped(req, BODY_MAX_BYTES);
+    if (raw === null) return new Response(null, { status: 413 });
     let quizKey: unknown;
     try {
-      const raw = await req.text();
-      if (raw.length > 1024) return new Response(null, { status: 413 });
       quizKey = (JSON.parse(raw) as { quizKey?: unknown } | null)?.quizKey;
     } catch {
       return new Response(null, { status: 400 });

@@ -45,6 +45,12 @@ describe("POST /api/guest-trial — 출처·형식 방어 (검토 반영)", () =
     const plain = handle(new Request("http://127.0.0.1:3100/api/guest-trial", { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ quizKey: "abc" }) }));
     expect((await plain).status).toBe(415);
     expect((await post({ quizKey: "abc", pad: "x".repeat(2000) })).status).toBe(413);
+    // content-length 없이 흘려보내는 큰 본문도 1KB 를 넘는 순간 끊는다 (전체를 메모리에 올리지 않음)
+    let pulled = 0;
+    const stream = new ReadableStream<Uint8Array>({ pull(c) { pulled++; c.enqueue(new Uint8Array(512)); } });
+    const big = handle(new Request("http://127.0.0.1:3100/api/guest-trial", { method: "POST", headers: { "content-type": "application/json" }, body: stream, duplex: "half" } as RequestInit));
+    expect((await big).status).toBe(413);
+    expect(pulled).toBeLessThan(8);
   });
   it("쿠키 속성: Max-Age 36시간, SameSite=Lax", async () => {
     const c = (await post({ quizKey: "abc" })).headers.get("set-cookie") ?? "";
