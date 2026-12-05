@@ -131,10 +131,21 @@ export type ChatLogRepo = {
   complete(id: string, done: { answer: string; sources: ChatLogSource[] }): Promise<void>;
   /** 먼저 남긴 기록을 지운다 (글자 하나 못 받고 끝났을 때) */
   remove(id: string): Promise<void>;
-  /** 사용자의 기록 시각들 (sinceIso 이후) */
-  timestampsSince(userId: string, sinceIso: string): Promise<string[]>;
   /** 이 문항으로 나눈 최근 대화 limit 건, 오래된 것부터 */
   recentForQuestion(userId: string, questionId: string, limit: number): Promise<{ question: string; answer: string | null }[]>;
+};
+
+/**
+ * AI 사용량 (한도의 기준). 올리기만 된다: 사용자는 지우거나 고칠 수 없고, 한 건 늘리는 것은 consume 뿐이다 (D-035)
+ */
+export type AiUsageRepo = {
+  /** 사용자의 사용 시각들 (sinceIso 이후, 오래된 것부터) */
+  timestampsSince(userId: string, sinceIso: string): Promise<string[]>;
+  /**
+   * 현재 로그인한 사용자에게 1회를 남기고 그 시각(ISO)을 돌려준다. 되돌리는 방법은 없다(환불 없음).
+   * 지난 12시간 사용이 이미 limit 이상이면 남기지 않고 null (동시 요청도 DB 가 한 줄로 세운다)
+   */
+  consume(limit: number): Promise<string | null>;
 };
 
 /** Catalog 가 공급하는 것 (make-deps 에서 CatalogApi 로 구현) */
@@ -170,5 +181,6 @@ export type KnowledgeDeps = {
   embeddings: EmbeddingProvider | null;
   chatModel: ChatModel | null;
   chatLogs: ChatLogRepo;
+  aiUsage: AiUsageRepo;
   catalog: CatalogPort;
 };

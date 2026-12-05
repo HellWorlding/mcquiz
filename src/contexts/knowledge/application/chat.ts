@@ -25,7 +25,7 @@ export type ChatReply = { answer: string; sources: ChatSource[]; quota: AiQuota;
 export type ChatStreamEvent =
   | { type: "delta"; text: string }
   | ({ type: "done" } & ChatReply)
-  /** quota 는 부분 답을 기록해 횟수가 줄었을 때만 실린다 (준비 단계 실패에는 없다) */
+  /** quota 는 횟수가 줄었을 때(사용량을 남긴 뒤의 실패)만 실린다 (준비 단계·기록 실패에는 없다) */
   | { type: "error"; message: string; quota?: AiQuota };
 export type ChatStreamOptions = {
   /** 이 신호가 오면 모델 호출을 끊는다 (라우트의 req.signal) */
@@ -43,11 +43,20 @@ export const CHAT_LOG_FAILED_MESSAGE = "AI 기록을 만들지 못했습니다."
 export type ChatRequest = Omit<ChatInput, "lang">;
 export type ChatContext = { mode: AiMode; quota: AiQuota; aiEnabled: boolean; history: ChatMessage[] };
 
-/** K5. 사용자의 현재 한도 (12시간 창) */
+/** K5. 사용자의 현재 한도 (12시간 창). 대화 기록이 아니라 지울 수 없는 사용량(ai_usage)으로 센다 (D-035) */
 export async function aiQuota(deps: KnowledgeDeps, user: NonNullable<KnowledgeDeps["user"]>): Promise<AiQuota> {
   const now = deps.now();
-  const stamps = await deps.chatLogs.timestampsSince(user.id, quotaWindowStart(now).toISOString());
+  const stamps = await deps.aiUsage.timestampsSince(user.id, quotaWindowStart(now).toISOString());
   return computeQuota(now, stamps, quotaLimit(user));
+}
+
+/** DB 가 한도에 닿았다고 거절했을 때(동시 요청) 안내 문구. 최신 한도로 쓰고, 못 읽으면 준비 때 것으로 */
+async function limitReachedMessage(deps: KnowledgeDeps, p: PreparedChat): Promise<string> {
+  try {
+    return quotaExceededMessage(await aiQuota(deps, p.user));
+  } catch {
+    return quotaExceededMessage(p.quota);
+  }
 }
 
 export async function aiMode(deps: KnowledgeDeps, subjectId: string): Promise<AiMode> {
@@ -123,7 +132,7 @@ export async function prepareChat(deps: KnowledgeDeps, input: ChatInput): Promis
   }
 }
 
-/** 모델 원문을 평문으로 바꿔 기록(한도 1회 소비)하고 답을 돌려준다 */
+/** 모델 원문을 평문으로 바꿔 기록하고 답을 돌려준다. 한도 차감(consume)은 모델을 부르기 전에 이미 했다 */
 export async function recordChat(deps: KnowledgeDeps, p: PreparedChat, rawAnswer: string): Promise<Result<ChatReply>> {
   let answer: string;
   try {
@@ -142,6 +151,15 @@ export async function recordChat(deps: KnowledgeDeps, p: PreparedChat, rawAnswer
 export async function chat(deps: KnowledgeDeps, input: ChatInput): Promise<Result<ChatReply>> {
   const p = await prepareChat(deps, input);
   if (!p.ok) return p;
+  // 모델을 부르기 전에 사용량 1회를 남긴다. 못 남기면 모델을 부르지 않는다. 환불 없음: 모델이 실패해도 그대로 (D-035)
+  let charged: string | null;
+  try {
+    charged = await deps.aiUsage.consume(quotaLimit(p.data.user));
+  } catch (e) {
+    console.error("[chat] 사용량 기록 실패", message(e));
+    return err(CHAT_LOG_FAILED_MESSAGE);
+  }
+  if (charged === null) return err(await limitReachedMessage(deps, p.data));
   let raw: string;
   try {
     raw = await p.data.model.complete(p.data.modelInput);
@@ -153,9 +171,10 @@ export async function chat(deps: KnowledgeDeps, input: ChatInput): Promise<Resul
 
 /**
  * K5. 챗봇 스트리밍. chat 과 같은 규칙으로 delta 를 내고 done 으로 끝난다. 실패는 error 한 줄.
- * 기록(= 한도 차감)은 모델을 부르기 전에 답 없이 먼저 남기고(insertPending), 못 남기면 모델을 부르지 않는다.
+ * 모델을 부르기 전에 기록을 답 없이 먼저 남기고(insertPending) 사용량 1회를 남긴다(aiUsage.consume = 한도 차감).
+ * 둘 중 하나라도 못 남기면 모델을 부르지 않는다. 사용량은 어떤 경우에도 되돌리지 않는다(환불 없음, D-035).
  * 끝날 때 정확히 한 번 마무리한다: 정상 완료면 답을 채우고, 모델이 도중에 실패하거나 마감(deadlineMs)을 넘기거나
- * 호출자가 return() 으로 닫거나 signal 이 와도 받은 부분 답으로 채운다(한도 회피 방지). 받은 글자가 없으면 그 기록을 지운다.
+ * 호출자가 return() 으로 닫거나 signal 이 와도 받은 부분 답으로 채운다. 모델 쪽 실패로 받은 글자가 없으면 그 기록만 지운다(사용량은 남는다).
  * return() 은 모델 호출을 곧바로 끊고(다음 조각을 기다리지 않음), 돌려준 약속은 기록이 끝난 뒤에 풀린다
  */
 export function chatStream(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptions = {}): AsyncGenerator<ChatStreamEvent, void, undefined> {
@@ -190,8 +209,8 @@ async function* run(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptio
   let raw = "";
   let settled = false;
   /**
-   * 먼저 남긴 기록을 마무리한다 (정확히 한 번). 정상 완료거나 받은 글자가 있으면 답을 채우고(차감 유지),
-   * 글자 하나 못 받고 끝났으면 지운다(차감 취소). 답을 채우지 못해도 기록은 남아 있으므로 한도는 줄어든 것으로 본다
+   * 먼저 남긴 기록을 마무리한다 (정확히 한 번). 정상 완료거나 받은 글자가 있으면 답을 채우고,
+   * 모델 쪽 실패로 글자 하나 못 받았으면 기록을 지운다. 한도는 사용량(ai_usage)으로 세므로 어느 경우든 차감은 유지된다
    */
   const settle = async (normal: boolean): Promise<ChatReply | null> => {
     if (settled || !prep || !logId) return null;
@@ -204,7 +223,7 @@ async function* run(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptio
     }
     if (!normal && !answer) {
       // 사용자가 첫 글자 전에 닫은 경우는 차감을 유지한다 (캡틴 결정 2026-12-05: 반복해서 끊어 무료로 쓰는 것 방지).
-      // 모델 쪽 실패(예외·마감)만 빈 기록을 지워 차감을 취소한다
+      // 모델 쪽 실패(예외·마감)는 빈 기록만 지운다. 사용량(ai_usage)은 남으므로 차감은 유지된다 (D-035 환불 없음)
       if (ctrl.signal.reason === "closed") {
         answer = CHAT_CLOSED_EARLY_ANSWER;
       } else {
@@ -241,12 +260,32 @@ async function* run(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptio
       yield { type: "error", message: p.error };
       return;
     }
-    // 글자를 내보내기 전에 기록(= 한도 차감)부터 한다. 못 남기면(없는 과목의 FK·RLS 등) 모델을 부르지 않는다
+    // 글자를 내보내기 전에 기록과 사용량(= 한도 차감)부터 남긴다. 못 남기면(없는 과목의 FK·RLS 등) 모델을 부르지 않는다
     try {
       logId = await deps.chatLogs.insertPending({ userId: p.data.user.id, subjectId: p.data.subjectId, questionId: p.data.questionId, question: p.data.question });
     } catch (e) {
       console.error("[chat] 기록 생성 실패", message(e));
       yield { type: "error", message: CHAT_LOG_FAILED_MESSAGE };
+      return;
+    }
+    let charged: string | null = null;
+    let failure = CHAT_LOG_FAILED_MESSAGE;
+    try {
+      charged = await deps.aiUsage.consume(quotaLimit(p.data.user));
+      // 준비 때 검사는 통과했지만 동시 요청이 먼저 한도를 채웠다
+      if (charged === null) failure = await limitReachedMessage(deps, p.data);
+    } catch (e) {
+      console.error("[chat] 사용량 기록 실패", message(e));
+    }
+    if (charged === null) {
+      const orphan = logId;
+      logId = null;
+      try {
+        await deps.chatLogs.remove(orphan);
+      } catch (e2) {
+        console.error("[chat] 빈 기록 삭제 실패", message(e2));
+      }
+      yield { type: "error", message: failure };
       return;
     }
     prep = p.data;
@@ -272,9 +311,9 @@ async function* run(deps: KnowledgeDeps, input: ChatInput, opts: ChatStreamOptio
         if (raw) yield { type: "delta", text: raw };
       }
     } catch (e) {
-      const kept = await settle(false);
-      const msg = abortMessage(`AI 호출 실패: ${message(e)}`);
-      yield kept ? { type: "error", message: msg, quota: kept.quota } : { type: "error", message: msg };
+      await settle(false);
+      // 사용량은 이미 남았으므로 기록을 지웠더라도 줄어든 횟수를 알린다
+      yield { type: "error", message: abortMessage(`AI 호출 실패: ${message(e)}`), quota: consumeQuota(prep.quota) };
       return;
     }
     const reply = await settle(true);
