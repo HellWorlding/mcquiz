@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useT } from "@/shared/i18n/client";
 import type { TextFormat } from "@/shared/ui/Markdown";
 import type { ChatContext } from "../../application/chat";
@@ -49,17 +49,19 @@ export function ChatDock({
   const [ctx, setCtx] = useState<ChatContext | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const requested = useRef(false);
   const qid = question?.id ?? null;
 
+  // 열 때마다 다시 읽는다: 닫았다 열면 남은 횟수·방금 나눈 대화가 서버 값으로 맞춰진다 (전에는 첫 1회만 읽어 옛 값이 남았다)
   useEffect(() => {
-    if (!open || requested.current) return;
-    requested.current = true;
+    if (!open) return;
+    let alive = true;
     startTransition(async () => {
       const r = await openChatAction(subjectId, qid);
+      if (!alive) return;
       if (r.ok) setCtx(r.data);
       else setError(r.error);
     });
+    return () => { alive = false; };
   }, [open, subjectId, qid]);
 
   // ESC 로 닫기
