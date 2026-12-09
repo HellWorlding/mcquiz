@@ -69,7 +69,11 @@ alter policy "collections: insert" on catalog.collections
   with check (created_by = (select auth.uid()) and subject_id in (select access.readable_subject_ids()) and (scope = 'private' or subject_id in (select access.admin_manageable_subject_ids())));
 alter policy "collections: update own or admin" on catalog.collections
   using (created_by = (select auth.uid()) or subject_id in (select access.admin_manageable_subject_ids()))
-  with check (created_by = (select auth.uid()) or subject_id in (select access.admin_manageable_subject_ids()));
+  with check (
+    subject_id in (select access.admin_manageable_subject_ids())
+    or (created_by = (select auth.uid())
+        and (scope = 'private' or subject_id not in (select s.id from catalog.subjects s where s.visibility = 'personal')))
+  );
 alter policy "collections: delete own or admin" on catalog.collections
   using (created_by = (select auth.uid()) or subject_id in (select access.admin_manageable_subject_ids()));
 create or replace function catalog.can_edit_collection(cid uuid)
@@ -201,6 +205,9 @@ begin
   -- 세트: 지정한 세트 또는 새 문항이 있을 때만 새로 만든다
   v_set := coalesce(v->'set', '{}');
   v_set_id := nullif(v_set->>'id', '')::uuid;
+  if v_set_id is not null and not exists (select 1 from catalog.question_sets qs where qs.id = v_set_id and qs.subject_id = v_subject) then
+    raise exception 'set_not_in_subject' using errcode = '22023';
+  end if;
   if v_set_id is null and jsonb_array_length(coalesce(v->'inserts', '[]')) > 0 then
     if coalesce(btrim(v_set->>'title'), '') = '' then
       raise exception '세트 이름이 없습니다' using errcode = '22023';
@@ -252,9 +259,9 @@ begin
       source_page = case when v_q ? 'source_page' then (v_q->>'source_page')::int else q.source_page end,
       needs_review = coalesce((v_q->>'needs_review')::boolean, false) or v_q->>'correct_choice' is null,
       format = coalesce(nullif(v_q->>'format', ''), q.format)
-    where id = v_qid;
+    where id = v_qid and subject_id = v_subject;
     if not found then
-      raise exception '덮어쓸 문항 % 을(를) 찾을 수 없습니다', v_qid using errcode = 'P0002';
+      raise exception '덮어쓸 문항 % 을(를) 이 과목에서 찾을 수 없습니다', v_qid using errcode = 'P0002';
     end if;
     delete from catalog.choices where question_id = v_qid;
     insert into catalog.choices (question_id, ord, text, explanation)

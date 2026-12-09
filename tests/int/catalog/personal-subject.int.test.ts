@@ -235,4 +235,43 @@ describe("개인 과목 (ensure_personal_subject, UG1)", () => {
       await base.cleanup();
     }
   });
+
+  it("반입: 다른 과목 세트 id 는 예외, 다른 과목 문항 덮어쓰기는 거부", async () => {
+    const s1 = await tempSubject("public");
+    const s2 = await tempSubject("public");
+    const cat = admin.schema("catalog");
+    try {
+      const set2 = await cat.from("question_sets").insert({ subject_id: s2.id, title: "다른 세트" }).select("id").single();
+      const q2 = await cat.from("questions").insert({ subject_id: s2.id, set_id: set2.data!.id, prompt: "원문", correct_choice: 1 }).select("id").single();
+      expect(q2.error).toBeNull();
+      const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString("base64");
+      const choices = [1, 2, 3, 4].map((ord) => ({ ord, text: `선지${ord}` }));
+      const r1 = await admin.schema("catalog").rpc("apply_import", { p_payload: b64({ subject_id: s1.id, set: { id: set2.data!.id }, inserts: [{ prompt: "새", correct_choice: 1, choices }] }) });
+      expect(r1.error?.message).toContain("set_not_in_subject");
+      const r2 = await admin.schema("catalog").rpc("apply_import", { p_payload: b64({ subject_id: s1.id, updates: [{ id: q2.data!.id, prompt: "바꿈", correct_choice: 1, choices }] }) });
+      expect(r2.error).not.toBeNull();
+      const { data } = await cat.from("questions").select("subject_id, prompt").eq("id", q2.data!.id).single();
+      expect(data).toEqual({ subject_id: s2.id, prompt: "원문" });
+    } finally {
+      await s1.cleanup();
+      await s2.cleanup();
+    }
+  });
+
+  it("개인 과목의 묶음은 shared 로 바꿀 수 없고 이름 수정은 된다", async () => {
+    const base = await tempSubject("public");
+    const a = await userDb(`pa-a-${stamp}@test.local`);
+    try {
+      const id = (await a.db.schema("catalog").rpc("ensure_personal_subject", { p_base: base.id })).data as string;
+      created.push(id);
+      const col = await a.db.schema("catalog").from("collections").insert({ subject_id: id, title: "묶음", scope: "private", created_by: a.id }).select("id").single();
+      expect(col.error).toBeNull();
+      const rename = await a.db.schema("catalog").from("collections").update({ title: "새 이름" }).eq("id", col.data!.id).select("id");
+      expect(rename.data).toHaveLength(1);
+      const share = await a.db.schema("catalog").from("collections").update({ scope: "shared" }).eq("id", col.data!.id).select("id");
+      expect(share.error !== null || (share.data ?? []).length === 0).toBe(true);
+    } finally {
+      await base.cleanup();
+    }
+  });
 });

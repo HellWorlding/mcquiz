@@ -1,10 +1,24 @@
--- 개인 과목 되돌리기.
--- 실행: psql 로 이 파일을 실행한 뒤, 원격이면 `supabase migration repair --status reverted 20261209051655`.
+-- 개인 과목 되돌리기 (한 트랜잭션).
+-- 실행: psql -v ON_ERROR_STOP=1 -f 이 파일. 하나라도 실패하면 전부 취소된다.
+-- 커밋이 성공한 뒤에만 원격에서 `supabase migration repair --status reverted 20261209051655` 를 실행한다.
 -- 순서: 이 조각 위에 쌓인 개인 과목 후속 롤백(문항 쓰기·authoring 표 등)을 먼저 실행한 뒤 이 파일.
--- personal 행이 남아 있으면 제약 복원에서 실패한다(의도). 먼저 직접 지우고 실행할 것:
+-- personal 행은 운영자가 먼저 지워 두어야 한다(없으면 아래 확인에서 중단):
 --   delete from catalog.subjects where visibility = 'personal';
+\set ON_ERROR_STOP on
+begin;
 
+-- 1. 생성 경로를 먼저 닫는다
 drop function if exists catalog.ensure_personal_subject(uuid);
+
+-- 2. personal 행이 남아 있으면 중단(전체 취소)
+do $$
+begin
+  if exists (select 1 from catalog.subjects where visibility = 'personal') then
+    raise exception 'personal rows remain: 먼저 delete from catalog.subjects where visibility = ''personal''';
+  end if;
+end $$;
+
+-- 3. 복원
 
 -- 반입 함수를 직전 정의(20261130020000)로
 create or replace function catalog.apply_import(p_payload text)
@@ -189,3 +203,5 @@ drop index if exists catalog.subjects_owner_id_idx;
 alter table catalog.subjects drop column owner_id;
 alter table catalog.subjects drop constraint subjects_visibility_check;
 alter table catalog.subjects add constraint subjects_visibility_check check (visibility in ('public', 'restricted'));
+
+commit;

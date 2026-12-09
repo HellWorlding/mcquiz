@@ -75,7 +75,7 @@ export async function cliDeps(opts: CliOptions = {}): Promise<Cli> {
 /** 과목 이름(정확히 일치) → 과목. 없으면 안내 후 종료 코드 1 */
 export async function findSubject(cli: Cli, name: string): Promise<Subject> {
   const n = name.trim();
-  const found = (await cli.catalog.listSubjects()).find((s) => s.name === n);
+  const found = (await cli.catalog.listSubjects()).find((s) => s.name === n && s.visibility !== "personal");
   if (!found) return fail(`과목 "${n}" 이 없습니다. 먼저 만드세요: npm run cli -- subject create "${n}" [public|restricted]`);
   return found;
 }
