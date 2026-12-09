@@ -34,7 +34,7 @@ export default async function SavedPage({ searchParams }: { searchParams: Promis
           </Link>
         ))}
       </div>
-      {summary && <SavedBoxView subject={current} summary={summary} questions={questions} units={units} roundScores={roundScores} sets={sets.map((x) => ({ id: x.id, title: x.title, createdAt: x.createdAt }))} />}
+      {summary && <SavedBoxView key={current.id} subject={current} summary={summary} questions={questions} units={units} roundScores={roundScores} sets={sets.map((x) => ({ id: x.id, title: x.title, createdAt: x.createdAt }))} />}
     </section>
   );
 }
