@@ -18,7 +18,7 @@
     "icons": "node scripts/make-icons.mjs",
     "test:int": "vitest run --project int",
     "test:all": "vitest run",
-    "db:types": "supabase gen types typescript --local --schema public,access,catalog,learning,knowledge,community > src/shared/db/database.types.ts",
+    "db:types": "supabase gen types typescript --local --schema public,access,catalog,learning,knowledge,community,authoring > src/shared/db/database.types.ts",
     "cli": "tsx scripts/cli.ts",
     "sources:add": "tsx scripts/cli.ts sources add",
     "sources:embed": "tsx scripts/cli.ts sources embed",

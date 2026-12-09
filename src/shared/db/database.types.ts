@@ -64,6 +64,96 @@ isOneToOne: false
           CompositeTypes: {
             [_ in never]: never
           }
+        },"authoring": {
+          Tables: {
+            "cost_ledger": {
+                  Row: {
+                    "amount_usd": number,"attempt": number,"created_at": string,"id": string,"input_tokens": number | null,"job_id": string,"model": string | null,"output_tokens": number | null,"owner_id": string,"seq": number,"state": string,"step": string,"unit_input_usd_per_1m": number | null,"unit_output_usd_per_1m": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount_usd": number,"attempt": number,"created_at"?: string,"id"?: string,"input_tokens"?: number | null,"job_id": string,"model"?: string | null,"output_tokens"?: number | null,"owner_id": string,"seq": number,"state": string,"step": string,"unit_input_usd_per_1m"?: number | null,"unit_output_usd_per_1m"?: number | null
+                  }
+                  Update: {
+                    "amount_usd"?: number,"attempt"?: number,"created_at"?: string,"id"?: string,"input_tokens"?: number | null,"job_id"?: string,"model"?: string | null,"output_tokens"?: number | null,"owner_id"?: string,"seq"?: number,"state"?: string,"step"?: string,"unit_input_usd_per_1m"?: number | null,"unit_output_usd_per_1m"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "cost_ledger_job_id_fkey"
+      columns: ["job_id"]
+isOneToOne: false
+      referencedRelation: "jobs"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"job_items": {
+                  Row: {
+                    "attempt": number,"created_at": string,"id": string,"job_id": string,"parent_question_id": string | null,"question_id": string | null,"reason_code": string | null,"slot": number,"updated_at": string,"verdict": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attempt"?: number,"created_at"?: string,"id"?: string,"job_id": string,"parent_question_id"?: string | null,"question_id"?: string | null,"reason_code"?: string | null,"slot": number,"updated_at"?: string,"verdict"?: string
+                  }
+                  Update: {
+                    "attempt"?: number,"created_at"?: string,"id"?: string,"job_id"?: string,"parent_question_id"?: string | null,"question_id"?: string | null,"reason_code"?: string | null,"slot"?: number,"updated_at"?: string,"verdict"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "job_items_job_id_fkey"
+      columns: ["job_id"]
+isOneToOne: false
+      referencedRelation: "jobs"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"jobs": {
+                  Row: {
+                    "created_at": string,"error_code": string | null,"estimated_usd": number,"final_usd": number | null,"finished_at": string | null,"gen_model": string,"id": string,"idempotency_key": string,"judge_model": string,"kind": string,"owner_id": string,"params": NonNullable<Json>,"parent_job_id": string | null,"prompt_version": string,"reserved_usd": number,"started_at": string | null,"status": string,"subject_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"error_code"?: string | null,"estimated_usd"?: number,"final_usd"?: number | null,"finished_at"?: string | null,"gen_model": string,"id"?: string,"idempotency_key": string,"judge_model": string,"kind": string,"owner_id": string,"params"?: NonNullable<Json>,"parent_job_id"?: string | null,"prompt_version": string,"reserved_usd"?: number,"started_at"?: string | null,"status"?: string,"subject_id"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"error_code"?: string | null,"estimated_usd"?: number,"final_usd"?: number | null,"finished_at"?: string | null,"gen_model"?: string,"id"?: string,"idempotency_key"?: string,"judge_model"?: string,"kind"?: string,"owner_id"?: string,"params"?: NonNullable<Json>,"parent_job_id"?: string | null,"prompt_version"?: string,"reserved_usd"?: number,"started_at"?: string | null,"status"?: string,"subject_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "jobs_parent_job_id_fkey"
+      columns: ["parent_job_id"]
+isOneToOne: false
+      referencedRelation: "jobs"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"settings": {
+                  Row: {
+                    "admin_month_cap_usd": number,"daily_upload_cap": number,"daily_variant_cap": number,"global_month_cap_usd": number,"singleton": boolean,"step_budget_sec": number,"stop_switch": boolean,"updated_at": string,"updated_by": string | null,"user_month_cap_usd": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "admin_month_cap_usd"?: number,"daily_upload_cap"?: number,"daily_variant_cap"?: number,"global_month_cap_usd"?: number,"singleton"?: boolean,"step_budget_sec"?: number,"stop_switch"?: boolean,"updated_at"?: string,"updated_by"?: string | null,"user_month_cap_usd"?: number
+                  }
+                  Update: {
+                    "admin_month_cap_usd"?: number,"daily_upload_cap"?: number,"daily_variant_cap"?: number,"global_month_cap_usd"?: number,"singleton"?: boolean,"step_budget_sec"?: number,"stop_switch"?: boolean,"updated_at"?: string,"updated_by"?: string | null,"user_month_cap_usd"?: number
+                  }
+                  Relationships: [
+                    
+                  ]
+                }
+          }
+          Views: {
+            [_ in never]: never
+          }
+          Functions: {
+            [_ in never]: never
+          }
+          Enums: {
+            [_ in never]: never
+          }
+          CompositeTypes: {
+            [_ in never]: never
+          }
         },"catalog": {
           Tables: {
             "choices": {
@@ -270,6 +360,9 @@ isOneToOne: false
                            },
 "ensure_personal_subject":
 { Args: { "p_base": string }; Returns: string
+                           },
+"personal_item_problem":
+{ Args: { "v": Json }; Returns: string
                            },
 "question_counts_by_unit":
 { Args: { "p_subject": string }; Returns: {
@@ -763,6 +856,10 @@ export type CompositeTypes<
 
 export const Constants = {
   "access": {
+          Enums: {
+            
+          }
+        },"authoring": {
           Enums: {
             
           }
