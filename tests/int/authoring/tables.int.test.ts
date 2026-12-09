@@ -2,6 +2,7 @@
  * authoring 표(settings·jobs·job_items·cost_ledger)의 RLS·제약. 사용자 생성 5/40.
  * authoring 스키마는 아직 PostgREST 에 노출되지 않았다(조각 7) — 그래서 psql 로 직접 붙어
  * `set role authenticated` + request.jwt.claims 로 사용자 세션을 흉내 낸다(RLS 는 auth.uid() 를 이 설정에서 읽는다).
+ * TODO: 조각 7 에서 authoring 을 PostgREST 에 노출한 뒤 supabase-js 방식으로 바꾼다.
  * 거부는 두 가지로 나타난다: 권한 없음 = 42501(쓰기 권한을 걷어 낸 표), 0행 = RLS 가 걸러 낸 경우(update/select).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -40,8 +41,6 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
-  // cost_ledger 가 jobs 삭제를 막으므로(restrict) 원장부터 지운다
-  sql(`delete from authoring.cost_ledger where job_id = '${jobId}'`);
   sql(`delete from authoring.jobs where id = '${jobId}'`);
 });
 
@@ -109,5 +108,16 @@ describe("(e) settings 단일 행", () => {
     expect(r.rows[0]).toBe("1|15.000000|3.000000|30.000000|20|3|f|60");
     expect(sql(`insert into authoring.settings (singleton) values (true)`).code).toBe("23505");
     expect(sql(`insert into authoring.settings (singleton) values (false)`).code).toBe("23514");
+  });
+});
+
+describe("(f) 원장은 작업 삭제와 함께 지워진다", () => {
+  it("service role 로 job 을 지우면 items·원장도 사라진다", () => {
+    const k = `del${tag}`;
+    const r = sql(`insert into authoring.jobs (owner_id, kind, idempotency_key, gen_model, judge_model, prompt_version) values ('${owner}', 'upload', '${k}', 'g', 'j', 'v') returning id`);
+    const id = r.rows[0];
+    expect(sql(`insert into authoring.cost_ledger (job_id, owner_id, step, attempt, seq, state, amount_usd) values ('${id}', '${owner}', 'gen', 1, 1, 'final', 0.02)`).ok).toBe(true);
+    expect(sql(`delete from authoring.jobs where id = '${id}'`).ok).toBe(true);
+    expect(sql(`select count(*) from authoring.cost_ledger where job_id = '${id}'`).rows[0]).toBe("0");
   });
 });

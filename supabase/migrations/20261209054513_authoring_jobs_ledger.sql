@@ -80,7 +80,8 @@ create index job_items_question_idx on authoring.job_items (question_id) where q
 -- ---------------------------------------------------------------
 create table authoring.cost_ledger (
   id uuid primary key default gen_random_uuid(),
-  job_id uuid not null references authoring.jobs(id) on delete restrict,
+  -- 원장 불변(UG23)은 권한으로 지키고, 계정 삭제 때만 함께 사라진다(jobs 는 profiles 에 cascade)
+  job_id uuid not null references authoring.jobs(id) on delete cascade,
   owner_id uuid not null, -- jobs.owner_id 의 사본: 월 합계를 조인 없이 센다
   step text not null,
   attempt int not null,
