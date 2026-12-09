@@ -8,15 +8,22 @@ export function statsReadModel(db: Db, userId: string | null = null): StatsReadM
   const u = userId && /^[0-9a-f-]{36}$/i.test(userId) ? { p_user: userId } : {};
   return {
     async recordedQuestionIds(questionIds) {
+      // RLS(본인만)에 더해, 지정 사용자(service role)로 불러도 그 사용자 것만 센다
       const found = new Set<string>();
-      const tables = ["attempts", "marks", "notes", "exam_answers"] as const;
       for (let i = 0; i < questionIds.length; i += 100) {
         const chunk = questionIds.slice(i, i + 100);
-        for (const table of tables) {
-          const { data, error } = await db.schema("learning").from(table).select("question_id").in("question_id", chunk);
+        for (const table of ["attempts", "marks", "notes"] as const) {
+          let q = s().from(table).select("question_id").in("question_id", chunk);
+          if (u.p_user) q = q.eq("user_id", u.p_user);
+          const { data, error } = await q;
           if (error) throw new Error(error.message);
           for (const r of data ?? []) found.add(r.question_id);
         }
+        let q = s().from("exam_answers").select("question_id, exam_sittings!inner(user_id)").in("question_id", chunk);
+        if (u.p_user) q = q.eq("exam_sittings.user_id", u.p_user);
+        const { data, error } = await q;
+        if (error) throw new Error(error.message);
+        for (const r of data ?? []) found.add(r.question_id);
       }
       return found;
     },

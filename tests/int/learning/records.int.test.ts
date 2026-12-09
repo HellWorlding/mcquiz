@@ -3,6 +3,7 @@ import type { CurrentUser } from "@/contexts/access";
 import { makeCatalogApi } from "@/contexts/catalog/server";
 import { makeLearningApi } from "@/contexts/learning/server";
 import type { LearningApi } from "@/contexts/learning";
+import { statsReadModel } from "@/contexts/learning/infrastructure/supabase/stats.repo";
 import { serviceDb, tempSubject, userDb } from "../helpers";
 
 /** 풀이 기록 있음 읽기: 풀이·표시·메모·모의고사 답안 중 하나라도 본인 행이 있으면 true, 남의 기록은 보이지 않는다 */
@@ -11,6 +12,8 @@ describe("learning 풀이 기록 읽기 (사용자 생성 8)", () => {
   let ids: string[] = [];
   let a: LearningApi;
   let b: LearningApi;
+  let aId = "";
+  let bId = "";
 
   const apiFor = (u: Awaited<ReturnType<typeof userDb>>, email: string) => {
     const user: CurrentUser = { id: u.id, email, displayName: null, isAdmin: false, aiLimit: null };
@@ -31,6 +34,8 @@ describe("learning 풀이 기록 읽기 (사용자 생성 8)", () => {
     ids = q.data.map((r) => r.id);
     const ua = await userDb("records-a@test.local");
     const ub = await userDb("records-b@test.local");
+    aId = ua.id;
+    bId = ub.id;
     a = apiFor(ua, "records-a@test.local");
     b = apiFor(ub, "records-b@test.local");
 
@@ -61,5 +66,16 @@ describe("learning 풀이 기록 읽기 (사용자 생성 8)", () => {
     if (!r.ok) throw new Error(r.error);
     expect(Object.values(r.data).every((v) => v === false)).toBe(true);
     expect(Object.keys(r.data)).toHaveLength(5);
+  });
+  it("service role 로 지정 사용자 범위: B 의 기록은 A 범위에 섞이지 않는다", async () => {
+    const sit = await b.startExam({ subjectId: subject.id, setId: (await serviceDb().schema("catalog").from("questions").select("set_id").eq("id", ids[0]).single()).data!.set_id!, durationSec: 300 });
+    if (!sit.ok) throw new Error(sit.error);
+    await b.saveExamAnswer({ sittingId: sit.data.sittingId, questionId: ids[3], selectedOrd: 1 });
+    await b.markSaved(ids[3], true);
+    const asA = await statsReadModel(serviceDb(), aId).recordedQuestionIds(ids);
+    expect(asA.has(ids[3])).toBe(false);
+    expect([...asA].sort()).toEqual([ids[0], ids[1], ids[2], ids[4]].sort());
+    const asB = await statsReadModel(serviceDb(), bId).recordedQuestionIds(ids);
+    expect([...asB].sort()).toEqual([ids[3]]);
   });
 });
