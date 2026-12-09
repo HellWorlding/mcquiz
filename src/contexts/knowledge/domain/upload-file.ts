@@ -57,7 +57,8 @@ const EXT_KIND: Record<string, UploadKind> = {
 };
 
 export function extensionKind(ext: string): UploadKind | null {
-  return EXT_KIND[ext.trim().replace(/^\./, "").toLowerCase()] ?? null;
+  const key = ext.trim().replace(/^\./, "").toLowerCase();
+  return Object.hasOwn(EXT_KIND, key) ? EXT_KIND[key] : null;
 }
 
 /** 본문을 읽는 도중에도 쓰는 바이트 상한 판단 */
@@ -122,11 +123,12 @@ function wrapLongLines(text: string, max: number): string {
 
 /** 텍스트 정제: 줄바꿈 통일 → 짝 없는 서로게이트 교체 → 제거 → NFC → 긴 줄 강제 줄바꿈. 탭·줄바꿈은 유지한다. removed=제거한 글자 수 */
 export function sanitizeText(input: string, maxLineChars: number = UPLOAD_LIMITS.maxLineChars): { text: string; removed: number } {
+  const max = Number.isInteger(maxLineChars) && maxLineChars > 0 ? maxLineChars : UPLOAD_LIMITS.maxLineChars;
   const unified = input.replace(LINE_BREAKS, "\n").toWellFormed();
   let removed = 0;
   const stripped = unified.replace(STRIP, () => {
     removed++;
     return "";
   });
-  return { text: wrapLongLines(stripped.normalize("NFC"), maxLineChars), removed };
+  return { text: wrapLongLines(stripped.normalize("NFC"), max), removed };
 }

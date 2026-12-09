@@ -70,6 +70,10 @@ describe("입력 검증·단계·우선순위", () => {
     expect(code({ extension: "txt", content: "pdf", pages: 999, chars: 9e9 })).toBe("extension_mismatch");
     expect(code({ pages: 999, chars: 9e9 })).toBe("too_many_pages");
   });
+  it("상속 속성 이름은 확장자로 인정하지 않는다", () => {
+    expect(code({ extension: "constructor", content: "text" })).toBe("unsupported");
+    expect(code({ extension: "__proto__", content: "text" })).toBe("unsupported");
+  });
   it("거부 문구가 모든 코드를 덮는다", () => {
     for (const c of ["invalid_input", "empty", "too_large", "unsupported", "extension_mismatch", "too_many_pages", "too_many_chars"] as const)
       expect(UPLOAD_REJECT_MESSAGE[c].length).toBeGreaterThan(0);
@@ -90,6 +94,11 @@ describe("텍스트 정제", () => {
   it("제거 뒤 NFC: e + 제로폭 + 결합 악센트", () => {
     expect(sanitizeText("e\u200B\u0301").text).toBe("\u00E9");
     expect(sanitizeText("e\u0301").text).toBe("\u00E9");
+  });
+  it("잘못된 줄 길이 값은 기본값으로", () => {
+    expect(sanitizeText("abc", 0).text).toBe("abc");
+    expect(sanitizeText("abc", -1).text).toBe("abc");
+    expect(sanitizeText("abc", NaN).text).toBe("abc");
   });
   it("긴 줄은 강제 줄바꿈", () => {
     expect(sanitizeText("abcdefg", 3).text).toBe("abc\ndef\ng");
