@@ -36,3 +36,23 @@ export function resolveNext(type: OtpType, next: string | null, redirectTo: stri
   }
   return fallback;
 }
+
+export type AuthHash =
+  | { kind: "session"; accessToken: string; refreshToken: string; type: string }
+  | { kind: "error" }
+  | { kind: "none" };
+
+/** implicit flow 메일 링크가 돌아올 때 URL 해시(#access_token=…&refresh_token=…&type=recovery)를 읽는다. */
+export function parseAuthHash(hash: string): AuthHash {
+  const p = new URLSearchParams(hash.startsWith("#") ? hash.slice(1) : hash);
+  if (p.get("error") || p.get("error_description") || p.get("error_code")) return { kind: "error" };
+  const accessToken = p.get("access_token");
+  const refreshToken = p.get("refresh_token");
+  if (!accessToken || !refreshToken) return { kind: "none" };
+  return { kind: "session", accessToken, refreshToken, type: p.get("type") ?? "" };
+}
+
+/** /auth/recover 가 세션을 만든 뒤 갈 곳. next 가 우선, 없으면 recovery → /account?reset=1, 그 외 / */
+export function recoverDestination(type: string, next: string | null): string {
+  return safeNext(next, type === "recovery" ? "/account?reset=1" : "/");
+}
