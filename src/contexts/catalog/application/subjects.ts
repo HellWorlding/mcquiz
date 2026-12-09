@@ -17,12 +17,14 @@ export async function createSubject(deps: CatalogDeps, name: string, visibility:
   if (!g.ok) return g;
   const n = name.trim();
   if (!n) return err("과목 이름을 입력하세요.");
+  if (visibility === "personal") return err("개인 과목은 만들 수 없습니다.");
   return attempt(() => deps.subjects.create(n, visibility === "restricted" ? "restricted" : "public"));
 }
 
 export async function setSubjectVisibility(deps: CatalogDeps, id: string, visibility: Visibility): Promise<Result<void>> {
   const g = requireAdmin(deps);
   if (!g.ok) return g;
+  if (visibility === "personal") return err("개인 과목으로 바꿀 수 없습니다.");
   return attempt(() => deps.subjects.setVisibility(id, visibility));
 }
 

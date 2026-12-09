@@ -189,14 +189,14 @@ isOneToOne: false
                   ]
                 },"subjects": {
                   Row: {
-                    "created_at": string,"exam_only": boolean,"id": string,"name": string,"visibility": string
+                    "created_at": string,"exam_only": boolean,"id": string,"name": string,"owner_id": string | null,"visibility": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"exam_only"?: boolean,"id"?: string,"name": string,"visibility"?: string
+                    "created_at"?: string,"exam_only"?: boolean,"id"?: string,"name": string,"owner_id"?: string | null,"visibility"?: string
                   }
                   Update: {
-                    "created_at"?: string,"exam_only"?: boolean,"id"?: string,"name"?: string,"visibility"?: string
+                    "created_at"?: string,"exam_only"?: boolean,"id"?: string,"name"?: string,"owner_id"?: string | null,"visibility"?: string
                   }
                   Relationships: [
                     
@@ -246,6 +246,9 @@ isOneToOne: false
 { Args: { "p_subject": string,"p_tokens": (string)[] }; Returns: {
               "score": number,"unit_id": string
             }[]
+                           },
+"ensure_personal_subject":
+{ Args: { "p_base": string }; Returns: string
                            },
 "question_counts_by_unit":
 { Args: { "p_subject": string }; Returns: {
