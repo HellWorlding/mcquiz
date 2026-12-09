@@ -131,6 +131,21 @@
 | 서버 버전 | ServerVersion | MCP 서버 버전. `list_subjects` 가 `server_version`·`tool_count` 로 알린다. 입력 모양이나 도구 메타데이터가 바뀌면 커넥터 재연결 | SERVER_VERSION (2.4.0) |
 | 도구 힌트 | ToolHints | 도구 성격 표시. MCP ToolAnnotations 의 `readOnlyHint`·`destructiveHint`·`idempotentHint`·`openWorldHint`. 클라이언트가 읽기·쓰기를 가르는 데 쓰고, 권한 판단에는 쓰지 않는다(RLS) | ToolHints, READ_ONLY, WRITE |
 
+## 6b. Authoring (출제) — 사용자 생성 (D-039, 2026-12-09)
+
+사용자가 자기 문항을 만드는 컨텍스트. 관리자 대량 출제(PRD-authoring 1단계)와 같은 표·용어를 쓴다. "공개" 는 관리자 승인이 끝난 상태만 가리킨다.
+
+| 한국어 | 영어 | 뜻 | 비고 |
+|---|---|---|---|
+| 변형 문항 | Variant | 원 문항의 개념·함정을 유지하되 문장·수치·선지를 바꿔 새로 만든 문항 | 원 문항 id 를 부모로 기록 |
+| 개인 과목 | PersonalSubject (`visibility='personal'`) | 한 사용자만 읽는 과목. 가시성 값 하나 추가 | public/restricted 와 같은 축 |
+| 개인 세트 | PersonalSet | 개인 과목 안의 세트. 생성 작업 1개에서 나온다 | QuestionSet 그대로 |
+| 사용자 생성 작업 | UserJob | 사용자가 시작한 출제 작업. 종류 `variant` / `upload` | 1단계 AuthoringJob 과 같은 표 |
+| 출제 지침 | AuthoringBrief | 업로드 생성 때 사용자가 고른 구조화 선택지 + 한 줄 자유 문장(≤200자) | 모델에는 데이터로만 전달 |
+| 공개 요청 | PublishRequest | 개인 세트를 공개해 달라는 요청. 상태 대기 / 승인 / 반려 | 승인 시 공개 과목으로 복사 반입 |
+| 개인 한도 | UserBudget | 회원 월 $3 · 하루 횟수 | 관리자 $30 |
+| 전체 차단기 | GlobalBreaker | 전체 월 상한 도달 또는 멈춤 스위치로 사용자 생성 전체를 닫는 장치 | 설정 행 1개 |
+
 ## 7. API v2 이름 규칙
 
 - use case 이름: `<context>.<동사><명사>` — `learning.recordAttempt`, `catalog.importQuestions`, `knowledge.searchSources`, `access.grantMember`
