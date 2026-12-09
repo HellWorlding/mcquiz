@@ -146,7 +146,18 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            [_ in never]: never
+            "admit_job":
+{ Args: { "p_estimated_usd": number,"p_gen_model": string,"p_idempotency_key": string,"p_judge_model": string,"p_kind": string,"p_max_usd": number,"p_owner": string,"p_params": Json,"p_prompt_version": string,"p_subject"?: string }; Returns: Json
+                           },
+"finish_job":
+{ Args: { "p_error_code"?: string,"p_job": string,"p_owner": string,"p_status": string }; Returns: undefined
+                           },
+"record_cost":
+{ Args: { "p_attempt": number,"p_input_tokens": number,"p_job": string,"p_model": string,"p_output_tokens": number,"p_owner": string,"p_seq": number,"p_step": string,"p_unit_in": number,"p_unit_out": number }; Returns: number
+                           },
+"start_job":
+{ Args: { "p_job": string,"p_owner": string }; Returns: undefined
+                           }
           }
           Enums: {
             [_ in never]: never

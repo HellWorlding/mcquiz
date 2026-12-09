@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "./database.types";
 
 /** 컨텍스트 스키마 이름 */
-export type Schema = "access" | "catalog" | "learning" | "knowledge" | "community";
+export type Schema = "access" | "catalog" | "learning" | "knowledge" | "community" | "authoring";
 
 export type Db = SupabaseClient<Database>;
 
