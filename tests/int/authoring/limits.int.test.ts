@@ -74,6 +74,11 @@ describe("admit_job", () => {
     expect(admit(u1, "e3", 0.5).ok).toBe(true);
   });
 
+  it("(e3) 합산 뒤 한 번만 소수 6자리 반올림: 3.0000004 허용, 3.000001 거부 (domain 과 같다)", () => {
+    expect(admit(u1, "e6", 3.000001).message).toBe("user_cap");
+    expect(admit(u1, "e7", "3.0000004").ok).toBe(true);
+  });
+
   it("(e2) 관리자는 admin cap 을 쓴다", () => {
     expect(admit(u1, "e4", 3.000001).code).toBe("P0001");
     expect(admit(admin, "e5", 3.000001).ok).toBe(true);
@@ -90,6 +95,18 @@ describe("admit_job", () => {
     sql(`update authoring.settings set global_month_cap_usd = 0.5`);
     expect(admit(u1, "g1", 0.600000).message).toBe("global_cap");
     expect(admit(u1, "g2", 0.2).ok).toBe(true);
+  });
+
+  it("(g2) 설정값이 NaN 이면 invalid_settings (check 를 잠시 풀어 확인)", () => {
+    sql(`alter table authoring.settings drop constraint settings_caps_not_nan`);
+    try {
+      sql(`update authoring.settings set user_month_cap_usd = 'NaN'`);
+      expect(admit(u1, "g3", 1).message).toBe("invalid_settings");
+    } finally {
+      sql(`update authoring.settings set user_month_cap_usd = 3`);
+      sql(`alter table authoring.settings add constraint settings_caps_not_nan check (global_month_cap_usd <> 'NaN'::numeric and user_month_cap_usd <> 'NaN'::numeric and admin_month_cap_usd <> 'NaN'::numeric)`);
+    }
+    expect(sql(`update authoring.settings set admin_month_cap_usd = 'NaN'`).code).toBe("23514");
   });
 
   it("(j) anon 은 42501, 입력 검증", () => {
@@ -150,6 +167,16 @@ describe("record_cost·finish_job·start_job", () => {
     expect(sql(`select authoring.finish_job('${u2}', '${j.job_id}', 'done')`, u2, "service_role").code).toBe("42501");
     expect(sql(`select authoring.start_job('${u2}', '${j.job_id}')`, u2, "service_role").code).toBe("42501");
     expect(sql(`select count(*) from authoring.cost_ledger where job_id = '${j.job_id}' and state = 'final'`).rows[0]).toBe("0");
+  });
+
+  it("(h3) 마감 뒤 새 비용은 job_finished, 같은 키 재시도는 기존 금액", () => {
+    const j = jobOf(admit(u1, "h3"));
+    sql(`select authoring.record_cost('${u1}', '${j.job_id}', 'gen', 1, 1, 'g', 1000, 2000, 3, 15)`, u1, "service_role");
+    expect(sql(`select authoring.finish_job('${u1}', '${j.job_id}', 'done')`, u1, "service_role").ok).toBe(true);
+    expect(sql(`select authoring.record_cost('${u1}', '${j.job_id}', 'gen', 1, 2, 'g', 1000, 2000, 3, 15)`, u1, "service_role").message).toBe("job_finished");
+    expect(sql(`select authoring.record_cost('${u1}', '${j.job_id}', 'gen', 1, 1, 'g', 9, 9, 99, 99)`, u1, "service_role").rows[0]).toBe("0.033000");
+    expect(sql(`select final_usd from authoring.jobs where id = '${j.job_id}'`).rows[0]).toBe("0.033000");
+    expect(sql(`select count(*) from authoring.cost_ledger where job_id = '${j.job_id}' and state = 'final'`).rows[0]).toBe("1");
   });
 
   it("(i) finish 뒤 reserved_usd 0, final_usd = final 합, 예약 행은 남는다, 시각 기록", () => {

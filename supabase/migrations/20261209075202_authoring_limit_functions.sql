@@ -8,6 +8,11 @@
 -- 서버 use case(service_role) 만 호출한다: 소유자는 인자 p_owner 로 받고(service 호출에선 auth.uid() 가 null), 금액(p_max_usd 등)은 서버가 설정 표로 계산해 넘긴다. 사용자가 직접 부를 수 없다.
 -- 쓰기 표 권한은 건드리지 않는다. 함수는 service_role 에만 execute 를 명시 부여한다.
 
+-- numeric 의 'NaN' 은 >= 0 check 를 통과한다. 한도 열에는 NaN 을 막는다(함수도 읽을 때 한 번 더 막는다: invalid_settings)
+alter table authoring.settings
+  add constraint settings_caps_not_nan check (
+    global_month_cap_usd <> 'NaN'::numeric and user_month_cap_usd <> 'NaN'::numeric and admin_month_cap_usd <> 'NaN'::numeric);
+
 create function authoring.admit_job(
   p_owner uuid, p_kind text, p_idempotency_key text, p_params jsonb, p_gen_model text, p_judge_model text,
   p_prompt_version text, p_estimated_usd numeric, p_max_usd numeric, p_subject uuid default null
@@ -54,6 +59,13 @@ begin
     s.daily_variant_cap := 20; s.daily_upload_cap := 3; s.stop_switch := false;
   end if;
 
+  -- 설정값이 NaN·음수면 한도를 믿을 수 없다: 닫는다(fail-closed)
+  if s.global_month_cap_usd = 'NaN'::numeric or s.user_month_cap_usd = 'NaN'::numeric or s.admin_month_cap_usd = 'NaN'::numeric
+     or s.global_month_cap_usd < 0 or s.user_month_cap_usd < 0 or s.admin_month_cap_usd < 0
+     or s.daily_variant_cap < 0 or s.daily_upload_cap < 0 then
+    raise exception 'invalid_settings' using errcode = 'P0001';
+  end if;
+
   if s.stop_switch then
     raise exception 'breaker' using errcode = 'P0001';
   end if;
@@ -75,7 +87,8 @@ begin
        + coalesce((select sum(j.reserved_usd) from authoring.jobs j
                    where j.owner_id = uid and j.status in ('queued', 'running')), 0)
     into user_spent;
-  if user_spent + p_max_usd > user_cap then
+  -- domain limits.ts 와 같다: 합산한 뒤 한 번만 소수 6자리로 반올림해 비교(=cap 허용)
+  if round(user_spent + p_max_usd, 6) > round(user_cap, 6) then
     raise exception 'user_cap' using errcode = 'P0001';
   end if;
 
@@ -84,7 +97,7 @@ begin
        + coalesce((select sum(j.reserved_usd) from authoring.jobs j
                    where j.status in ('queued', 'running')), 0)
     into global_spent;
-  if global_spent + p_max_usd > s.global_month_cap_usd then
+  if round(global_spent + p_max_usd, 6) > round(s.global_month_cap_usd, 6) then
     raise exception 'global_cap' using errcode = 'P0001';
   end if;
 
@@ -124,11 +137,15 @@ declare
   uid uuid := p_owner;
   amount numeric;
   inserted uuid;
+  job_status text;
+  prior numeric;
 begin
   if uid is null then
     raise exception 'owner_required' using errcode = '22023';
   end if;
-  if not exists (select 1 from authoring.jobs where id = p_job and owner_id = uid) then
+  -- 작업 행을 먼저 잠가 finish_job 과 직렬화한다(마감 합계와 새 비용 기록이 엇갈리지 않게)
+  select j.status into job_status from authoring.jobs j where j.id = p_job and j.owner_id = uid for update;
+  if not found then
     raise exception 'record_cost: 내 작업이 아닙니다' using errcode = '42501';
   end if;
   if p_step is null or p_attempt is null or p_seq is null
@@ -138,6 +155,15 @@ begin
     raise exception 'invalid_input' using errcode = 'P0001';
   end if;
   amount := round((p_input_tokens::numeric * p_unit_in + p_output_tokens::numeric * p_unit_out) / 1000000, 6);
+  -- 이미 있는 (step, attempt, seq) 는 기존 금액을 돌려준다(멱등, 마감 뒤에도). 새 키는 마감된 작업에 받지 않는다
+  select l.amount_usd into prior from authoring.cost_ledger l
+  where l.job_id = p_job and l.step = p_step and l.attempt = p_attempt and l.seq = p_seq;
+  if found then
+    return prior;
+  end if;
+  if job_status in ('done', 'failed', 'cancelled') then
+    raise exception 'job_finished' using errcode = 'P0001';
+  end if;
   insert into authoring.cost_ledger (job_id, owner_id, step, attempt, seq, state, model, input_tokens, output_tokens,
                                      unit_input_usd_per_1m, unit_output_usd_per_1m, amount_usd)
   values (p_job, uid, p_step, p_attempt, p_seq, 'final', p_model, p_input_tokens, p_output_tokens, p_unit_in, p_unit_out, amount)
@@ -154,7 +180,9 @@ $$;
 
 create function authoring.finish_job(p_owner uuid, p_job uuid, p_status text, p_error_code text default null) returns void
 language plpgsql volatile security definer set search_path = '' as $$
-declare uid uuid := p_owner;
+declare
+  uid uuid := p_owner;
+  total numeric;
 begin
   if uid is null then
     raise exception 'owner_required' using errcode = '22023';
@@ -162,14 +190,17 @@ begin
   if p_status is null or p_status not in ('done', 'failed', 'cancelled') then
     raise exception 'invalid_input' using errcode = 'P0001';
   end if;
-  if not exists (select 1 from authoring.jobs where id = p_job and owner_id = uid) then
+  perform 1 from authoring.jobs j where j.id = p_job and j.owner_id = uid for update; -- record_cost 와 직렬화
+  if not found then
     raise exception 'finish_job: 내 작업이 아닙니다' using errcode = '42501';
   end if;
+  -- 잠근 뒤 별도 문장으로 합계를 읽는다(잠금 전에 읽은 스냅샷으로 합계를 쓰지 않는다)
+  select coalesce(sum(l.amount_usd), 0) into total from authoring.cost_ledger l where l.job_id = p_job and l.state = 'final';
   -- 이미 끝난 작업은 바꾸지 않는다(멱등). 예약 해제 = reserved_usd 0, 원장의 예약 행은 감사 기록으로 남긴다
   update authoring.jobs j set
     status = p_status,
     error_code = p_error_code,
-    final_usd = coalesce((select sum(l.amount_usd) from authoring.cost_ledger l where l.job_id = j.id and l.state = 'final'), 0),
+    final_usd = total,
     reserved_usd = 0,
     started_at = coalesce(j.started_at, now()),
     finished_at = now()
