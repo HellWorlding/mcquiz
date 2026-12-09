@@ -80,7 +80,7 @@ export async function callStructuredJson(params: {
   let res: OpenAIResponseLike;
   try {
     res = await resolved.data.responses.create(
-      { model: params.model, input: params.input, text: { format: params.format } },
+      { model: params.model, input: params.input, text: { format: params.format }, store: false },
       { timeout: params.clientOpts?.timeoutMs ?? DEFAULT_OPENAI_TIMEOUT_MS, maxRetries: params.clientOpts?.maxRetries ?? DEFAULT_OPENAI_MAX_RETRIES },
     );
   } catch (e) {
