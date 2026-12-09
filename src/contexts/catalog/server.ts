@@ -3,3 +3,5 @@ export { makeCatalogDeps, makeCatalogApi, type CatalogExtra } from "./infrastruc
 export { openAiParser, type UnitExcerptProvider } from "./infrastructure/openai";
 export { extractText } from "./infrastructure/text-extract";
 export { remarkProbe } from "./infrastructure/markdown-probe";
+// 개인 과목 쓰기(사용자 세션 전용, D-039). authoring 의 PersonalCatalogPort 가 이것을 쓴다
+export { personalCatalog, type PersonalCatalog, type PersonalItem, type PersonalAddInput, type PersonalAddResult } from "./infrastructure/supabase/personal.repo";

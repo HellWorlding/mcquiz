@@ -36,6 +36,9 @@ const MESSAGES: Record<AdmissionCode, string> = {
 };
 
 const no = (code: AdmissionCode): Admission => failure(code, MESSAGES[code]);
+/** DB(admit_job) 거부 코드를 같은 문장으로 돌려줄 때 쓴다 (저장소 어댑터) */
+export const admissionFailure = (code: AdmissionCode): AuthoringFailure<AdmissionCode> => failure(code, MESSAGES[code]);
+export const isAdmissionCode = (v: string): v is AdmissionCode => Object.hasOwn(MESSAGES, v);
 // 부동소수 흔들림 방지: 항을 먼저 더한 뒤 한 번만 마이크로달러로 반올림해 비교 (항별 반올림은 경계에서 오차가 쌓인다)
 const mu = (n: number) => Math.round(n * 1e6);
 
