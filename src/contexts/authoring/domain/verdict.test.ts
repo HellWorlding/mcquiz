@@ -22,8 +22,15 @@ describe("decideVerdict", () => {
   it("모두 걸리면 answer_mismatch 가 먼저", () =>
     expect(code(input, { solvedIndex: 0, uniqueAnswer: false, evidenceSupports: false, explanationConsistent: false, distractorsPlausible: false, difficultyEstimate: 4, passageDependent: false })).toBe("answer_mismatch"));
   it("정답 일치 뒤에는 not_unique 가 근거보다 먼저", () => expect(code(input, { uniqueAnswer: false, evidenceSupports: false })).toBe("not_unique"));
+  it("근거 있는데 null 이면 evidence_unverified (fail-closed)", () => expect(code(input, { evidenceSupports: null })).toBe("evidence_unverified"));
+  it("비정상 수치(NaN·음수)는 통과하지 못한다", () => {
+    expect(code(input, { solvedIndex: NaN })).toBe("answer_mismatch");
+    expect(code(input, { solvedIndex: -1 })).toBe("answer_mismatch");
+    expect(code(input, { difficultyEstimate: NaN as never })).toBe("difficulty_off");
+    expect(code({ ...input, targetDifficulty: NaN as never }, {})).toBe("difficulty_off");
+  });
   it("근거 없음(null)은 통과, hasEvidence=false 면 false 여도 검사 안 함", () => {
-    expect(code(input, { evidenceSupports: null })).toBe("pass");
+    expect(code({ ...input, hasEvidence: false }, { evidenceSupports: null })).toBe("pass");
     expect(code({ ...input, hasEvidence: false }, { evidenceSupports: false })).toBe("pass");
   });
   it("지문형 아니면 passageDependent null·false 모두 통과", () => {

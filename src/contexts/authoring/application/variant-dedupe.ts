@@ -13,7 +13,7 @@ const norm = (s: string) =>
   normalizePrompt(
     s
       .normalize("NFKC")
-      .replace(/[​-‍⁠­﻿]/g, "")
+      .replace(/[\u200B-\u200D\u2060\u00AD\uFEFF]/g, "")
       .toLowerCase()
       .replace(/\s+/g, " ")
       .trim(),
