@@ -86,6 +86,7 @@ describe("작업 저장소 (jobRepo)", () => {
     expect(done.ok && done.data).toMatchObject({ status: "done", spentUsd: 0.003 });
     expect(await repoA.recordCost(a.id, jobId, cost(2))).toEqual({ ok: false, error: "job_finished" });
     expect(await repoA.recordCost(a.id, jobId, cost(1))).toEqual({ ok: true, data: 0.003 }); // 기존 키는 마감 뒤에도 멱등
+    expect(await repoA.start(a.id, jobId)).toEqual({ ok: false, error: "job_finished" }); // 마감된 작업은 시작할 수 없다
 
     // 마감 뒤에는 새 작업을 받는다
     const next = await repoA.admit(admitInput(a.id, `k3-${stamp}`));

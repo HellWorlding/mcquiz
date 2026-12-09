@@ -59,10 +59,21 @@ export function toJobView(r: JobWithChildren): JobView {
 /** 42501(내 작업이 아님)은 가짜 구현과 같은 문장으로 */
 const notMine = (code: string | undefined, message: string) => (code === "42501" ? "작업을 찾을 수 없습니다" : message);
 
+const FINISHED = ["done", "failed", "cancelled"];
+
+/** 쓰기 경계: 서비스 키가 없어 adminDb() 가 던져도 거부된 Promise 가 아니라 Result 실패로 돌려준다 */
+async function guarded<T>(fn: () => Promise<T>, fail: (message: string) => T): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    return fail(e instanceof Error && e.message ? e.message : "관리자 클라이언트를 만들 수 없습니다");
+  }
+}
+
 export function jobRepo(db: Db, admin: () => Db): JobRepo {
   const w = () => admin().schema("authoring");
   const r = () => db.schema("authoring");
-  return {
+  const repo: JobRepo = {
     async admit(i) {
       const { data, error } = await w().rpc("admit_job", {
         p_owner: i.owner,
@@ -88,7 +99,11 @@ export function jobRepo(db: Db, admin: () => Db): JobRepo {
     },
     async start(owner, jobId) {
       const { error } = await w().rpc("start_job", { p_owner: owner, p_job: jobId });
-      return error ? err(notMine(error.code, error.message)) : ok(undefined);
+      if (error) return err(notMine(error.code, error.message));
+      // start_job 은 마감된 작업이면 아무것도 안 하고 정상 종료한다 → 포트 계약(job_finished)을 위해 상태를 다시 읽는다
+      const { data, error: readError } = await w().from("jobs").select("status").eq("id", jobId).eq("owner_id", owner).maybeSingle();
+      if (readError) return err(readError.message);
+      return data && FINISHED.includes(data.status) ? err("job_finished") : ok(undefined);
     },
     async recordCost(owner, jobId, c) {
       const { data, error } = await w().rpc("record_cost", {
@@ -137,5 +152,14 @@ export function jobRepo(db: Db, admin: () => Db): JobRepo {
       if (error) return err(error.message);
       return ok(data ? toJobView(data as unknown as JobWithChildren) : null);
     },
+  };
+  // 쓰기 메서드는 admin 생성 실패까지 Result 로 감싼다. 읽기(listMine·getMine)는 세션 클라이언트라 그대로
+  return {
+    ...repo,
+    admit: (i) => guarded(() => repo.admit(i), () => admissionFailure("breaker")), // 쓸 수 없으면 닫는다: 차단기와 같은 안내
+    start: (o, j) => guarded(() => repo.start(o, j), (m) => err(m)),
+    recordCost: (o, j, c) => guarded(() => repo.recordCost(o, j, c), (m) => err(m)),
+    finish: (o, j, s, e) => guarded(() => repo.finish(o, j, s, e), (m) => err(m)),
+    addItems: (j, items) => guarded(() => repo.addItems(j, items), (m) => err(m)),
   };
 }

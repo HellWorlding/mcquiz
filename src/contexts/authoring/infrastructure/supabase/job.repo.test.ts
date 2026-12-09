@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fromDbVerdict, toDbVerdict, toJobView } from "./job.repo";
+import { fromDbVerdict, jobRepo, toDbVerdict, toJobView } from "./job.repo";
 
 const row = (over: Record<string, unknown> = {}) => ({
   id: "j1",
@@ -46,5 +46,19 @@ describe("작업 저장소 변환 (조각 13)", () => {
       { id: "a", slot: 1, verdict: "pass", attempt: 2, parentQuestionId: "p", questionId: "q" },
       { id: "b", slot: 2, verdict: "fail", attempt: 1, parentQuestionId: "p", reasonCode: "ambiguous" },
     ]);
+  });
+});
+
+describe("관리자 클라이언트 실패", () => {
+  it("adminDb 가 던져도 쓰기는 Result 실패로 돌려준다", async () => {
+    const repo = jobRepo({} as never, () => {
+      throw new Error("no service key");
+    });
+    const admit = await repo.admit({ owner: "o", kind: "variant", idempotencyKey: "k", genModel: "g", judgeModel: "j", promptVersion: "v", estimatedUsd: 0.01, maxUsd: 0.02 } as never);
+    expect(admit).toMatchObject({ ok: false, code: "breaker" });
+    expect(await repo.start("o", "j")).toEqual({ ok: false, error: "no service key" });
+    expect(await repo.finish("o", "j", "done")).toEqual({ ok: false, error: "no service key" });
+    expect(await repo.addItems("j", [{ slot: 1, verdict: "pass", attempt: 1 }])).toEqual({ ok: false, error: "no service key" });
+    expect(await repo.addItems("j", [])).toEqual({ ok: true, data: undefined });
   });
 });
