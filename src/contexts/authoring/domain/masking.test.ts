@@ -1,47 +1,102 @@
 import { describe, expect, it } from "vitest";
-import { maskSensitive, maskNotice, MASK_TOKENS } from "./masking";
+import { maskSensitive, maskNotice, MASK_TOKENS, type MaskKind } from "./masking";
 
-const SAMPLES: Record<string, [string, keyof ReturnType<typeof maskSensitive>["counts"]]> = {
+type Sample = [raw: string, kind: MaskKind];
+const SAMPLES: Record<string, Sample> = {
   rrn: ["900101-1234567", "rrn"],
   rrnPlain: ["9001012345678", "rrn"],
+  rrnDot: ["900101.1234567", "rrn"],
+  rrnFull: ["９００１０１－１２３４５６７", "rrn"],
+  rrnNewline: ["900101-\n1234567", "rrn"],
   phone: ["010-1234-5678", "phone"],
   phonePlain: ["01012345678", "phone"],
+  phoneDot: ["010.1234.5678", "phone"],
+  phoneSpace: ["010 1234 5678", "phone"],
+  phoneFull: ["０１０-１２３４-５６７８", "phone"],
+  phoneNewline: ["010-1234-\n5678", "phone"],
+  phoneZeroWidth: ["010-1234​-5678", "phone"],
   phoneIntl: ["+82 10-1234-5678", "phone"],
+  phoneIntl2: ["82-10-1234-5678", "phone"],
+  phoneIntl0: ["+82 (0)10-1234-5678", "phone"],
+  phoneIntlLand: ["+82-2-123-4567", "phone"],
   landline: ["02-123-4567", "phone"],
+  landlineParen: ["(02) 123-4567", "phone"],
+  landline031: ["031-1234-5678", "phone"],
   email: ["hong.gildong+x@example.co.kr", "email"],
+  emailIdn: ["hong@도메인.kr", "email"],
+  emailKrTld: ["a@example.한국", "email"],
+  emailUnderscore: ["a@b_c.com", "email"],
+  emailFull: ["abc＠example.com", "email"],
+  emailAt: ["abc[at]example.com", "email"],
+  emailAtParen: ["abc (at) example.com", "email"],
+  emailZeroWidth: ["a​@b.com", "email"],
   card: ["4111-1111-1111-1111", "card"],
+  cardSpace: ["4111 1111 1111 1111", "card"],
+  cardDot: ["4111.1111.1111.1111", "card"],
   cardPlain: ["4111111111111111", "card"],
+  cardAmex: ["3782 822463 10005", "card"],
+  card19: ["6212345678901234569", "card"],
   account: ["110-123-456789", "account"],
+  account4: ["1002-123-456789", "account"],
   openai: ["sk-proj-abcdefghijklmnopqrstuvwx", "secret"],
+  stripe: ["sk_live_abcdefghijklmnop", "secret"],
   github: ["ghp_abcdefghijklmnopqrstuvwxyz0123456789", "secret"],
   aws: ["AKIAABCDEFGHIJKLMNOP", "secret"],
   jwt: ["eyJhbGciOiJIUzI1.eyJzdWIiOiIxMjM0.abcdefghijkl", "secret"],
-  bearer: ["abcdefghijklmnopqrstuvwxyz012345", "secret"],
+  jwtShort: ["eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig", "secret"],
+  pem: ["-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END PRIVATE KEY-----", "secret"],
 };
+
+/** 원값의 6자 조각이 결과에 남지 않고, 결과에 숫자가 없다 */
+function expectNoResidue(out: string, raw: string) {
+  expect(out).not.toMatch(/\d/);
+  const flat = raw.normalize("NFKC").replace(/[\s​]/g, "");
+  for (let i = 0; i + 6 <= flat.length; i++) expect(out, flat.slice(i, i + 6)).not.toContain(flat.slice(i, i + 6));
+}
 
 describe("maskSensitive (UG14)", () => {
   for (const [name, [raw, kind]] of Object.entries(SAMPLES)) {
-    it(`${name}: 치환하고 종류별로 센다, 원값이 남지 않는다`, () => {
-      const r = maskSensitive(`앞 ${name === "bearer" ? "Bearer " : ""}${raw} 뒤`);
-      expect(r.text).toBe(`앞 ${name === "bearer" ? "Bearer " : ""}${MASK_TOKENS[kind]} 뒤`);
+    it(`${name}: 치환하고 종류별로 센다, 원값 일부도 남지 않는다`, () => {
+      const r = maskSensitive(`앞 ${raw} 뒤`);
+      expect(r.text).toBe(`앞 ${MASK_TOKENS[kind]} 뒤`);
       expect(r.counts[kind]).toBe(1);
       expect(r.total).toBe(1);
-      expect(r.text).not.toContain(raw);
+      expectNoResidue(r.text, raw);
     });
   }
 
-  it("여러 종류가 섞여도 각각 센다", () => {
-    const r = maskSensitive("a@b.com, 010-1111-2222, 010-3333-4444, 900101-1234567");
-    expect(r.counts).toMatchObject({ email: 1, phone: 2, rrn: 1 });
-    expect(r.total).toBe(4);
-    expect(r.text).not.toMatch(/\d{4}/);
+  it("키워드 뒤 값과 Bearer 값을 가린다(키워드는 남는다)", () => {
+    expect(maskSensitive("password: hunter2").text).toBe(`password: ${MASK_TOKENS.secret}`);
+    expect(maskSensitive("api_key=0123456789abcdef0123456789abcdef").text).toBe(`api_key=${MASK_TOKENS.secret}`);
+    expect(maskSensitive("Authorization: Bearer abc.def.ghi").text).toBe(`Authorization: Bearer ${MASK_TOKENS.secret}`);
   });
 
-  it("오탐 허용: 날짜·연도·문항 번호·점수 같은 숫자는 남는다", () => {
+  it("한글에 붙은 값도 가린다", () => {
+    expect(maskSensitive("전화010-1234-5678입니다").text).toBe(`전화${MASK_TOKENS.phone}입니다`);
+  });
+
+  it("종류 겹침: 주민번호는 전화·계좌가 아니라 주민번호, 카드는 계좌가 아니라 카드, 전화는 계좌가 아니라 전화", () => {
+    expect(maskSensitive("900101-1234567").counts).toMatchObject({ rrn: 1, phone: 0, account: 0 });
+    expect(maskSensitive("4111-1111-1111-1111").counts).toMatchObject({ card: 1, account: 0 });
+    expect(maskSensitive("010-1234-5678").counts).toMatchObject({ phone: 1, account: 0 });
+  });
+
+  it("여러 종류·같은 줄 반복도 정확히 센다", () => {
+    const r = maskSensitive("a@b.com, 010-1111-2222, 010-3333-4444, 900101-1234567, c@d.org");
+    expect(r.counts).toMatchObject({ email: 2, phone: 2, rrn: 1 });
+    expect(r.total).toBe(5);
+    expect(r.text).not.toMatch(/\d/);
+    expect(maskSensitive("010-1111-2222 ".repeat(1000)).counts.phone).toBe(1000);
+  });
+
+  it("오탐 허용: 날짜·연도·문항 번호·점수·ISBN·수 범위·수열은 남는다", () => {
     const safe = [
       "2026-12-10에 시행", "2026년 12월 10일", "문항 12-3번", "제 1-2-3 항", "정답은 3번",
       "1,234,567원", "1234567", "3.141592", "시험 2026.12.10 14:30", "페이지 120-135", "1234-5678",
-      "학번 20260101", "IP 192.168.0.1",
+      "학번 20260101", "IP 192.168.0.1", "연도 1600-2000", "타임스탬프 1700000000000",
+      "ISBN 978-89-6848-123-4", "ISBN 9780306406157", "ISBN 0-306-40615-2", "범위 100-200-300-400",
+      "3.14-15-92653589", "코드 123456-7890123", "연도 1900-1950-2000-2050", "1-2-3-4-5-6-7-8-9-10",
+      "표 12.5 / 3.75 / 100.25", "2026-12-10 2027-01-05 2027-02-01",
     ];
     for (const s of safe) {
       const r = maskSensitive(s);
@@ -50,18 +105,23 @@ describe("maskSensitive (UG14)", () => {
     }
   });
 
-  it("Luhn 이 틀린 16자리 연속 숫자는 카드로 보지 않는다", () => {
+  it("Luhn 이 틀린 16자리 연속·그룹 숫자는 카드로 보지 않는다", () => {
     expect(maskSensitive("4111111111111112").total).toBe(0);
+    expect(maskSensitive("4111-1111-1111-1112").total).toBe(0);
+  });
+
+  it("전각·합자는 NFKC 로 정규화된다(가릴 게 없어도)", () => {
+    expect(maskSensitive("ＡＢＣ１２").text).toBe("ABC12");
   });
 
   it("치환본에 다시 적용해도 그대로이고 개수는 0", () => {
-    const once = maskSensitive("x@y.com 010-1234-5678 110-123-456789");
+    const once = maskSensitive("x@y.com 010-1234-5678 110-123-456789 password: hunter2");
     const twice = maskSensitive(once.text);
     expect(twice.text).toBe(once.text);
     expect(twice.total).toBe(0);
   });
 
-  it("빈 글·민감정보 없는 글", () => {
+  it("빈 글", () => {
     expect(maskSensitive("")).toEqual({ text: "", counts: { secret: 0, email: 0, rrn: 0, card: 0, phone: 0, account: 0 }, total: 0 });
   });
 
@@ -69,4 +129,20 @@ describe("maskSensitive (UG14)", () => {
     expect(maskNotice(0)).toBeNull();
     expect(maskNotice(3)).toBe("개인정보처럼 보이는 3곳을 가렸어요.");
   });
+});
+
+describe("maskSensitive 성능 (200만 자 최악 입력, 패턴당 1초 이내)", () => {
+  const unit: Record<string, string> = {
+    a: "a", digit: "1", hyphenGroups: "12-", zeroOne: "01", eyJ: "eyJ", eyJdots: "eyJaaaaaaaa.", sk: "sk-", at: "@", aAt: "a@", dots: "a.", atDomain: "a@a.",
+    pem: "-----BEGIN PRIVATE KEY-----", pemHalf: "-----BEGIN ", bearer: "Bearer ", token: "token:", plus82: "+82 ", paren: "(", zeroHyphen: "0-",
+    space: " ", dot: ".", hyphen: "-", atWord: "[at]", digitsSpace: "1 ", cardLike: "1234 ", phoneLike: "010-", rrnLike: "900101-", fullWidth: "０", mixed: "a@b.c d-1.",
+  };
+  for (const [name, u] of Object.entries(unit)) {
+    it(name, () => {
+      const input = u.repeat(Math.ceil(2_000_000 / u.length));
+      const t = performance.now();
+      maskSensitive(input);
+      expect(performance.now() - t).toBeLessThan(1000);
+    });
+  }
 });
