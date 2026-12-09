@@ -12,6 +12,8 @@ export const TOKENS_PER_QUESTION = {
 export const RETRY_MARGIN = 1.3; // 가정 (PRD 11b.8)
 export const RESERVE_FACTOR = 1.5; // 예약 상한 = 어림 × 1.5
 
+import { failure, type AuthoringFailure } from "./failure";
+
 export type CostEstimate = { generateUsd: number; judgeUsd: number; totalUsd: number; maxUsd: number };
 
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
@@ -24,15 +26,21 @@ export function estimateCost(
   judgePrice: ModelPrice,
   questionCount: number,
   tokens = TOKENS_PER_QUESTION,
-): CostEstimate {
+): { ok: true; data: CostEstimate } | AuthoringFailure<"invalid_count"> {
+  if (!Number.isInteger(questionCount) || questionCount <= 0)
+    return failure("invalid_count", "문항 수가 올바르지 않아요");
   const n = questionCount * RETRY_MARGIN;
   const gen = micro(n * tokens.generate.input, generatePrice.inputPer1M) + micro(n * tokens.generate.output, generatePrice.outputPer1M);
   const jud = micro(n * tokens.judge.input, judgePrice.inputPer1M) + micro(n * tokens.judge.output, judgePrice.outputPer1M);
   const total = gen + jud;
   return {
-    generateUsd: round6(gen / 1e6),
-    judgeUsd: round6(jud / 1e6),
-    totalUsd: round6(total / 1e6),
-    maxUsd: round6(Math.round(total * RESERVE_FACTOR) / 1e6),
+    ok: true,
+    data: {
+      generateUsd: round6(gen / 1e6),
+      judgeUsd: round6(jud / 1e6),
+      totalUsd: round6(total / 1e6),
+      // 예약 상한은 모자라지 않게 마이크로달러 단위로 올림
+      maxUsd: round6(Math.ceil(total * RESERVE_FACTOR) / 1e6),
+    },
   };
 }

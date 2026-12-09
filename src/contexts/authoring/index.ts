@@ -10,3 +10,4 @@ export type { ModelPrice, CostEstimate } from "./domain/cost";
 export { estimateCost, TOKENS_PER_QUESTION, RETRY_MARGIN, RESERVE_FACTOR } from "./domain/cost";
 export type { AdmissionInput, Admission, AdmissionCode } from "./domain/limits";
 export { decideAdmission, DEFAULT_LIMITS } from "./domain/limits";
+export type { AuthoringFailure } from "./domain/failure";

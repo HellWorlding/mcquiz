@@ -1,3 +1,5 @@
+import { failure, type AuthoringFailure } from "./failure";
+
 /** 변형 요청 한 줄: 원 문항과 만들 개수 */
 export type VariantRequestItem = { questionId: string; count: number };
 /** 원 문항 메타 (읽기 가능 여부·지문형 여부). exam_only 는 보지 않는다 (D-041 Q-19) */
@@ -15,14 +17,12 @@ export type NormalizedVariantRequest = {
   hasPassage: boolean;
 };
 
-export type VariantRequestError = { error: string; code: VariantRequestErrorCode };
-
 /** 반환 Result 의 error 는 한국어 문장, 사유 코드는 code */
 export type VariantRequestResult =
   | { ok: true; data: NormalizedVariantRequest }
-  | ({ ok: false } & VariantRequestError);
+  | AuthoringFailure<VariantRequestErrorCode>;
 
-const fail = (code: VariantRequestErrorCode, error: string): VariantRequestResult => ({ ok: false, code, error });
+const fail = (code: VariantRequestErrorCode, error: string): VariantRequestResult => failure(code, error);
 
 export function validateVariantRequest(
   input: { items: VariantRequestItem[] },
