@@ -163,7 +163,38 @@ function maskEmails(w: Work): void {
   coverMany(w, found, "email");
 }
 
-/** 개인 키 블록: 머리말부터 꼬리말(없으면 글 끝)까지 통째로. 찾은 구간은 소비하므로 선형. */
+/**
+ * 머리말 뒤 본문 끝 위치. Proc-Type·DEK-Info 헤더 줄과 base64 꼴 줄(연속)만 소비하고, 바로 이어진 꼬리말이 있으면 포함한다.
+ * 본문 꼴이 없으면 머리말만 가린다(설명 문장 뒤의 학습 내용을 지우지 않는다). 줄을 한 번씩만 읽으므로 선형.
+ */
+function pemBodyEnd(text: string, from: number): number {
+  let end = from;
+  let pos = from;
+  let big = false;
+  while (pos < text.length) {
+    let nl = text.indexOf("\n", pos);
+    if (nl < 0) nl = text.length;
+    const line = text.slice(pos, nl).trim();
+    if (line === "") {
+      pos = nl + 1;
+      continue;
+    }
+    if (/^(?:Proc-Type|DEK-Info):/.test(line)) {
+      // 헤더 줄
+    } else if (/^[A-Za-z0-9+/=]{16,}$/.test(line)) {
+      big = true;
+    } else if (!(big && /^[A-Za-z0-9+/=]{4,}$/.test(line))) {
+      const tail = PEM_TAIL.exec(line);
+      if (tail && big) end = pos + text.slice(pos, nl).indexOf("-----END ") + tail[0].length;
+      break;
+    }
+    end = pos + text.slice(pos, nl).trimEnd().length;
+    pos = nl + 1;
+  }
+  return end;
+}
+
+/** 개인 키 블록: 머리말과 이어진 본문(·꼬리말). */
 function maskPem(w: Work): void {
   const text = w.text;
   let pos = 0;
@@ -177,15 +208,7 @@ function maskPem(w: Work): void {
       continue;
     }
     const bodyStart = i + head[0].length;
-    // 꼬리말을 끝까지 찾는다. 없으면 글 끝까지 가린다(남은 본문을 노출하지 않는 쪽).
-    let end = text.length;
-    for (let j = text.indexOf("-----END ", bodyStart); j >= 0; j = text.indexOf("-----END ", j + 9)) {
-      const tail = PEM_TAIL.exec(text.slice(j, j + 80));
-      if (tail) {
-        end = j + tail[0].length;
-        break;
-      }
-    }
+    const end = pemBodyEnd(text, bodyStart);
     found.push([i, end]);
     pos = end;
   }

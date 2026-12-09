@@ -148,10 +148,13 @@ describe("maskSensitive (UG14)", () => {
     expect(r.counts.secret).toBe(1);
   });
 
-  it("개인 키 본문이 8000자를 넘어도 꼬리말까지, 꼬리말이 없으면 글 끝까지 가린다", () => {
-    const body = "A".repeat(20000);
+  it("개인 키: 긴 본문·꼬리말 없는 본문은 가리고, 머리말만 언급한 설명 뒤 글은 남긴다", () => {
+    const body = ("A".repeat(64) + "\n").repeat(300) + "abcd==";
     expect(maskSensitive(`x -----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY----- y`).text).toBe(`x ${MASK_TOKENS.secret} y`);
-    expect(maskSensitive(`x -----BEGIN PRIVATE KEY-----\n${body}`).text).toBe(`x ${MASK_TOKENS.secret}`);
+    expect(maskSensitive(`x -----BEGIN PRIVATE KEY-----\n${body}\n다음 글`).text).toBe(`x ${MASK_TOKENS.secret}\n다음 글`);
+    expect(maskSensitive(`-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,ABCDEF\n\n${body}`).text).toBe(MASK_TOKENS.secret);
+    const prose = "PEM 은 -----BEGIN PRIVATE KEY----- 로 시작한다.\n문제 1번 다음 중 옳은 것은?\n1) 가\n2) 나";
+    expect(maskSensitive(prose).text).toBe(prose.replace("-----BEGIN PRIVATE KEY-----", MASK_TOKENS.secret));
   });
 
   it("대표번호는 가리고 연도 범위는 남긴다", () => {
