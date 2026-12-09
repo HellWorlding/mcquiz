@@ -8,21 +8,23 @@ export type DedupeSide = { prompt: string; correctChoiceText: string };
 export type DuplicateCode = "same_prompt_as_parent" | "same_answer_as_parent" | "same_prompt_in_subject";
 export type DuplicateResult = { duplicate: false } | { duplicate: true; code: DuplicateCode };
 
-/** NFKC + 제로폭 제거 + 소문자 + 공백 압축 뒤 catalog 정규화(공백 제거·소문자) */
-const norm = (s: string) =>
-  normalizePrompt(
-    s
-      .normalize("NFKC")
-      .replace(/[\u200B-\u200D\u2060\u00AD\uFEFF]/g, "")
-      .toLowerCase()
-      .replace(/\s+/g, " ")
-      .trim(),
-  );
+const squash = (s: string) =>
+  s
+    .normalize("NFKC")
+    .replace(/[\u200B-\u200D\u2060\u00AD\uFEFF]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** 질문문 키: 공백 압축 뒤 catalog 정규화(공백 제거·소문자) */
+const norm = (s: string) => normalizePrompt(squash(s));
+/** 정답 선지 본문 키: 공백은 압축만 한다 (단어 경계 유지: "everyday" ≠ "every day"). generated-item 의 선지 중복 키와 같은 방식 */
+const choiceKey = squash;
 
 export function isDuplicateVariant(candidate: DedupeSide, parent: DedupeSide, existing: { prompt: string }[]): DuplicateResult {
   const p = norm(candidate.prompt);
   if (p === norm(parent.prompt)) return { duplicate: true, code: "same_prompt_as_parent" };
-  if (norm(candidate.correctChoiceText) === norm(parent.correctChoiceText)) return { duplicate: true, code: "same_answer_as_parent" };
+  if (choiceKey(candidate.correctChoiceText) === choiceKey(parent.correctChoiceText)) return { duplicate: true, code: "same_answer_as_parent" };
   if (existing.some((e) => norm(e.prompt) === p)) return { duplicate: true, code: "same_prompt_in_subject" };
   return { duplicate: false };
 }
