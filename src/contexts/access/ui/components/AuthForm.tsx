@@ -4,7 +4,7 @@ import { useActionState, useState } from "react";
 import { loginAction, magicLinkAction, resetPasswordAction, signupAction, type AuthState } from "@/contexts/access/ui/actions";
 import { useT } from "@/shared/i18n/client";
 
-export function AuthForm({ mode, next }: { mode: "login" | "signup"; next?: string }) {
+export function AuthForm({ mode, next, linkError }: { mode: "login" | "signup"; next?: string; linkError?: boolean }) {
   const [state, action, pending] = useActionState<AuthState, FormData>(
     mode === "login" ? loginAction : signupAction,
     {},
@@ -16,6 +16,11 @@ export function AuthForm({ mode, next }: { mode: "login" | "signup"; next?: stri
   return (
     <div className="mx-auto mt-8 max-w-sm">
       <h1 className="mb-6 text-2xl font-bold">{mode === "login" ? t("auth.login") : t("auth.signup")}</h1>
+      {linkError && (
+        <p className="mb-4 rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">
+          링크가 만료됐거나 이미 사용됐습니다. 아래에서 링크를 다시 받아 주세요.
+        </p>
+      )}
       <form action={action} className="card flex flex-col gap-4">
         {next && <input type="hidden" name="next" value={next} />}
         {mode === "signup" && (
