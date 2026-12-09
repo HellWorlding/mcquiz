@@ -28,6 +28,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   return (
     <section>
       {error === "forbidden" && <p className="mb-4 rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">{t("home.forbidden")}</p>}
+      {error === "link" && <p className="mb-4 rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">{t("home.link_expired")}</p>}
       <h1 className="mb-4 text-2xl font-bold">{t("home.title")}</h1>
       {subjects.length === 0 ? (
         <p className="card text-muted">{t("home.empty")}</p>

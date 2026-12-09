@@ -13,7 +13,10 @@ export async function GET(request: Request) {
     const { error } = await db.auth.verifyOtp({ type, token_hash: tokenHash });
     if (!error) return NextResponse.redirect(`${origin}${next}`);
   }
-  return NextResponse.redirect(`${origin}/login?error=link`);
+  // 실패: 로그인돼 있으면 /login 은 proxy 가 / 로 돌리며 쿼리를 지우므로 홈에서 안내한다
+  const db = await sessionDb();
+  const { data } = await db.auth.getUser();
+  return NextResponse.redirect(`${origin}${data.user ? "/?error=link" : "/login?error=link"}`);
 }
 
 /** 원문 쿼리에서 redirect_to= 뒤 전체(안쪽 & 포함). 없으면 null */
