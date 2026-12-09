@@ -22,8 +22,14 @@ export function resolveNext(type: OtpType, next: string | null, redirectTo: stri
   if (next) return safeNext(next, fallback);
   if (redirectTo) {
     try {
-      const u = new URL(redirectTo);
-      if (u.origin === origin) return safeNext(u.searchParams.get("next"), fallback);
+      // redirectTo 는 원문(인코딩된 채) 쿼리 값. 안쪽에 & 가 있어도 잘리지 않게 next= 뒤 전체를 취한다.
+      const u = new URL(decodeURIComponent(redirectTo));
+      if (u.origin === origin) {
+        const m = /[?&]next=(.*)$/.exec(u.search);
+        let inner = m ? m[1] : "";
+        if (inner && !inner.startsWith("/")) inner = decodeURIComponent(inner); // 두 번 인코딩된 경우
+        return safeNext(inner, fallback);
+      }
     } catch {
       /* 무시 */
     }

@@ -47,3 +47,14 @@ describe("safeNext 추가", () => {
     expect(safeNext("//evil.com/x")).toBe("/");
   });
 });
+
+describe("resolveNext redirect_to 원문", () => {
+  const o = "https://q.example";
+  const inner = "/saved?a=1&b=2&c=3";
+  const url = `${o}/auth/confirm?next=${inner}`;
+  it("안쪽 next 의 & 가 보존된다 (인코딩 0·1·2회)", () => {
+    expect(resolveNext("magiclink", null, encodeURIComponent(url), o)).toBe(inner);
+    expect(resolveNext("magiclink", null, encodeURIComponent(`${o}/auth/confirm?next=${encodeURIComponent(inner)}`), o)).toBe(inner);
+    expect(resolveNext("magiclink", null, encodeURIComponent(encodeURIComponent(url)), o)).toBe("/");
+  });
+});

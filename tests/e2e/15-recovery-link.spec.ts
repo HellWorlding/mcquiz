@@ -15,6 +15,19 @@ test.describe("15. 재설정 링크는 어느 브라우저에서 열어도 된�
     await expect(page).toHaveURL(/\/account\?reset=1/);
   });
 
+  test("가입 확인 링크를 새 브라우저에서 열면 /", async ({ page }) => {
+    const admin = createClient(E2E_SUPABASE_URL, E2E_SERVICE_KEY, { auth: { persistSession: false } });
+    const email = `__e2e_signup_${Date.now()}@example.com`;
+    const { data, error } = await admin.auth.admin.generateLink({ type: "signup", email, password: "e2e-password-123" });
+    expect(error).toBeNull();
+    try {
+      await page.goto(`http://localhost:${E2E_PORT}/auth/confirm?token_hash=${data?.properties?.hashed_token}&type=signup&redirect_to=${encodeURIComponent(`http://localhost:${E2E_PORT}/auth/confirm?next=/`)}`);
+      await expect(page).toHaveURL(`http://localhost:${E2E_PORT}/`);
+    } finally {
+      if (data?.user?.id) await admin.auth.admin.deleteUser(data.user.id);
+    }
+  });
+
   test("잘못된 토큰이면 로그인 화면에 안내", async ({ page }) => {
     await page.goto("/auth/confirm?token_hash=bad&type=recovery");
     await expect(page).toHaveURL(/\/login\?error=link/);
