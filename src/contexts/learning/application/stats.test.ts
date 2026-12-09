@@ -10,7 +10,7 @@ describe("rankSubjects", () => {
     expect(r).toEqual({ ok: true, data: subs });
   });
   it("활동 조회가 실패하면 예외 대신 err", async () => {
-    const { deps } = fakeDeps(user());
+    const { deps } = fakeDeps(user);
     deps.stats.subjectActivity = async () => {
       throw new Error("rpc 실패");
     };
