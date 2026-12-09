@@ -31,7 +31,7 @@ type Out = { ok: boolean; rows: string[]; code: string | null };
 /** SQL 을 service_role(기본 postgres) 또는 사용자 세션(uid) 권한으로 실행한다. 행은 `|` 로 이어 한 줄씩 */
 function sql(query: string, as?: string, role: "authenticated" | "anon" | "service_role" = "authenticated"): Out {
   const pre = as ? `set role ${role}; select set_config('request.jwt.claims', '{"sub":"${as}","role":"${role}"}', false);\n` : "";
-  const r = spawnSync("psql", ["--no-psqlrc", "-h", target.host, "-p", target.port, "-U", target.user, "-d", target.db, "-A", "-t", "-q", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose", "-c", pre + query], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", PGPASSWORD: target.password } as NodeJS.ProcessEnv });
+  const r = spawnSync("psql", ["--no-psqlrc", "-h", target.host, "-p", target.port, "-U", target.user, "-d", target.db, "-A", "-t", "-q", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose", "-c", pre + query], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", PGPASSWORD: target.password, NODE_ENV: "test" } });
   const code = /ERROR:\s+(\w{5}):/.exec(r.stderr)?.[1] ?? null;
   // set_config 의 결과 한 줄을 버린다
   const lines = r.stdout.split("\n").filter(Boolean).slice(as ? 1 : 0);
