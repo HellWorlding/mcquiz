@@ -1,0 +1,113 @@
+/**
+ * authoring 표(settings·jobs·job_items·cost_ledger)의 RLS·제약. 사용자 생성 5/40.
+ * authoring 스키마는 아직 PostgREST 에 노출되지 않았다(조각 7) — 그래서 psql 로 직접 붙어
+ * `set role authenticated` + request.jwt.claims 로 사용자 세션을 흉내 낸다(RLS 는 auth.uid() 를 이 설정에서 읽는다).
+ * 거부는 두 가지로 나타난다: 권한 없음 = 42501(쓰기 권한을 걷어 낸 표), 0행 = RLS 가 걸러 낸 경우(update/select).
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
+import { userDb } from "../helpers";
+
+const DB_URL = process.env.SUPABASE_DB_URL ?? "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
+
+type Out = { ok: boolean; rows: string[]; code: string | null };
+
+/** SQL 을 service_role(기본 postgres) 또는 사용자 세션(uid) 권한으로 실행한다. 행은 `|` 로 이어 한 줄씩 */
+function sql(query: string, as?: string): Out {
+  const pre = as ? `set role authenticated; select set_config('request.jwt.claims', '{"sub":"${as}","role":"authenticated"}', false);\n` : "";
+  const r = spawnSync("psql", [DB_URL, "-X", "-A", "-t", "-q", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose", "-c", pre + query], { encoding: "utf8" });
+  const code = /ERROR:\s+(\w{5}):/.exec(r.stderr)?.[1] ?? null;
+  // set_config 의 결과 한 줄을 버린다
+  const lines = r.stdout.split("\n").filter(Boolean).slice(as ? 1 : 0);
+  return { ok: r.status === 0, rows: lines, code };
+}
+
+let owner: string, other: string, admin: string;
+let jobId: string;
+const tag = `t${Date.now()}`;
+
+beforeAll(async () => {
+  owner = (await userDb(`authoring-owner@test.local`)).id;
+  other = (await userDb(`authoring-other@test.local`)).id;
+  admin = (await userDb(`authoring-admin@test.local`, undefined, { admin: true })).id;
+  const r = sql(
+    `insert into authoring.jobs (owner_id, kind, idempotency_key, gen_model, judge_model, prompt_version) values ('${owner}', 'variant', '${tag}', 'g', 'j', 'v1') returning id`,
+  );
+  expect(r.ok).toBe(true);
+  jobId = r.rows[0];
+  expect(sql(`insert into authoring.job_items (job_id, slot) values ('${jobId}', 1)`).ok).toBe(true);
+  expect(sql(`insert into authoring.cost_ledger (job_id, owner_id, step, attempt, seq, state, amount_usd) values ('${jobId}', '${owner}', 'gen', 1, 1, 'reserved', 0.01)`).ok).toBe(true);
+});
+
+afterAll(() => {
+  // cost_ledger 가 jobs 삭제를 막으므로(restrict) 원장부터 지운다
+  sql(`delete from authoring.cost_ledger where job_id = '${jobId}'`);
+  sql(`delete from authoring.jobs where id = '${jobId}'`);
+});
+
+describe("(a) 읽기: 소유자와 관리자만", () => {
+  for (const t of ["jobs", "job_items", "cost_ledger"]) {
+    it(`${t}: 소유자 1행, 타인 0행, 관리자 1행`, () => {
+      const q = `select count(*) from authoring.${t} where ${t === "jobs" ? "id" : "job_id"} = '${jobId}'`;
+      expect(sql(q, owner).rows[0]).toBe("1");
+      expect(sql(q, other).rows[0]).toBe("0");
+      expect(sql(q, admin).rows[0]).toBe("1");
+    });
+  }
+});
+
+describe("(b) 쓰기는 사용자 세션에서 거부", () => {
+  it("jobs insert/update/delete = 42501", () => {
+    const ins = sql(`insert into authoring.jobs (owner_id, kind, idempotency_key, gen_model, judge_model, prompt_version) values ('${owner}', 'variant', 'x${tag}', 'g', 'j', 'v')`, owner);
+    expect(ins.code).toBe("42501");
+    expect(sql(`update authoring.jobs set status = 'done' where id = '${jobId}'`, owner).code).toBe("42501");
+    expect(sql(`delete from authoring.jobs where id = '${jobId}'`, owner).code).toBe("42501");
+  });
+  it("job_items insert = 42501", () => {
+    expect(sql(`insert into authoring.job_items (job_id, slot) values ('${jobId}', 2)`, owner).code).toBe("42501");
+  });
+  it("cost_ledger insert/update/delete = 42501 (소유자도)", () => {
+    expect(sql(`insert into authoring.cost_ledger (job_id, owner_id, step, attempt, seq, state, amount_usd) values ('${jobId}', '${owner}', 'gen', 1, 2, 'final', 0)`, owner).code).toBe("42501");
+    expect(sql(`update authoring.cost_ledger set amount_usd = 0 where job_id = '${jobId}'`, owner).code).toBe("42501");
+    expect(sql(`delete from authoring.cost_ledger where job_id = '${jobId}'`, owner).code).toBe("42501");
+    expect(sql(`select amount_usd from authoring.cost_ledger where job_id = '${jobId}'`).rows).toEqual(["0.010000"]);
+  });
+  it("settings: 비관리자 update 는 오류 없이 0행(RLS), insert/delete = 42501", () => {
+    const upd = sql(`with u as (update authoring.settings set daily_variant_cap = 999 returning 1) select count(*) from u`, owner);
+    expect(upd.ok).toBe(true);
+    expect(upd.rows[0]).toBe("0");
+    expect(sql(`insert into authoring.settings (singleton) values (true)`, owner).code).toBe("42501");
+    expect(sql(`delete from authoring.settings`, owner).code).toBe("42501");
+  });
+});
+
+describe("(c) settings: 관리자만", () => {
+  it("관리자는 읽고 고친다, 비관리자는 0행", () => {
+    expect(sql(`select count(*) from authoring.settings`, owner).rows[0]).toBe("0");
+    expect(sql(`select count(*) from authoring.settings`, admin).rows[0]).toBe("1");
+    const upd = sql(`with u as (update authoring.settings set daily_upload_cap = 4, updated_by = '${admin}' returning 1) select count(*) from u`, admin);
+    expect(upd.rows[0]).toBe("1");
+    sql(`update authoring.settings set daily_upload_cap = 3, updated_by = null`);
+  });
+});
+
+describe("(d) unique 위반 23505", () => {
+  it("(job_id, slot)", () => {
+    expect(sql(`insert into authoring.job_items (job_id, slot) values ('${jobId}', 1)`).code).toBe("23505");
+  });
+  it("(job_id, step, attempt, seq)", () => {
+    expect(sql(`insert into authoring.cost_ledger (job_id, owner_id, step, attempt, seq, state, amount_usd) values ('${jobId}', '${owner}', 'gen', 1, 1, 'final', 0)`).code).toBe("23505");
+  });
+  it("(owner_id, idempotency_key)", () => {
+    expect(sql(`insert into authoring.jobs (owner_id, kind, idempotency_key, gen_model, judge_model, prompt_version) values ('${owner}', 'upload', '${tag}', 'g', 'j', 'v')`).code).toBe("23505");
+  });
+});
+
+describe("(e) settings 단일 행", () => {
+  it("기본값 행이 1개, 둘째 행은 막힌다", () => {
+    const r = sql(`select count(*), min(global_month_cap_usd), min(user_month_cap_usd), min(admin_month_cap_usd), min(daily_variant_cap), min(daily_upload_cap), bool_or(stop_switch), min(step_budget_sec) from authoring.settings`);
+    expect(r.rows[0]).toBe("1|15.000000|3.000000|30.000000|20|3|f|60");
+    expect(sql(`insert into authoring.settings (singleton) values (true)`).code).toBe("23505");
+    expect(sql(`insert into authoring.settings (singleton) values (false)`).code).toBe("23514");
+  });
+});
