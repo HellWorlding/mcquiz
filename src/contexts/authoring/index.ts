@@ -11,3 +11,9 @@ export { estimateCost, TOKENS_PER_QUESTION, RETRY_MARGIN, RESERVE_FACTOR } from 
 export type { AdmissionInput, Admission, AdmissionCode } from "./domain/limits";
 export { decideAdmission, DEFAULT_LIMITS } from "./domain/limits";
 export type { AuthoringFailure } from "./domain/failure";
+export type { GeneratedItem, GeneratedChoice } from "./domain/generated-item";
+export { parseGenerated, GENERATED_LIMITS } from "./domain/generated-item";
+export type { SafetyCode, SafetyResult } from "./domain/markdown-safety";
+export { checkMarkdownSafety, checkItemSafety } from "./domain/markdown-safety";
+export type { AssembleInput, AssembledQuestion } from "./application/assemble";
+export { assembleVariant, passageBlock } from "./application/assemble";
