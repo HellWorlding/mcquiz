@@ -22,7 +22,14 @@ function parseLocalDb(url: string): DbTarget {
   const host = u.hostname.replace(/^\[|\]$/g, "");
   if (!["localhost", "127.0.0.1", "::1"].includes(host)) throw new Error(`통합 테스트는 로컬 DB 에서만 돈다 (host=${host})`);
   if (u.search !== "" || u.hash !== "") throw new Error("통합 테스트 DB URL 에 쿼리·프래그먼트를 둘 수 없다");
-  return { host, port: u.port || "5432", user: decodeURIComponent(u.username), password: decodeURIComponent(u.password), db: decodeURIComponent(u.pathname.replace(/^\//, "")) };
+  const user = decodeURIComponent(u.username);
+  const db = decodeURIComponent(u.pathname.replace(/^\//, ""));
+  // -d 는 "host=… dbname=…" 나 URL 꼴이면 연결 문자열로 재해석된다 — 영숫자·밑줄만 허용해 막는다
+  const ident = /^[A-Za-z0-9_]{1,63}$/;
+  if (!ident.test(user) || !ident.test(db)) throw new Error("통합 테스트 DB 사용자·DB 이름은 영숫자·밑줄만 허용한다");
+  const port = u.port || "5432";
+  if (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535) throw new Error("통합 테스트 DB 포트가 올바르지 않다");
+  return { host, port, user, password: decodeURIComponent(u.password), db };
 }
 const target = parseLocalDb(DB_URL);
 
@@ -65,6 +72,10 @@ describe("DB URL 가드", () => {
     expect(() => parseLocalDb("postgresql://postgres:x@127.0.0.1:54322/postgres#?hostaddr=10.0.0.5")).toThrow();
     expect(() => parseLocalDb("postgresql://postgres:x@localhost:54322/postgres?host=prod.example.com")).toThrow();
     expect(() => parseLocalDb("postgresql://postgres:x@db.example.com:5432/postgres")).toThrow();
+  });
+  it("DB 이름·사용자 이름에 연결 문자열을 숨기면 거부한다", () => {
+    expect(() => parseLocalDb("postgresql://postgres:x@127.0.0.1:54322/host%3Dprod.example.com%20dbname%3Dpostgres")).toThrow();
+    expect(() => parseLocalDb("postgresql://user%3Dx:x@127.0.0.1:54322/postgres")).toThrow();
   });
   it("정상 로컬 URL 은 분해된다", () => {
     expect(parseLocalDb("postgresql://postgres:pw@127.0.0.1:54322/postgres")).toEqual({ host: "127.0.0.1", port: "54322", user: "postgres", password: "pw", db: "postgres" });
