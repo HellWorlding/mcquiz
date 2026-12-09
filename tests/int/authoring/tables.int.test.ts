@@ -11,29 +11,27 @@ import { userDb } from "../helpers";
 
 const DB_URL = process.env.SUPABASE_DB_URL ?? "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
 
-/** 쓰기 SQL 이 운영 DB 로 가지 않도록 로컬 호스트만 허용한다(tests/int/setup.ts 의 HTTP URL 검사와 같은 취지) */
-function assertLocalDbUrl(url: string): void {
-  let host = "";
-  try {
-    const u = new URL(url);
-    host = u.hostname;
-    // libpq 는 쿼리의 host·hostaddr·service 등으로 접속 대상을 바꾼다 — 허용 키는 sslmode 뿐
-    for (const key of u.searchParams.keys()) {
-      if (key !== "sslmode") throw new Error(`통합 테스트 DB URL 에 허용되지 않는 매개변수: ${key}`);
-    }
-  } catch (e) {
-    if (e instanceof Error && e.message.startsWith("통합 테스트 DB URL")) throw e;
-  }
-  if (!["localhost", "127.0.0.1", "[::1]"].includes(host)) throw new Error(`통합 테스트는 로컬 DB 에서만 돈다 (host=${host || "해석 불가"})`);
+type DbTarget = { host: string; port: string; user: string; password: string; db: string };
+
+/**
+ * 쓰기 SQL 이 운영 DB 로 가지 않도록 URL 을 파싱해 로컬 호스트만 허용하고, 원본 문자열은 psql 에 넘기지 않는다.
+ * 쿼리(?hostaddr=…)·프래그먼트(#…) 가 있으면 거부하고, 나머지는 -h/-p/-U/-d 와 PGPASSWORD 로 분해해 호출한다(libpq 가 URL 옵션을 볼 일이 없다).
+ */
+function parseLocalDb(url: string): DbTarget {
+  const u = new URL(url); // 해석 불가면 throw
+  const host = u.hostname.replace(/^\[|\]$/g, "");
+  if (!["localhost", "127.0.0.1", "::1"].includes(host)) throw new Error(`통합 테스트는 로컬 DB 에서만 돈다 (host=${host})`);
+  if (u.search !== "" || u.hash !== "") throw new Error("통합 테스트 DB URL 에 쿼리·프래그먼트를 둘 수 없다");
+  return { host, port: u.port || "5432", user: decodeURIComponent(u.username), password: decodeURIComponent(u.password), db: decodeURIComponent(u.pathname.replace(/^\//, "")) };
 }
-assertLocalDbUrl(DB_URL);
+const target = parseLocalDb(DB_URL);
 
 type Out = { ok: boolean; rows: string[]; code: string | null };
 
 /** SQL 을 service_role(기본 postgres) 또는 사용자 세션(uid) 권한으로 실행한다. 행은 `|` 로 이어 한 줄씩 */
 function sql(query: string, as?: string, role: "authenticated" | "anon" | "service_role" = "authenticated"): Out {
   const pre = as ? `set role ${role}; select set_config('request.jwt.claims', '{"sub":"${as}","role":"${role}"}', false);\n` : "";
-  const r = spawnSync("psql", [DB_URL, "-X", "-A", "-t", "-q", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose", "-c", pre + query], { encoding: "utf8" });
+  const r = spawnSync("psql", ["--no-psqlrc", "-h", target.host, "-p", target.port, "-U", target.user, "-d", target.db, "-A", "-t", "-q", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose", "-c", pre + query], { encoding: "utf8", env: { PATH: process.env.PATH ?? "", PGPASSWORD: target.password } });
   const code = /ERROR:\s+(\w{5}):/.exec(r.stderr)?.[1] ?? null;
   // set_config 의 결과 한 줄을 버린다
   const lines = r.stdout.split("\n").filter(Boolean).slice(as ? 1 : 0);
@@ -62,14 +60,15 @@ afterAll(() => {
 });
 
 describe("DB URL 가드", () => {
-  it("hostaddr 같은 목적지 매개변수는 거부한다", () => {
-    expect(() => assertLocalDbUrl("postgresql://postgres:x@127.0.0.1:54322/postgres?hostaddr=10.0.0.5")).toThrow();
-    expect(() => assertLocalDbUrl("postgresql://postgres:x@localhost:54322/postgres?host=prod.example.com")).toThrow();
+  it("쿼리·프래그먼트 우회와 원격 호스트는 거부한다", () => {
+    expect(() => parseLocalDb("postgresql://postgres:x@127.0.0.1:54322/postgres?hostaddr=10.0.0.5")).toThrow();
+    expect(() => parseLocalDb("postgresql://postgres:x@127.0.0.1:54322/postgres#?hostaddr=10.0.0.5")).toThrow();
+    expect(() => parseLocalDb("postgresql://postgres:x@localhost:54322/postgres?host=prod.example.com")).toThrow();
+    expect(() => parseLocalDb("postgresql://postgres:x@db.example.com:5432/postgres")).toThrow();
   });
-  it("쿼리 없음·sslmode 만이면 통과, 원격 호스트는 거부", () => {
-    expect(() => assertLocalDbUrl("postgresql://postgres:x@127.0.0.1:54322/postgres")).not.toThrow();
-    expect(() => assertLocalDbUrl("postgresql://postgres:x@localhost:54322/postgres?sslmode=disable")).not.toThrow();
-    expect(() => assertLocalDbUrl("postgresql://postgres:x@db.example.com:5432/postgres")).toThrow();
+  it("정상 로컬 URL 은 분해된다", () => {
+    expect(parseLocalDb("postgresql://postgres:pw@127.0.0.1:54322/postgres")).toEqual({ host: "127.0.0.1", port: "54322", user: "postgres", password: "pw", db: "postgres" });
+    expect(parseLocalDb("postgresql://u:p@[::1]:5432/d").host).toBe("::1");
   });
 });
 
