@@ -3,6 +3,7 @@ import { requireUser } from "@/contexts/access/server";
 import { listSubjectsByActivity as listSubjects } from "@/contexts/learning/ui/loaders";
 import { loadSavedBox } from "@/contexts/learning/ui/loaders";
 import { SavedBoxView } from "@/contexts/learning/ui/components/SavedBoxView";
+import { listSets } from "@/contexts/catalog/ui/loaders";
 import { getT } from "@/shared/i18n/server";
 
 export const metadata = { title: "저장된 문항" };
@@ -14,7 +15,11 @@ export default async function SavedPage({ searchParams }: { searchParams: Promis
   const subjects = await listSubjects();
   const current = subjects.find((s) => s.id === subject) ?? subjects[0];
   if (!current) return <p className="card text-muted">{t("saved.no_subject")}</p>;
-  const { summary, questions, units, roundScores } = await loadSavedBox(current.id);
+  const [{ summary, questions, units, roundScores }, sets] = await Promise.all([
+    loadSavedBox(current.id),
+    // 세트 목록을 못 읽어도 저장함은 떠야 한다 → 단원 묶기로 후퇴
+    current.examOnly ? listSets(current.id).catch(() => []) : Promise.resolve([]),
+  ]);
   return (
     <section className="flex flex-col gap-4">
       <h1 className="text-2xl font-bold">{t("saved.title")}</h1>
@@ -29,7 +34,7 @@ export default async function SavedPage({ searchParams }: { searchParams: Promis
           </Link>
         ))}
       </div>
-      {summary && <SavedBoxView subject={current} summary={summary} questions={questions} units={units} roundScores={roundScores} />}
+      {summary && <SavedBoxView key={current.id} subject={current} summary={summary} questions={questions} units={units} roundScores={roundScores} sets={sets.map((x) => ({ id: x.id, title: x.title, createdAt: x.createdAt }))} />}
     </section>
   );
 }
