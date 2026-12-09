@@ -45,7 +45,10 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "can_read_subject":
+            "admin_manageable_subject_ids":
+{ Args: Record<PropertyKey, never>; Returns: string[]
+                           },
+"can_read_subject":
 { Args: { "sid": string }; Returns: boolean
                            },
 "is_admin":
@@ -255,9 +258,6 @@ isOneToOne: false
                            },
 "ensure_personal_subject":
 { Args: { "p_base": string }; Returns: string
-                           },
-"is_personal_subject":
-{ Args: { "p_id": string }; Returns: boolean
                            },
 "question_counts_by_unit":
 { Args: { "p_subject": string }; Returns: {

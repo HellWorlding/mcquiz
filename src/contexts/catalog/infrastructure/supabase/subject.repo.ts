@@ -18,7 +18,7 @@ export function subjectRepo(db: Db): SubjectRepo {
       return data ? toSubject(data) : null;
     },
     async byName(name) {
-      const { data } = await t().select("*").eq("name", name.trim()).maybeSingle();
+      const { data } = await t().select("*").eq("name", name.trim()).neq("visibility", "personal").maybeSingle();
       return data ? toSubject(data) : null;
     },
     async create(name, visibility) {

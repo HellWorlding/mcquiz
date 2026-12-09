@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { afterAll, describe, expect, it } from "vitest";
 import type { Database } from "@/shared/db/database.types";
+import { subjectRepo } from "@/contexts/catalog/infrastructure/supabase/subject.repo";
 import { serviceDb, tempSubject, userDb } from "../helpers";
 
 const stamp = `${Date.now()}`;
@@ -175,6 +176,63 @@ describe("개인 과목 (ensure_personal_subject, UG1)", () => {
     } finally {
       await base.cleanup();
       await exam.cleanup();
+    }
+  });
+
+  it("관리자 B 는 A 의 개인 과목 하위 콘텐츠를 못 읽고, 반입도 거부된다. 공개 과목 관리는 그대로", async () => {
+    const base = await tempSubject("public");
+    const a = await userDb(`pa-adm-a-${stamp}@test.local`, undefined, { admin: true });
+    const b = await userDb(`pa-adm-${stamp}@test.local`, undefined, { admin: true });
+    const cat = admin.schema("catalog");
+    try {
+      const id = (await a.db.schema("catalog").rpc("ensure_personal_subject", { p_base: base.id })).data as string;
+      created.push(id);
+      const u = await cat.from("units").insert({ subject_id: id, title: "단원" }).select("id").single();
+      expect(u.error).toBeNull();
+      const st = await cat.from("question_sets").insert({ subject_id: id, title: "세트" }).select("id").single();
+      expect(st.error).toBeNull();
+      const q = await cat.from("questions").insert({ subject_id: id, set_id: st.data!.id, unit_id: u.data!.id, prompt: "문항", correct_choice: 1 }).select("id").single();
+      expect(q.error).toBeNull();
+      const c = await cat.from("choices").insert({ question_id: q.data!.id, ord: 1, text: "선지" });
+      expect(c.error).toBeNull();
+
+      for (const who of [b.db, a.db]) {
+        const n = who === b.db ? 0 : 1;
+        const sc = who.schema("catalog");
+        expect((await sc.from("units").select("id").eq("subject_id", id)).data).toHaveLength(n);
+        expect((await sc.from("questions").select("id").eq("subject_id", id)).data).toHaveLength(n);
+        expect((await sc.from("choices").select("question_id").eq("question_id", q.data!.id)).data).toHaveLength(n);
+        expect((await sc.from("question_sets").select("id").eq("subject_id", id)).data).toHaveLength(n);
+      }
+
+      const payload = Buffer.from(JSON.stringify({ subject_id: id, inserts: [] })).toString("base64");
+      const imp = await b.db.schema("catalog").rpc("apply_import", { p_payload: payload });
+      expect(imp.error?.message).toContain("personal_subject_not_allowed");
+      const impA = await a.db.schema("catalog").rpc("apply_import", { p_payload: payload });
+      expect(impA.error?.message).toContain("personal_subject_not_allowed");
+
+      // 공개 과목 관리는 그대로
+      const okU = await b.db.schema("catalog").from("units").insert({ subject_id: base.id, title: "공개 단원" }).select("id");
+      expect(okU.error).toBeNull();
+      expect(okU.data).toHaveLength(1);
+      const okImp = await b.db.schema("catalog").rpc("apply_import", { p_payload: Buffer.from(JSON.stringify({ subject_id: base.id, inserts: [] })).toString("base64") });
+      expect(okImp.error?.message ?? "").not.toContain("personal_subject_not_allowed");
+    } finally {
+      await base.cleanup();
+    }
+  });
+
+  it("이름 조회(byName)는 개인 과목을 돌려주지 않는다", async () => {
+    const base = await tempSubject("public");
+    const a = await userDb(`pa-a-${stamp}@test.local`);
+    try {
+      const id = (await a.db.schema("catalog").rpc("ensure_personal_subject", { p_base: base.id })).data as string;
+      created.push(id);
+      const repo = subjectRepo(admin);
+      expect(await repo.byName(`내 문항 · ${base.name}`)).toBeNull();
+      expect((await repo.byName(base.name))?.id).toBe(base.id);
+    } finally {
+      await base.cleanup();
     }
   });
 });
