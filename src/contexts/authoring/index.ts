@@ -32,3 +32,7 @@ export type {
   EvidenceChunk, TokenUsage, ModelCall, SourceQuestion, AdmitInput, AdmitResult, CostRecordInput, JobItemInput, JobView, PersonalQuestionInput, PersonalQuestionsInput, PersonalQuestionsResult,
 } from "./application/ports";
 export { toPersonalQuestionInput } from "./application/personal-input";
+
+// 민감정보 마스킹 (조각 28)
+export type { MaskKind, MaskCounts, MaskResult } from "./domain/masking";
+export { maskSensitive, maskNotice, MASK_TOKENS } from "./domain/masking";
