@@ -7,6 +7,53 @@ create index questions_parent_question_idx on catalog.questions (parent_question
 comment on column catalog.questions.parent_question_id is '변형으로 만든 문항의 원 문항. 원 문항이 지워지면 null';
 
 -- 2. 넣기
+-- 항목 검증(순수): 문제가 있으면 'invalid:<필드>', 없으면 null. 타입은 jsonb_typeof 로 먼저 본다.
+create function catalog.personal_item_problem(v jsonb)
+returns text language plpgsql immutable set search_path = '' as $$
+declare
+  c jsonb;
+  t jsonb;
+  n int;
+  k text;
+begin
+  if jsonb_typeof(v) is distinct from 'object' then return 'invalid:item'; end if;
+  if jsonb_typeof(v->'prompt') is distinct from 'string' or btrim(v->>'prompt') = '' or char_length(v->>'prompt') > 2000 then return 'invalid:prompt'; end if;
+  if jsonb_typeof(v->'choices') is distinct from 'array' then return 'invalid:choices'; end if;
+  n := jsonb_array_length(v->'choices');
+  if n not in (4, 5) then return 'invalid:choices'; end if;
+  for c in select * from jsonb_array_elements(v->'choices') loop
+    if jsonb_typeof(c) is distinct from 'object' or jsonb_typeof(c->'text') is distinct from 'string'
+       or btrim(c->>'text') = '' or char_length(c->>'text') > 500 then return 'invalid:choices.text'; end if;
+    if coalesce(jsonb_typeof(c->'explanation'), 'null') not in ('string', 'null')
+       or char_length(coalesce(c->>'explanation', '')) > 2000 then return 'invalid:choices.explanation'; end if;
+  end loop;
+  if jsonb_typeof(v->'correct') is distinct from 'number' or (v->>'correct') !~ '^[0-9]+$' or (v->>'correct')::int not between 1 and n then
+    return 'invalid:correct';
+  end if;
+  if coalesce(jsonb_typeof(v->'explanation'), 'null') not in ('string', 'null') or char_length(coalesce(v->>'explanation', '')) > 2000 then return 'invalid:explanation'; end if;
+  if coalesce(jsonb_typeof(v->'hint'), 'null') not in ('string', 'null') or char_length(coalesce(v->>'hint', '')) > 500 then return 'invalid:hint'; end if;
+  if coalesce(jsonb_typeof(v->'difficulty'), 'null') not in ('number', 'null')
+     or (jsonb_typeof(v->'difficulty') = 'number' and ((v->>'difficulty') !~ '^[0-9]+$' or (v->>'difficulty')::int not between 1 and 4)) then
+    return 'invalid:difficulty';
+  end if;
+  if coalesce(jsonb_typeof(v->'tags'), 'null') not in ('array', 'null') then return 'invalid:tags'; end if;
+  if jsonb_typeof(v->'tags') = 'array' then
+    if jsonb_array_length(v->'tags') > 10 then return 'invalid:tags'; end if;
+    for t in select * from jsonb_array_elements(v->'tags') loop
+      if jsonb_typeof(t) is distinct from 'string' or char_length(t #>> '{}') > 40 then return 'invalid:tags'; end if;
+    end loop;
+  end if;
+  if coalesce(jsonb_typeof(v->'format'), 'null') not in ('string', 'null') or coalesce(nullif(v->>'format', ''), 'markdown') not in ('markdown', 'plain') then
+    return 'invalid:format';
+  end if;
+  if coalesce(jsonb_typeof(v->'parent_question_id'), 'null') not in ('string', 'null') then return 'invalid:parent_question_id'; end if;
+  if v->>'parent_question_id' is not null and (v->>'parent_question_id') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    return 'invalid:parent_question_id';
+  end if;
+  return null;
+end $$;
+revoke all on function catalog.personal_item_problem(jsonb) from public, anon, authenticated, service_role;
+
 create function catalog.add_personal_questions(p_subject uuid, p_set_title text, p_unit_path text[], p_items jsonb)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -21,10 +68,8 @@ declare
   v_i int := 0;
   v_item jsonb;
   v_qid uuid;
-  v_correct int;
   v_ord int;
   v_key text;
-  v_fmt text;
   v_reason text;
   v_inserted uuid[] := '{}';
   v_skipped jsonb := '[]'::jsonb;
@@ -40,6 +85,12 @@ begin
   end if;
   if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) not between 1 and 30 then
     raise exception 'too_many_items' using errcode = '22023';
+  end if;
+  if pg_column_size(p_items) > 524288 then
+    raise exception 'too_large' using errcode = '22023';
+  end if;
+  if char_length(coalesce(p_set_title, '')) > 200 then
+    raise exception 'set_title_too_long' using errcode = '22023';
   end if;
   if coalesce(btrim(p_set_title), '') = '' then
     raise exception 'set_title_required' using errcode = '22023';
@@ -67,7 +118,7 @@ begin
   v_parent := null;
   for v_i in 1..v_depth loop
     v_title := btrim(p_unit_path[v_i]);
-    if coalesce(v_title, '') = '' then
+    if coalesce(v_title, '') = '' or char_length(v_title) > 200 then
       raise exception 'unit_title_empty' using errcode = '22023';
     end if;
     select u.id into v_unit_id from catalog.units u
@@ -98,57 +149,50 @@ begin
   for v_item in select * from jsonb_array_elements(p_items) loop
     v_i := v_i + 1;
     v_reason := null;
+    -- 한 항목의 어떤 오류도 그 항목만 invalid 로 만든다(블록 예외 처리가 savepoint 역할)
     begin
-      v_parent := nullif(v_item->>'parent_question_id', '')::uuid;
-      v_fmt := coalesce(nullif(v_item->>'format', ''), 'markdown');
-      v_n := case when jsonb_typeof(v_item->'choices') = 'array' then jsonb_array_length(v_item->'choices') else 0 end;
-      v_correct := (v_item->>'correct')::int;
-      if jsonb_typeof(v_item) <> 'object' or coalesce(btrim(v_item->>'prompt'), '') = '' then
-        v_reason := 'invalid';
-      elsif v_n not in (4, 5) or v_correct is null or v_correct < 1 or v_correct > v_n then
-        v_reason := 'invalid';
-      elsif v_fmt not in ('markdown', 'plain') then
-        v_reason := 'invalid';
-      elsif exists (select 1 from jsonb_array_elements(v_item->'choices') c where jsonb_typeof(c) <> 'object' or coalesce(btrim(c->>'text'), '') = '') then
-        v_reason := 'invalid';
-      elsif v_parent is not null and not exists (
-        select 1 from catalog.questions pq where pq.id = v_parent and pq.subject_id in (select access.readable_subject_ids())
-      ) then
-        v_reason := 'invalid';
+      v_reason := catalog.personal_item_problem(v_item);
+      if v_reason is null then
+        v_parent := nullif(v_item->>'parent_question_id', '')::uuid;
+        if v_parent is not null and not exists (
+          select 1 from catalog.questions pq where pq.id = v_parent and pq.subject_id in (select access.readable_subject_ids())
+        ) then
+          v_reason := 'invalid:parent_question_id';
+        end if;
       end if;
-    exception when data_exception then
-      v_reason := 'invalid';
+      if v_reason is null then
+        v_key := lower(regexp_replace(btrim(v_item->>'prompt'), '\s+', ' ', 'g'));
+        if exists (
+          select 1 from catalog.questions q
+          where q.subject_id = p_subject and lower(regexp_replace(btrim(q.prompt), '\s+', ' ', 'g')) = v_key
+        ) then
+          v_reason := 'duplicate_prompt';
+        end if;
+      end if;
+      if v_reason is null then
+        v_n := jsonb_array_length(v_item->'choices');
+        insert into catalog.questions (
+          set_id, subject_id, unit_id, ord, prompt, choice_count, correct_choice, explanation, hint,
+          tags, difficulty, needs_review, format, parent_question_id
+        ) values (
+          v_set_id, p_subject, v_unit_id, v_ord + 1, btrim(v_item->>'prompt'), v_n, (v_item->>'correct')::int,
+          v_item->>'explanation', v_item->>'hint',
+          coalesce(array(select jsonb_array_elements_text(coalesce(nullif(v_item->'tags', 'null'::jsonb), '[]'))), '{}'),
+          case (v_item->>'difficulty')::int when 1 then 'easy' when 2 then 'medium' when 3 then 'hard' when 4 then 'very_hard' end,
+          false, coalesce(nullif(v_item->>'format', ''), 'markdown'), v_parent
+        ) returning id into v_qid;
+        insert into catalog.choices (question_id, ord, text, explanation)
+        select v_qid, c.ord, c.val->>'text', c.val->>'explanation'
+        from jsonb_array_elements(v_item->'choices') with ordinality as c(val, ord);
+        v_ord := v_ord + 1;
+        v_inserted := v_inserted || v_qid;
+      end if;
+    exception when others then
+      v_reason := 'invalid:error';
     end;
-
-    if v_reason is null then
-      v_key := lower(regexp_replace(btrim(v_item->>'prompt'), '\s+', ' ', 'g'));
-      if exists (
-        select 1 from catalog.questions q
-        where q.subject_id = p_subject and lower(regexp_replace(btrim(q.prompt), '\s+', ' ', 'g')) = v_key
-      ) then
-        v_reason := 'duplicate_prompt';
-      end if;
-    end if;
-
     if v_reason is not null then
-      v_skipped := v_skipped || jsonb_build_array(jsonb_build_object('index', v_i, 'reason', v_reason));
-      continue;
+      v_skipped := v_skipped || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('index', v_i, 'reason', case when v_reason like 'invalid:%' then 'invalid' else v_reason end, 'field', nullif(substring(v_reason from 'invalid:(.*)'), ''))));
     end if;
-
-    v_ord := v_ord + 1;
-    insert into catalog.questions (
-      set_id, subject_id, unit_id, ord, prompt, choice_count, correct_choice, explanation, hint,
-      tags, difficulty, needs_review, format, parent_question_id
-    ) values (
-      v_set_id, p_subject, v_unit_id, v_ord, btrim(v_item->>'prompt'), v_n, v_correct,
-      v_item->>'explanation', v_item->>'hint',
-      coalesce(array(select jsonb_array_elements_text(coalesce(nullif(v_item->'tags', 'null'::jsonb), '[]'))), '{}'),
-      v_item->>'difficulty', false, v_fmt, nullif(v_item->>'parent_question_id', '')::uuid
-    ) returning id into v_qid;
-    insert into catalog.choices (question_id, ord, text, explanation)
-    select v_qid, c.ord, c.val->>'text', c.val->>'explanation'
-    from jsonb_array_elements(v_item->'choices') with ordinality as c(val, ord);
-    v_inserted := v_inserted || v_qid;
   end loop;
 
   return jsonb_build_object('set_id', v_set_id, 'inserted', to_jsonb(v_inserted), 'skipped', v_skipped);

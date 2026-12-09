@@ -5,6 +5,7 @@
 begin;
 drop function if exists catalog.delete_unrecorded_questions(uuid[]);
 drop function if exists catalog.add_personal_questions(uuid, text, text[], jsonb);
+drop function if exists catalog.personal_item_problem(jsonb);
 drop index if exists catalog.questions_parent_question_idx;
 alter table catalog.questions drop column if exists parent_question_id;
 commit;

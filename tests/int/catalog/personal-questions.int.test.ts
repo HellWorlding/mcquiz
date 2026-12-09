@@ -19,7 +19,7 @@ const item = (n: number, over: Record<string, unknown> = {}) => ({
   correct: 2,
   explanation: "해설",
   hint: "힌트",
-  difficulty: "medium",
+  difficulty: 2,
   tags: ["a", "b"],
   format: "markdown",
   parent_question_id: null,
@@ -116,7 +116,7 @@ describe("개인 문항 쓰기 (add_personal_questions, UG7·UG31~34)", () => {
       const r = await add(a, aSub, [bad, item(2), item(3, { correct: 9 }), item(4, { parent_question_id: "not-a-uuid" })]);
       const d = r.data as { inserted: string[]; skipped: { index: number; reason: string }[] };
       expect(d.inserted).toHaveLength(1);
-      expect(d.skipped).toEqual([0, 2, 3].map((index) => ({ index, reason: "invalid" })));
+      expect(d.skipped).toEqual([{ index: 0, reason: "invalid", field: "choices" }, { index: 2, reason: "invalid", field: "correct" }, { index: 3, reason: "invalid", field: "parent_question_id" }]);
     } finally {
       await base.cleanup();
     }
@@ -131,9 +131,54 @@ describe("개인 문항 쓰기 (add_personal_questions, UG7·UG31~34)", () => {
       const r = await add(a, aSub, [item(2, { parent_question_id: mine.inserted[0] }), item(3, { parent_question_id: theirs.inserted[0] })]);
       const d = r.data as { inserted: string[]; skipped: { index: number; reason: string }[] };
       expect(d.inserted).toHaveLength(1);
-      expect(d.skipped).toEqual([{ index: 1, reason: "invalid" }]);
+      expect(d.skipped).toEqual([{ index: 1, reason: "invalid", field: "parent_question_id" }]);
       const q = await a.db.schema("catalog").from("questions").select("parent_question_id").eq("id", d.inserted[0]).single();
       expect(q.data?.parent_question_id).toBe(mine.inserted[0]);
+    } finally {
+      await base.cleanup();
+    }
+  });
+
+  it("입력 검증: 긴 문자열·난이도 7·tags 문자열·prompt 숫자는 그 항목만 invalid, 호출은 성공", async () => {
+    const { base, a, aSub } = await setup("v");
+    try {
+      const r = await add(a, aSub, [
+        item(1, { prompt: "가".repeat(2001) }),
+        item(2, { difficulty: 7 }),
+        item(3, { tags: "abc" }),
+        item(4, { prompt: 123 }),
+        item(5, { correct: "2" }),
+        item(6, { hint: "h".repeat(501) }),
+        item(7, { tags: Array.from({ length: 11 }, (_, i) => `t${i}`) }),
+        item(8, { choices: [1, 2, 3, 4].map((k) => ({ text: k === 3 ? "x".repeat(501) : `선지 ${k}` })) }),
+        item(9, { format: "html" }),
+        item(10),
+      ]);
+      expect(r.error).toBeNull();
+      const d = r.data as { inserted: string[]; skipped: { index: number; reason: string; field?: string }[] };
+      expect(d.inserted).toHaveLength(1);
+      expect(d.skipped.map((x) => [x.index, x.reason, x.field])).toEqual([
+        [0, "invalid", "prompt"], [1, "invalid", "difficulty"], [2, "invalid", "tags"], [3, "invalid", "prompt"], [4, "invalid", "correct"],
+        [5, "invalid", "hint"], [6, "invalid", "tags"], [7, "invalid", "choices.text"], [8, "invalid", "format"],
+      ]);
+      const big = await add(a, aSub, [item(11, { explanation: "z".repeat(600_000) })]);
+      expect(big.error?.message).toBe("too_large");
+      expect((await add(a, aSub, [item(12)], ["x".repeat(201)])).error?.code).toBe("22023");
+      expect((await add(a, aSub, [item(12)], ["a"], "t".repeat(201))).error?.code).toBe("22023");
+    } finally {
+      await base.cleanup();
+    }
+  });
+
+  it("단원 번호가 이미 쓰인 경우: 번호 없이 만들고 호출은 성공", async () => {
+    const { base, a, aSub } = await setup("u");
+    try {
+      expect((await add(a, aSub, [item(1)], ["1강 A"])).error).toBeNull();
+      const r = await add(a, aSub, [item(2)], ["1강 B"]);
+      expect(r.error).toBeNull();
+      expect((r.data as { inserted: string[] }).inserted).toHaveLength(1);
+      const units = await a.db.schema("catalog").from("units").select("title, no").eq("subject_id", aSub).order("sort");
+      expect(units.data).toEqual([{ title: "1강 A", no: 1 }, { title: "1강 B", no: null }]);
     } finally {
       await base.cleanup();
     }
