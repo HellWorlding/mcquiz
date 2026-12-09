@@ -135,6 +135,25 @@ describe("maskSensitive (UG14)", () => {
     expect(r.counts.email).toBe(1);
   });
 
+  it("값이 200자를 넘어도 끝까지 가린다", () => {
+    expect(maskSensitive("Bearer " + "a".repeat(250)).text).toBe(`Bearer ${MASK_TOKENS.secret}`);
+    expect(maskSensitive("password=" + "a".repeat(250)).text).toBe(`password=${MASK_TOKENS.secret}`);
+  });
+
+  it("따옴표 값은 닫는 따옴표까지, 이미 가린 키를 키워드가 다시 세지 않는다", () => {
+    expect(maskSensitive('password: "hello world"').text).toBe(`password: ${MASK_TOKENS.secret}`);
+    expect(maskSensitive('password: "ab c"').text).toBe(`password: ${MASK_TOKENS.secret}`);
+    const r = maskSensitive("api_key=sk-proj-" + "a".repeat(300));
+    expect(r.text).toBe(`api_key=${MASK_TOKENS.secret}`);
+    expect(r.counts.secret).toBe(1);
+  });
+
+  it("개인 키 본문이 8000자를 넘어도 꼬리말까지, 꼬리말이 없으면 글 끝까지 가린다", () => {
+    const body = "A".repeat(20000);
+    expect(maskSensitive(`x -----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY----- y`).text).toBe(`x ${MASK_TOKENS.secret} y`);
+    expect(maskSensitive(`x -----BEGIN PRIVATE KEY-----\n${body}`).text).toBe(`x ${MASK_TOKENS.secret}`);
+  });
+
   it("대표번호는 가리고 연도 범위는 남긴다", () => {
     for (const n of ["1588-1234", "1577-0000", "1544-9999"]) expect(maskSensitive(n).text, n).toBe(MASK_TOKENS.phone);
     for (const s of ["1600-2000", "1500-1800년", "1600~2000", "1900-1950-2000-2050"]) expect(maskSensitive(s).text, s).toBe(s);
@@ -159,7 +178,7 @@ describe("maskSensitive (UG14)", () => {
 
 describe("maskSensitive 성능 (200만 자 최악 입력, 패턴당 3초 이내)", () => {
   const unit: Record<string, string> = {
-    a: "a", digit: "1", hyphenGroups: "12-", zeroOne: "01", eyJ: "eyJ", eyJdots: "eyJaaaaaaaa.", sk: "sk-", at: "@", aAt: "a@", dots: "a.", atDomain: "a@a.",
+    a: "a", digit: "1", hyphenGroups: "12-", zeroOne: "01", eyJ: "eyJ", eyJdash: "eyJ-", bearerLong: "Bearer aaaaaaaaaaaaaaaa", kwQuote: "password: \"", pemEndless: "-----END ", eyJdots: "eyJaaaaaaaa.", sk: "sk-", at: "@", aAt: "a@", dots: "a.", atDomain: "a@a.",
     pem: "-----BEGIN PRIVATE KEY-----", pemHalf: "-----BEGIN ", bearer: "Bearer ", token: "token:", plus82: "+82 ", paren: "(", zeroHyphen: "0-",
     space: " ", dot: ".", hyphen: "-", atWord: "[at]", digitsSpace: "1 ", cardLike: "1234 ", phoneLike: "010-", rrnLike: "900101-", fullWidth: "０", mixed: "a@b.c d-1.", zw: "0\u200B", svc: "1588-", manyAt: "a@b.com@",
   };

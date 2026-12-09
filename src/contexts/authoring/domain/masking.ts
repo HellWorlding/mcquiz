@@ -44,15 +44,16 @@ const SECRET = new RegExp(
     String.raw`AKIA[0-9A-Z]{16}(?![A-Za-z0-9])`,
     String.raw`AIza[${KEYCH}]{35}`,
     String.raw`xox[abprs]-[A-Za-z0-9-]{10,}`,
-    String.raw`eyJ[${KEYCH}]{5,}\.[${KEYCH}]{2,}\.[${KEYCH}]+`,
   ].join("|")})`,
   "g",
 );
-const BEARER = /(?<=\bBearer\s)[A-Za-z0-9._~+/-]{8,200}=*/g;
+// JWT 는 `-` 도 토큰 글자라서 앞 경계에 `-` 를 넣는다(`eyJ-eyJ-…` 반복에서 후보마다 끝까지 읽는 이차 시간 방지)
+const JWT = new RegExp(`(?<![A-Za-z0-9_-])eyJ[${KEYCH}]{5,}\\.[${KEYCH}]{2,}\\.[${KEYCH}]+`, "g");
+const BEARER = /(?<=\bBearer\s)[A-Za-z0-9._~+/-]{8,}=*/g;
 // 키워드 뒤 값. 값 6자 이상(짧은 "token = 5" 같은 글은 남긴다)
-const KEYWORD = /((?<![A-Za-z0-9_])(?:api[_-]?key|api[_-]?secret|secret|access[_-]?token|token|passw(?:or)?d|passwd|pwd)\s{0,3}[:=]\s{0,3})(\S{6,200})/gi;
+const KEYWORD = /((?<![A-Za-z0-9_])(?:api[_-]?key|api[_-]?secret|secret|access[_-]?token|token|passw(?:or)?d|passwd|pwd)\s{0,3}[:=]\s{0,3})("[^"\n]{1,500}"|'[^'\n]{1,500}'|[^\s\uE000]{6,})/gi;
 const PEM_HEAD = /-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----/;
-const PEM_WINDOW = 8000;
+const PEM_TAIL = /^-----END [A-Z ]{0,30}PRIVATE KEY-----/;
 
 // 생년월일 6자리(월 01~12, 일 01~31) + 성별 1~8 + 6자리
 const RRN = new RegExp(`${NOT_DIGIT}\\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\\d|3[01])${SEP}[1-8]\\d{6}${END}`, "g");
@@ -162,7 +163,7 @@ function maskEmails(w: Work): void {
   coverMany(w, found, "email");
 }
 
-/** 개인 키 블록: 머리말부터 꼬리말(없으면 8000자)까지 통째로. 창 크기로 자르므로 선형. */
+/** 개인 키 블록: 머리말부터 꼬리말(없으면 글 끝)까지 통째로. 찾은 구간은 소비하므로 선형. */
 function maskPem(w: Work): void {
   const text = w.text;
   let pos = 0;
@@ -176,9 +177,15 @@ function maskPem(w: Work): void {
       continue;
     }
     const bodyStart = i + head[0].length;
-    const window = text.slice(bodyStart, bodyStart + PEM_WINDOW);
-    const tail = /-----END [A-Z ]{0,30}PRIVATE KEY-----/.exec(window);
-    const end = tail ? bodyStart + tail.index + tail[0].length : bodyStart + window.length;
+    // 꼬리말을 끝까지 찾는다. 없으면 글 끝까지 가린다(남은 본문을 노출하지 않는 쪽).
+    let end = text.length;
+    for (let j = text.indexOf("-----END ", bodyStart); j >= 0; j = text.indexOf("-----END ", j + 9)) {
+      const tail = PEM_TAIL.exec(text.slice(j, j + 80));
+      if (tail) {
+        end = j + tail[0].length;
+        break;
+      }
+    }
     found.push([i, end]);
     pos = end;
   }
@@ -222,6 +229,7 @@ export function maskSensitive(input: string): MaskResult {
 
   maskPem(w);
   coverRe(w, SECRET, "secret");
+  coverRe(w, JWT, "secret");
   coverRe(w, BEARER, "secret");
   coverRe(w, KEYWORD, "secret", undefined, true);
   maskEmails(w);
