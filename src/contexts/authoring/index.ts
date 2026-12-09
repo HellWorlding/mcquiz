@@ -2,3 +2,9 @@
 export type { UserJobKind, UserJobStatus } from "./domain/job";
 export { USER_JOB_KINDS, USER_JOB_STATUSES, isUserJobKind } from "./domain/job";
 export type { AuthoringDeps, AuthoringModels, UserJobInput } from "./application/ports";
+export type { GeneratedItem, GeneratedChoice } from "./domain/generated-item";
+export { parseGenerated, GENERATED_LIMITS } from "./domain/generated-item";
+export type { SafetyCode, SafetyResult } from "./domain/markdown-safety";
+export { checkMarkdownSafety, checkItemSafety } from "./domain/markdown-safety";
+export type { AssembleInput, AssembledQuestion } from "./application/assemble";
+export { assembleVariant, passageBlock } from "./application/assemble";
