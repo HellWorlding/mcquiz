@@ -11,6 +11,18 @@ import { userDb } from "../helpers";
 
 const DB_URL = process.env.SUPABASE_DB_URL ?? "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
 
+/** 쓰기 SQL 이 운영 DB 로 가지 않도록 로컬 호스트만 허용한다(tests/int/setup.ts 의 HTTP URL 검사와 같은 취지) */
+function assertLocalDbUrl(url: string): void {
+  let host = "";
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    /* 아래에서 실패 */
+  }
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(host)) throw new Error(`통합 테스트는 로컬 DB 에서만 돈다 (host=${host || "해석 불가"})`);
+}
+assertLocalDbUrl(DB_URL);
+
 type Out = { ok: boolean; rows: string[]; code: string | null };
 
 /** SQL 을 service_role(기본 postgres) 또는 사용자 세션(uid) 권한으로 실행한다. 행은 `|` 로 이어 한 줄씩 */
@@ -134,6 +146,10 @@ describe("(g) anon 과 service_role", () => {
     }
     const r = sql(`with u as (update authoring.settings set daily_upload_cap = 3 returning 1) select count(*) from u`, owner, "service_role");
     expect(r.rows[0]).toBe("1");
+  });
+  it("service_role 도 원장을 고치거나 지울 수 없다(42501)", () => {
+    expect(sql(`update authoring.cost_ledger set amount_usd = 0`, owner, "service_role").code).toBe("42501");
+    expect(sql(`delete from authoring.cost_ledger`, owner, "service_role").code).toBe("42501");
   });
   it("음수 금액·한도는 23514", () => {
     expect(sql(`insert into authoring.cost_ledger (job_id, owner_id, step, attempt, seq, state, amount_usd) values ('${jobId}', '${owner}', 'gen', 9, 9, 'final', -1)`).code).toBe("23514");

@@ -44,9 +44,9 @@ create table authoring.jobs (
   gen_model text not null,
   judge_model text not null,
   prompt_version text not null,
-  estimated_usd numeric(10,6) not null default 0,
-  reserved_usd numeric(10,6) not null default 0,
-  final_usd numeric(10,6),
+  estimated_usd numeric(10,6) not null default 0 check (estimated_usd >= 0),
+  reserved_usd numeric(10,6) not null default 0 check (reserved_usd >= 0),
+  final_usd numeric(10,6) check (final_usd >= 0),
   error_code text,
   created_at timestamptz not null default now(),
   started_at timestamptz,
@@ -92,8 +92,8 @@ create table authoring.cost_ledger (
   model text,
   input_tokens int,
   output_tokens int,
-  unit_input_usd_per_1m numeric(12,6),
-  unit_output_usd_per_1m numeric(12,6),
+  unit_input_usd_per_1m numeric(12,6) check (unit_input_usd_per_1m >= 0),
+  unit_output_usd_per_1m numeric(12,6) check (unit_output_usd_per_1m >= 0),
   amount_usd numeric(12,6) not null check (amount_usd >= 0),
   created_at timestamptz not null default now(),
   unique (job_id, step, attempt, seq)
@@ -132,3 +132,6 @@ revoke all on authoring.settings, authoring.jobs, authoring.job_items, authoring
 grant select on authoring.jobs, authoring.job_items, authoring.cost_ledger to authenticated;
 grant select, update on authoring.settings to authenticated;
 grant all on authoring.settings, authoring.jobs, authoring.job_items, authoring.cost_ledger to service_role;
+
+-- 원장은 service_role 도 고치거나 지우지 못한다(select·insert 만). 작업·계정 삭제의 FK cascade 는 표 소유자 권한으로 돌아 영향이 없다
+revoke update, delete, truncate on authoring.cost_ledger from service_role;
