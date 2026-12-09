@@ -40,7 +40,8 @@ describe("openaiJudge", () => {
 
     expect(res.ok).toBe(true);
     if (!res.ok) return;
-    expect(res.data.usage).toEqual({ inputTokens: 210, outputTokens: 95 });
+    expect(res.data.usage).toEqual({ inputTokens: 420, outputTokens: 190 }); // 풀이 + 해설 확인 합산
+    expect(create).toHaveBeenCalledTimes(2);
     expect(res.data.raw).toMatchObject({ evidenceSupports: null, passageDependent: null });
     expect("notes" in (res.data.raw as Record<string, unknown>)).toBe(false);
 
@@ -61,7 +62,8 @@ describe("openaiJudge", () => {
     const client: OpenAIResponsesClient = {
       responses: {
         create: async (body) => {
-          captured.push(JSON.stringify(body.input));
+          const sentInput = JSON.stringify(body.input);
+          if (sentInput.includes("<candidate_question>")) captured.push(sentInput); // 블라인드 풀이 호출만 수집
           return { status: "completed", output_text: JSON.stringify({ ...okWire, notes: "검토 완료" }) };
         },
       },
@@ -81,6 +83,58 @@ describe("openaiJudge", () => {
     const positions = secretItem.choices.map((c, i) => sent.indexOf(`[${i}] ${c.text}`));
     expect(positions.every((p) => p >= 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
+  });
+
+  const judgeInput = { evidence: [], promptVersion: PROMPT_VERSION, model: "gpt-test-judge" };
+  const routed = (consistent: boolean, usage = { input_tokens: 100, output_tokens: 10 }) => {
+    const bodies: string[] = [];
+    const client: OpenAIResponsesClient = {
+      responses: {
+        create: async (body) => {
+          const sent = JSON.stringify(body.input);
+          bodies.push(sent);
+          const out = sent.includes("<candidate_question>") ? okWire : { explanationConsistent: consistent };
+          return { status: "completed", output_text: JSON.stringify(out), usage };
+        },
+      },
+    };
+    return { client, bodies };
+  };
+
+  it("해설 확인 호출에는 정답 번호·해설이 들어가고, 블라인드 풀이 호출에는 들어가지 않는다", async () => {
+    const { client, bodies } = routed(true);
+    const res = await openaiJudge({ client }).judge({ item: secretItem, ...judgeInput });
+    expect(res.ok).toBe(true);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).not.toContain("SECRET_OVERALL_EXPLANATION");
+    expect(bodies[1]).toContain("SECRET_OVERALL_EXPLANATION");
+    expect(bodies[1]).toContain("출제자 정답 번호(0부터): 1");
+  });
+
+  it("해설 불일치 응답이면 explanationConsistent=false 이고 판정이 explanation_mismatch 로 막는다", async () => {
+    const { client } = routed(false);
+    const res = await openaiJudge({ client }).judge({ item: secretItem, ...judgeInput });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect((res.data.raw as Record<string, unknown>).explanationConsistent).toBe(false);
+    const parsed = parseJudgeResponse(res.data.raw);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(decideVerdict({ correctIndex: 1, targetDifficulty: 2, hasEvidence: false, isPassage: false }, parsed.data).pass).toBe(false);
+  });
+
+  it("두 호출의 토큰 사용량을 합산한다", async () => {
+    const { client } = routed(true, { input_tokens: 100, output_tokens: 10 });
+    const res = await openaiJudge({ client }).judge({ item: secretItem, ...judgeInput });
+    expect(res.ok && res.data.usage).toEqual({ inputTokens: 200, outputTokens: 20 });
+  });
+
+  it("해설이 없는 문항은 호출 1회이고 explanationConsistent=true", async () => {
+    const { client, bodies } = routed(false);
+    const noExp: GeneratedItem = { ...secretItem, explanation: undefined, choices: secretItem.choices.map((c) => ({ text: c.text })) };
+    const res = await openaiJudge({ client }).judge({ item: noExp, ...judgeInput });
+    expect(bodies).toHaveLength(1);
+    expect(res.ok && (res.data.raw as Record<string, unknown>).explanationConsistent).toBe(true);
   });
 
   it("지원하지 않는 promptVersion 이면 0회 호출로 err, API 키 없으면 예외 없이 err", async () => {
