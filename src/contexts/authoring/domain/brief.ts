@@ -42,18 +42,12 @@ const fail = (code: BriefErrorCode, error: string): BriefResult => failure(code,
  * ZWJ(200D)는 이모지 사이에서만 허용한다.
  */
 const HIDDEN_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\p{Cf}\p{Cs}\u115F\u1160\u3164\uFFA0\uFE00-\uFE0F\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}\u2028\u2029]/u;
-const VS_AFTER_BASE = /(?<=[\p{Extended_Pictographic}0-9#*])[\uFE0E\uFE0F]/gu;
-const PICTO = /\p{Extended_Pictographic}/u;
-/** 허용하는 이모지 장식을 걷어 낸 문자열: VS15·VS16 은 이모지·숫자·#·* 뒤에서만, ZWJ 는 이모지가 든 자소 묶음 안에서만 (피부색 1F3FB~1F3FF·keycap 20E3 은 원래 거부 대상 아님) */
-function stripAllowedEmojiParts(s: string): string {
-  const t = s.replace(VS_AFTER_BASE, "");
-  if (!t.includes("\u200D")) return t;
-  if (typeof Intl === "undefined" || !("Segmenter" in Intl)) return t.replace(/(?<=\p{Extended_Pictographic}[\u{1F3FB}-\u{1F3FF}]*)\u200D(?=\p{Extended_Pictographic})/gu, "");
-  let out = "";
-  for (const { segment } of new Intl.Segmenter("ko", { granularity: "grapheme" }).segment(t))
-    out += segment.includes("\u200D") && PICTO.test(segment) ? segment.replace(/\u200D/g, "") : segment;
-  return out;
-}
+/** ZWJ: 앞이 이모지·피부색·VS16 이고 뒤가 이모지일 때만 (😀 뒤 ZWJ 끝·연속·글자 앞은 거부). 원문에서 먼저 걷는다 */
+const EMOJI_ZWJ = /(?<=[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\uFE0F])\u200D(?=\p{Extended_Pictographic})/gu;
+/** VS15·VS16: 이모지 뒤, 또는 숫자·#·* 뒤에서 keycap(20E3)이 따를 때만 */
+const EMOJI_VS = /(?<=\p{Extended_Pictographic})[\uFE0E\uFE0F]|(?<=[0-9#*])\uFE0F(?=\u20E3)/gu;
+/** 허용하는 이모지 장식을 걷어 낸 문자열 (피부색 1F3FB~1F3FF·keycap 20E3 은 원래 거부 대상 아님) */
+const stripAllowedEmojiParts = (s: string) => s.replace(EMOJI_ZWJ, "").replace(EMOJI_VS, "");
 export const hasHiddenChars = (s: string) => HIDDEN_CHARS.test(stripAllowedEmojiParts(s));
 
 /** 데이터 칸을 깨려는 구분자: 코드 울타리·꺾쇠·중괄호·줄바꿈·탭 */
@@ -127,10 +121,16 @@ export function apportion(weights: number[], total: number): number[] {
   let w = weights.map(safeWeight);
   let wsum = w.reduce((a, b) => a + b, 0);
   if (!(wsum > 0) || !Number.isFinite(wsum)) { w = w.map(() => 1); wsum = n; }
-  const exact = w.map((x) => (x * t) / wsum);
-  const out = exact.map(Math.floor);
+  // 정수 가중치는 나눗셈 없이 정수 나머지로 비교해 부동소수점 오차가 동률 순서를 바꾸지 않게 한다
+  const exactInt = w.every(Number.isInteger) && w.every((x) => x * t <= Number.MAX_SAFE_INTEGER);
+  const out: number[] = [];
+  const rem: number[] = [];
+  w.forEach((x, i) => {
+    if (exactInt) { rem[i] = (x * t) % wsum; out[i] = (x * t - rem[i]) / wsum; }
+    else { const e = (x * t) / wsum; out[i] = Math.floor(e); rem[i] = e - out[i]; }
+  });
   let left = t - out.reduce((a, b) => a + b, 0);
-  const order = exact.map((e, i) => ({ i, r: e - Math.floor(e) })).sort((a, b) => b.r - a.r || a.i - b.i);
+  const order = rem.map((r, i) => ({ i, r })).sort((a, b) => b.r - a.r || a.i - b.i);
   for (let k = 0; left > 0; k++, left--) out[order[k % n].i] += 1;
   return out;
 }

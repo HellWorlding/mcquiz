@@ -53,6 +53,12 @@ describe("보이지 않는 문자", () => {
     expect(code({ note: `가${String.fromCodePoint(0xfe0f)}` })).toBe("control_chars");
     expect(code({ note: `한${String.fromCodePoint(0x200d)}글 ${"❤️"}` })).toBe("control_chars");
   });
+  it("이모지 ZWJ·VS16 엄격: 끝·연속·글자 앞 ZWJ, 키캡 없는 숫자 뒤 VS16 거부", () => {
+    const Z = String.fromCodePoint(0x200d), V = String.fromCodePoint(0xfe0f);
+    for (const n of [`😀${Z}`, `😀${Z}${Z}😀`, `😀${Z}가`, `😀${Z}${Z}${Z}`, `1${V}`, `#${V}`, `${Z}😀`, `가${Z}😀`])
+      expect(code({ note: n }), JSON.stringify(n)).toBe("control_chars");
+    expect(code({ note: `1${V}\u20E3` })).toBe("ok");
+  });
   it("정상 한국어 문장은 통과", () => {
     expect(code({ note: "1장 핵심 개념 위주로, 계산 문제는 빼 주세요. (기출 스타일 ~ 70%)", unitName: "제3장 열역학" })).toBe("ok");
   });
@@ -72,6 +78,10 @@ describe("apportion·distributeDifficulty", () => {
     expect(apportion([Infinity, NaN], 3)).toEqual([2, 1]);
     expect(apportion([1, 1], 2.5)).toEqual([1, 1]);
     for (const t of [NaN, -3, Infinity, 0]) expect(apportion([1, 2], t)).toEqual([0, 0]);
+  });
+  it("부동소수점 동률: 정수 나머지로 비교해 입력 순서 우선 (리뷰 회귀)", () => {
+    expect(distributeDifficulty(6, { 1: 10, 2: 60, 3: 30 })).toEqual({ 1: 1, 2: 3, 3: 2, 4: 0 });
+    expect(apportion([10, 60, 30], 6)).toEqual([1, 3, 2]);
   });
   it("기본 분포 중(2)70·상(3)30", () => {
     expect(distributeDifficulty(10)).toEqual({ 1: 0, 2: 7, 3: 3, 4: 0 });
