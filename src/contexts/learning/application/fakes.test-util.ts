@@ -216,6 +216,17 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
       },
     },
     stats: {
+      async recordedQuestionIds(ids) {
+        const me = current?.id;
+        const sittings = new Set(st.exams.filter((x) => x.userId === me).map((x) => x.id));
+        const has = new Set<string>([
+          ...st.attempts.filter((a) => (a as Attempt & { userId?: string }).userId === me).map((a) => a.questionId),
+          ...st.marks.filter((m) => m.userId === me).map((m) => m.questionId),
+          ...st.notes.filter((n) => n.userId === me).map((n) => n.questionId),
+          ...st.examAnswers.filter((a) => sittings.has(a.sittingId)).map((a) => a.questionId),
+        ]);
+        return new Set(ids.filter((id) => has.has(id)));
+      },
       async questionStats() {
         return st.stats;
       },

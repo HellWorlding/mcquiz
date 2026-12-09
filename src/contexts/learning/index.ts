@@ -85,3 +85,6 @@ export {
   type ExamResultView,
 } from "./application/exam";
 export { examQuestionView, type ExamQuestionView, type ExamScore, type ExamSummary, type ExamQuestionStatus } from "./domain/mock-exam";
+
+// 풀이 기록 있음 여부 읽기 (사용자 생성 8/40)
+export { hasRecords } from "./application/records";

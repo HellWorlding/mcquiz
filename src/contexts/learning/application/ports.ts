@@ -59,6 +59,8 @@ export type StatsReadModel = {
   unitAttemptCounts(subjectId: string): Promise<UnitAttemptCount[]>;
   unitRoundScores(subjectId: string): Promise<RoundScore[]>;
   subjectActivity(): Promise<SubjectActivity[]>;
+  /** 주어진 문항 중 내 풀이·표시·메모·모의고사 답안 중 하나라도 있는 문항 id (RLS 본인만). 읽기 전용 */
+  recordedQuestionIds(questionIds: string[]): Promise<Set<string>>;
 };
 
 export type CatalogScope = Exclude<QuizScope, { kind: "ids" }>;
