@@ -49,7 +49,12 @@ describe("보이지 않는 문자", () => {
   it("이모지 사이 ZWJ 는 허용, 글자 사이 ZWJ 는 거부", () => {
     expect(code({ note: "가족 👨‍👩‍👧 이모지" })).toBe("ok");
     expect(code({ note: `가${String.fromCodePoint(0x200d)}나` })).toBe("control_chars");
-    expect(code({ note: `😀${String.fromCodePoint(0x200d)}` })).toBe("control_chars");
+    for (const e of ["❤️", "1️⃣", "#️⃣", "🏳️‍🌈", "👩🏽‍💻", "👍🏿", "✔️", "👨‍👩‍👧"]) expect(code({ note: `좋아요 ${e} 감사` })).toBe("ok");
+    expect(code({ note: `가${String.fromCodePoint(0xfe0f)}` })).toBe("control_chars");
+    expect(code({ note: `한${String.fromCodePoint(0x200d)}글 ${"❤️"}` })).toBe("control_chars");
+  });
+  it("정상 한국어 문장은 통과", () => {
+    expect(code({ note: "1장 핵심 개념 위주로, 계산 문제는 빼 주세요. (기출 스타일 ~ 70%)", unitName: "제3장 열역학" })).toBe("ok");
   });
 });
 
@@ -75,7 +80,9 @@ describe("apportion·distributeDifficulty", () => {
   });
   it("빈·잘못된 믹스는 기본 믹스, 합은 항상 count", () => {
     expect(distributeDifficulty(5, {})).toEqual(distributeDifficulty(5));
-    expect(distributeDifficulty(5, { 2: 10, 3: 10 })).toEqual(distributeDifficulty(5));
+    expect(distributeDifficulty(5, { 2: 10, 3: 10 })).toEqual({ 1: 0, 2: 3, 3: 2, 4: 0 });
+    expect(distributeDifficulty(5, { 2: NaN, 3: -1 })).toEqual(distributeDifficulty(5));
+    expect(distributeDifficulty(10, { 1: 1, 4: 1 })).toEqual({ 1: 5, 2: 0, 3: 0, 4: 5 });
     for (let n = 0; n <= 30; n++) {
       const d = distributeDifficulty(n);
       expect(d[1] + d[2] + d[3] + d[4]).toBe(n);

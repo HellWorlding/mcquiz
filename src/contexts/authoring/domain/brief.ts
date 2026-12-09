@@ -7,7 +7,7 @@
  * PRD "기본 중 70 · 상 30" = { 2: 70, 3: 30 }.
  *
  * 배분 함수(apportion·distributeDifficulty·allocateConcepts)는 어떤 입력에도 합 불변식을 지킨다:
- * 가중치가 유한한 0 이상이 아니면 0, total 은 유한한 0 이상 정수로 내림, 믹스가 비면 기본 믹스.
+ * 가중치가 유한한 0 이상이 아니면 0, total 은 유한한 0 이상 정수로 내림, 믹스 합≠100 은 비율로 정규화, 쓸 수 있는 값이 없으면 기본 믹스.
  */
 import { failure, type AuthoringFailure } from "./failure";
 
@@ -42,8 +42,19 @@ const fail = (code: BriefErrorCode, error: string): BriefResult => failure(code,
  * ZWJ(200D)는 이모지 사이에서만 허용한다.
  */
 const HIDDEN_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\p{Cf}\p{Cs}\u115F\u1160\u3164\uFFA0\uFE00-\uFE0F\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}\u2028\u2029]/u;
-const EMOJI_ZWJ = /(?<=\p{Extended_Pictographic})\u200D(?=\p{Extended_Pictographic})/gu;
-export const hasHiddenChars = (s: string) => HIDDEN_CHARS.test(s.replace(EMOJI_ZWJ, ""));
+const VS_AFTER_BASE = /(?<=[\p{Extended_Pictographic}0-9#*])[\uFE0E\uFE0F]/gu;
+const PICTO = /\p{Extended_Pictographic}/u;
+/** 허용하는 이모지 장식을 걷어 낸 문자열: VS15·VS16 은 이모지·숫자·#·* 뒤에서만, ZWJ 는 이모지가 든 자소 묶음 안에서만 (피부색 1F3FB~1F3FF·keycap 20E3 은 원래 거부 대상 아님) */
+function stripAllowedEmojiParts(s: string): string {
+  const t = s.replace(VS_AFTER_BASE, "");
+  if (!t.includes("\u200D")) return t;
+  if (typeof Intl === "undefined" || !("Segmenter" in Intl)) return t.replace(/(?<=\p{Extended_Pictographic}[\u{1F3FB}-\u{1F3FF}]*)\u200D(?=\p{Extended_Pictographic})/gu, "");
+  let out = "";
+  for (const { segment } of new Intl.Segmenter("ko", { granularity: "grapheme" }).segment(t))
+    out += segment.includes("\u200D") && PICTO.test(segment) ? segment.replace(/\u200D/g, "") : segment;
+  return out;
+}
+export const hasHiddenChars = (s: string) => HIDDEN_CHARS.test(stripAllowedEmojiParts(s));
 
 /** 데이터 칸을 깨려는 구분자: 코드 울타리·꺾쇠·중괄호·줄바꿈·탭 */
 const DELIMITERS = /```|[<>{}\t\r\n]/;
@@ -124,16 +135,13 @@ export function apportion(weights: number[], total: number): number[] {
   return out;
 }
 
-const mixOrDefault = (mix: DifficultyMix | undefined): DifficultyMix => (normalizeMix(mix ?? null) && Object.keys(mix ?? {}).length > 0 ? (mix as DifficultyMix) : DEFAULT_DIFFICULTY_MIX);
-
-/** 문항 수를 난이도 비율대로 나눈다. 합 = count. 믹스가 비었거나 합≠100 이면 기본 믹스 */
+/** 문항 수를 난이도 비율대로 나눈다. 합 = count. 합≠100 이면 비율로 정규화(최대잔여법), 0 이하·비유한만 있으면 기본 믹스 */
 export function distributeDifficulty(count: number, mix: DifficultyMix = DEFAULT_DIFFICULTY_MIX): DifficultyCells {
-  const m = mixOrDefault(mix);
-  const keys = LEVELS.filter((d) => (m[d] ?? 0) > 0);
-  const parts = apportion(keys.map((d) => m[d] ?? 0), count);
-  const out: DifficultyCells = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  keys.forEach((d, i) => (out[d] = parts[i]));
-  return out;
+  const w = (m: DifficultyMix) => LEVELS.map((d) => safeWeight(m[d]));
+  let weights = w(mix ?? {});
+  if (!weights.some((x) => x > 0)) weights = w(DEFAULT_DIFFICULTY_MIX);
+  const parts = apportion(weights, count);
+  return { 1: parts[0], 2: parts[1], 3: parts[2], 4: parts[3] };
 }
 
 export type ConceptTarget = { conceptId: string; weight: number };
