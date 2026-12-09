@@ -46,6 +46,24 @@ export function passageBlock(passage: string, label = "A"): Result<string> {
 const clampDifficulty = (d: unknown): 1 | 2 | 3 | 4 => (typeof d === "number" && Number.isFinite(d) ? (Math.min(4, Math.max(1, Math.round(d))) as 1 | 2 | 3 | 4) : 2);
 const DIFFICULTY_NAMES = ["easy", "medium", "hard", "very_hard"] as const;
 
+type ReadBack = { prompt: string; choices: { text: string; explanation?: string | null }[]; correct: number | null; explanation?: string | null; hint?: string | null; difficulty?: string | null; tags: string[]; unitPath?: string[] | null; no?: number | null };
+
+/** AU10 왕복 비교: 조립한 문항과 다시 읽은 문항이 다른 필드 이름들 (빈 배열 = 같음) */
+export function roundTripDiff(doc: QuestionDocItem, q: ReadBack): string[] {
+  const out: string[] = [];
+  const eq = (name: string, a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b) && out.push(name);
+  eq("질문문", q.prompt, doc.prompt);
+  eq("선지", q.choices.map((c) => [c.text, c.explanation ?? null]), doc.choices.map((c) => [c.text, c.explanation ?? null]));
+  eq("정답", q.correct, doc.correct);
+  eq("해설", q.explanation ?? null, doc.explanation ?? null);
+  eq("힌트", q.hint ?? null, doc.hint ?? null);
+  eq("난이도", q.difficulty ?? null, doc.difficulty ?? null);
+  eq("태그", [...q.tags].sort(), [...doc.tags].sort());
+  eq("단원 경로", q.unitPath ?? null, doc.unitPath ?? null);
+  eq("번호", q.no ?? null, doc.no ?? null);
+  return out;
+}
+
 export function assembleVariant(input: AssembleInput): Result<AssembledQuestion> {
   const { source, item, number } = input;
   const safe = checkItemSafety(item);
@@ -53,7 +71,8 @@ export function assembleVariant(input: AssembleInput): Result<AssembledQuestion>
 
   const label = source.passageLabel ?? "A";
   const tags: string[] = [];
-  let prompt = item.prompt.trim();
+  const nl = (t: string) => t.replace(/\r\n?/g, "\n");
+  let prompt = nl(item.prompt).trim();
   if (source.passage != null) {
     const block = passageBlock(source.passage, label);
     if (!block.ok) return block;
@@ -65,12 +84,12 @@ export function assembleVariant(input: AssembleInput): Result<AssembledQuestion>
     no: number,
     unitPath: source.unitPath?.length ? source.unitPath : null,
     prompt,
-    choices: item.choices.map((c) => ({ text: c.text.trim(), explanation: c.explanation?.trim() || null })),
+    choices: item.choices.map((c) => ({ text: nl(c.text).trim(), explanation: nl(c.explanation ?? "").trim() || null })),
     correct: item.correctIndex + 1,
-    explanation: item.explanation?.trim() || null,
+    explanation: nl(item.explanation ?? "").trim() || null,
     difficulty: DIFFICULTY_NAMES[clampDifficulty(item.difficulty) - 1],
     tags,
-    hint: item.hint?.trim() || null,
+    hint: nl(item.hint ?? "").trim() || null,
   };
 
   const checked = validateQuestions([doc]);
@@ -82,14 +101,8 @@ export function assembleVariant(input: AssembleInput): Result<AssembledQuestion>
   if (back.error || back.warnings.length || back.questions.length !== 1) {
     return err(`문서 왕복 실패 — 문항 ${back.questions.length}개, 경고 ${back.warnings.length}건${back.error ? `, 오류: ${back.error}` : back.warnings[0] ? `: ${back.warnings[0]}` : ""}`);
   }
-  const q = back.questions[0];
-  const same =
-    q.correct === doc.correct &&
-    q.choices.length === doc.choices.length &&
-    q.choices.every((c, i) => c.text === doc.choices[i].text && (c.explanation ?? null) === doc.choices[i].explanation) &&
-    q.prompt === doc.prompt &&
-    (q.explanation ?? null) === doc.explanation;
-  if (!same) return err("문서 왕복 실패 — 다시 읽은 문항이 조립한 문항과 다릅니다 (본문 줄이 구조 표시와 겹침)");
+  const diff = roundTripDiff(doc, back.questions[0]);
+  if (diff.length) return err(`문서 왕복 실패 — 다시 읽은 문항이 조립한 문항과 다릅니다 (${diff.join(", ")})`);
 
   return ok({ ...doc, parentQuestionId: source.parentQuestionId, evidenceChunkIds: item.evidenceChunkIds ?? [], conceptKey: item.conceptKey ?? null });
 }

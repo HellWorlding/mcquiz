@@ -12,7 +12,8 @@ export const GENERATED_LIMITS = {
   hint: 500,
   conceptKey: 100,
   evidenceChunkIds: 20,
-  items: 50,
+  /** 변형 호출이 넘기지 않을 때의 항목 수 (호출자가 값을 넘긴다) */
+  defaultItems: 5,
 } as const;
 
 const text = (max: number, label: string) =>
@@ -24,8 +25,8 @@ const text = (max: number, label: string) =>
 
 const optText = (max: number, label: string) => text(max, label).optional();
 
-/** 선지 중복 판정용: 공백 정리 + 소문자 */
-const dupKey = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+/** 선지 중복 판정용: NFKC + 제로폭 제거 + 공백 압축 + 소문자 */
+const dupKey = (s: string) => s.normalize("NFKC").replace(/[\u200B-\u200D\u2060\u00AD\uFEFF]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
 
 const choiceSchema = z.object({
   text: text(GENERATED_LIMITS.choice, "선지 본문"),
@@ -47,8 +48,10 @@ const itemSchema = z
     hint: optText(GENERATED_LIMITS.hint, "힌트"),
     conceptKey: optText(GENERATED_LIMITS.conceptKey, "개념 키"),
     evidenceChunkIds: z
-      .array(z.string({ error: "근거 조각 id 는 문자열이어야 합니다" }).min(1, { error: "근거 조각 id 가 비어 있습니다" }))
+      .array(z.uuid({ error: "근거 조각 id 는 uuid 여야 합니다" }))
       .max(GENERATED_LIMITS.evidenceChunkIds, { error: `근거 조각은 ${GENERATED_LIMITS.evidenceChunkIds}개 이하여야 합니다` })
+      // 모델이 만든 id 다: 조회한 근거 집합에 속하는지는 호출측이 확인한다
+      .transform((ids) => [...new Set(ids.map((i) => i.toLowerCase()))])
       .optional(),
   })
   .superRefine((it, ctx) => {
@@ -64,7 +67,7 @@ const itemSchema = z
     });
   });
 
-const generatedSchema = z.object({ items: z.array(itemSchema, { error: "items 는 배열이어야 합니다" }).min(1, { error: "items 가 비어 있습니다" }).max(GENERATED_LIMITS.items, { error: `items 는 ${GENERATED_LIMITS.items}개 이하여야 합니다` }) });
+const generatedSchema = z.object({ items: z.array(itemSchema, { error: "items 는 배열이어야 합니다" }).min(1, { error: "items 가 비어 있습니다" }) });
 
 export type GeneratedChoice = { text: string; explanation?: string };
 export type GeneratedItem = {
@@ -87,9 +90,15 @@ function where(path: PropertyKey[]): string {
   return rest ? `항목 ${path[1] + 1} > ${rest}` : `항목 ${path[1] + 1}`;
 }
 
-/** 모델이 돌려준 JSON 을 검증한다. 오류 문장은 어느 항목·필드인지 포함 (최대 3건) */
-export function parseGenerated(json: unknown): Result<GeneratedItem[]> {
-  const r = generatedSchema.safeParse(json);
+/** 모델이 돌려준 JSON 을 검증한다. 항목은 opts.maxItems(기본 5)개까지. 오류 문장은 어느 항목·필드인지 포함 (최대 3건) */
+export function parseGenerated(json: unknown, opts: { maxItems?: number } = {}): Result<GeneratedItem[]> {
+  const max = Math.max(1, Math.floor(opts.maxItems ?? GENERATED_LIMITS.defaultItems));
+  // 요청한 수보다 많이 오면 앞에서부터 max 개만 본다 (나머지는 버린다)
+  const cut =
+    json && typeof json === "object" && Array.isArray((json as { items?: unknown }).items)
+      ? { ...(json as object), items: (json as { items: unknown[] }).items.slice(0, max) }
+      : json;
+  const r = generatedSchema.safeParse(cut);
   if (r.success) return ok(r.data.items as GeneratedItem[]);
   const lines = r.error.issues.slice(0, 3).map((i) => `${where(i.path)}: ${i.message}`);
   const more = r.error.issues.length > 3 ? ` (외 ${r.error.issues.length - 3}건)` : "";

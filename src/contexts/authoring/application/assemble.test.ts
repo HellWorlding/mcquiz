@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseQuestionDoc, toQuestionDoc } from "@/contexts/catalog";
 import type { GeneratedItem } from "../domain/generated-item";
-import { assembleVariant, passageBlock, type AssembleInput } from "./assemble";
+import { assembleVariant, passageBlock, roundTripDiff, type AssembleInput } from "./assemble";
 
 const gen = (over: Partial<GeneratedItem> = {}): GeneratedItem => ({
   prompt: "다음 중 옳은 것은?",
@@ -10,7 +10,7 @@ const gen = (over: Partial<GeneratedItem> = {}): GeneratedItem => ({
   explanation: "문항 해설",
   difficulty: 3,
   hint: "힌트",
-  evidenceChunkIds: ["c1", "c2"],
+  evidenceChunkIds: ["3f2b8c1e-5a4d-4e6f-8a9b-0c1d2e3f4a5b"],
   conceptKey: "k1",
   ...over,
 });
@@ -27,7 +27,7 @@ describe("assembleVariant", () => {
     if (!r.ok) return;
     const { parentQuestionId, evidenceChunkIds, conceptKey, ...doc } = r.data;
     expect(parentQuestionId).toBe("q-parent");
-    expect(evidenceChunkIds).toEqual(["c1", "c2"]);
+    expect(evidenceChunkIds).toEqual(["3f2b8c1e-5a4d-4e6f-8a9b-0c1d2e3f4a5b"]);
     expect(conceptKey).toBe("k1");
     const back = parseQuestionDoc(toQuestionDoc("과목", [doc]));
     expect(back.error).toBeUndefined();
@@ -128,5 +128,51 @@ describe("assembleVariant", () => {
     const r = assembleVariant({ source: { subjectName: "과목", parentQuestionId: "p" }, item: { prompt: "q", choices: [{ text: "a" }, { text: "b" }, { text: "c" }, { text: "d" }], correctIndex: 0 }, number: 1 });
     expect(r.ok && r.data.unitPath).toBeNull();
     expect(r.ok && r.data.evidenceChunkIds).toEqual([]);
+  });
+
+  it("힌트 안의 구조 표시도 왕복된다", () => {
+    const hint = "### 제목\n- [ ] 항목\n2) 보기\n---";
+    const r = assembleVariant(input(gen({ hint })));
+    expect(r.ok && r.data.hint).toBe(hint);
+  });
+
+  it("CRLF 입력은 \\n 으로 정규화되어 조립된다", () => {
+    const r = assembleVariant(input(gen({ prompt: "앞\r\n뒤", explanation: "a\r\nb" })));
+    expect(r.ok && r.data.prompt).toBe("앞\n뒤");
+    expect(r.ok && r.data.explanation).toBe("a\nb");
+  });
+
+  it("지문 안 이미지·링크·수식 꼬리는 거부 (안전 검사 위임)", () => {
+    expect(assembleVariant(input(gen(), { passage: "![a](http://e/p.png)" })).ok).toBe(false);
+    expect(assembleVariant(input(gen(), { passage: "$$x$$ [a](https://e)" })).ok).toBe(false);
+    expect(assembleVariant(input(gen(), { passage: "```\n코드 $$ a\n```" })).ok).toBe(true);
+  });
+});
+
+describe("roundTripDiff", () => {
+  const base = {
+    no: 1,
+    unitPath: ["a", "b"],
+    prompt: "q",
+    choices: [{ text: "x", explanation: "e" }, { text: "y", explanation: null }],
+    correct: 1,
+    explanation: "ex",
+    difficulty: "medium" as const,
+    tags: ["t1", "t2"],
+    hint: "h",
+  };
+  it("같으면 빈 배열", () => expect(roundTripDiff(base, { ...base, tags: ["t2", "t1"] })).toEqual([]));
+  it.each([
+    ["질문문", { prompt: "z" }],
+    ["선지", { choices: [{ text: "x", explanation: "다름" }, { text: "y", explanation: null }] }],
+    ["정답", { correct: 2 }],
+    ["해설", { explanation: null }],
+    ["힌트", { hint: "다른 힌트" }],
+    ["난이도", { difficulty: "hard" }],
+    ["태그", { tags: ["t1"] }],
+    ["단원 경로", { unitPath: null }],
+    ["번호", { no: 2 }],
+  ])("%s 가 다르면 잡는다", (name, over) => {
+    expect(roundTripDiff(base, { ...base, ...over })).toEqual([name]);
   });
 });
