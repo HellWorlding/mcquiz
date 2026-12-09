@@ -15,8 +15,7 @@ import { listNotes, notesFor } from "../application/notes";
 import { examDefaults, getExamPaper, getExamResult, listExamSittings, type ExamDefaults, type ExamPaperView, type ExamResultView } from "../application/exam";
 import type { ExamSittingRow } from "../application/ports";
 import { err, ok, type Result } from "@/shared/result";
-import { rankSubjectsByActivity } from "../domain/subject-rank";
-import { attemptCounts, subjectActivity as activity, unitAttemptCountMap, unitProgress as progress, unitRoundScoreMap } from "../application/stats";
+import { attemptCounts, rankSubjects, subjectActivity as activity, unitAttemptCountMap, unitProgress as progress, unitRoundScoreMap } from "../application/stats";
 
 export type { QuizSearchParams };
 
@@ -126,9 +125,8 @@ export async function loadQuiz(params: QuizSearchParams): Promise<ResolvedQuiz> 
 
 /** 과목 목록을 최근 활동순(최근 풀이·저장·모의고사 응시 → 약점 많음 → 만든 순)으로. 홈·저장함·메모·AI 질문 페이지가 같이 쓴다 */
 export async function listSubjectsByActivity(): Promise<Subject[]> {
-  const catalog = await sessionCatalogApi();
-  const [list, activity] = await Promise.all([catalog.listSubjects(), subjectActivity()]);
-  return rankSubjectsByActivity(list, activity);
+  const [catalog, deps] = await Promise.all([sessionCatalogApi(), sessionLearningDeps()]);
+  return rankSubjects(deps, await catalog.listSubjects());
 }
 
 /** 과목 안에서 아직 끝내지 않은 내 퀴즈 (이어서 풀기 목록) */

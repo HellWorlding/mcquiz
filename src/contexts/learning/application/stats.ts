@@ -1,4 +1,5 @@
 import { toUnitAttemptCounts, toUnitRoundScores } from "../domain/round-scores";
+import { rankSubjectsByActivity } from "../domain/subject-rank";
 import type { QuestionStat, RoundScore, SubjectActivity, UnitAttemptCount, UnitAttemptCounts, UnitProgressRow, UnitRoundScores } from "../domain/types";
 import type { LearningDeps } from "./ports";
 
@@ -44,4 +45,9 @@ export async function unitProgress(deps: LearningDeps, subjectId: string): Promi
 export async function subjectActivity(deps: LearningDeps): Promise<SubjectActivity[]> {
   if (!deps.user) return [];
   return deps.stats.subjectActivity();
+}
+
+/** 과목 목록을 최근 활동순(최근 풀이·저장·모의고사 응시 → 약점 많음 → 만든 순)으로. 게스트는 활동이 없어 만든 순 */
+export async function rankSubjects<T extends { id: string; createdAt: string }>(deps: LearningDeps, subjects: T[]): Promise<T[]> {
+  return rankSubjectsByActivity(subjects, await subjectActivity(deps));
 }
