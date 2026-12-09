@@ -15,9 +15,14 @@ const DB_URL = process.env.SUPABASE_DB_URL ?? "postgresql://postgres:postgres@12
 function assertLocalDbUrl(url: string): void {
   let host = "";
   try {
-    host = new URL(url).hostname;
-  } catch {
-    /* 아래에서 실패 */
+    const u = new URL(url);
+    host = u.hostname;
+    // libpq 는 쿼리의 host·hostaddr·service 등으로 접속 대상을 바꾼다 — 허용 키는 sslmode 뿐
+    for (const key of u.searchParams.keys()) {
+      if (key !== "sslmode") throw new Error(`통합 테스트 DB URL 에 허용되지 않는 매개변수: ${key}`);
+    }
+  } catch (e) {
+    if (e instanceof Error && e.message.startsWith("통합 테스트 DB URL")) throw e;
   }
   if (!["localhost", "127.0.0.1", "[::1]"].includes(host)) throw new Error(`통합 테스트는 로컬 DB 에서만 돈다 (host=${host || "해석 불가"})`);
 }
@@ -54,6 +59,18 @@ beforeAll(async () => {
 
 afterAll(() => {
   sql(`delete from authoring.jobs where id = '${jobId}'`);
+});
+
+describe("DB URL 가드", () => {
+  it("hostaddr 같은 목적지 매개변수는 거부한다", () => {
+    expect(() => assertLocalDbUrl("postgresql://postgres:x@127.0.0.1:54322/postgres?hostaddr=10.0.0.5")).toThrow();
+    expect(() => assertLocalDbUrl("postgresql://postgres:x@localhost:54322/postgres?host=prod.example.com")).toThrow();
+  });
+  it("쿼리 없음·sslmode 만이면 통과, 원격 호스트는 거부", () => {
+    expect(() => assertLocalDbUrl("postgresql://postgres:x@127.0.0.1:54322/postgres")).not.toThrow();
+    expect(() => assertLocalDbUrl("postgresql://postgres:x@localhost:54322/postgres?sslmode=disable")).not.toThrow();
+    expect(() => assertLocalDbUrl("postgresql://postgres:x@db.example.com:5432/postgres")).toThrow();
+  });
 });
 
 describe("(a) 읽기: jobs·job_items 는 소유자만, 원장은 소유자와 관리자", () => {
