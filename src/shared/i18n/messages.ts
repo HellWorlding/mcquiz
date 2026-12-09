@@ -58,6 +58,8 @@ const M = {
   "auth.magic_btn": ["로그인 링크 받기", "Send login link"],
   "auth.sending": ["보내는 중…", "Sending…"],
   "auth.forgot": ["비밀번호를 잊으셨나요?", "Forgot your password?"],
+  "auth.link_expired": ["링크가 만료됐거나 이미 사용됐습니다. 아래에서 다시 요청해 주세요.", "That link has expired or was already used. Request a new one below."],
+  "home.link_expired": ["링크가 만료됐거나 이미 사용됐습니다. 이미 로그인돼 있으니 계정 화면에서 비밀번호를 바꿀 수 있습니다.", "That link has expired or was already used. You are signed in, so you can change your password from the account page."],
   "auth.reset_title": ["비밀번호 재설정", "Reset password"],
   "auth.reset_desc": ["가입한 이메일을 입력하면 재설정 링크를 보내 드립니다. 링크를 누르면 새 비밀번호를 정하는 화면이 열립니다.", "Enter the email you signed up with and we'll send a reset link. It opens a page where you set a new password."],
   "auth.reset_btn": ["재설정 링크 받기", "Send reset link"],

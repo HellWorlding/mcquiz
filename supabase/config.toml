@@ -245,6 +245,19 @@ otp_expiry = 3600
 # admin_email = "admin@email.com"
 # sender_name = "Admin"
 
+# 메일 링크는 token_hash 방식(/auth/confirm) — 요청한 브라우저가 아니어도 열린다
+[auth.email.template.recovery]
+subject = "비밀번호 재설정"
+content_path = "./supabase/templates/recovery.html"
+
+[auth.email.template.magic_link]
+subject = "로그인 링크"
+content_path = "./supabase/templates/magic_link.html"
+
+[auth.email.template.confirmation]
+subject = "가입 확인"
+content_path = "./supabase/templates/confirmation.html"
+
 # Uncomment to customize email template
 # [auth.email.template.invite]
 # subject = "You have been invited"

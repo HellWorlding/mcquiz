@@ -7,16 +7,12 @@ import { adminDb } from "@/shared/db/admin";
 import { env } from "@/shared/env";
 import type { Result } from "@/shared/result";
 import { getCurrentUser } from "../infrastructure/session";
+import { safeNext } from "../domain/auth-link";
 import { makeAccessDeps } from "../infrastructure/make-deps";
 import { grantMember, listMembers, revokeMember } from "../application/members";
 import type { Member } from "../application/ports";
 
 export type AuthState = { error?: string; message?: string };
-
-function safeNext(v: FormDataEntryValue | null): string {
-  const s = typeof v === "string" ? v : "";
-  return s.startsWith("/") && !s.startsWith("//") ? s : "/";
-}
 
 export async function loginAction(_prev: AuthState, formData: FormData): Promise<AuthState> {
   const email = String(formData.get("email") ?? "").trim();
@@ -39,7 +35,7 @@ export async function signupAction(_prev: AuthState, formData: FormData): Promis
   const { data, error } = await db.auth.signUp({
     email,
     password,
-    options: { data: { display_name: displayName || email.split("@")[0] }, emailRedirectTo: `${origin}/auth/callback` },
+    options: { data: { display_name: displayName || email.split("@")[0] }, emailRedirectTo: `${origin}/auth/confirm?next=${encodeURIComponent("/")}` },
   });
   if (error) return { error: error.message };
   if (data.session) redirect("/");
@@ -53,18 +49,18 @@ export async function magicLinkAction(_prev: AuthState, formData: FormData): Pro
   const db = await sessionDb();
   const origin = (await headers()).get("origin") ?? "";
   const next = safeNext(formData.get("next"));
-  const { error } = await db.auth.signInWithOtp({ email, options: { emailRedirectTo: `${origin}/auth/callback?next=${encodeURIComponent(next)}` } });
+  const { error } = await db.auth.signInWithOtp({ email, options: { emailRedirectTo: `${origin}/auth/confirm?next=${encodeURIComponent(next)}` } });
   if (error) return { error: error.message };
   return { message: "로그인 링크를 메일로 보냈습니다. 메일의 링크를 누르면 바로 로그인됩니다." };
 }
 
-/** 비밀번호 재설정 메일. 링크 → /auth/callback → /account?reset=1 (새 비밀번호 폼) */
+/** 비밀번호 재설정 메일. 링크 → /auth/confirm(verifyOtp) → /account?reset=1 (새 비밀번호 폼) */
 export async function resetPasswordAction(_prev: AuthState, formData: FormData): Promise<AuthState> {
   const email = String(formData.get("email") ?? "").trim();
   if (!email) return { error: "이메일을 입력하세요." };
   const db = await sessionDb();
   const origin = (await headers()).get("origin") ?? "";
-  const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: `${origin}/auth/callback?next=${encodeURIComponent("/account?reset=1")}` });
+  const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: `${origin}/auth/confirm?next=${encodeURIComponent("/account?reset=1")}` });
   if (error) return { error: error.message };
   return { message: "재설정 링크를 메일로 보냈습니다. 메일의 링크를 누르면 새 비밀번호를 정할 수 있습니다." };
 }

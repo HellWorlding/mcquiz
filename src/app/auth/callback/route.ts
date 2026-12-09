@@ -11,5 +11,5 @@ export async function GET(request: Request) {
     const { error } = await db.auth.exchangeCodeForSession(code);
     if (!error) return NextResponse.redirect(`${origin}${next.startsWith("/") ? next : "/"}`);
   }
-  return NextResponse.redirect(`${origin}/login?error=auth`);
+  return NextResponse.redirect(`${origin}/login?error=link`);
 }
