@@ -6,6 +6,7 @@ import { dismiss, markSaved, savedBox, savedBoxIds, savedBoxSummary, savedIdsFor
 import { listNotes, notesFor, saveNote } from "./notes";
 import { questionStats, subjectActivity, unitAttemptCounts, unitProgress, unitRoundScores } from "./stats";
 import { examDefaults, getExamPaper, getExamResult, getExamSitting, listExamSittings, saveExamAnswer, startExam, startExamForSet, submitExam, type ExamDefaults, type ExamDefaultsInput, type ExamPaperView, type ExamResultView, type ExamSittingView, type SaveExamAnswerInput, type StartExamForSetInput, type StartExamInput } from "./exam";
+import { hasRecords } from "./records";
 import { exportSavedBox, learningSummary, type ExportSavedBoxInput, type SavedExportResult } from "./export";
 
 /** Learning 공개 API (PRD-04 §4). 다른 컨텍스트와 MCP 는 이 객체만 쓴다 */
@@ -46,6 +47,8 @@ export type LearningApi = {
   saveExamAnswer(input: SaveExamAnswerInput): Promise<Result<void>>;
   submitExam(input: { sittingId: string }): Promise<Result<{ sitting: ExamSittingRow }>>;
   listExamSittings(input: { subjectId: string; limit?: number }): Promise<Result<ExamSittingRow[]>>;
+  /** 문항 id → 내 풀이·표시·메모·모의고사 답안이 있는지. 읽기 전용 (재생성이 기록 있는 문항을 건드리지 않게 하는 판단용) */
+  hasRecords(questionIds: string[]): Promise<Result<Record<string, boolean>>>;
 };
 
 export function learningApiFrom(deps: LearningDeps): LearningApi {
@@ -83,5 +86,6 @@ export function learningApiFrom(deps: LearningDeps): LearningApi {
     saveExamAnswer: (input) => saveExamAnswer(deps, input),
     submitExam: (input) => submitExam(deps, input),
     listExamSittings: (input) => listExamSittings(deps, input),
+    hasRecords: (ids) => hasRecords(deps, ids),
   };
 }

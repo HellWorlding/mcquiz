@@ -7,6 +7,19 @@ export function statsReadModel(db: Db, userId: string | null = null): StatsReadM
   const s = () => db.schema("learning");
   const u = userId && /^[0-9a-f-]{36}$/i.test(userId) ? { p_user: userId } : {};
   return {
+    async recordedQuestionIds(questionIds) {
+      const found = new Set<string>();
+      const tables = ["attempts", "marks", "notes", "exam_answers"] as const;
+      for (let i = 0; i < questionIds.length; i += 100) {
+        const chunk = questionIds.slice(i, i + 100);
+        for (const table of tables) {
+          const { data, error } = await db.schema("learning").from(table).select("question_id").in("question_id", chunk);
+          if (error) throw new Error(error.message);
+          for (const r of data ?? []) found.add(r.question_id);
+        }
+      }
+      return found;
+    },
     async questionStats(subjectId) {
       const { data, error } = await s().rpc("question_stats", { p_subject: subjectId, ...u });
       if (error) throw new Error(error.message);
