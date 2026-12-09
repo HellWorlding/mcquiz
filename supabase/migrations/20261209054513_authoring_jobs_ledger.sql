@@ -1,26 +1,28 @@
 -- 사용자 생성 5/40 (T-099): authoring 스키마와 표 4개 — settings·jobs·job_items·cost_ledger. 기능 코드·한도 함수는 없다(조각 6).
--- 읽기: 소유자(owner_id = auth.uid()) 또는 관리자. 쓰기: 사용자 세션은 전부 막고 service_role·(조각 6 의) security definer 함수만 쓴다.
--- 관리자 읽기는 개인 과목 본문이 아니라 작업 메타(상태·비용)이므로 허용한다.
+-- 읽기: jobs·job_items 는 소유자만(params 에 사용자가 쓴 자유 문장이 든다, UG1). cost_ledger 는 소유자 또는 관리자(비용 감시용, 금액·토큰·모델만 든다). settings 는 관리자만. 쓰기: 사용자 세션은 전부 막고 service_role·(조각 6 의) security definer 함수만 쓴다.
+-- 관리자용 작업 목록 뷰는 필요해질 때 만든다(조각 25).
 -- supabase/config.toml [api] schemas 와 원격 PostgREST 노출 목록은 이 마이그레이션에서 건드리지 않는다(조각 7).
 
 create schema if not exists authoring;
 grant usage on schema authoring to anon, authenticated, service_role;
 alter default privileges in schema authoring grant all on tables to authenticated, service_role;
 alter default privileges in schema authoring grant all on sequences to authenticated, service_role;
-alter default privileges in schema authoring grant all on functions to authenticated, service_role;
+-- 함수는 service_role 에만 기본 부여한다(PUBLIC 의 기본 execute 도 걷는다). 조각 6 의 security definer 함수는 필요한 역할에 명시적으로 grant 한다
+alter default privileges in schema authoring revoke execute on functions from public;
+alter default privileges in schema authoring grant all on functions to service_role;
 
 -- ---------------------------------------------------------------
 -- settings: 단일 행 (singleton 이 true 로 고정된 primary key 라 둘째 행이 들어갈 수 없다)
 -- ---------------------------------------------------------------
 create table authoring.settings (
   singleton boolean primary key default true check (singleton),
-  global_month_cap_usd numeric(10,6) not null default 15,
-  user_month_cap_usd numeric(10,6) not null default 3,
-  admin_month_cap_usd numeric(10,6) not null default 30,
-  daily_variant_cap int not null default 20,
-  daily_upload_cap int not null default 3,
+  global_month_cap_usd numeric(10,6) not null default 15 check (global_month_cap_usd >= 0),
+  user_month_cap_usd numeric(10,6) not null default 3 check (user_month_cap_usd >= 0),
+  admin_month_cap_usd numeric(10,6) not null default 30 check (admin_month_cap_usd >= 0),
+  daily_variant_cap int not null default 20 check (daily_variant_cap >= 0),
+  daily_upload_cap int not null default 3 check (daily_upload_cap >= 0),
   stop_switch boolean not null default false,
-  step_budget_sec int not null default 60,
+  step_budget_sec int not null default 60 check (step_budget_sec >= 0),
   updated_at timestamptz not null default now(),
   updated_by uuid references access.profiles(id) on delete set null
 );
@@ -92,7 +94,7 @@ create table authoring.cost_ledger (
   output_tokens int,
   unit_input_usd_per_1m numeric(12,6),
   unit_output_usd_per_1m numeric(12,6),
-  amount_usd numeric(12,6) not null,
+  amount_usd numeric(12,6) not null check (amount_usd >= 0),
   created_at timestamptz not null default now(),
   unique (job_id, step, attempt, seq)
 );
@@ -112,16 +114,14 @@ create policy "settings: admin read" on authoring.settings
 create policy "settings: admin update" on authoring.settings
   for update to authenticated using ((select access.is_admin())) with check ((select access.is_admin()));
 
-create policy "jobs: read own or admin" on authoring.jobs
+-- jobs·job_items: 관리자 가지 없음 — params 에 사용자 자유 문장이 들어 있다(UG1)
+create policy "jobs: read own" on authoring.jobs
   for select to authenticated
-  using (owner_id = (select auth.uid()) or (select access.is_admin()));
+  using (owner_id = (select auth.uid()));
 
-create policy "job_items: read own or admin" on authoring.job_items
+create policy "job_items: read own" on authoring.job_items
   for select to authenticated
-  using (
-    (select access.is_admin())
-    or job_id in (select j.id from authoring.jobs j where j.owner_id = (select auth.uid()))
-  );
+  using (job_id in (select j.id from authoring.jobs j where j.owner_id = (select auth.uid())));
 
 create policy "cost_ledger: read own or admin" on authoring.cost_ledger
   for select to authenticated

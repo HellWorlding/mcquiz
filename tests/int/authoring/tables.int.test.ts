@@ -14,8 +14,8 @@ const DB_URL = process.env.SUPABASE_DB_URL ?? "postgresql://postgres:postgres@12
 type Out = { ok: boolean; rows: string[]; code: string | null };
 
 /** SQL 을 service_role(기본 postgres) 또는 사용자 세션(uid) 권한으로 실행한다. 행은 `|` 로 이어 한 줄씩 */
-function sql(query: string, as?: string): Out {
-  const pre = as ? `set role authenticated; select set_config('request.jwt.claims', '{"sub":"${as}","role":"authenticated"}', false);\n` : "";
+function sql(query: string, as?: string, role: "authenticated" | "anon" | "service_role" = "authenticated"): Out {
+  const pre = as ? `set role ${role}; select set_config('request.jwt.claims', '{"sub":"${as}","role":"${role}"}', false);\n` : "";
   const r = spawnSync("psql", [DB_URL, "-X", "-A", "-t", "-q", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose", "-c", pre + query], { encoding: "utf8" });
   const code = /ERROR:\s+(\w{5}):/.exec(r.stderr)?.[1] ?? null;
   // set_config 의 결과 한 줄을 버린다
@@ -44,13 +44,13 @@ afterAll(() => {
   sql(`delete from authoring.jobs where id = '${jobId}'`);
 });
 
-describe("(a) 읽기: 소유자와 관리자만", () => {
+describe("(a) 읽기: jobs·job_items 는 소유자만, 원장은 소유자와 관리자", () => {
   for (const t of ["jobs", "job_items", "cost_ledger"]) {
-    it(`${t}: 소유자 1행, 타인 0행, 관리자 1행`, () => {
+    it(`${t}: 소유자 1행, 타인 0행, 관리자 ${t === "cost_ledger" ? 1 : 0}행`, () => {
       const q = `select count(*) from authoring.${t} where ${t === "jobs" ? "id" : "job_id"} = '${jobId}'`;
       expect(sql(q, owner).rows[0]).toBe("1");
       expect(sql(q, other).rows[0]).toBe("0");
-      expect(sql(q, admin).rows[0]).toBe("1");
+      expect(sql(q, admin).rows[0]).toBe(t === "cost_ledger" ? "1" : "0");
     });
   }
 });
@@ -119,5 +119,24 @@ describe("(f) 원장은 작업 삭제와 함께 지워진다", () => {
     expect(sql(`insert into authoring.cost_ledger (job_id, owner_id, step, attempt, seq, state, amount_usd) values ('${id}', '${owner}', 'gen', 1, 1, 'final', 0.02)`).ok).toBe(true);
     expect(sql(`delete from authoring.jobs where id = '${id}'`).ok).toBe(true);
     expect(sql(`select count(*) from authoring.cost_ledger where job_id = '${id}'`).rows[0]).toBe("0");
+  });
+});
+
+describe("(g) anon 과 service_role", () => {
+  it("anon: 모든 표 42501", () => {
+    for (const t of ["settings", "jobs", "job_items", "cost_ledger"]) {
+      expect(sql(`select count(*) from authoring.${t}`, owner, "anon").code).toBe("42501");
+    }
+  });
+  it("service_role: 전부 읽고 쓴다(RLS 우회)", () => {
+    for (const t of ["settings", "jobs", "job_items", "cost_ledger"]) {
+      expect(sql(`select count(*) from authoring.${t}`, owner, "service_role").ok).toBe(true);
+    }
+    const r = sql(`with u as (update authoring.settings set daily_upload_cap = 3 returning 1) select count(*) from u`, owner, "service_role");
+    expect(r.rows[0]).toBe("1");
+  });
+  it("음수 금액·한도는 23514", () => {
+    expect(sql(`insert into authoring.cost_ledger (job_id, owner_id, step, attempt, seq, state, amount_usd) values ('${jobId}', '${owner}', 'gen', 9, 9, 'final', -1)`).code).toBe("23514");
+    expect(sql(`update authoring.settings set daily_upload_cap = -1`).code).toBe("23514");
   });
 });
