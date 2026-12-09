@@ -44,6 +44,10 @@ describe("decideAdmission", () => {
     decideAdmission(base);
     expect(base).toEqual(copy);
   });
+  it("합이 정확히 cap 이면 항별 반올림 오차로 거부하지 않는다", () => {
+    expect(code({ monthSpentUsd: 1.0000005, monthReservedUsd: 1.0000005, requestMaxUsd: 0.999999, userMonthCapUsd: 3 })).toBe("ok");
+    expect(code({ globalMonthSpentUsd: 7.0000005, globalMonthReservedUsd: 7.0000005, requestMaxUsd: 0.999999, globalMonthCapUsd: 15, monthSpentUsd: 0, monthReservedUsd: 0 })).toBe("ok");
+  });
   it("순서: breaker > concurrent > daily > user > global", () => {
     const all = { breakerOn: true, runningJobs: 1, dailyCount: 20, monthSpentUsd: 3, globalMonthSpentUsd: 15 };
     expect(code(all)).toBe("breaker");

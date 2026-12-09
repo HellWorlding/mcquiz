@@ -36,7 +36,7 @@ const MESSAGES: Record<AdmissionCode, string> = {
 };
 
 const no = (code: AdmissionCode): Admission => failure(code, MESSAGES[code]);
-// 부동소수 흔들림 방지: 마이크로달러 정수로 비교
+// 부동소수 흔들림 방지: 항을 먼저 더한 뒤 한 번만 마이크로달러로 반올림해 비교 (항별 반올림은 경계에서 오차가 쌓인다)
 const mu = (n: number) => Math.round(n * 1e6);
 
 /**
@@ -51,7 +51,7 @@ export function decideAdmission(i: AdmissionInput): Admission {
   if (i.breakerOn) return no("breaker");
   if (i.runningJobs >= 1) return no("concurrent");
   if (i.dailyCount >= i.dailyCap) return no("daily_cap");
-  if (mu(i.monthSpentUsd) + mu(i.monthReservedUsd) + mu(i.requestMaxUsd) > mu(i.userMonthCapUsd)) return no("user_cap");
-  if (mu(i.globalMonthSpentUsd) + mu(i.globalMonthReservedUsd) + mu(i.requestMaxUsd) > mu(i.globalMonthCapUsd)) return no("global_cap");
+  if (mu(i.monthSpentUsd + i.monthReservedUsd + i.requestMaxUsd) > mu(i.userMonthCapUsd)) return no("user_cap");
+  if (mu(i.globalMonthSpentUsd + i.globalMonthReservedUsd + i.requestMaxUsd) > mu(i.globalMonthCapUsd)) return no("global_cap");
   return { ok: true };
 }
