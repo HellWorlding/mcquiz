@@ -27,7 +27,7 @@ reviews:
         이름은 docs/glossary.md 를 따른다(과목 Subject, 문항 Question, 저장함 SavedBox, 자료 Source, 조각 Chunk, 근거 Evidence, 회독 Round).
     - path: "supabase/migrations/**"
       instructions: |
-        새 테이블은 컨텍스트 스키마(access/catalog/learning/knowledge/community)에 두고 public 에 두지 않는다. RLS enable + 정책 필수.
+        새 테이블은 컨텍스트 스키마(access/catalog/learning/knowledge/community/authoring)에 두고 public 에 두지 않는다. RLS enable + 정책 필수.
         정책은 쿼리당 한 번 평가되는 패턴(`subject_id in (select access.readable_subject_ids())`, `(select access.is_admin())`)을 쓰고 행별 함수 호출을 피한다.
         함수는 `set search_path = ''` 와 스키마 한정 이름. anon 에게 열리는 권한(grant, definer 함수 execute)을 특히 지적한다.
     - path: "src/app/**"
