@@ -61,7 +61,10 @@ describe("checkMarkdownSafety — 거부", () => {
     ["mermaid 지시문 %%{", "```mermaid\n%%{init: {}}%%\ngraph TD; A-->B\n```", "script_like"],
     ["수식 \\href", "$$\\href{http://evil}{x}$$", "script_like"],
     ["수식 \\url", "$$\\url{http://evil}$$", "script_like"],
-    ["수식 안 HTML", "$$a<img>b$$", "script_like"],
+    ["수식 \\input", "$$\\input{/etc/passwd}$$", "script_like"],
+    ["수식 \\immediate\\write", "$$\\immediate\\write18{x}$$", "script_like"],
+    ["수식 \\href javascript", "$$\\href{javascript:alert(1)}{x}$$", "script_like"],
+    ["N1 느슨한 표 + 코드처럼 보이는 이미지", `| a | \`b |\n| c | ![i](${EV}) d\` |`, "image"],
   ])("%s", (_n, input, expected) => {
     expect(code(input)).toBe(expected);
   });
@@ -75,7 +78,9 @@ describe("checkMarkdownSafety — 허용", () => {
     ["인라인 코드 안 태그", "`<T>` 제네릭"],
     ["인라인 코드 안 링크", "`[a](http://e)` 는 글자"],
     ["수식 블록", "$$\na \\le b\n$$"],
-    ["수식 안 비교(공백 없는 <)는 아님", "$$a \\leq b$$"],
+    ["수식 부등호 <", "$$a<b$$"],
+    ["수식 \\le", "$$x \\le y$$"],
+    ["수식 안 < 와 >", "$$a<b>c$$"],
     ["mermaid", "```mermaid\ngraph TD; A-->B\n```"],
     ["<u>", "밑줄 <u>강조</u> 와 탭\t줄바꿈\n"],
     ["허용 인라인 태그 전부", "<mark>a</mark> H<sub>2</sub>O x<sup>2</sup> <ins>b</ins>"],
