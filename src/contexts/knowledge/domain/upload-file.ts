@@ -5,11 +5,14 @@ export const UPLOAD_LIMITS = {
   maxPages: 200,
   maxChars: 2_000_000,
   maxExtractMs: 30_000,
+  /** 한 줄 길이 상한(글자). 넘으면 강제 줄바꿈 (PRD 11b.7 겹 6 에 수치 없음 → 2만 자) */
+  maxLineChars: 20_000,
 } as const;
 
 export type UploadKind = "pdf" | "md" | "txt" | "html";
 
 export type UploadRejectCode =
+  | "invalid_input"
   | "empty"
   | "too_large"
   | "unsupported"
@@ -17,15 +20,27 @@ export type UploadRejectCode =
   | "too_many_pages"
   | "too_many_chars";
 
-/** 내용 판별 결과. pdf=매직 바이트 PDF, binary=그 밖의 매직 바이트(실행 파일·압축 등) 또는 텍스트 아님, text=텍스트 */
+/**
+ * 내용 판별 결과. pdf=매직 바이트 PDF, binary=그 밖의 매직 바이트(실행 파일·압축 등) 또는 텍스트 아님,
+ * text=텍스트, html=텍스트이면서 html 로 보임.
+ * md/txt 에 html 내용이 와도 허용하는 이유: 마크다운은 html 조각을 포함할 수 있고 텍스트로만 추출하기 때문.
+ * html 판별 기준(`<html`·태그 존재)은 조각 29 에서 좁게 정의한다. 여기서는 판정 결과만 받는다.
+ */
 export type DetectedContent = "pdf" | "binary" | "text" | "html";
 
+/**
+ * pre_extract: 추출 전(크기·종류만 판단). pages·chars 가 아직 없으니 쪽·글자 상한은 검사하지 않는다.
+ *   이 단계의 통과는 최종 허용이 아니다 — 추출 뒤 반드시 post_extract 로 재판정해야 한다(조각 29).
+ * post_extract: 추출 뒤. chars 필수, pdf 는 pages 도 필수(없으면 invalid_input).
+ */
+export type UploadStage = "pre_extract" | "post_extract";
+
 export type UploadProbe = {
+  stage: UploadStage;
   /** 원 파일 이름의 확장자 (점 없이, 없으면 "") */
   extension: string;
   content: DetectedContent;
   bytes: number;
-  /** 추출 뒤에만 알 수 있다. 아직 모르면 undefined */
   pages?: number;
   chars?: number;
 };
@@ -50,9 +65,14 @@ export function exceedsByteLimit(bytes: number, max: number = UPLOAD_LIMITS.maxB
   return bytes > max;
 }
 
+const isCount = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0;
+
 export function judgeUpload(p: UploadProbe, limits = UPLOAD_LIMITS): UploadVerdict {
   const no = (code: UploadRejectCode): UploadVerdict => ({ ok: false, code });
-  if (p.bytes <= 0) return no("empty");
+  if (!isCount(p.bytes)) return no("invalid_input");
+  if (p.pages !== undefined && !isCount(p.pages)) return no("invalid_input");
+  if (p.chars !== undefined && !isCount(p.chars)) return no("invalid_input");
+  if (p.bytes === 0) return no("empty");
   if (p.bytes > limits.maxBytes) return no("too_large");
   if (p.content === "binary") return no("unsupported");
   const kind = extensionKind(p.extension);
@@ -61,12 +81,16 @@ export function judgeUpload(p: UploadProbe, limits = UPLOAD_LIMITS): UploadVerdi
   const okMatch =
     kind === "pdf" ? p.content === "pdf" : kind === "html" ? p.content === "html" : p.content === "text" || p.content === "html";
   if (!okMatch) return no("extension_mismatch");
+  if (p.stage === "post_extract") {
+    if (p.chars === undefined || (kind === "pdf" && p.pages === undefined)) return no("invalid_input");
+  }
   if (p.pages !== undefined && p.pages > limits.maxPages) return no("too_many_pages");
   if (p.chars !== undefined && p.chars > limits.maxChars) return no("too_many_chars");
   return { ok: true, kind };
 }
 
 export const UPLOAD_REJECT_MESSAGE: Record<UploadRejectCode, string> = {
+  invalid_input: "파일을 확인할 수 없어요.",
   empty: "빈 파일이에요.",
   too_large: "파일이 너무 커요(최대 20MB).",
   unsupported: "지원하지 않는 파일이에요(pdf·md·txt·html).",
@@ -75,17 +99,34 @@ export const UPLOAD_REJECT_MESSAGE: Record<UploadRejectCode, string> = {
   too_many_chars: "글이 너무 길어요(최대 200만 자).",
 };
 
-// 제어 문자(탭·줄바꿈 제외), 방향 제어(bidi), 제로폭 문자
-const STRIP =
-  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F؜​-‏‪-‮⁠⁦-⁩﻿]/g;
+// 줄 구분으로 취급해 \n 으로 바꾸는 것: CR·VT·FF·NEL·LS·PS
+const LINE_BREAKS = /\r\n|[\r\u000B\u000C\u0085\u2028\u2029]/g;
 
-/** 텍스트 정제: 줄바꿈 통일 → NFC → 제어·bidi·제로폭 제거. 탭·줄바꿈은 유지한다. */
-export function sanitizeText(input: string): { text: string; removed: number } {
-  const unified = input.replace(/\r\n?/g, "\n").normalize("NFC");
+// 제거: 제어 문자(탭·\n 제외), bidi, 제로폭(200C/200D 는 이모지 ZWJ 라 남김), 보이지 않는 서식·채움 문자, 태그 문자, 변형 선택자
+const STRIP =
+  /[\u0000-\u0008\u000E-\u001F\u007F-\u009F\u00AD\u034F\u061C\u115F\u1160\u180E\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF9-\uFFFC\uFFFE\uFFFF\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]/gu;
+
+function wrapLongLines(text: string, max: number): string {
+  return text
+    .split("\n")
+    .map((line) => {
+      if (line.length <= max) return line;
+      const cps = Array.from(line);
+      if (cps.length <= max) return line;
+      const parts: string[] = [];
+      for (let i = 0; i < cps.length; i += max) parts.push(cps.slice(i, i + max).join(""));
+      return parts.join("\n");
+    })
+    .join("\n");
+}
+
+/** 텍스트 정제: 줄바꿈 통일 → 짝 없는 서로게이트 교체 → 제거 → NFC → 긴 줄 강제 줄바꿈. 탭·줄바꿈은 유지한다. removed=제거한 글자 수 */
+export function sanitizeText(input: string, maxLineChars: number = UPLOAD_LIMITS.maxLineChars): { text: string; removed: number } {
+  const unified = input.replace(LINE_BREAKS, "\n").toWellFormed();
   let removed = 0;
-  const text = unified.replace(STRIP, () => {
+  const stripped = unified.replace(STRIP, () => {
     removed++;
     return "";
   });
-  return { text, removed };
+  return { text: wrapLongLines(stripped.normalize("NFC"), maxLineChars), removed };
 }
