@@ -21,14 +21,14 @@ afterEach(() => {
   sql(`update authoring.settings set global_month_cap_usd = 15, user_month_cap_usd = 3, admin_month_cap_usd = 30, daily_variant_cap = 20, daily_upload_cap = 3, stop_switch = false`);
 });
 
-const admitSql = (key: string, max: number | string = 1, kind = "variant") =>
-  `select authoring.admit_job('${kind}', '${key}', '{"a":1}', 'g', 'j', 'v1', 0.5, ${max})`;
-const admit = (uid: string, key: string, max: number | string = 1, kind = "variant") => sql(admitSql(key, max, kind), uid);
+const admitSql = (uid: string, key: string, max: number | string = 1, kind = "variant") =>
+  `select authoring.admit_job('${uid}', '${kind}', '${key}', '{"a":1}', 'g', 'j', 'v1', 0.5, ${max})`;
+const admit = (uid: string, key: string, max: number | string = 1, kind = "variant") => sql(admitSql(uid, key, max, kind), uid, "service_role");
 const jobOf = (r: { rows: string[] }) => JSON.parse(r.rows[0]) as { job_id: string; status: string; reused: boolean };
 /** 작업 하나를 비용 final amount 와 함께 끝낸다 */
 function spend(uid: string, jobId: string, usd: number) {
-  expect(sql(`select authoring.record_cost('${jobId}', 'gen', 1, 1, 'g', ${Math.round(usd * 1e6)}, 0, 1, 0)`, uid).ok).toBe(true);
-  expect(sql(`select authoring.finish_job('${jobId}', 'done')`, uid).ok).toBe(true);
+  expect(sql(`select authoring.record_cost('${uid}', '${jobId}', 'gen', 1, 1, 'g', ${Math.round(usd * 1e6)}, 0, 1, 0)`, uid, "service_role").ok).toBe(true);
+  expect(sql(`select authoring.finish_job('${uid}', '${jobId}', 'done')`, uid, "service_role").ok).toBe(true);
 }
 const count = (t: string, uid = u1) => sql(`select count(*) from authoring.${t} where owner_id = '${uid}'`).rows[0];
 
@@ -60,7 +60,7 @@ describe("admit_job", () => {
 
   it("(d) 끝난 뒤 daily cap 을 1 로 낮추면 daily_cap, 다른 kind 는 통과", () => {
     const j = jobOf(admit(u1, "d1"));
-    expect(sql(`select authoring.finish_job('${j.job_id}', 'done')`, u1).ok).toBe(true);
+    expect(sql(`select authoring.finish_job('${u1}', '${j.job_id}', 'done')`, u1, "service_role").ok).toBe(true);
     sql(`update authoring.settings set daily_variant_cap = 1`);
     expect(admit(u1, "d2").message).toBe("daily_cap");
     expect(admit(u1, "d3", 1, "upload").ok).toBe(true);
@@ -93,8 +93,15 @@ describe("admit_job", () => {
   });
 
   it("(j) anon 은 42501, 입력 검증", () => {
-    expect(sql(admitSql("j1"), u1, "anon").code).toBe("42501");
-    expect(sql(admitSql("j1")).code).toBe("42501"); // 세션 없음(uid null 은 service 연결에서도 거부)
+    // 사용자·anon 이 직접 부를 수 없다: service_role 만 execute
+    expect(sql(admitSql(u1, "j1"), u1, "authenticated").code).toBe("42501");
+    expect(sql(admitSql(u1, "j1"), u1, "anon").code).toBe("42501");
+    expect(sql(`select authoring.record_cost('${u1}', gen_random_uuid(), 'gen', 1, 1, 'g', 1, 1, 1, 1)`, u1, "authenticated").code).toBe("42501");
+    expect(sql(`select authoring.finish_job('${u1}', gen_random_uuid(), 'done')`, u1, "authenticated").code).toBe("42501");
+    expect(sql(`select authoring.start_job('${u1}', gen_random_uuid())`, u1, "authenticated").code).toBe("42501");
+    expect(sql(admitSql("null", "j1").replace("'null'", "null"), u1, "service_role").code).toBe("22023"); // owner_required
+    expect(admit(u1, "j5", 0.0009).message).toBe("invalid_input"); // variant 최소 예약 0.001
+    expect(admit(u1, "j6", 0.009, "upload").message).toBe("invalid_input"); // upload 최소 0.01
     expect(admit(u1, "j2", -1).code).toBe("P0001");
     expect(admit(u1, "j3", "'NaN'::numeric").code).toBe("P0001");
     expect(admit(u1, "", 1).code).toBe("P0001");
@@ -104,7 +111,7 @@ describe("admit_job", () => {
   });
 
   it("(k) 동시 접수 5건(한 사용자, 다른 멱등키): 1건 성공·4건 concurrent", async () => {
-    const rs = await Promise.all([1, 2, 3, 4, 5].map((i) => sqlAsync(admitSql(`k${i}`), u1)));
+    const rs = await Promise.all([1, 2, 3, 4, 5].map((i) => sqlAsync(admitSql(u1, `k${i}`), u1)));
     expect(rs.filter((r) => r.ok)).toHaveLength(1);
     expect(rs.filter((r) => r.message === "concurrent")).toHaveLength(4);
     expect(count("jobs")).toBe("1");
@@ -119,7 +126,7 @@ describe("사유 코드(예외 메시지)", () => {
     expect(reason(u1, "r1", 99)).toBe("breaker");
     sql(`update authoring.settings set stop_switch = false`);
     expect(reason(u1, "r1", 99)).toBe("concurrent");
-    expect(sql(`select authoring.finish_job(id, 'done') from authoring.jobs where owner_id = '${u1}'`, u1).ok).toBe(true);
+    expect(sql(`select authoring.finish_job('${u1}', id, 'done') from authoring.jobs where owner_id = '${u1}'`, u1, "service_role").ok).toBe(true);
     expect(reason(u1, "r1", 99)).toBe("daily_cap");
     sql(`update authoring.settings set daily_variant_cap = 20`);
     expect(reason(u1, "r1", 99)).toBe("user_cap");
@@ -130,35 +137,34 @@ describe("사유 코드(예외 메시지)", () => {
 describe("record_cost·finish_job·start_job", () => {
   it("(h) record_cost 멱등: 같은 step/attempt/seq 두 번 → 1행, 같은 금액", () => {
     const j = jobOf(admit(u1, "h1"));
-    const q = `select authoring.record_cost('${j.job_id}', 'gen', 1, 1, 'g', 1000, 2000, 3, 15)`;
-    expect(sql(q, u1).rows[0]).toBe("0.033000");
-    expect(sql(`select authoring.record_cost('${j.job_id}', 'gen', 1, 1, 'g', 9, 9, 99, 99)`, u1).rows[0]).toBe("0.033000");
+    const q = `select authoring.record_cost('${u1}', '${j.job_id}', 'gen', 1, 1, 'g', 1000, 2000, 3, 15)`;
+    expect(sql(q, u1, "service_role").rows[0]).toBe("0.033000");
+    expect(sql(`select authoring.record_cost('${u1}', '${j.job_id}', 'gen', 1, 1, 'g', 9, 9, 99, 99)`, u1, "service_role").rows[0]).toBe("0.033000");
     expect(sql(`select count(*) from authoring.cost_ledger where job_id = '${j.job_id}' and state = 'final'`).rows[0]).toBe("1");
     expect(sql(`select unit_input_usd_per_1m, unit_output_usd_per_1m, input_tokens from authoring.cost_ledger where job_id = '${j.job_id}' and state = 'final'`).rows).toEqual(["3.000000|15.000000|1000"]);
   });
 
-  it("(h2) 타인 작업은 record_cost·finish_job·start_job 모두 42501", () => {
+  it("(h2) 타인 작업은 record_cost·finish_job·start_job 모두 42501(service_role 이 p_owner 로 타인을 넘겨도)", () => {
     const j = jobOf(admit(u1, "h2"));
-    expect(sql(`select authoring.record_cost('${j.job_id}', 'gen', 1, 1, 'g', 1, 1, 1, 1)`, u2).code).toBe("42501");
-    expect(sql(`select authoring.finish_job('${j.job_id}', 'done')`, u2).code).toBe("42501");
-    expect(sql(`select authoring.start_job('${j.job_id}')`, u2).code).toBe("42501");
-    expect(sql(`select authoring.record_cost('${j.job_id}', 'gen', 1, 1, 'g', 1, 1, 1, 1)`, u1, "anon").code).toBe("42501");
+    expect(sql(`select authoring.record_cost('${u2}', '${j.job_id}', 'gen', 1, 1, 'g', 1, 1, 1, 1)`, u2, "service_role").code).toBe("42501");
+    expect(sql(`select authoring.finish_job('${u2}', '${j.job_id}', 'done')`, u2, "service_role").code).toBe("42501");
+    expect(sql(`select authoring.start_job('${u2}', '${j.job_id}')`, u2, "service_role").code).toBe("42501");
     expect(sql(`select count(*) from authoring.cost_ledger where job_id = '${j.job_id}' and state = 'final'`).rows[0]).toBe("0");
   });
 
   it("(i) finish 뒤 reserved_usd 0, final_usd = final 합, 예약 행은 남는다, 시각 기록", () => {
     const j = jobOf(admit(u1, "i1", 2));
-    expect(sql(`select authoring.start_job('${j.job_id}')`, u1).ok).toBe(true);
+    expect(sql(`select authoring.start_job('${u1}', '${j.job_id}')`, u1, "service_role").ok).toBe(true);
     expect(sql(`select status, started_at is not null from authoring.jobs where id = '${j.job_id}'`).rows).toEqual(["running|t"]);
-    sql(`select authoring.record_cost('${j.job_id}', 'gen', 1, 1, 'g', 1000000, 0, 1, 0)`, u1);
-    sql(`select authoring.record_cost('${j.job_id}', 'judge', 1, 1, 'g', 0, 500000, 0, 1)`, u1);
-    expect(sql(`select authoring.finish_job('${j.job_id}', 'failed', 'boom')`, u1).ok).toBe(true);
+    sql(`select authoring.record_cost('${u1}', '${j.job_id}', 'gen', 1, 1, 'g', 1000000, 0, 1, 0)`, u1, "service_role");
+    sql(`select authoring.record_cost('${u1}', '${j.job_id}', 'judge', 1, 1, 'g', 0, 500000, 0, 1)`, u1, "service_role");
+    expect(sql(`select authoring.finish_job('${u1}', '${j.job_id}', 'failed', 'boom')`, u1, "service_role").ok).toBe(true);
     expect(sql(`select status, error_code, final_usd, reserved_usd, finished_at is not null from authoring.jobs where id = '${j.job_id}'`).rows).toEqual(["failed|boom|1.500000|0.000000|t"]);
     expect(sql(`select count(*) from authoring.cost_ledger where job_id = '${j.job_id}' and state = 'reserved'`).rows[0]).toBe("1");
     // 다시 마감해도 바뀌지 않는다, 잘못된 상태는 거부
-    sql(`select authoring.finish_job('${j.job_id}', 'done')`, u1);
+    sql(`select authoring.finish_job('${u1}', '${j.job_id}', 'done')`, u1, "service_role");
     expect(sql(`select status from authoring.jobs where id = '${j.job_id}'`).rows[0]).toBe("failed");
-    expect(sql(`select authoring.finish_job('${j.job_id}', 'queued')`, u1).code).toBe("P0001");
+    expect(sql(`select authoring.finish_job('${u1}', '${j.job_id}', 'queued')`, u1, "service_role").code).toBe("P0001");
   });
 });
 

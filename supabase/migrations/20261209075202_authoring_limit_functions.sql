@@ -5,14 +5,15 @@
 -- 월·일 경계는 UTC 기준이다(달력 월·일을 UTC 로 자른다).
 -- 월 합계 = 원장의 state='final' 합 + status in ('queued','running') 인 작업의 jobs.reserved_usd 합.
 --   원장은 삽입 전용이라 예약 행(state='reserved')은 감사 기록으로만 남고, 예약 해제는 finish_job 이 jobs.reserved_usd=0 으로 표현한다.
--- 쓰기 표 권한은 건드리지 않는다. 함수는 authenticated 에만 execute 를 명시 부여한다.
+-- 서버 use case(service_role) 만 호출한다: 소유자는 인자 p_owner 로 받고(service 호출에선 auth.uid() 가 null), 금액(p_max_usd 등)은 서버가 설정 표로 계산해 넘긴다. 사용자가 직접 부를 수 없다.
+-- 쓰기 표 권한은 건드리지 않는다. 함수는 service_role 에만 execute 를 명시 부여한다.
 
 create function authoring.admit_job(
-  p_kind text, p_idempotency_key text, p_params jsonb, p_gen_model text, p_judge_model text,
+  p_owner uuid, p_kind text, p_idempotency_key text, p_params jsonb, p_gen_model text, p_judge_model text,
   p_prompt_version text, p_estimated_usd numeric, p_max_usd numeric, p_subject uuid default null
 ) returns jsonb language plpgsql volatile security definer set search_path = '' as $$
 declare
-  uid uuid := auth.uid();
+  uid uuid := p_owner;
   s authoring.settings%rowtype;
   existing authoring.jobs%rowtype;
   new_id uuid;
@@ -25,13 +26,14 @@ declare
   global_spent numeric;
 begin
   if uid is null then
-    raise exception 'admit_job: 로그인이 필요합니다' using errcode = '42501';
+    raise exception 'owner_required' using errcode = '22023';
   end if;
+  -- 방어: kind 별 최소 예약(variant 0.001, upload 0.01) 미만도 invalid_input
   if p_kind is null or p_kind not in ('variant', 'upload')
      or p_idempotency_key is null or char_length(p_idempotency_key) not between 1 and 128
      or p_gen_model is null or p_judge_model is null or p_prompt_version is null
      or p_estimated_usd is null or p_max_usd is null
-     or p_estimated_usd < 0 or p_max_usd < 0
+     or p_estimated_usd < 0 or p_max_usd < 0.001 or (p_kind = 'upload' and p_max_usd < 0.01)
      or p_estimated_usd = 'NaN'::numeric or p_max_usd = 'NaN'::numeric then
     raise exception 'invalid_input' using errcode = 'P0001';
   end if;
@@ -67,7 +69,7 @@ begin
     raise exception 'daily_cap' using errcode = 'P0001';
   end if;
 
-  user_cap := case when (select access.is_admin()) then s.admin_month_cap_usd else s.user_month_cap_usd end;
+  user_cap := case when coalesce((select pr.is_admin from access.profiles pr where pr.id = uid), false) then s.admin_month_cap_usd else s.user_month_cap_usd end;
   select coalesce((select sum(l.amount_usd) from authoring.cost_ledger l
                    where l.owner_id = uid and l.state = 'final' and l.created_at >= month_start), 0)
        + coalesce((select sum(j.reserved_usd) from authoring.jobs j
@@ -99,12 +101,12 @@ begin
 end;
 $$;
 
-create function authoring.start_job(p_job uuid) returns void
+create function authoring.start_job(p_owner uuid, p_job uuid) returns void
 language plpgsql volatile security definer set search_path = '' as $$
-declare uid uuid := auth.uid();
+declare uid uuid := p_owner;
 begin
   if uid is null then
-    raise exception 'start_job: 로그인이 필요합니다' using errcode = '42501';
+    raise exception 'owner_required' using errcode = '22023';
   end if;
   if not exists (select 1 from authoring.jobs where id = p_job and owner_id = uid) then
     raise exception 'start_job: 내 작업이 아닙니다' using errcode = '42501';
@@ -115,16 +117,16 @@ end;
 $$;
 
 create function authoring.record_cost(
-  p_job uuid, p_step text, p_attempt int, p_seq int, p_model text,
+  p_owner uuid, p_job uuid, p_step text, p_attempt int, p_seq int, p_model text,
   p_input_tokens int, p_output_tokens int, p_unit_in numeric, p_unit_out numeric
 ) returns numeric language plpgsql volatile security definer set search_path = '' as $$
 declare
-  uid uuid := auth.uid();
+  uid uuid := p_owner;
   amount numeric;
   inserted uuid;
 begin
   if uid is null then
-    raise exception 'record_cost: 로그인이 필요합니다' using errcode = '42501';
+    raise exception 'owner_required' using errcode = '22023';
   end if;
   if not exists (select 1 from authoring.jobs where id = p_job and owner_id = uid) then
     raise exception 'record_cost: 내 작업이 아닙니다' using errcode = '42501';
@@ -150,12 +152,12 @@ begin
 end;
 $$;
 
-create function authoring.finish_job(p_job uuid, p_status text, p_error_code text default null) returns void
+create function authoring.finish_job(p_owner uuid, p_job uuid, p_status text, p_error_code text default null) returns void
 language plpgsql volatile security definer set search_path = '' as $$
-declare uid uuid := auth.uid();
+declare uid uuid := p_owner;
 begin
   if uid is null then
-    raise exception 'finish_job: 로그인이 필요합니다' using errcode = '42501';
+    raise exception 'owner_required' using errcode = '22023';
   end if;
   if p_status is null or p_status not in ('done', 'failed', 'cancelled') then
     raise exception 'invalid_input' using errcode = 'P0001';
@@ -175,12 +177,12 @@ begin
 end;
 $$;
 
--- authenticated 만 실행한다(PUBLIC·anon·service_role 은 걷는다)
-revoke all on function authoring.admit_job(text, text, jsonb, text, text, text, numeric, numeric, uuid) from public, anon, service_role;
-revoke all on function authoring.start_job(uuid) from public, anon, service_role;
-revoke all on function authoring.record_cost(uuid, text, int, int, text, int, int, numeric, numeric) from public, anon, service_role;
-revoke all on function authoring.finish_job(uuid, text, text) from public, anon, service_role;
-grant execute on function authoring.admit_job(text, text, jsonb, text, text, text, numeric, numeric, uuid) to authenticated;
-grant execute on function authoring.start_job(uuid) to authenticated;
-grant execute on function authoring.record_cost(uuid, text, int, int, text, int, int, numeric, numeric) to authenticated;
-grant execute on function authoring.finish_job(uuid, text, text) to authenticated;
+-- service_role 만 실행한다(PUBLIC·anon·authenticated 는 걷는다)
+revoke all on function authoring.admit_job(uuid, text, text, jsonb, text, text, text, numeric, numeric, uuid) from public, anon, authenticated;
+revoke all on function authoring.start_job(uuid, uuid) from public, anon, authenticated;
+revoke all on function authoring.record_cost(uuid, uuid, text, int, int, text, int, int, numeric, numeric) from public, anon, authenticated;
+revoke all on function authoring.finish_job(uuid, uuid, text, text) from public, anon, authenticated;
+grant execute on function authoring.admit_job(uuid, text, text, jsonb, text, text, text, numeric, numeric, uuid) to service_role;
+grant execute on function authoring.start_job(uuid, uuid) to service_role;
+grant execute on function authoring.record_cost(uuid, uuid, text, int, int, text, int, int, numeric, numeric) to service_role;
+grant execute on function authoring.finish_job(uuid, uuid, text, text) to service_role;

@@ -39,8 +39,8 @@ export function sql(query: string, as?: string, role: "authenticated" | "anon" |
 
 
 /** 동시 실행 테스트용 비동기판(sql 과 같은 규칙) */
-export function sqlAsync(query: string, as: string): Promise<Out> {
-  const pre = `set role authenticated; select set_config('request.jwt.claims', '{"sub":"${as}","role":"authenticated"}', false);\n`;
+export function sqlAsync(query: string, as: string, role: "authenticated" | "service_role" = "service_role"): Promise<Out> {
+  const pre = `set role ${role}; select set_config('request.jwt.claims', '{"sub":"${as}","role":"${role}"}', false);\n`;
   const args = ["--no-psqlrc", "-h", target.host, "-p", target.port, "-U", target.user, "-d", target.db, "-A", "-t", "-q", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose", "-c", pre + query];
   return new Promise((resolve) => {
     execFile("psql", args, { encoding: "utf8", env: { PATH: process.env.PATH ?? "", PGPASSWORD: target.password, NODE_ENV: "test" } }, (error, stdout, stderr) => {
