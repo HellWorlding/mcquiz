@@ -236,6 +236,8 @@ const M = {
   "saved.f_confused": ["헷갈림", "Confusing"],
   "saved.f_saved": ["직접 저장", "Saved by me"],
   "saved.group": ["대단원", "Section"],
+  "saved.round_set": ["회차", "Round"],
+  "saved.round_unassigned": ["회차 미지정", "No round"],
   "saved.subunit": ["소단원", "Unit"],
   "saved.all_units": ["전체 보기", "Show all"],
   "saved.empty": ["저장된 문제가 없습니다. 틀리거나 헷갈림 체크한 문제는 자동으로 들어오고, 퀴즈 중 \"저장\"으로 직접 넣을 수도 있습니다.", "Nothing saved yet. Wrong and confusing answers are added automatically; you can also tap \"Save\" during a quiz."],

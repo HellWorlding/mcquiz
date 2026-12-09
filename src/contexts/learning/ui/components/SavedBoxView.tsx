@@ -12,6 +12,7 @@ import { useT } from "@/shared/i18n/client";
 import { Markdown, formatOf } from "@/shared/ui/Markdown";
 import { isKoreanTitle, qNoLabel } from "@/shared/labels";
 import { ReportButton } from "./ReportModal";
+import { groupByExamRound, type RoundSet } from "../../domain/saved-rounds";
 
 type Subject = { id: string; name: string; examOnly?: boolean };
 
@@ -68,6 +69,7 @@ export function SavedBoxView({
   questions,
   units,
   roundScores,
+  sets = [],
 }: {
   subject: Subject;
   summary: WeakSummary;
@@ -75,6 +77,8 @@ export function SavedBoxView({
   units: Unit[];
   /** unit_id → 회독 i → { n: i번째 풀이를 한 문항 수, correct: 그중 정답 } */
   roundScores: UnitRoundScores;
+  /** 모의고사 전용 과목의 회차(세트) 목록. 있으면 단원 대신 회차로 묶는다 */
+  sets?: RoundSet[];
 }) {
   const t = useT();
   const [tab, setTab] = useState<"list" | "stats">("list");
@@ -88,6 +92,8 @@ export function SavedBoxView({
     });
   const [unitFilter, setUnitFilter] = useState<string | null>(null); // null = 전체
   const [groupFilter, setGroupFilter] = useState<string | null>(null); // 대단원 (콜로케이션/어휘). null = 전체
+  const [roundFilter, setRoundFilter] = useState<string | null>(null); // 회차 (모의고사 과목). null = 전체
+  const byRound = !!subject.examOnly && sets.length > 0;
   const byId = new Map(questions.map((q) => [q.id, q]));
   const byReason = summary.items.filter((it) => matches(it, filters)).filter((it) => byId.has(it.questionId));
   // 단원별 묶음 (단원 순 → 문항 번호 순)
@@ -99,9 +105,11 @@ export function SavedBoxView({
     g.items.push(it);
     groups.set(u.key, g);
   }
-  const allGroupList = [...groups.entries()]
-    .map(([key, g]) => ({ key, ...g, items: [...g.items].sort((a, b) => byId.get(a.questionId)!.ord - byId.get(b.questionId)!.ord) }))
-    .sort((a, b) => a.sort - b.sort);
+  const allGroupList = byRound
+    ? groupByExamRound(byReason, (it) => byId.get(it.questionId)!.set_id, (it) => byId.get(it.questionId)!.ord, sets, t("saved.round_unassigned")).map((g) => ({ ...g, groupKey: "__top__" }))
+    : [...groups.entries()]
+        .map(([key, g]) => ({ key, ...g, items: [...g.items].sort((a, b) => byId.get(a.questionId)!.ord - byId.get(b.questionId)!.ord) }))
+        .sort((a, b) => a.sort - b.sort);
   // 대단원(최상위 단원) 목록: 트리 구조인 주제에서만 보인다
   const topGroups = (() => {
     const m = new Map<string, { label: string; count: number; sort: number }>();
@@ -115,7 +123,8 @@ export function SavedBoxView({
     return [...m.entries()].map(([key, v]) => ({ key, ...v })).sort((a, b) => a.sort - b.sort);
   })();
   const groupList = groupFilter ? allGroupList.filter((g) => g.groupKey === groupFilter) : allGroupList;
-  const visibleGroups = unitFilter ? groupList.filter((g) => g.key === unitFilter) : groupList;
+  const activeUnit = byRound ? roundFilter : unitFilter;
+  const visibleGroups = activeUnit ? groupList.filter((g) => g.key === activeUnit) : groupList;
   const items = visibleGroups.flatMap((g) => g.items);
   // 상단 요약: 대단원을 골랐으면 그 대단원 기준
   const headStat = groupFilter ? summary.byGroup.find((g) => g.key === groupFilter) : null;
@@ -164,7 +173,7 @@ export function SavedBoxView({
     const parts: string[] = [];
     if (filters.size) parts.push([...filters].map((f) => labelOf[f]).join(" + "));
     const g = groupFilter ? topGroups.find((x) => x.key === groupFilter)?.label : null;
-    const u = unitFilter ? groupList.find((x) => x.key === unitFilter)?.label : null;
+    const u = activeUnit ? groupList.find((x) => x.key === activeUnit)?.label : null;
     if (g) parts.push(g);
     if (u) parts.push(u);
     return parts.length ? parts.join(" · ") : null;
@@ -275,7 +284,27 @@ export function SavedBoxView({
               ))}
             </div>
           )}
-          {groupList.length > 0 && (
+          {byRound && groupList.length > 0 && (
+            <div className="flex flex-wrap gap-2 rounded-xl bg-card p-2">
+              <span className="w-full text-xs font-semibold text-muted">{t("saved.round_set")}</span>
+              <button
+                onClick={() => setRoundFilter(null)}
+                className={`rounded-full border px-3 py-1 text-sm ${roundFilter === null ? "border-accent bg-accent-soft text-accent" : "border-border"}`}
+              >
+                {t("common.all")} {groupList.reduce((n, g) => n + g.items.length, 0)}
+              </button>
+              {groupList.map((g) => (
+                <button
+                  key={g.key}
+                  onClick={() => setRoundFilter(g.key)}
+                  className={`rounded-full border px-3 py-1 text-sm ${roundFilter === g.key ? "border-accent bg-accent-soft text-accent" : "border-border"}`}
+                >
+                  {g.label} {g.items.length}
+                </button>
+              ))}
+            </div>
+          )}
+          {!byRound && groupList.length > 0 && (
             <div className="flex flex-wrap gap-2 rounded-xl bg-card p-2">
               <span className="w-full text-xs font-semibold text-muted">{topGroups.length ? t("saved.subunit") : t("common.unit")}</span>
               <button
