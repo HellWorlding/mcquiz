@@ -1,0 +1,46 @@
+/** 기본 한도. 설정 표(조각 5)가 생기면 그 값이 우선 */
+export const DEFAULT_LIMITS = {
+  userMonthCapUsd: 3,
+  adminMonthCapUsd: 30,
+  globalMonthCapUsd: 15,
+  dailyVariantCap: 20,
+  dailyUploadCap: 3,
+} as const;
+
+export type AdmissionInput = {
+  monthSpentUsd: number;
+  monthReservedUsd: number;
+  requestMaxUsd: number;
+  userMonthCapUsd: number;
+  globalMonthSpentUsd: number;
+  globalMonthCapUsd: number;
+  dailyCount: number;
+  dailyCap: number;
+  breakerOn: boolean;
+  runningJobs: number;
+};
+
+export type AdmissionCode = "breaker" | "global_cap" | "user_cap" | "daily_cap" | "concurrent";
+export type Admission = { ok: true } | { ok: false; code: AdmissionCode; message: string };
+
+const MESSAGES: Record<AdmissionCode, string> = {
+  breaker: "지금은 문항 만들기를 잠시 멈췄어요. 나중에 다시 시도해 주세요",
+  concurrent: "이미 만들고 있는 작업이 있어요. 끝난 뒤에 다시 요청해 주세요",
+  daily_cap: "오늘 만들 수 있는 횟수를 모두 썼어요. 내일 다시 시도해 주세요",
+  user_cap: "이번 달 사용 한도에 도달했어요",
+  global_cap: "이번 달 전체 사용 한도에 도달했어요. 다음 달에 다시 시도해 주세요",
+};
+
+const no = (code: AdmissionCode): Admission => ({ ok: false, code, message: MESSAGES[code] });
+// 부동소수 흔들림 방지: 마이크로달러 정수로 비교
+const mu = (n: number) => Math.round(n * 1e6);
+
+/** 판단 순서: breaker → concurrent(UG36) → daily_cap(UG21) → user_cap(UG20) → global_cap. 경계(=cap)는 허용 */
+export function decideAdmission(i: AdmissionInput): Admission {
+  if (i.breakerOn) return no("breaker");
+  if (i.runningJobs >= 1) return no("concurrent");
+  if (i.dailyCount >= i.dailyCap) return no("daily_cap");
+  if (mu(i.monthSpentUsd) + mu(i.monthReservedUsd) + mu(i.requestMaxUsd) > mu(i.userMonthCapUsd)) return no("user_cap");
+  if (mu(i.globalMonthSpentUsd) + mu(i.requestMaxUsd) > mu(i.globalMonthCapUsd)) return no("global_cap");
+  return { ok: true };
+}
