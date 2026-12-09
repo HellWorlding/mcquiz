@@ -41,7 +41,8 @@ export async function signupAction(_prev: AuthState, formData: FormData): Promis
   if (error) return { error: error.message };
   if (data.session) {
     const db = await sessionDb();
-    await db.auth.setSession({ access_token: data.session.access_token, refresh_token: data.session.refresh_token });
+    const { error: sessionError } = await db.auth.setSession({ access_token: data.session.access_token, refresh_token: data.session.refresh_token });
+    if (sessionError) return { message: "가입은 완료됐지만 로그인에 실패했습니다. 로그인 화면에서 다시 로그인하세요." };
     redirect("/");
   }
   return { message: "가입 확인 메일을 보냈습니다. 메일의 링크를 눌러 가입을 완료하세요." };
