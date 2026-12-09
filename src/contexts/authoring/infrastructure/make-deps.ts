@@ -1,30 +1,42 @@
 import type { CurrentUser } from "@/contexts/access";
+import { personalCatalog } from "@/contexts/catalog/server";
+import { adminDb } from "@/shared/db/admin";
 import type { Db } from "@/shared/db/types";
 import { env } from "@/shared/env";
 import type { AuthoringDeps, AuthoringModels, GenerationPort, JudgePort } from "../application/ports";
 import type { OpenAIAdapterOptions } from "./openai-client";
 import { openaiGeneration } from "./openai-generation";
 import { openaiJudge } from "./openai-judge";
+import { jobRepo } from "./supabase/job.repo";
 
 export type AuthoringExtra = {
   now?: () => Date;
+  /** service_role 클라이언트. 기본은 adminDb()(처음 쓸 때 만든다). 통합 테스트는 로컬 service 클라이언트를 넘긴다 */
+  admin?: () => Db;
   generation?: GenerationPort;
   judge?: JudgePort;
   openai?: OpenAIAdapterOptions;
 };
 
-/** 세션 사용자·시계·모델 설정·OpenAI 어댑터 조립. 저장소·알림 어댑터는 조각 13·22 에서 붙는다 */
+/**
+ * db 는 사용자 세션 클라이언트(RLS). 작업 쓰기만 service_role 로 하고 소유자는 user.id 를 넘긴다(D-042).
+ * 근거·기록·알림 어댑터는 조각 22 등에서 붙는다.
+ */
 export function makeAuthoringDeps(
-  _db: Db,
+  db: Db,
   user: CurrentUser | null,
   extra: AuthoringExtra = {},
-): Pick<AuthoringDeps, "user" | "clock" | "models" | "generation" | "judge"> {
+): Pick<AuthoringDeps, "user" | "clock" | "models" | "generation" | "judge" | "jobs" | "personal"> {
+  let admin: Db | null = null;
+  const lazyAdmin = extra.admin ?? (() => (admin ??= adminDb()));
   return {
     user,
     clock: { now: extra.now ?? (() => new Date()) },
     models: authoringModels(),
     generation: extra.generation ?? openaiGeneration(extra.openai),
     judge: extra.judge ?? openaiJudge(extra.openai),
+    jobs: jobRepo(db, lazyAdmin, user?.id ?? null),
+    personal: personalCatalog(db),
   };
 }
 
