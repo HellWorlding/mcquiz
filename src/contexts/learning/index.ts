@@ -58,7 +58,7 @@ export { learningApiFrom } from "./application/api";
 export { assembleQuiz, resolveQuizIds, scopeTitle, recordAttempt, toggleConfused, saveProgress, deleteSession, listUnfinishedSessions, getSession, type AssembleQuizInput, type RecordAttemptInput, type SaveProgressInput } from "./application/quiz";
 export { markSaved, dismiss, undismiss, savedIdsFor, savedBox, savedBoxIds, savedBoxQuestions, savedBoxSummary, type SavedBoxRow, type SavedBoxOptions } from "./application/saved-box";
 export { saveNote, notesFor, listNotes } from "./application/notes";
-export { questionStats, attemptCounts, unitRoundScores, unitRoundScoreMap, unitAttemptCounts, unitAttemptCountMap, unitProgress, subjectActivity } from "./application/stats";
+export { questionStats, attemptCounts, unitRoundScores, unitRoundScoreMap, unitAttemptCounts, unitAttemptCountMap, unitProgress, subjectActivity, rankSubjects } from "./application/stats";
 export { exportSavedBox, learningSummary, questionDocWriter, type ExportSavedBoxInput, type SavedExportResult } from "./application/export";
 export {
   startExam,

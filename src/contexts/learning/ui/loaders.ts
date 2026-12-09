@@ -15,7 +15,7 @@ import { listNotes, notesFor } from "../application/notes";
 import { examDefaults, getExamPaper, getExamResult, listExamSittings, type ExamDefaults, type ExamPaperView, type ExamResultView } from "../application/exam";
 import type { ExamSittingRow } from "../application/ports";
 import { err, ok, type Result } from "@/shared/result";
-import { attemptCounts, subjectActivity as activity, unitAttemptCountMap, unitProgress as progress, unitRoundScoreMap } from "../application/stats";
+import { attemptCounts, rankSubjects, subjectActivity as activity, unitAttemptCountMap, unitProgress as progress, unitRoundScoreMap } from "../application/stats";
 
 export type { QuizSearchParams };
 
@@ -123,15 +123,12 @@ export async function loadQuiz(params: QuizSearchParams): Promise<ResolvedQuiz> 
   return { questions, total, title, subjectId, seed: resolvedSeed, resume, notes: Object.fromEntries(notes), savedIds, unitLabels, confusedIds, questionNumbers, guestLocked: false, guestLimit: isGuest ? GUEST_TRIAL_LIMIT : null, guestQuizKey, quizKey: guestQuizKey, error };
 }
 
-/** 과목 목록을 활동순(저장함 많음 → 최근 풀이 → 만든 순)으로. 홈·저장함·메모·AI 질문 페이지가 같이 쓴다 */
+/** 과목 목록을 최근 활동순(최근 풀이·저장·모의고사 응시 → 약점 많음 → 만든 순)으로. 홈·저장함·메모·AI 질문 페이지가 같이 쓴다 */
 export async function listSubjectsByActivity(): Promise<Subject[]> {
-  const catalog = await sessionCatalogApi();
-  const [list, activity] = await Promise.all([catalog.listSubjects(), subjectActivity()]);
-  const act = new Map(activity.map((a) => [a.subjectId, a]));
-  return [...list].sort((a, b) => {
-    const x = act.get(a.id), y = act.get(b.id);
-    return (y?.weakCount ?? 0) - (x?.weakCount ?? 0) || (y?.lastAt ?? "").localeCompare(x?.lastAt ?? "") || a.createdAt.localeCompare(b.createdAt);
-  });
+  const [catalog, deps] = await Promise.all([sessionCatalogApi(), sessionLearningDeps()]);
+  const list = await catalog.listSubjects();
+  const r = await rankSubjects(deps, list);
+  return r.ok ? r.data : list; // 활동 조회가 실패해도 홈이 죽지 않게 만든 순 그대로
 }
 
 /** 과목 안에서 아직 끝내지 않은 내 퀴즈 (이어서 풀기 목록) */

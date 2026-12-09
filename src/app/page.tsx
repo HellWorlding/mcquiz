@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { getCurrentUser } from "@/contexts/access/server";
-import { listSubjects } from "@/contexts/catalog/ui/loaders";
-import { subjectActivity } from "@/contexts/learning/ui/loaders";
+import { listSubjectsByActivity } from "@/contexts/learning/ui/loaders";
 import { env } from "@/shared/env";
 import { getT } from "@/shared/i18n/server";
 
@@ -24,14 +23,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       </section>
     );
   }
-  // 활동이 많은 과목(저장함 많음 → 최근 풀이 → 만든 순)을 먼저 보인다
-  const [list, activity] = await Promise.all([listSubjects(), subjectActivity()]);
-  const score = new Map(activity.map((a) => [a.subjectId, { weak: a.weakCount, last: a.lastAt ?? "" }]));
-  const subjects = [...list].sort((a, b) => {
-    const sa = score.get(a.id) ?? { weak: 0, last: "" };
-    const sb = score.get(b.id) ?? { weak: 0, last: "" };
-    return sb.weak - sa.weak || (sb.last > sa.last ? 1 : sb.last < sa.last ? -1 : 0) || a.createdAt.localeCompare(b.createdAt);
-  });
+  // 최근 활동한 과목(풀이·저장·모의고사 응시 → 약점 많음 → 만든 순)을 먼저 보인다
+  const subjects = await listSubjectsByActivity();
   return (
     <section>
       {error === "forbidden" && <p className="mb-4 rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">{t("home.forbidden")}</p>}
