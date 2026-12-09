@@ -45,7 +45,10 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "can_read_subject":
+            "admin_manageable_subject_ids":
+{ Args: Record<PropertyKey, never>; Returns: string[]
+                           },
+"can_read_subject":
 { Args: { "sid": string }; Returns: boolean
                            },
 "is_admin":
@@ -189,17 +192,23 @@ isOneToOne: false
                   ]
                 },"subjects": {
                   Row: {
-                    "created_at": string,"exam_only": boolean,"id": string,"name": string,"visibility": string
+                    "base_subject_id": string | null,"created_at": string,"exam_only": boolean,"id": string,"name": string,"owner_id": string | null,"visibility": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"exam_only"?: boolean,"id"?: string,"name": string,"visibility"?: string
+                    "base_subject_id"?: string | null,"created_at"?: string,"exam_only"?: boolean,"id"?: string,"name": string,"owner_id"?: string | null,"visibility"?: string
                   }
                   Update: {
-                    "created_at"?: string,"exam_only"?: boolean,"id"?: string,"name"?: string,"visibility"?: string
+                    "base_subject_id"?: string | null,"created_at"?: string,"exam_only"?: boolean,"id"?: string,"name"?: string,"owner_id"?: string | null,"visibility"?: string
                   }
                   Relationships: [
-                    
+                    {
+      foreignKeyName: "subjects_base_subject_id_fkey"
+      columns: ["base_subject_id"]
+isOneToOne: false
+      referencedRelation: "subjects"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"units": {
                   Row: {
@@ -246,6 +255,9 @@ isOneToOne: false
 { Args: { "p_subject": string,"p_tokens": (string)[] }; Returns: {
               "score": number,"unit_id": string
             }[]
+                           },
+"ensure_personal_subject":
+{ Args: { "p_base": string }; Returns: string
                            },
 "question_counts_by_unit":
 { Args: { "p_subject": string }; Returns: {

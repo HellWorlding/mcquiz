@@ -33,7 +33,7 @@ export async function run(argv: string[]): Promise<void> {
   if (sub === "create" && a) {
     const visibility = toVisibility(b, "public");
     const cli = await cliDeps({ ai: false });
-    const existing = (await cli.catalog.listSubjects()).find((s) => s.name === a.trim());
+    const existing = (await cli.catalog.listSubjects()).find((s) => s.name === a.trim() && s.visibility !== "personal");
     if (existing) {
       summary(`이미 있는 과목 (${existing.visibility}) id=${existing.id}${existing.visibility !== visibility ? ` — 가시성을 바꾸려면: subject visibility "${existing.name}" ${visibility}` : ""}`);
       return;
