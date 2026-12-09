@@ -17,7 +17,8 @@ export default async function SavedPage({ searchParams }: { searchParams: Promis
   if (!current) return <p className="card text-muted">{t("saved.no_subject")}</p>;
   const [{ summary, questions, units, roundScores }, sets] = await Promise.all([
     loadSavedBox(current.id),
-    current.examOnly ? listSets(current.id) : Promise.resolve([]),
+    // 세트 목록을 못 읽어도 저장함은 떠야 한다 → 단원 묶기로 후퇴
+    current.examOnly ? listSets(current.id).catch(() => []) : Promise.resolve([]),
   ]);
   return (
     <section className="flex flex-col gap-4">
