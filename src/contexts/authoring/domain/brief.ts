@@ -2,19 +2,26 @@
  * 업로드 생성 지침 검증 (UG15) + 난이도 분포·개념별 목표 수 배분. 순수 함수.
  * 지침은 데이터다: 검증을 통과한 값만 별도 JSON 필드로 모델에 준다(시스템 지시에 잇지 않는다).
  * 1단계(관리자 대량 출제) 도메인에 같은 규칙이 없어 여기서 새로 둔다.
+ *
+ * 난이도 키는 저장 난이도 1~4 (catalog DIFFICULTY_LEVELS: 1 하 · 2 중 · 3 상 · 4 최상, generated-item 의 1|2|3|4 와 같다).
+ * PRD "기본 중 70 · 상 30" = { 2: 70, 3: 30 }.
+ *
+ * 배분 함수(apportion·distributeDifficulty·allocateConcepts)는 어떤 입력에도 합 불변식을 지킨다:
+ * 가중치가 유한한 0 이상이 아니면 0, total 은 유한한 0 이상 정수로 내림, 믹스가 비면 기본 믹스.
  */
 import { failure, type AuthoringFailure } from "./failure";
-import { CONTROL_CHARS } from "./markdown-safety";
 
 export type BriefChoiceCount = 4 | 5;
 export type BriefKind = "concept" | "memorize";
-export type BriefDifficulty = "easy" | "medium" | "hard" | "very_hard";
-/** 난이도별 비율(%) — 합 100, 정수 */
-export type DifficultyMix = Partial<Record<BriefDifficulty, number>>;
+export type DifficultyLevel = 1 | 2 | 3 | 4;
+/** 난이도(1~4)별 비율(%) — 합 100, 정수 */
+export type DifficultyMix = Partial<Record<DifficultyLevel, number>>;
+export type DifficultyCells = Record<DifficultyLevel, number>;
 
+export const DIFFICULTY_LEVEL_LABEL: Record<DifficultyLevel, string> = { 1: "하", 2: "중", 3: "상", 4: "최상" };
 export const BRIEF_LIMITS = { defaultCount: 10, maxCount: 30, unitNameMax: 40, noteMax: 200 } as const;
-export const DEFAULT_DIFFICULTY_MIX: DifficultyMix = { medium: 70, hard: 30 };
-const DIFFICULTY_ORDER: BriefDifficulty[] = ["easy", "medium", "hard", "very_hard"];
+export const DEFAULT_DIFFICULTY_MIX: DifficultyMix = { 2: 70, 3: 30 };
+const LEVELS: DifficultyLevel[] = [1, 2, 3, 4];
 
 export type BriefInput = {
   choiceCount?: unknown; kind?: unknown; mix?: unknown; count?: unknown; unitName?: unknown; note?: unknown;
@@ -23,22 +30,46 @@ export type AuthoringBrief = {
   choiceCount: BriefChoiceCount; kind: BriefKind; mix: DifficultyMix; count: number;
   unitName: string | null; note: string | null;
 };
-export type BriefErrorCode = "choice_count" | "kind" | "mix" | "count" | "unit_name" | "note_length" | "control_chars" | "delimiter";
+export type BriefErrorCode =
+  | "choice_count" | "kind" | "mix" | "count" | "unit_name" | "unit_type" | "note_length" | "note_type" | "control_chars" | "delimiter";
 export type BriefResult = { ok: true; data: AuthoringBrief } | AuthoringFailure<BriefErrorCode>;
 
 const fail = (code: BriefErrorCode, error: string): BriefResult => failure(code, error);
-/** 데이터 칸을 깨려는 구분자: 코드 울타리·꺾쇠·중괄호·줄바꿈 */
-const DELIMITERS = /```|[<>{}]|[\r\n]/;
 
-function text(v: unknown, max: number, label: string, codeLen: BriefErrorCode): { ok: true; value: string | null } | BriefResult {
-  if (v === undefined || v === null) return { ok: true, value: null };
-  if (typeof v !== "string") return fail(codeLen, `${label}은 글자여야 해요`);
-  if (CONTROL_CHARS.test(v)) return fail("control_chars", `${label}에 쓸 수 없는 문자가 들어 있어요`);
+/**
+ * 보이지 않거나 방향·모양을 바꾸는 문자: 제어문자(탭·줄바꿈 제외, 둘은 구분자 검사) · \p{Cf}(00AD·200B~200F·202A~202E·2060~206F·FEFF·태그 E0001·E0020~E007F)
+ * · 짝 없는 서로게이트 · 한글 채움 문자(115F·1160·3164·FFA0) · 태그 블록 전체(E0000~E007F)·변형 선택자(FE00~FE0F·E0100~E01EF) · 줄/문단 구분(2028·2029).
+ * ZWJ(200D)는 이모지 사이에서만 허용한다.
+ */
+const HIDDEN_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\p{Cf}\p{Cs}\u115F\u1160\u3164\uFFA0\uFE00-\uFE0F\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}\u2028\u2029]/u;
+const EMOJI_ZWJ = /(?<=\p{Extended_Pictographic})\u200D(?=\p{Extended_Pictographic})/gu;
+export const hasHiddenChars = (s: string) => HIDDEN_CHARS.test(s.replace(EMOJI_ZWJ, ""));
+
+/** 데이터 칸을 깨려는 구분자: 코드 울타리·꺾쇠·중괄호·줄바꿈·탭 */
+const DELIMITERS = /```|[<>{}\t\r\n]/;
+
+/** 사용자가 보는 글자(자소 묶음) 수. NFC 로 맞춘 뒤 센다 — NFD 한글·결합 문자·이모지를 한 글자로 */
+export function visibleLength(s: string): number {
+  const t = s.normalize("NFC");
+  if (typeof Intl !== "undefined" && "Segmenter" in Intl) {
+    let n = 0;
+    for (const _ of new Intl.Segmenter("ko", { granularity: "grapheme" }).segment(t)) { void _; n++; }
+    return n;
+  }
+  return [...t].length;
+}
+
+function text(
+  v: unknown, max: number, label: string, codeLen: BriefErrorCode, codeType: BriefErrorCode,
+): { value: string | null } | AuthoringFailure<BriefErrorCode> {
+  if (v === undefined || v === null) return { value: null };
+  if (typeof v !== "string") return failure(codeType, `${label}은 글자여야 해요`);
+  if (hasHiddenChars(v)) return failure("control_chars", `${label}에 쓸 수 없는 문자가 들어 있어요`);
   const t = v.trim();
-  if (t === "") return { ok: true, value: null };
-  if (DELIMITERS.test(t)) return fail("delimiter", `${label}에 쓸 수 없는 기호(< > { } 코드 울타리, 줄바꿈)가 있어요`);
-  if ([...t].length > max) return fail(codeLen, `${label}은 ${max}자까지 쓸 수 있어요`);
-  return { ok: true, value: t };
+  if (t === "") return { value: null };
+  if (DELIMITERS.test(t)) return failure("delimiter", `${label}에 쓸 수 없는 기호(< > { } 코드 울타리, 줄바꿈·탭)가 있어요`);
+  if (visibleLength(t) > max) return failure(codeLen, `${label}은 ${max}자까지 쓸 수 있어요`);
+  return { value: t };
 }
 
 export function validateBrief(input: BriefInput): BriefResult {
@@ -52,88 +83,86 @@ export function validateBrief(input: BriefInput): BriefResult {
   const mix = normalizeMix(input.mix);
   if (!mix) return fail("mix", "난이도 비율은 0 이상 정수이고 합이 100이어야 해요");
 
-  const unit = text(input.unitName, BRIEF_LIMITS.unitNameMax, "단원명", "unit_name");
-  if ("ok" in unit && unit.ok === false) return unit as BriefResult;
-  const note = text(input.note, BRIEF_LIMITS.noteMax, "자유 문장", "note_length");
-  if ("ok" in note && note.ok === false) return note as BriefResult;
-  return {
-    ok: true,
-    data: {
-      choiceCount: cc, kind, mix, count,
-      unitName: (unit as { value: string | null }).value,
-      note: (note as { value: string | null }).value,
-    },
-  };
+  const unit = text(input.unitName, BRIEF_LIMITS.unitNameMax, "단원명", "unit_name", "unit_type");
+  if ("ok" in unit) return unit;
+  const note = text(input.note, BRIEF_LIMITS.noteMax, "자유 문장", "note_length", "note_type");
+  if ("ok" in note) return note;
+  return { ok: true, data: { choiceCount: cc, kind, mix, count, unitName: unit.value, note: note.value } };
 }
 
-/** 없으면 기본(중 70·상 30). 알 수 없는 키·음수·소수·합≠100 은 null. 0% 항목은 뺀다 */
+/** 없으면 기본(중 70·상 30). 키는 "1"~"4" 만. 알 수 없는 키·음수·소수·합≠100 은 null. 0% 항목은 뺀다 */
 export function normalizeMix(mix: unknown): DifficultyMix | null {
   if (mix === undefined || mix === null) return { ...DEFAULT_DIFFICULTY_MIX };
   if (typeof mix !== "object" || Array.isArray(mix)) return null;
   const out: DifficultyMix = {};
   let sum = 0;
   for (const [k, v] of Object.entries(mix)) {
-    if (!DIFFICULTY_ORDER.includes(k as BriefDifficulty)) return null;
+    if (!/^[1-4]$/.test(k)) return null;
     if (typeof v !== "number" || !Number.isInteger(v) || v < 0) return null;
-    if (v > 0) out[k as BriefDifficulty] = v;
+    if (v > 0) out[Number(k) as DifficultyLevel] = v;
     sum += v;
   }
   return sum === 100 ? out : null;
 }
 
-/** 최대잔여법: 가중치 비례로 total 을 정수 배분. 합 = total 항상. 동률은 앞쪽(입력 순서) 우선 */
+const safeWeight = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? x : 0);
+const safeTotal = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? Math.floor(x) : 0);
+
+/** 최대잔여법: 가중치 비례로 total 을 정수 배분. 합 = total(비유한·음수 가중치는 0, 전부 0 이면 균등). 동률은 앞쪽 우선 */
 export function apportion(weights: number[], total: number): number[] {
   const n = weights.length;
-  if (n === 0 || total <= 0) return new Array<number>(n).fill(0);
-  const sum = weights.reduce((a, b) => a + Math.max(0, b), 0);
-  const w = sum > 0 ? weights.map((x) => Math.max(0, x)) : weights.map(() => 1);
-  const wsum = sum > 0 ? sum : n;
-  const exact = w.map((x) => (x * total) / wsum);
+  const t = safeTotal(total);
+  if (n === 0 || t === 0) return new Array<number>(n).fill(0);
+  let w = weights.map(safeWeight);
+  let wsum = w.reduce((a, b) => a + b, 0);
+  if (!(wsum > 0) || !Number.isFinite(wsum)) { w = w.map(() => 1); wsum = n; }
+  const exact = w.map((x) => (x * t) / wsum);
   const out = exact.map(Math.floor);
-  let left = total - out.reduce((a, b) => a + b, 0);
+  let left = t - out.reduce((a, b) => a + b, 0);
   const order = exact.map((e, i) => ({ i, r: e - Math.floor(e) })).sort((a, b) => b.r - a.r || a.i - b.i);
   for (let k = 0; left > 0; k++, left--) out[order[k % n].i] += 1;
   return out;
 }
 
-/** 문항 수를 난이도 비율대로 나눈다. 합 = count */
-export function distributeDifficulty(count: number, mix: DifficultyMix = DEFAULT_DIFFICULTY_MIX): Record<BriefDifficulty, number> {
-  const keys = DIFFICULTY_ORDER.filter((d) => (mix[d] ?? 0) > 0);
-  const parts = apportion(keys.map((d) => mix[d] ?? 0), count);
-  const out: Record<BriefDifficulty, number> = { easy: 0, medium: 0, hard: 0, very_hard: 0 };
+const mixOrDefault = (mix: DifficultyMix | undefined): DifficultyMix => (normalizeMix(mix ?? null) && Object.keys(mix ?? {}).length > 0 ? (mix as DifficultyMix) : DEFAULT_DIFFICULTY_MIX);
+
+/** 문항 수를 난이도 비율대로 나눈다. 합 = count. 믹스가 비었거나 합≠100 이면 기본 믹스 */
+export function distributeDifficulty(count: number, mix: DifficultyMix = DEFAULT_DIFFICULTY_MIX): DifficultyCells {
+  const m = mixOrDefault(mix);
+  const keys = LEVELS.filter((d) => (m[d] ?? 0) > 0);
+  const parts = apportion(keys.map((d) => m[d] ?? 0), count);
+  const out: DifficultyCells = { 1: 0, 2: 0, 3: 0, 4: 0 };
   keys.forEach((d, i) => (out[d] = parts[i]));
   return out;
 }
 
 export type ConceptTarget = { conceptId: string; weight: number };
-export type ConceptAllocation = { conceptId: string; target: number; difficulty: Record<BriefDifficulty, number> };
+export type ConceptAllocation = { conceptId: string; target: number; difficulty: DifficultyCells };
 
 /**
- * 개념별 목표 문항 수 배분. 합 = count.
- * 개념 수 > 문항 수면 가중치 큰 개념부터 count 개만 1문항씩 받고 나머지는 0(호출 쪽이 제외). 동률은 입력 순서.
- * 난이도 칸은 전체 분포를 개념 순서대로 나눠 담아, 개념별 칸 합 = 목표 수, 전체 칸 합 = 분포와 같다.
+ * 개념별 목표 문항 수 배분. 합 = count(count 는 0 이상 정수로 내림).
+ * 개념 수 ≤ 문항 수면 모든 개념이 최소 1문항, 남은 수를 가중치 비례로. 개념 수 > 문항 수면 가중치 큰 개념부터 count 개만 1문항씩, 나머지 0(호출 쪽이 제외).
+ * 난이도 칸: 개념마다 남은 풀에 비례해 최대잔여법으로 나눠(개념 순서가 난이도가 되지 않는다) 개념별 칸 합 = 목표 수, 전체 칸 합 = distributeDifficulty.
  */
 export function allocateConcepts(concepts: ConceptTarget[], count: number, mix: DifficultyMix = DEFAULT_DIFFICULTY_MIX): ConceptAllocation[] {
   const n = concepts.length;
+  const total = safeTotal(count);
   let targets: number[];
-  if (n > count) {
-    const rank = concepts.map((c, i) => ({ i, w: c.weight })).sort((a, b) => b.w - a.w || a.i - b.i).slice(0, Math.max(0, count));
+  if (n > total) {
+    const rank = concepts.map((c, i) => ({ i, w: safeWeight(c.weight) })).sort((a, b) => b.w - a.w || a.i - b.i).slice(0, total);
     targets = new Array<number>(n).fill(0);
     for (const r of rank) targets[r.i] = 1;
   } else {
-    targets = apportion(concepts.map((c) => c.weight), count);
+    const extra = apportion(concepts.map((c) => c.weight), total - n);
+    targets = extra.map((e) => e + 1);
   }
-  const pool = distributeDifficulty(count, mix);
-  // 난이도를 어려운 칸부터 개념에 번갈아 주지 않고, 순서대로 소진: 개념 i 가 target 개를 pool 에서 쉬운 쪽부터 가져간다
-  const order = DIFFICULTY_ORDER.filter((d) => pool[d] > 0);
+  const pool = distributeDifficulty(total, mix);
   return concepts.map((c, i) => {
-    const cell: Record<BriefDifficulty, number> = { easy: 0, medium: 0, hard: 0, very_hard: 0 };
-    let need = targets[i];
-    for (const d of order) {
-      if (need === 0) break;
-      const take = Math.min(need, pool[d]);
-      cell[d] = take; pool[d] -= take; need -= take;
-    }
+    const poolLeft = LEVELS.reduce((s, d) => s + pool[d], 0);
+    const cell: DifficultyCells = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    const t = Math.min(targets[i], poolLeft);
+    const parts = apportion(LEVELS.map((d) => pool[d]), t);
+    LEVELS.forEach((d, k) => { cell[d] = parts[k]; pool[d] -= parts[k]; });
     return { conceptId: c.conceptId, target: targets[i], difficulty: cell };
   });
 }

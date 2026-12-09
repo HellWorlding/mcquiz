@@ -34,5 +34,5 @@ export type {
 export { toPersonalQuestionInput } from "./application/personal-input";
 
 // 생성 지침 검증·난이도 분포·개념 배분 (조각 33)
-export type { AuthoringBrief, BriefInput, BriefResult, BriefErrorCode, BriefDifficulty, DifficultyMix, ConceptTarget, ConceptAllocation } from "./domain/brief";
-export { validateBrief, normalizeMix, apportion, distributeDifficulty, allocateConcepts, BRIEF_LIMITS, DEFAULT_DIFFICULTY_MIX } from "./domain/brief";
+export type { AuthoringBrief, BriefInput, BriefResult, BriefErrorCode, DifficultyLevel, DifficultyCells, DifficultyMix, ConceptTarget, ConceptAllocation } from "./domain/brief";
+export { validateBrief, normalizeMix, apportion, distributeDifficulty, allocateConcepts, BRIEF_LIMITS, DEFAULT_DIFFICULTY_MIX, DIFFICULTY_LEVEL_LABEL, hasHiddenChars, visibleLength } from "./domain/brief";
