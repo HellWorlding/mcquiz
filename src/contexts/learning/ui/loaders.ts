@@ -126,7 +126,9 @@ export async function loadQuiz(params: QuizSearchParams): Promise<ResolvedQuiz> 
 /** 과목 목록을 최근 활동순(최근 풀이·저장·모의고사 응시 → 약점 많음 → 만든 순)으로. 홈·저장함·메모·AI 질문 페이지가 같이 쓴다 */
 export async function listSubjectsByActivity(): Promise<Subject[]> {
   const [catalog, deps] = await Promise.all([sessionCatalogApi(), sessionLearningDeps()]);
-  return rankSubjects(deps, await catalog.listSubjects());
+  const list = await catalog.listSubjects();
+  const r = await rankSubjects(deps, list);
+  return r.ok ? r.data : list; // 활동 조회가 실패해도 홈이 죽지 않게 만든 순 그대로
 }
 
 /** 과목 안에서 아직 끝내지 않은 내 퀴즈 (이어서 풀기 목록) */
