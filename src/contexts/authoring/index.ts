@@ -17,3 +17,11 @@ export type { SafetyCode, SafetyResult } from "./domain/markdown-safety";
 export { checkMarkdownSafety, checkItemSafety } from "./domain/markdown-safety";
 export type { AssembleInput, AssembledQuestion } from "./application/assemble";
 export { assembleVariant, passageBlock } from "./application/assemble";
+
+// 판정·중복 (조각 11)
+export type { JudgeResponse } from "./domain/judge-response";
+export { parseJudgeResponse, JUDGE_NOTES_MAX } from "./domain/judge-response";
+export type { Verdict, VerdictCode, VerdictInput } from "./domain/verdict";
+export { decideVerdict, verdictMessage, VERDICT_CODES } from "./domain/verdict";
+export type { DuplicateCode, DuplicateResult } from "./application/variant-dedupe";
+export { isDuplicateVariant } from "./application/variant-dedupe";
