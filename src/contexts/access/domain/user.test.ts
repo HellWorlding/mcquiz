@@ -20,4 +20,12 @@ describe("A2 canReadSubject", () => {
     expect(canReadSubject(null, { visibility: "public" }, false, true)).toBe(true);
     expect(canReadSubject(null, { visibility: "restricted" }, true, true)).toBe(false);
   });
+  it("개인 과목은 소유자만 (관리자·타인·게스트 제외)", () => {
+    const p = { visibility: "personal" as const, ownerId: "u" };
+    expect(canReadSubject(user, p, false)).toBe(true);
+    expect(canReadSubject(admin, p, true)).toBe(false);
+    expect(canReadSubject({ ...user, id: "z" }, p, true)).toBe(false);
+    expect(canReadSubject(null, p, false, true)).toBe(false);
+    expect(canReadSubject(user, { visibility: "personal" }, true)).toBe(false);
+  });
 });

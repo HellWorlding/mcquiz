@@ -160,17 +160,23 @@ isOneToOne: false
                   ]
                 },"questions": {
                   Row: {
-                    "choice_count": number,"correct_choice": number | null,"created_at": string,"difficulty": string | null,"explanation": string | null,"format": string,"hint": string | null,"id": string,"needs_review": boolean,"ord": number,"points": number | null,"prompt": string,"set_id": string,"source_page": number | null,"source_quote": string | null,"subject_id": string,"tags": (string)[],"topic": string | null,"trap_types": (string)[],"unit_confidence": number | null,"unit_id": string | null
+                    "choice_count": number,"correct_choice": number | null,"created_at": string,"difficulty": string | null,"explanation": string | null,"format": string,"hint": string | null,"id": string,"needs_review": boolean,"ord": number,"parent_question_id": string | null,"points": number | null,"prompt": string,"set_id": string,"source_page": number | null,"source_quote": string | null,"subject_id": string,"tags": (string)[],"topic": string | null,"trap_types": (string)[],"unit_confidence": number | null,"unit_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "choice_count"?: number,"correct_choice"?: number | null,"created_at"?: string,"difficulty"?: string | null,"explanation"?: string | null,"format"?: string,"hint"?: string | null,"id"?: string,"needs_review"?: boolean,"ord"?: number,"points"?: number | null,"prompt": string,"set_id": string,"source_page"?: number | null,"source_quote"?: string | null,"subject_id": string,"tags"?: (string)[],"topic"?: string | null,"trap_types"?: (string)[],"unit_confidence"?: number | null,"unit_id"?: string | null
+                    "choice_count"?: number,"correct_choice"?: number | null,"created_at"?: string,"difficulty"?: string | null,"explanation"?: string | null,"format"?: string,"hint"?: string | null,"id"?: string,"needs_review"?: boolean,"ord"?: number,"parent_question_id"?: string | null,"points"?: number | null,"prompt": string,"set_id": string,"source_page"?: number | null,"source_quote"?: string | null,"subject_id": string,"tags"?: (string)[],"topic"?: string | null,"trap_types"?: (string)[],"unit_confidence"?: number | null,"unit_id"?: string | null
                   }
                   Update: {
-                    "choice_count"?: number,"correct_choice"?: number | null,"created_at"?: string,"difficulty"?: string | null,"explanation"?: string | null,"format"?: string,"hint"?: string | null,"id"?: string,"needs_review"?: boolean,"ord"?: number,"points"?: number | null,"prompt"?: string,"set_id"?: string,"source_page"?: number | null,"source_quote"?: string | null,"subject_id"?: string,"tags"?: (string)[],"topic"?: string | null,"trap_types"?: (string)[],"unit_confidence"?: number | null,"unit_id"?: string | null
+                    "choice_count"?: number,"correct_choice"?: number | null,"created_at"?: string,"difficulty"?: string | null,"explanation"?: string | null,"format"?: string,"hint"?: string | null,"id"?: string,"needs_review"?: boolean,"ord"?: number,"parent_question_id"?: string | null,"points"?: number | null,"prompt"?: string,"set_id"?: string,"source_page"?: number | null,"source_quote"?: string | null,"subject_id"?: string,"tags"?: (string)[],"topic"?: string | null,"trap_types"?: (string)[],"unit_confidence"?: number | null,"unit_id"?: string | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "questions_parent_question_id_fkey"
+      columns: ["parent_question_id"]
+isOneToOne: false
+      referencedRelation: "questions"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "questions_set_id_fkey"
       columns: ["set_id"]
 isOneToOne: false
@@ -242,7 +248,10 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "apply_import":
+            "add_personal_questions":
+{ Args: { "p_items": Json,"p_set_title": string,"p_subject": string,"p_unit_path": (string)[] }; Returns: Json
+                           },
+"apply_import":
 { Args: { "p_payload": string }; Returns: Json
                            },
 "can_edit_collection":
@@ -255,6 +264,9 @@ isOneToOne: false
 { Args: { "p_subject": string,"p_tokens": (string)[] }; Returns: {
               "score": number,"unit_id": string
             }[]
+                           },
+"delete_unrecorded_questions":
+{ Args: { "p_question_ids": (string)[] }; Returns: number
                            },
 "ensure_personal_subject":
 { Args: { "p_base": string }; Returns: string
