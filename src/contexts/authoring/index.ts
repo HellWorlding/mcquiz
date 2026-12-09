@@ -1,7 +1,7 @@
 // authoring 컨텍스트 공개 API (사용자 생성: 변형 문항·업로드 생성·공개 요청). 다른 컨텍스트와 src/app, scripts 는 이 파일만 import 한다.
 export type { UserJobKind, UserJobStatus } from "./domain/job";
 export { USER_JOB_KINDS, USER_JOB_STATUSES, isUserJobKind } from "./domain/job";
-export type { AuthoringDeps, AuthoringModels, UserJobInput } from "./application/ports";
+export type { AuthoringModels, UserJobInput } from "./application/ports";
 
 // 변형 요청·비용·접수 판단 순수 규칙 (조각 9)
 export type { SourceQuestionMeta, VariantRequestItem, VariantRequestResult, NormalizedVariantRequest, VariantRequestErrorCode } from "./domain/variant-request";
@@ -25,3 +25,10 @@ export type { Verdict, VerdictCode, VerdictInput } from "./domain/verdict";
 export { decideVerdict, verdictMessage, VERDICT_CODES } from "./domain/verdict";
 export type { DuplicateCode, DuplicateResult } from "./application/variant-dedupe";
 export { isDuplicateVariant } from "./application/variant-dedupe";
+
+// 포트 (조각 12)
+export type {
+  AuthoringDeps, AuthoringLimits, Clock, GenerationPort, JudgePort, JobRepo, PersonalCatalogPort, QuestionReadPort, EvidencePort, RecordPort, NotifierPort,
+  EvidenceChunk, TokenUsage, ModelCall, SourceQuestion, AdmitInput, AdmitResult, CostRecordInput, JobItemInput, JobView, PersonalQuestionInput, PersonalQuestionsInput, PersonalQuestionsResult,
+} from "./application/ports";
+export { toPersonalQuestionInput } from "./application/personal-input";
