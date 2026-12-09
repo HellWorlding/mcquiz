@@ -99,6 +99,8 @@ export type JobView = {
   status: UserJobStatus;
   errorCode: string | null;
   estimatedUsd: number;
+  /** final 비용 누적(USD) */
+  spentUsd: number;
   createdAt: string;
   items: (JobItemInput & { id?: string })[];
 };

@@ -32,6 +32,8 @@ export type FakeOptions = {
   evidence?: EvidenceChunk[];
   recorded?: string[];
   breakerOn?: boolean;
+  /** 관리자인 소유자 id (opts.user 가 관리자면 그 id 도 관리자) */
+  admins?: string[];
   /** 이미 쓴 월 사용액 등 한도 판단 입력 덮어쓰기 */
   usage?: { monthSpentUsd?: number; monthReservedUsd?: number; globalMonthSpentUsd?: number; globalMonthReservedUsd?: number; dailyCount?: number };
 };
@@ -39,10 +41,11 @@ export type FakeOptions = {
 export function fakeAuthoring(opts: FakeOptions = {}) {
   let t = (opts.now ?? new Date("2026-12-09T00:00:00Z")).getTime();
   let seq = 0;
+  let qSeq = 0;
   const gen = sequence(opts.generate ?? []);
   const jud = sequence(opts.judge ?? []);
   const notified: { setId: string; ownerIdHash: string; title: string }[] = [];
-  const jobs = new Map<string, JobView & { owner: string; key: string; spent: number; reserved: number }>();
+  const jobs = new Map<string, JobView & { owner: string; key: string; reserved: number }>();
   const ledger = new Map<string, number>(); // `${job}|${step}|${attempt}|${seq}` → 금액
   const subjects = new Map<string, string>(); // base → personal
   const personalQuestions = new Map<string, { subjectId: string; prompt: string }>();
@@ -50,30 +53,34 @@ export function fakeAuthoring(opts: FakeOptions = {}) {
   const recorded = new Set(opts.recorded ?? []);
   const usage = opts.usage ?? {};
 
+  const isAdmin = (id: string) => (opts.admins ?? []).includes(id) || (opts.user?.id === id && opts.user.isAdmin);
+  const active = (j: { status: UserJobStatus }) => j.status === "queued" || j.status === "running";
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
   const admit = async (i: AdmitInput) => {
     const existing = [...jobs.values()].find((j) => j.owner === i.owner && j.key === i.idempotencyKey);
     if (existing) return { ok: true as const, data: { jobId: existing.id, status: existing.status, reused: true } };
     const mine = [...jobs.values()].filter((j) => j.owner === i.owner);
     const verdict = decideAdmission({
-      monthSpentUsd: (usage.monthSpentUsd ?? 0) + mine.reduce((a, j) => a + j.spent, 0),
-      monthReservedUsd: (usage.monthReservedUsd ?? 0) + mine.filter((j) => j.status === "queued" || j.status === "running").reduce((a, j) => a + j.reserved, 0),
+      monthSpentUsd: (usage.monthSpentUsd ?? 0) + mine.reduce((a, j) => a + j.spentUsd, 0),
+      monthReservedUsd: (usage.monthReservedUsd ?? 0) + mine.filter(active).reduce((a, j) => a + j.reserved, 0),
       requestMaxUsd: i.maxUsd,
-      userMonthCapUsd: DEFAULT_LIMITS.userMonthCapUsd,
-      globalMonthSpentUsd: (usage.globalMonthSpentUsd ?? 0) + [...jobs.values()].reduce((a, j) => a + j.spent, 0),
-      globalMonthReservedUsd: usage.globalMonthReservedUsd ?? 0,
+      userMonthCapUsd: isAdmin(i.owner) ? DEFAULT_LIMITS.adminMonthCapUsd : DEFAULT_LIMITS.userMonthCapUsd,
+      globalMonthSpentUsd: (usage.globalMonthSpentUsd ?? 0) + [...jobs.values()].reduce((a, j) => a + j.spentUsd, 0),
+      globalMonthReservedUsd: (usage.globalMonthReservedUsd ?? 0) + [...jobs.values()].filter(active).reduce((a, j) => a + j.reserved, 0),
       globalMonthCapUsd: DEFAULT_LIMITS.globalMonthCapUsd,
-      dailyCount: (usage.dailyCount ?? 0) + mine.length,
+      dailyCount: (usage.dailyCount ?? 0) + mine.filter((j) => j.kind === i.kind && day(Date.parse(j.createdAt)) === day(t)).length,
       dailyCap: i.kind === "variant" ? DEFAULT_LIMITS.dailyVariantCap : DEFAULT_LIMITS.dailyUploadCap,
       breakerOn: opts.breakerOn ?? false,
-      runningJobs: mine.filter((j) => j.status === "queued" || j.status === "running").length,
+      runningJobs: mine.filter(active).length,
     });
     if (!verdict.ok) return verdict;
     const id = `job-${++seq}`;
-    jobs.set(id, { id, kind: i.kind, status: "queued", errorCode: null, estimatedUsd: i.estimatedUsd, createdAt: new Date(t).toISOString(), items: [], owner: i.owner, key: i.idempotencyKey, spent: 0, reserved: i.maxUsd });
+    jobs.set(id, { id, kind: i.kind, status: "queued", errorCode: null, estimatedUsd: i.estimatedUsd, createdAt: new Date(t).toISOString(), items: [], owner: i.owner, key: i.idempotencyKey, spentUsd: 0, reserved: i.maxUsd });
     return { ok: true as const, data: { jobId: id, status: "queued" as UserJobStatus, reused: false } };
   };
   const job = (o: string, id: string) => { const j = jobs.get(id); return j && j.owner === o ? j : undefined; };
-  const view = (j: NonNullable<ReturnType<typeof job>>): JobView => ({ id: j.id, kind: j.kind, status: j.status, errorCode: j.errorCode, estimatedUsd: j.estimatedUsd, createdAt: j.createdAt, items: j.items });
+  const view = (j: NonNullable<ReturnType<typeof job>>): JobView => ({ id: j.id, kind: j.kind, status: j.status, errorCode: j.errorCode, estimatedUsd: j.estimatedUsd, spentUsd: j.spentUsd, createdAt: j.createdAt, items: j.items });
 
   const deps: AuthoringDeps = {
     user: opts.user === undefined ? owner : opts.user,
@@ -85,7 +92,7 @@ export function fakeAuthoring(opts: FakeOptions = {}) {
     judge: { judge: async (input) => jud.next(input) },
     jobs: {
       admit,
-      start: async (o, id) => { const j = job(o, id); if (!j) return err("작업을 찾을 수 없습니다"); j.status = "running"; return ok(undefined); },
+      start: async (o, id) => { const j = job(o, id); if (!j) return err("작업을 찾을 수 없습니다"); if (FINAL.has(j.status)) return err("job_finished"); j.status = "running"; return ok(undefined); },
       recordCost: async (o, id, c) => {
         const j = job(o, id);
         if (!j) return err("작업을 찾을 수 없습니다");
@@ -95,7 +102,7 @@ export function fakeAuthoring(opts: FakeOptions = {}) {
         if (FINAL.has(j.status)) return err("job_finished");
         const amount = Math.round(c.inputTokens * c.unitInputUsdPer1M + c.outputTokens * c.unitOutputUsdPer1M) / 1e6;
         ledger.set(key, amount);
-        j.spent += amount;
+        j.spentUsd += amount;
         return ok(amount);
       },
       finish: async (o, id, status, errorCode) => { const j = job(o, id); if (!j) return err("작업을 찾을 수 없습니다"); if (FINAL.has(j.status)) return ok(undefined); /* 마감 뒤 상태는 바뀌지 않는다 */ j.status = status; j.errorCode = errorCode ?? null; return ok(undefined); },
@@ -117,7 +124,7 @@ export function fakeAuthoring(opts: FakeOptions = {}) {
         const skipped: { index: number; reason: string; field?: string }[] = [];
         input.items.forEach((q, index) => {
           if ([...personalQuestions.values()].some((p) => p.subjectId === input.subjectId && p.prompt === q.prompt)) { skipped.push({ index, reason: "중복 문항", field: "prompt" }); return; }
-          const id = `pq-${personalQuestions.size + 1}`;
+          const id = `pq-${++qSeq}`;
           personalQuestions.set(id, { subjectId: input.subjectId, prompt: q.prompt });
           inserted.push(id);
         });

@@ -92,4 +92,59 @@ describe("포트 가짜 스모크 (use case 아님)", () => {
     const f = fakeAuthoring({ prompts: { s1: ["가"], s2: ["나"] } });
     expect(await f.deps.questions.promptsInSubject("s2")).toEqual(ok(["나"]));
   });
+
+  it("관리자는 월 상한 30, 일반 사용자는 3", async () => {
+    const adminUser = { ...owner, id: "adm", isAdmin: true };
+    const f = fakeAuthoring({ user: adminUser });
+    expect((await f.deps.jobs.admit({ ...admitInput, owner: "adm", maxUsd: 10 })).ok).toBe(true);
+    expect(await f.deps.jobs.admit({ ...admitInput, maxUsd: 10 })).toMatchObject({ ok: false, code: "user_cap" });
+  });
+
+  it("전체 상한은 진행 중 작업의 예약액을 포함", async () => {
+    const f = fakeAuthoring({ usage: { globalMonthSpentUsd: 14 } });
+    expect((await f.deps.jobs.admit({ ...admitInput, owner: "A", idempotencyKey: "a", maxUsd: 0.6 })).ok).toBe(true);
+    expect(await f.deps.jobs.admit({ ...admitInput, owner: "B", idempotencyKey: "b", maxUsd: 0.6 })).toMatchObject({ ok: false, code: "global_cap" });
+  });
+
+  it("일일 횟수는 같은 종류·같은 UTC 날짜만 센다", async () => {
+    const f = fakeAuthoring({ usage: {} });
+    for (let n = 0; n < 3; n++) {
+      const a = await f.deps.jobs.admit({ ...admitInput, kind: "upload", idempotencyKey: `u${n}` });
+      if (!a.ok) throw new Error(a.code);
+      await f.deps.jobs.finish(owner.id, a.data.jobId, "done");
+    }
+    expect(await f.deps.jobs.admit({ ...admitInput, kind: "upload", idempotencyKey: "u3" })).toMatchObject({ ok: false, code: "daily_cap" });
+    expect((await f.deps.jobs.admit({ ...admitInput, kind: "variant", idempotencyKey: "v0" })).ok).toBe(true);
+    const g = fakeAuthoring();
+    for (let n = 0; n < 3; n++) {
+      const a = await g.deps.jobs.admit({ ...admitInput, kind: "upload", idempotencyKey: `u${n}` });
+      if (!a.ok) throw new Error(a.code);
+      await g.deps.jobs.finish(owner.id, a.data.jobId, "done");
+    }
+    g.advance(24 * 3600 * 1000);
+    expect((await g.deps.jobs.admit({ ...admitInput, kind: "upload", idempotencyKey: "next" })).ok).toBe(true);
+  });
+
+  it("문항 id 는 지워도 재사용하지 않는다", async () => {
+    const f = fakeAuthoring();
+    const subj = await f.deps.personal.ensurePersonalSubject("s1");
+    if (!subj.ok) throw new Error(subj.error);
+    const item = (prompt: string) => ({ prompt, choices: [{ text: "a" }, { text: "b" }], correct: 1, difficulty: 2 as const });
+    const one = await f.deps.personal.addPersonalQuestions({ subjectId: subj.data, setTitle: "t", unitPath: [], items: [item("p1")] });
+    await f.deps.personal.deleteUnrecorded(["pq-1"]);
+    const two = await f.deps.personal.addPersonalQuestions({ subjectId: subj.data, setTitle: "t", unitPath: [], items: [item("p2")] });
+    expect(one).toMatchObject({ data: { inserted: ["pq-1"] } });
+    expect(two).toMatchObject({ data: { inserted: ["pq-2"] } });
+  });
+
+  it("start 는 마감된 작업을 되살리지 못하고, JobView 에 누적 비용이 있다", async () => {
+    const f = fakeAuthoring();
+    const a = await f.deps.jobs.admit(admitInput);
+    if (!a.ok) throw new Error("admit");
+    await f.deps.jobs.start(owner.id, a.data.jobId);
+    await f.deps.jobs.recordCost(owner.id, a.data.jobId, { step: "judge", attempt: 1, seq: 1, model: "j", inputTokens: 1000, outputTokens: 500, unitInputUsdPer1M: 1, unitOutputUsdPer1M: 4 });
+    await f.deps.jobs.finish(owner.id, a.data.jobId, "failed", "x");
+    expect(await f.deps.jobs.start(owner.id, a.data.jobId)).toEqual({ ok: false, error: "job_finished" });
+    expect(await f.deps.jobs.getMine(owner.id, a.data.jobId)).toMatchObject({ data: { status: "failed", spentUsd: 0.003 } });
+  });
 });
