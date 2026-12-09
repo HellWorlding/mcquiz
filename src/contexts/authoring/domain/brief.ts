@@ -120,9 +120,11 @@ export function apportion(weights: number[], total: number): number[] {
   if (n === 0 || t === 0) return new Array<number>(n).fill(0);
   let w = weights.map(safeWeight);
   let wsum = w.reduce((a, b) => a + b, 0);
-  if (!(wsum > 0) || !Number.isFinite(wsum)) { w = w.map(() => 1); wsum = n; }
+  const max = Math.max(...w);
+  if (!(max > 0)) { w = w.map(() => 1); wsum = n; }
   // 정수 가중치는 나눗셈 없이 정수 나머지로 비교해 부동소수점 오차가 동률 순서를 바꾸지 않게 한다
-  const exactInt = w.every(Number.isInteger) && w.every((x) => x * t <= Number.MAX_SAFE_INTEGER);
+  const exactInt = Number.isFinite(wsum) && w.every(Number.isInteger) && w.every((x) => x * t <= Number.MAX_SAFE_INTEGER);
+  if (!exactInt && max > 0) { w = w.map((x) => x / max); wsum = w.reduce((a, b) => a + b, 0); } // 큰 가중치에도 넘치지 않게 공통 스케일
   const out: number[] = [];
   const rem: number[] = [];
   w.forEach((x, i) => {
@@ -150,7 +152,7 @@ export type ConceptAllocation = { conceptId: string; target: number; difficulty:
 /**
  * 개념별 목표 문항 수 배분. 합 = count(count 는 0 이상 정수로 내림).
  * 개념 수 ≤ 문항 수면 모든 개념이 최소 1문항, 남은 수를 가중치 비례로. 개념 수 > 문항 수면 가중치 큰 개념부터 count 개만 1문항씩, 나머지 0(호출 쪽이 제외).
- * 난이도 칸: 개념마다 남은 풀에 비례해 최대잔여법으로 나눠(개념 순서가 난이도가 되지 않는다) 개념별 칸 합 = 목표 수, 전체 칸 합 = distributeDifficulty.
+ * 난이도 칸: 개념마다 처음 전체 비율대로 이상값(목표 × 열 합 / 문항 수)을 정하고 ±1 안으로 반올림(개념 순서가 난이도가 되지 않는다) 개념별 칸 합 = 목표 수, 전체 칸 합 = distributeDifficulty.
  */
 export function allocateConcepts(concepts: ConceptTarget[], count: number, mix: DifficultyMix = DEFAULT_DIFFICULTY_MIX): ConceptAllocation[] {
   const n = concepts.length;
@@ -165,12 +167,24 @@ export function allocateConcepts(concepts: ConceptTarget[], count: number, mix: 
     targets = extra.map((e) => e + 1);
   }
   const pool = distributeDifficulty(total, mix);
+  const colTotal = LEVELS.map((d) => pool[d]);
+  const given = [0, 0, 0, 0];
+  let prefix = 0;
   return concepts.map((c, i) => {
-    const poolLeft = LEVELS.reduce((s, d) => s + pool[d], 0);
-    const cell: DifficultyCells = { 1: 0, 2: 0, 3: 0, 4: 0 };
-    const t = Math.min(targets[i], poolLeft);
-    const parts = apportion(LEVELS.map((d) => pool[d]), t);
-    LEVELS.forEach((d, k) => { cell[d] = parts[k]; pool[d] -= parts[k]; });
+    const t = Math.min(targets[i], LEVELS.reduce((s, d) => s + pool[d], 0));
+    prefix += targets[i];
+    // 처음 전체 비율(열 합 / 문항 수) 기준 이상값에서 ±1 안으로: 내림 값에서 시작해, 누적 이상값에 가장 못 미친 열부터 1씩 더한다
+    const ideal = colTotal.map((x) => (total > 0 ? (targets[i] * x) / total : 0));
+    const x = ideal.map((v, k) => Math.min(Math.floor(v + 1e-9), pool[LEVELS[k]]));
+    let left = t - x.reduce((a, b) => a + b, 0);
+    for (let guard = 0; left > 0 && guard < 8; guard++) {
+      const cand = LEVELS.map((_, k) => k)
+        .filter((k) => x[k] < pool[LEVELS[k]] && (guard === 0 ? x[k] < Math.ceil(ideal[k] - 1e-9) : true))
+        .sort((a, b) => (((prefix * colTotal[b]) / total - given[b] - x[b]) - ((prefix * colTotal[a]) / total - given[a] - x[a])) || a - b);
+      for (const k of cand) { if (left === 0) break; x[k] += 1; left -= 1; if (guard > 0) break; }
+    }
+    const cell: DifficultyCells = { 1: x[0], 2: x[1], 3: x[2], 4: x[3] };
+    LEVELS.forEach((d, k) => { pool[d] -= x[k]; given[k] += x[k]; });
     return { conceptId: c.conceptId, target: targets[i], difficulty: cell };
   });
 }

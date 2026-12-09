@@ -83,6 +83,11 @@ describe("apportion·distributeDifficulty", () => {
     expect(distributeDifficulty(6, { 1: 10, 2: 60, 3: 30 })).toEqual({ 1: 1, 2: 3, 3: 2, 4: 0 });
     expect(apportion([10, 60, 30], 6)).toEqual([1, 3, 2]);
   });
+  it("큰 유한 가중치도 넘치지 않고 합 = total (리뷰 회귀)", () => {
+    expect(apportion([1e308, 1], 10)).toEqual([10, 0]);
+    expect(apportion([1e308, 1e308], 3).reduce((a, b) => a + b, 0)).toBe(3);
+    expect(apportion([Number.MAX_VALUE, Number.MAX_VALUE, 1], 7).every(Number.isFinite)).toBe(true);
+  });
   it("기본 분포 중(2)70·상(3)30", () => {
     expect(distributeDifficulty(10)).toEqual({ 1: 0, 2: 7, 3: 3, 4: 0 });
     expect(distributeDifficulty(1)).toEqual({ 1: 0, 2: 1, 3: 0, 4: 0 });
@@ -139,5 +144,26 @@ describe("allocateConcepts", () => {
     }
     const a = allocateConcepts(cs(1, 1, 1), 10);
     expect(a.map((x) => x.difficulty[3])).toEqual([1, 1, 1]);
+    // 리뷰 회귀: 큰 개념이 마지막이든 처음이든 상 1.5 기준 ±1
+    for (const w of [[1, 1, 1, 1, 1, 20], [20, 1, 1, 1, 1, 1]]) {
+      const b = allocateConcepts(cs(...w), 10);
+      for (const x of b) expect(Math.abs(x.difficulty[3] - (x.target * 3) / 10)).toBeLessThanOrEqual(1);
+      expect(b.reduce((s, x) => s + x.difficulty[3], 0)).toBe(3);
+    }
+  });
+  it("무작위 입력에서도 칸 합·열 합·±1 유지(모든 난이도)", () => {
+    let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    for (let r = 0; r < 400; r++) {
+      const count = 1 + Math.floor(rnd() * 30);
+      const w = Array.from({ length: 1 + Math.floor(rnd() * 8) }, () => Math.floor(rnd() * 20));
+      const mix = [{ 2: 70, 3: 30 }, { 1: 25, 2: 25, 3: 25, 4: 25 }, { 1: 20, 2: 35, 3: 30, 4: 15 }][r % 3];
+      const a = allocateConcepts(cs(...w), count, mix);
+      const dist = distributeDifficulty(count, mix);
+      for (const lv of [1, 2, 3, 4] as const) {
+        expect(a.reduce((s, x) => s + x.difficulty[lv], 0)).toBe(dist[lv]);
+        for (const x of a) expect(Math.abs(x.difficulty[lv] - (x.target * dist[lv]) / count)).toBeLessThanOrEqual(1);
+      }
+      for (const x of a) expect(cellSum(x)).toBe(x.target);
+    }
   });
 });
