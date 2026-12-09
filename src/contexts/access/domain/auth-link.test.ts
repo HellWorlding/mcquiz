@@ -19,3 +19,31 @@ describe("isOtpType", () => {
     expect(isOtpType(null)).toBe(false);
   });
 });
+
+import { resolveNext } from "./auth-link";
+describe("resolveNext", () => {
+  const o = "https://q.example";
+  it("type 별 기본값", () => {
+    expect(resolveNext("recovery", null, null, o)).toBe("/account?reset=1");
+    expect(resolveNext("signup", null, null, o)).toBe("/");
+    expect(isOtpType("signup")).toBe(true);
+  });
+  it("next 가 우선, 위험한 값은 기본값", () => {
+    expect(resolveNext("magiclink", "/saved", null, o)).toBe("/saved");
+    expect(resolveNext("magiclink", "//evil.com", null, o)).toBe("/");
+    expect(resolveNext("magiclink", "https://evil.com", null, o)).toBe("/");
+  });
+  it("redirect_to 는 같은 origin 일 때만 그 안의 next 를 쓴다", () => {
+    const r = encodeURIComponent("/account?reset=1");
+    expect(resolveNext("magiclink", null, `${o}/auth/confirm?next=${r}`, o)).toBe("/account?reset=1");
+    expect(resolveNext("recovery", null, `https://evil.com/x?next=/steal`, o)).toBe("/account?reset=1");
+    expect(resolveNext("magiclink", null, "not a url", o)).toBe("/");
+  });
+});
+describe("safeNext 추가", () => {
+  it("백슬래시·스킴·// 거부", () => {
+    expect(safeNext("/\\evil.com")).toBe("/");
+    expect(safeNext("javascript:alert(1)")).toBe("/");
+    expect(safeNext("//evil.com/x")).toBe("/");
+  });
+});

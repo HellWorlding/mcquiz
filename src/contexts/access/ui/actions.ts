@@ -7,16 +7,12 @@ import { adminDb } from "@/shared/db/admin";
 import { env } from "@/shared/env";
 import type { Result } from "@/shared/result";
 import { getCurrentUser } from "../infrastructure/session";
+import { safeNext } from "../domain/auth-link";
 import { makeAccessDeps } from "../infrastructure/make-deps";
 import { grantMember, listMembers, revokeMember } from "../application/members";
 import type { Member } from "../application/ports";
 
 export type AuthState = { error?: string; message?: string };
-
-function safeNext(v: FormDataEntryValue | null): string {
-  const s = typeof v === "string" ? v : "";
-  return s.startsWith("/") && !s.startsWith("//") ? s : "/";
-}
 
 export async function loginAction(_prev: AuthState, formData: FormData): Promise<AuthState> {
   const email = String(formData.get("email") ?? "").trim();
@@ -39,7 +35,7 @@ export async function signupAction(_prev: AuthState, formData: FormData): Promis
   const { data, error } = await db.auth.signUp({
     email,
     password,
-    options: { data: { display_name: displayName || email.split("@")[0] }, emailRedirectTo: `${origin}/auth/callback` },
+    options: { data: { display_name: displayName || email.split("@")[0] }, emailRedirectTo: `${origin}/auth/confirm?next=${encodeURIComponent("/")}` },
   });
   if (error) return { error: error.message };
   if (data.session) redirect("/");

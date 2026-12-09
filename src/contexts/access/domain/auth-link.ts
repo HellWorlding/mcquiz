@@ -12,3 +12,21 @@ export function safeNext(next: unknown, fallback = "/"): string {
   if (!next.startsWith("/") || next.startsWith("//") || next.includes("\\")) return fallback;
   return next;
 }
+
+/**
+ * 확인 링크 뒤에 갈 경로. next 가 우선, 없으면 redirect_to(같은 origin 이면 그 안의 next 쿼리),
+ * 그것도 없으면 type 별 기본값(recovery → /account?reset=1, 그 외 /).
+ */
+export function resolveNext(type: OtpType, next: string | null, redirectTo: string | null, origin: string): string {
+  const fallback = type === "recovery" ? "/account?reset=1" : "/";
+  if (next) return safeNext(next, fallback);
+  if (redirectTo) {
+    try {
+      const u = new URL(redirectTo);
+      if (u.origin === origin) return safeNext(u.searchParams.get("next"), fallback);
+    } catch {
+      /* 무시 */
+    }
+  }
+  return fallback;
+}
