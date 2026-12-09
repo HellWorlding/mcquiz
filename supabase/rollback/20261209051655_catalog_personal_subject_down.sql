@@ -6,6 +6,10 @@
 
 drop function if exists catalog.ensure_personal_subject(uuid);
 
+alter policy "members: admin write" on access.subject_members
+  using ((select access.is_admin())) with check ((select access.is_admin()));
+drop function if exists catalog.is_personal_subject(uuid);
+
 create or replace function access.readable_subject_ids()
 returns setof uuid language sql stable security definer set search_path = '' as $$
   select s.id from catalog.subjects s
@@ -17,7 +21,9 @@ $$;
 alter policy "subjects: admin write" on catalog.subjects
   using ((select access.is_admin())) with check ((select access.is_admin()));
 
-drop index if exists catalog.subjects_owner_name_key;
+drop index if exists catalog.subjects_owner_base_key;
+alter table catalog.subjects drop constraint subjects_base_personal_check;
+alter table catalog.subjects drop column base_subject_id;
 drop index if exists catalog.subjects_name_global_key;
 alter table catalog.subjects add constraint subjects_name_key unique (name);
 alter table catalog.subjects drop constraint subjects_personal_owner_check;

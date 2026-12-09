@@ -106,4 +106,75 @@ describe("개인 과목 (ensure_personal_subject, UG1)", () => {
       await base.cleanup();
     }
   });
+
+  it("개인의 개인은 base_is_personal, 원 과목 이름을 바꿔도 같은 id", async () => {
+    const base = await tempSubject("public");
+    const a = await userDb(`pa-a-${stamp}@test.local`);
+    try {
+      const r1 = await a.db.schema("catalog").rpc("ensure_personal_subject", { p_base: base.id });
+      const id = r1.data as string;
+      created.push(id);
+      const nested = await a.db.schema("catalog").rpc("ensure_personal_subject", { p_base: id });
+      expect(nested.error?.message).toContain("base_is_personal");
+      await admin.schema("catalog").from("subjects").update({ name: `${base.name}_renamed` }).eq("id", base.id);
+      const r2 = await a.db.schema("catalog").rpc("ensure_personal_subject", { p_base: base.id });
+      expect(r2.data).toBe(id);
+    } finally {
+      await base.cleanup();
+    }
+  });
+
+  it("관리자의 멤버십 우회가 막힌다 (정책 거부, service role 로 넣어도 0행)", async () => {
+    const base = await tempSubject("public");
+    const a = await userDb(`pa-a-${stamp}@test.local`);
+    const adm = await userDb(`pa-adm-${stamp}@test.local`, undefined, { admin: true });
+    try {
+      const id = (await a.db.schema("catalog").rpc("ensure_personal_subject", { p_base: base.id })).data as string;
+      created.push(id);
+      const ins = await adm.db.schema("access").from("subject_members").insert({ subject_id: id, user_id: adm.id });
+      expect(ins.error).not.toBeNull();
+      await admin.schema("access").from("subject_members").insert({ subject_id: id, user_id: adm.id });
+      const { data } = await adm.db.schema("catalog").from("subjects").select("id").eq("id", id);
+      expect(data).toEqual([]);
+      const can = await adm.db.schema("access").rpc("can_read_subject", { sid: id });
+      expect(can.data).toBe(false);
+    } finally {
+      await base.cleanup();
+    }
+  });
+
+  it("쓰기 경계: 관리자·소유자 update/delete 0행, 불일치 insert 는 check, 관리자 기존 과목 변경·exam_only 원 과목은 그대로", async () => {
+    const base = await tempSubject("public");
+    const exam = await tempSubject("public");
+    await admin.schema("catalog").from("subjects").update({ exam_only: true }).eq("id", exam.id);
+    const a = await userDb(`pa-a-${stamp}@test.local`);
+    const adm = await userDb(`pa-adm-${stamp}@test.local`, undefined, { admin: true });
+    try {
+      const id = (await a.db.schema("catalog").rpc("ensure_personal_subject", { p_base: base.id })).data as string;
+      created.push(id);
+      const au = await adm.db.schema("catalog").from("subjects").update({ name: "hijack" }).eq("id", id).select("id");
+      expect(au.data ?? []).toEqual([]);
+      const ou = await a.db.schema("catalog").from("subjects").update({ name: "mine" }).eq("id", id).select("id");
+      expect(ou.data ?? []).toEqual([]);
+      const od = await a.db.schema("catalog").from("subjects").delete().eq("id", id).select("id");
+      expect(od.data ?? []).toEqual([]);
+      const { data: still } = await admin.schema("catalog").from("subjects").select("name").eq("id", id).single();
+      expect(still?.name).toBe(`내 문항 · ${base.name}`);
+
+      const bad1 = await admin.schema("catalog").from("subjects").insert({ name: `bad1_${stamp}`, visibility: "personal" });
+      expect(bad1.error).not.toBeNull();
+      const bad2 = await admin.schema("catalog").from("subjects").insert({ name: `bad2_${stamp}`, visibility: "public", owner_id: a.id });
+      expect(bad2.error).not.toBeNull();
+
+      const vis = await adm.db.schema("catalog").from("subjects").update({ visibility: "restricted" }).eq("id", base.id).select("id");
+      expect(vis.data).toHaveLength(1);
+
+      const fromExam = await a.db.schema("catalog").rpc("ensure_personal_subject", { p_base: exam.id });
+      expect(fromExam.error).toBeNull();
+      created.push(fromExam.data as string);
+    } finally {
+      await base.cleanup();
+      await exam.cleanup();
+    }
+  });
 });

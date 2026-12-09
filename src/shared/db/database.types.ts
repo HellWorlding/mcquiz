@@ -189,17 +189,23 @@ isOneToOne: false
                   ]
                 },"subjects": {
                   Row: {
-                    "created_at": string,"exam_only": boolean,"id": string,"name": string,"owner_id": string | null,"visibility": string
+                    "base_subject_id": string | null,"created_at": string,"exam_only": boolean,"id": string,"name": string,"owner_id": string | null,"visibility": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"exam_only"?: boolean,"id"?: string,"name": string,"owner_id"?: string | null,"visibility"?: string
+                    "base_subject_id"?: string | null,"created_at"?: string,"exam_only"?: boolean,"id"?: string,"name": string,"owner_id"?: string | null,"visibility"?: string
                   }
                   Update: {
-                    "created_at"?: string,"exam_only"?: boolean,"id"?: string,"name"?: string,"owner_id"?: string | null,"visibility"?: string
+                    "base_subject_id"?: string | null,"created_at"?: string,"exam_only"?: boolean,"id"?: string,"name"?: string,"owner_id"?: string | null,"visibility"?: string
                   }
                   Relationships: [
-                    
+                    {
+      foreignKeyName: "subjects_base_subject_id_fkey"
+      columns: ["base_subject_id"]
+isOneToOne: false
+      referencedRelation: "subjects"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"units": {
                   Row: {
@@ -249,6 +255,9 @@ isOneToOne: false
                            },
 "ensure_personal_subject":
 { Args: { "p_base": string }; Returns: string
+                           },
+"is_personal_subject":
+{ Args: { "p_id": string }; Returns: boolean
                            },
 "question_counts_by_unit":
 { Args: { "p_subject": string }; Returns: {
