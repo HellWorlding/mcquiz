@@ -32,8 +32,8 @@ describe("작업 저장소 (jobRepo)", () => {
     const a = await userDb(`repo-a-${stamp}@test.local`);
     const b = await userDb(`repo-b-${stamp}@test.local`);
     cleanups.push(async () => void (await admin.schema("authoring").from("jobs").delete().in("owner_id", [a.id, b.id])));
-    const repoA = jobRepo(a.db, () => admin);
-    const repoB = jobRepo(b.db, () => admin);
+    const repoA = jobRepo(a.db, () => admin, a.id);
+    const repoB = jobRepo(b.db, () => admin, b.id);
 
     const first = await repoA.admit(admitInput(a.id, `k1-${stamp}`));
     expect(first.ok).toBe(true);
@@ -80,12 +80,15 @@ describe("작업 저장소 (jobRepo)", () => {
     // 남의 작업에 쓰기: DB 함수가 거부
     expect(await repoB.start(b.id, jobId)).toEqual({ ok: false, error: "작업을 찾을 수 없습니다" });
     expect(await repoB.recordCost(b.id, jobId, cost(9))).toEqual({ ok: false, error: "작업을 찾을 수 없습니다" });
+    expect(await repoB.addItems(jobId, [{ slot: 5, verdict: "pass", attempt: 1 }])).toEqual({ ok: false, error: "not_owner" });
+    expect(await repoB.start(a.id, jobId)).toEqual({ ok: false, error: "owner_mismatch" }); // 고정 owner 와 다른 id
 
     expect((await repoA.finish(a.id, jobId, "done")).ok).toBe(true);
     const done = await repoA.getMine(a.id, jobId);
     expect(done.ok && done.data).toMatchObject({ status: "done", spentUsd: 0.003 });
     expect(await repoA.recordCost(a.id, jobId, cost(2))).toEqual({ ok: false, error: "job_finished" });
     expect(await repoA.recordCost(a.id, jobId, cost(1))).toEqual({ ok: true, data: 0.003 }); // 기존 키는 마감 뒤에도 멱등
+    expect(await repoA.addItems(jobId, [{ slot: 6, verdict: "pass", attempt: 1 }])).toEqual({ ok: false, error: "job_finished" });
     expect(await repoA.start(a.id, jobId)).toEqual({ ok: false, error: "job_finished" }); // 마감된 작업은 시작할 수 없다
 
     // 마감 뒤에는 새 작업을 받는다
@@ -97,17 +100,24 @@ describe("작업 저장소 (jobRepo)", () => {
   it("사용자 세션으로는 한도 함수·작업 표에 직접 쓸 수 없다", async () => {
     const c = await userDb(`repo-c-${stamp}@test.local`);
     cleanups.push(async () => void (await admin.schema("authoring").from("jobs").delete().eq("owner_id", c.id)));
-    const asUser = jobRepo(c.db, () => c.db); // 쓰기 클라이언트까지 세션으로 만든 잘못된 조립
-    const r = await asUser.admit(admitInput(c.id, `k-${stamp}`));
+    // 실제로 존재하는 자기 작업으로 시도해야 거부 원인이 권한(42501)임을 구분할 수 있다
+    const own = await jobRepo(c.db, () => admin, c.id).admit(admitInput(c.id, `k-${stamp}`));
+    expect(own.ok).toBe(true);
+    if (!own.ok) return;
+    const jobId = own.data.jobId;
+    const asUser = jobRepo(c.db, () => c.db, c.id); // 쓰기 클라이언트까지 세션으로 만든 잘못된 조립
+    const r = await asUser.admit(admitInput(c.id, `k2-${stamp}`));
     expect(r.ok).toBe(false);
-    const ins = await c.db.schema("authoring").from("job_items").insert({ job_id: "00000000-0000-0000-0000-000000000000", slot: 1 });
-    expect(ins.error).not.toBeNull();
+    const ins = await c.db.schema("authoring").from("job_items").insert({ job_id: jobId, slot: 1 });
+    expect(ins.error?.code).toBe("42501");
     const ledgerIns = await c.db.schema("authoring").from("cost_ledger").insert({
-      job_id: "00000000-0000-0000-0000-000000000000", owner_id: c.id, step: "generate", attempt: 1, seq: 1, state: "final", amount_usd: 0.001,
+      job_id: jobId, owner_id: c.id, step: "generate", attempt: 1, seq: 1, state: "final", amount_usd: 0.001,
     });
-    expect(ledgerIns.error).not.toBeNull();
+    expect(ledgerIns.error?.code).toBe("42501");
     const rows = await admin.schema("authoring").from("jobs").select("id").eq("owner_id", c.id);
-    expect(rows.data).toEqual([]);
+    expect(rows.data).toEqual([{ id: jobId }]);
+    const items = await admin.schema("authoring").from("job_items").select("id").eq("job_id", jobId);
+    expect(items.data).toEqual([]);
   });
 });
 

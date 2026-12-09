@@ -53,12 +53,22 @@ describe("관리자 클라이언트 실패", () => {
   it("adminDb 가 던져도 쓰기는 Result 실패로 돌려준다", async () => {
     const repo = jobRepo({} as never, () => {
       throw new Error("no service key");
-    });
+    }, "o");
     const admit = await repo.admit({ owner: "o", kind: "variant", idempotencyKey: "k", genModel: "g", judgeModel: "j", promptVersion: "v", estimatedUsd: 0.01, maxUsd: 0.02 } as never);
     expect(admit).toMatchObject({ ok: false, code: "breaker" });
     expect(await repo.start("o", "j")).toEqual({ ok: false, error: "no service key" });
     expect(await repo.finish("o", "j", "done")).toEqual({ ok: false, error: "no service key" });
     expect(await repo.addItems("j", [{ slot: 1, verdict: "pass", attempt: 1 }])).toEqual({ ok: false, error: "no service key" });
     expect(await repo.addItems("j", [])).toEqual({ ok: true, data: undefined });
+  });
+});
+
+describe("소유자 고정", () => {
+  const repo = (id: string | null) => jobRepo({} as never, () => { throw new Error("must not reach admin"); }, id);
+  it("다른 owner 나 게스트의 쓰기는 admin 을 만들기 전에 거부된다", async () => {
+    expect(await repo("o").start("x", "j")).toEqual({ ok: false, error: "owner_mismatch" });
+    expect(await repo("o").finish("x", "j", "done")).toEqual({ ok: false, error: "owner_mismatch" });
+    expect(await repo(null).addItems("j", [{ slot: 1, verdict: "pass", attempt: 1 }])).toEqual({ ok: false, error: "owner_mismatch" });
+    expect(await repo("o").admit({ owner: "x" } as never)).toMatchObject({ ok: false, code: "invalid_input" });
   });
 });

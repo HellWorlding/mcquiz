@@ -70,7 +70,11 @@ async function guarded<T>(fn: () => Promise<T>, fail: (message: string) => T): P
   }
 }
 
-export function jobRepo(db: Db, admin: () => Db): JobRepo {
+/**
+ * ownerId 는 세션 사용자 id 로 고정한다(게스트는 null → 쓰기는 전부 실패). 쓰기 메서드가 받는 owner 가 다르면
+ * err("owner_mismatch"), admit 은 invalid_input. addItems 는 owner 인자가 없어 고정 id 로 작업 소유를 확인한다.
+ */
+export function jobRepo(db: Db, admin: () => Db, ownerId: string | null): JobRepo {
   const w = () => admin().schema("authoring");
   const r = () => db.schema("authoring");
   const repo: JobRepo = {
@@ -127,6 +131,11 @@ export function jobRepo(db: Db, admin: () => Db): JobRepo {
     },
     async addItems(jobId, items) {
       if (items.length === 0) return ok(undefined);
+      // job_items 는 service_role 로 쓰므로 RLS 가 소유를 막아 주지 않는다 → 쓰기 전에 내 작업인지·열려 있는지 확인
+      const { data: job, error: jobError } = await w().from("jobs").select("status").eq("id", jobId).eq("owner_id", ownerId ?? "").maybeSingle();
+      if (jobError) return err(jobError.message);
+      if (!job) return err("not_owner");
+      if (FINISHED.includes(job.status)) return err("job_finished");
       const now = new Date().toISOString();
       const rows = items.map((i) => ({
         job_id: jobId,
@@ -153,13 +162,14 @@ export function jobRepo(db: Db, admin: () => Db): JobRepo {
       return ok(data ? toJobView(data as unknown as JobWithChildren) : null);
     },
   };
+  const mismatch = () => Promise.resolve(err("owner_mismatch"));
   // 쓰기 메서드는 admin 생성 실패까지 Result 로 감싼다. 읽기(listMine·getMine)는 세션 클라이언트라 그대로
   return {
     ...repo,
-    admit: (i) => guarded(() => repo.admit(i), () => admissionFailure("breaker")), // 쓸 수 없으면 닫는다: 차단기와 같은 안내
-    start: (o, j) => guarded(() => repo.start(o, j), (m) => err(m)),
-    recordCost: (o, j, c) => guarded(() => repo.recordCost(o, j, c), (m) => err(m)),
-    finish: (o, j, s, e) => guarded(() => repo.finish(o, j, s, e), (m) => err(m)),
-    addItems: (j, items) => guarded(() => repo.addItems(j, items), (m) => err(m)),
+    admit: (i) => (i.owner !== ownerId ? Promise.resolve(admissionFailure("invalid_input")) : guarded(() => repo.admit(i), () => admissionFailure("breaker"))), // 쓸 수 없으면 닫는다: 차단기와 같은 안내
+    start: (o, j) => (o !== ownerId ? mismatch() : guarded(() => repo.start(o, j), (m) => err(m))),
+    recordCost: (o, j, c) => (o !== ownerId ? mismatch() : guarded(() => repo.recordCost(o, j, c), (m) => err(m))),
+    finish: (o, j, s, e) => (o !== ownerId ? mismatch() : guarded(() => repo.finish(o, j, s, e), (m) => err(m))),
+    addItems: (j, items) => (ownerId === null ? mismatch() : guarded(() => repo.addItems(j, items), (m) => err(m))),
   };
 }

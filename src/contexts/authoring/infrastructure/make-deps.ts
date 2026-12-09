@@ -26,7 +26,7 @@ export function makeAuthoringDeps(
   return {
     user,
     clock: { now: extra.now ?? (() => new Date()) },
-    jobs: jobRepo(db, lazyAdmin),
+    jobs: jobRepo(db, lazyAdmin, user?.id ?? null),
     personal: personalCatalog(db),
   };
 }
