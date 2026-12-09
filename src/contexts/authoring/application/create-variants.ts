@@ -25,7 +25,8 @@ export const VARIANT_MIN_CALL_MS = 8_000;
 export const VARIANT_FINISH_MARGIN_MS = 2_000;
 /** catalog.add_personal_questions 의 단원 깊이 상한 */
 const MAX_UNIT_DEPTH = 2;
-export const VARIANT_PROMPT_VERSION = "variant-v1";
+/** infrastructure/openai-prompts.ts 레지스트리에 등록된 버전이어야 한다(openai-client.test.ts 가 확인) */
+export const VARIANT_PROMPT_VERSION = "v2";
 const EVIDENCE_LIMIT = 5;
 const ADD_BATCH = 30;
 /** 판정은 해설 있는 문항에서 호출이 2회라 어림 토큰을 2배로 잡는다(없는 문항도 위로 잡아 안전하게) */
@@ -214,7 +215,9 @@ export async function createVariants(deps: AuthoringDeps, input: CreateVariantsI
       if (!p.ok) { stop("save_failed", p.error); return await abortRun(); }
       personalBySubject.set(q.subjectId, p.data);
       const prompts = await deps.questions.promptsInSubject(p.data);
-      existingBySubject.set(q.subjectId, prompts.ok ? prompts.data.map((prompt) => ({ prompt })) : []);
+      // 중복 검사 자료를 못 읽으면 검사를 건너뛰지 않고 중단한다(UG31)
+      if (!prompts.ok) { stop("read_failed", "기존 문항을 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요"); return await abortRun(); }
+      existingBySubject.set(q.subjectId, prompts.data.map((prompt) => ({ prompt })));
     }
 
     // 4a. 원 문항마다 생성 (병렬)
@@ -226,6 +229,7 @@ export async function createVariants(deps: AuthoringDeps, input: CreateVariantsI
       const ev = await deps.evidence.evidenceFor(parent, EVIDENCE_LIMIT);
       const evidence: EvidenceChunk[] = ev.ok ? ev.data : [];
       const passage = parent.passage && parent.passageText ? parent.passageText : undefined;
+      if (!canStartCall()) return null; // 근거를 기다리는 동안 예산이 바뀌었을 수 있다
       const generated = await deps.generation.generateVariants({
         parent: { prompt: parent.prompt, choices: parent.choices, correctIndex: parent.correctIndex, explanation: parent.explanation, difficulty: parent.difficulty, unitPath: parent.unitPath, subjectName: parent.subjectName, ...(passage ? { passageText: passage } : {}) },
         count: mine.length,
@@ -296,6 +300,11 @@ export async function createVariants(deps: AuthoringDeps, input: CreateVariantsI
       const { parent } = group[0];
       for (let from = 0; from < group.length; from += ADD_BATCH) {
         const chunk = group.slice(from, from + ADD_BATCH);
+        // 저장 도중 예산을 넘기면 남은 묶음은 저장하지 않는다(이미 저장한 것은 되돌릴 수 없어 결과에 그대로 알린다)
+        if (elapsed() >= VARIANT_BUDGET_MS) {
+          for (const p of chunk) results.set(p.slot, { slot: p.slot, parentQuestionId: p.parent.id, verdict: "fail", reasonCode: "time_budget", attempt: 1 });
+          continue;
+        }
         const items: PersonalQuestionInput[] = chunk.map((p) => toPersonalQuestionInput(p.q));
         const saved = await deps.personal.addPersonalQuestions({ subjectId: personalBySubject.get(parent.subjectId)!, setTitle: `변형 문항 ${date}`, unitPath: parent.unitPath ?? [], items });
         if (!saved.ok) {

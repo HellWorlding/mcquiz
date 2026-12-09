@@ -234,6 +234,25 @@ describe("createVariants: 안전망", () => {
   });
 });
 
+describe("createVariants: 검토 반영", () => {
+  it("기존 질문문을 못 읽으면 모델을 부르지 않고 중단한다 (UG31)", async () => {
+    const f = setup({ generate: [genOk(1)] });
+    f.deps.questions.promptsInSubject = async () => err("db");
+    const r = await createVariants(f.deps, req("r1", [{ questionId: "q1", count: 1 }]));
+    expect(code(r)).toBe("read_failed");
+    expect(f.generateCalls).toHaveLength(0);
+    expect([...f.jobs.values()][0].status).toBe("failed");
+  });
+
+  it("근거를 기다리는 사이 예산이 끝나면 생성 호출을 시작하지 않는다", async () => {
+    const f = setup({ generate: [genOk(1)] });
+    f.deps.evidence.evidenceFor = async () => { f.advance(50_000); return ok([]); };
+    const r = await createVariants(f.deps, req("r1", [{ questionId: "q1", count: 1 }]));
+    expect(code(r)).toBe("time_budget");
+    expect(f.generateCalls).toHaveLength(0);
+  });
+});
+
 describe("createVariants: 예산·마감", () => {
   it("생성이 25초 걸려도 남은 시간 안에서 검증하고 저장한다", async () => {
     const f = setup({ generate: [genOk(1)], judge: [judgeOk(0)] });
