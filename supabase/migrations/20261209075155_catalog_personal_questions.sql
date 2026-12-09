@@ -157,7 +157,7 @@ end $$;
 revoke all on function catalog.add_personal_questions(uuid, text, text[], jsonb) from public, anon, service_role;
 grant execute on function catalog.add_personal_questions(uuid, text, text[], jsonb) to authenticated;
 
--- 3. 지우기: 풀이 기록·표시·메모·모의고사 답안이 없는 문항만. 소유 확인·기록 확인·삭제를 한 문장에서 한다.
+-- 3. 지우기: 풀이 기록·표시·메모·모의고사 답안이 없고 본인 퀴즈 세션·시험지에 들어 있지 않은 문항만. 소유 확인·기록 확인·삭제를 한 문장에서 한다.
 -- 먼저 후보 행을 잠가, 동시에 들어오는 기록(FK 검사가 같은 행을 잠근다)이 끝난 뒤의 새 스냅샷으로 판정한다.
 create function catalog.delete_unrecorded_questions(p_question_ids uuid[])
 returns int language plpgsql security definer set search_path = '' as $$
@@ -182,7 +182,9 @@ begin
     and not exists (select 1 from learning.attempts a where a.question_id = q.id)
     and not exists (select 1 from learning.marks m where m.question_id = q.id)
     and not exists (select 1 from learning.notes n where n.question_id = q.id)
-    and not exists (select 1 from learning.exam_answers e where e.question_id = q.id);
+    and not exists (select 1 from learning.exam_answers e where e.question_id = q.id)
+    and not exists (select 1 from learning.quiz_sessions qs where qs.user_id = v_uid and q.id = any (qs.question_ids))
+    and not exists (select 1 from learning.exam_sittings es where es.user_id = v_uid and q.id = any (es.question_ids));
   get diagnostics v_n = row_count;
   return v_n;
 end $$;
