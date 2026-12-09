@@ -11,18 +11,19 @@ export type CurrentUser = {
   aiLimit: number | null;
 };
 
-export type Visibility = "public" | "restricted";
+export type Visibility = "public" | "restricted" | "personal";
 
 /**
- * A2. 과목 가시성: 관리자는 전부, 로그인 사용자는 public, restricted 는 멤버만, 게스트는 guestAccess 가 켜졌을 때 public 만.
+ * A2. 과목 가시성: 개인 과목(personal)은 소유자만(관리자도 아님), 관리자는 그 외 전부, 로그인 사용자는 public, restricted 는 멤버만, 게스트는 guestAccess 가 켜졌을 때 public 만.
  * DB 의 access.readable_subject_ids() 와 같은 규칙이다 (RLS 가 최종 결정, 이 함수는 화면·테스트용).
  */
 export function canReadSubject(
   user: CurrentUser | null,
-  subject: { visibility: Visibility },
+  subject: { visibility: Visibility; ownerId?: string | null },
   isMember: boolean,
   guestAccess = false,
 ): boolean {
+  if (subject.visibility === "personal") return !!user && subject.ownerId === user.id;
   if (user?.isAdmin) return true;
   if (subject.visibility === "public") return user ? true : guestAccess;
   return !!user && isMember;
