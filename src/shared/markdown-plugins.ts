@@ -11,5 +11,5 @@ import { remarkInlineHtml } from "./markdown-inline-html";
 
 export const questionRemarkPlugins = [[remarkGfm, { singleTilde: false }], [remarkMath, { singleDollarTextMath: false }], remarkBreaks, remarkInlineHtml] as const;
 
-/** 렌더러가 요소로 그리는 인라인 HTML 태그(속성 없는 짝). 안전 검사는 이 밖의 HTML 을 거부한다 */
-export const ALLOWED_INLINE_HTML_TAGS = ["u", "mark", "sub", "sup", "ins"] as const;
+/** 렌더러가 요소로 그리는 인라인 HTML 태그(속성 없는 짝)는 markdown-inline-html 의 ALLOWED_INLINE_TAGS 하나다. 안전 검사는 이 밖의 HTML 을 거부한다 */
+export { ALLOWED_INLINE_TAGS } from "./markdown-inline-html";
