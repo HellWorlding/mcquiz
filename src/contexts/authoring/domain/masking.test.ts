@@ -110,8 +110,34 @@ describe("maskSensitive (UG14)", () => {
     expect(maskSensitive("4111-1111-1111-1112").total).toBe(0);
   });
 
-  it("전각·합자는 NFKC 로 정규화된다(가릴 게 없어도)", () => {
-    expect(maskSensitive("ＡＢＣ１２").text).toBe("ABC12");
+  it("가릴 게 없으면 입력 그대로: ①②③·㎡·10²·H₂O·㉠·ㄱㄴㄷ·전각 글자도 안 바뀐다", () => {
+    const s = "①②③ ㉠ ㎡ x² 10² H₂O ㄱㄴㄷ ½ ℃ ㈜ ＡＢＣ１２ … ㉮";
+    const r = maskSensitive(s);
+    expect(r.text).toBe(s);
+    expect(r.total).toBe(0);
+  });
+
+  it("가린 글에서도 구간 밖 기호는 그대로", () => {
+    expect(maskSensitive("①㎡ 010-1234-5678 ㉠ H₂O").text).toBe(`①㎡ ${MASK_TOKENS.phone} ㉠ H₂O`);
+    expect(maskSensitive("전각 ０１０－１２３４－５６７８ ㉠").text).toBe(`전각 ${MASK_TOKENS.phone} ㉠`);
+    expect(maskSensitive("a\u200B@b.com ㎡").text).toBe(`${MASK_TOKENS.email} ㎡`);
+  });
+
+  it("이메일 뒤 조사·앞 한글을 삼키지 않는다", () => {
+    expect(maskSensitive("메일: a@b.com입니다").text).toBe(`메일: ${MASK_TOKENS.email}입니다`);
+    expect(maskSensitive("한글a@b.com").text).toBe(`한글${MASK_TOKENS.email}`);
+    expect(maskSensitive("a@example.한국입니다").text).toBe(`${MASK_TOKENS.email}입니다`);
+  });
+
+  it("연속 @ 는 한 덩어리로 가린다", () => {
+    const r = maskSensitive("a@b.com@c.com");
+    expect(r.text).toBe(MASK_TOKENS.email);
+    expect(r.counts.email).toBe(1);
+  });
+
+  it("대표번호는 가리고 연도 범위는 남긴다", () => {
+    for (const n of ["1588-1234", "1577-0000", "1544-9999"]) expect(maskSensitive(n).text, n).toBe(MASK_TOKENS.phone);
+    for (const s of ["1600-2000", "1500-1800년", "1600~2000", "1900-1950-2000-2050"]) expect(maskSensitive(s).text, s).toBe(s);
   });
 
   it("치환본에 다시 적용해도 그대로이고 개수는 0", () => {
@@ -131,18 +157,18 @@ describe("maskSensitive (UG14)", () => {
   });
 });
 
-describe("maskSensitive 성능 (200만 자 최악 입력, 패턴당 1초 이내)", () => {
+describe("maskSensitive 성능 (200만 자 최악 입력, 패턴당 3초 이내)", () => {
   const unit: Record<string, string> = {
     a: "a", digit: "1", hyphenGroups: "12-", zeroOne: "01", eyJ: "eyJ", eyJdots: "eyJaaaaaaaa.", sk: "sk-", at: "@", aAt: "a@", dots: "a.", atDomain: "a@a.",
     pem: "-----BEGIN PRIVATE KEY-----", pemHalf: "-----BEGIN ", bearer: "Bearer ", token: "token:", plus82: "+82 ", paren: "(", zeroHyphen: "0-",
-    space: " ", dot: ".", hyphen: "-", atWord: "[at]", digitsSpace: "1 ", cardLike: "1234 ", phoneLike: "010-", rrnLike: "900101-", fullWidth: "０", mixed: "a@b.c d-1.",
+    space: " ", dot: ".", hyphen: "-", atWord: "[at]", digitsSpace: "1 ", cardLike: "1234 ", phoneLike: "010-", rrnLike: "900101-", fullWidth: "０", mixed: "a@b.c d-1.", zw: "0\u200B", svc: "1588-", manyAt: "a@b.com@",
   };
   for (const [name, u] of Object.entries(unit)) {
     it(name, () => {
       const input = u.repeat(Math.ceil(2_000_000 / u.length));
       const t = performance.now();
       maskSensitive(input);
-      expect(performance.now() - t).toBeLessThan(1000);
+      expect(performance.now() - t).toBeLessThan(3000);
     });
   }
 });

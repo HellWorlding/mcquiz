@@ -2,8 +2,9 @@
  * 민감정보 마스킹 (UG14). 모델·임베딩으로 보내기 전, 저장하기 전에 패턴을 치환 표지로 바꾼다.
  * 순수 함수 — 원값은 반환값에도 남기지 않고(종류별 개수만), 로그·외부 호출도 없다.
  *
- * 전처리: 반환 텍스트는 NFKC 로 정규화하고 제로폭·소프트 하이픈을 지운 것이다(전각 숫자·`＠`·`－` 변형을 잡으려고).
- * 그래서 가릴 게 없어도 저장 텍스트가 원문과 조금 다를 수 있다(전각→반각, 합자 풀기).
+ * 탐지용 사본: 원문과 길이를 맞춘 사본(전각 U+FF01~FF5E → 반각, 전각 공백 → 공백)에서 위치를 찾고, 제로폭·소프트 하이픈은 사본에서 빼되
+ * 위치 대응표로 원문 구간을 구한다. 치환은 **원문의 그 구간만** 바꾼다. 가릴 게 없으면 입력을 그대로(같은 문자열) 돌려준다.
+ * NFKC 전체 정규화는 하지 않는다(①·㎡·10²·H₂O·㉠ 같은 학습 기호를 훼손하므로).
  *
  * 성능: 모든 정규식은 (a) 시작 위치에 앞 경계(lookbehind)나 고정 리터럴이 있고 (b) 반복에 상한이 있어
  * 입력 길이에 선형이다. 이메일은 정규식 대신 `@` 위치에서 좌우로 넓히는 수동 스캔이다. 최악 입력 성능은 테스트로 고정한다.
@@ -67,14 +68,20 @@ const PHONE = new RegExp(
   ].join("|"),
   "g",
 );
+// 대표번호(1588-1234 꼴). 앞이 `-`·`~`이거나 뒤가 연도(1500~2100, 앞 수 이상)인 연도 범위는 남긴다.
+const SERVICE = /(?<![\d+~\-\u2010-\u2015])(?:15|16|18)\d{2}-\d{4}(?!\d)/g;
 // 하이픈으로 나뉜 3~4 덩어리, 총 11~14자리
 const ACCOUNT = /(?<![\d.-])\d{3,6}-\d{2,6}-\d{4,8}(?:-\d{1,3})?(?![\d-])/g;
 
-const ZERO_WIDTH = /[­​-‍⁠﻿]/g;
+const ZERO_WIDTH = /[\u00AD\u200B-\u200D\u2060\uFEFF]/g;
+const FULLWIDTH = /[\uFF01-\uFF5E\u3000]/g;
 const AT = /@|\s?[[(]at[\])]\s?/gi;
-const LOCAL = /[\p{L}\p{N}._%+-]/u;
-const DOMAIN = /[\p{L}\p{N}._-]/u;
-const LETTERS = /^\p{L}{2,}$/u;
+const LOCAL = /[A-Za-z0-9._%+-]/;
+const DOMAIN = /[A-Za-z0-9._\u3131-\u318E\uAC00-\uD7A3-]/;
+const FILL = "\uE000";
+
+type Span = [start: number, end: number, kind: MaskKind];
+type Work = { text: string; spans: Span[]; counts: MaskCounts };
 
 function luhn(digits: string): boolean {
   let sum = 0;
@@ -93,41 +100,78 @@ function luhn(digits: string): boolean {
 
 const digitsOf = (s: string) => s.replace(/\D/g, "");
 
-/** 이메일: `@`(또는 [at]·(at)) 위치에서 좌우로 넓힌다. 정규식 백트래킹 없음. */
-function maskEmails(text: string): { text: string; count: number } {
+/** 구간들(오름차순·겹치지 않음)을 같은 길이의 채움 문자로 덮고 기록한다(뒤 단계가 다시 잡지 못하게, 인덱스는 그대로). */
+function coverMany(w: Work, found: [number, number][], kind: MaskKind): void {
+  if (!found.length) return;
   let out = "";
   let last = 0;
-  let count = 0;
-  for (const m of text.matchAll(AT)) {
+  for (const [s, e] of found) {
+    out += w.text.slice(last, s) + FILL.repeat(e - s);
+    last = e;
+    w.spans.push([s, e, kind]);
+  }
+  w.counts[kind] += found.length;
+  w.text = out + w.text.slice(last);
+}
+
+/** 정규식으로 찾은 구간을 덮는다. valueGroup 이면 첫 그룹(키워드 접두)을 뺀 값만 덮는다. */
+function coverRe(w: Work, re: RegExp, kind: MaskKind, accept?: (m: string) => boolean, valueGroup = false): void {
+  const found: [number, number][] = [];
+  for (const m of w.text.matchAll(re)) {
+    if (accept && !accept(m[0])) continue;
+    found.push([m.index + (valueGroup ? m[1].length : 0), m.index + m[0].length]);
+  }
+  coverMany(w, found, kind);
+}
+
+/** 도메인 파싱: from 부터 읽어 끝 위치(배타)를 돌려준다. 실패하면 -1. 최상위 마디는 ASCII 글자(또는 `한국`)까지만 취한다. */
+function parseDomain(text: string, from: number): number {
+  let r = from;
+  while (r < text.length && DOMAIN.test(text[r])) r++;
+  while (r > from && (text[r - 1] === "." || text[r - 1] === "-")) r--;
+  const domain = text.slice(from, r);
+  const dot = domain.lastIndexOf(".");
+  if (dot < 1 || /^[._-]/.test(domain)) return -1;
+  const tld = domain.slice(dot + 1);
+  const ascii = /^[A-Za-z]{2,}/.exec(tld);
+  if (ascii) return from + dot + 1 + ascii[0].length;
+  if (tld.startsWith("한국")) return from + dot + 3;
+  return -1;
+}
+
+/** 이메일: `@`(또는 [at]·(at)) 위치에서 좌우로 넓힌다. 정규식 백트래킹 없음. 로컬 파트는 ASCII, `a@b.com@c.com` 은 한 덩어리. */
+function maskEmails(w: Work): void {
+  let last = 0;
+  const found: [number, number][] = [];
+  for (const m of w.text.matchAll(AT)) {
     const s = m.index;
     if (s < last) continue;
-    const e = s + m[0].length;
     let l = s;
-    while (l > last && LOCAL.test(text[l - 1])) l--;
-    let r = e;
-    while (r < text.length && DOMAIN.test(text[r])) r++;
-    while (r > e && (text[r - 1] === "." || text[r - 1] === "-")) r--;
-    const domain = text.slice(e, r);
-    const dot = domain.lastIndexOf(".");
-    if (l === s || dot < 1 || !LETTERS.test(domain.slice(dot + 1)) || /^[._-]/.test(domain)) continue;
-    out += text.slice(last, l) + MASK_TOKENS.email;
+    while (l > last && LOCAL.test(w.text[l - 1])) l--;
+    if (l === s) continue;
+    let r = parseDomain(w.text, s + m[0].length);
+    if (r < 0) continue;
+    while (w.text[r] === "@") {
+      const r2 = parseDomain(w.text, r + 1);
+      if (r2 < 0) break;
+      r = r2;
+    }
+    found.push([l, r]);
     last = r;
-    count++;
   }
-  return { text: out + text.slice(last), count };
+  coverMany(w, found, "email");
 }
 
 /** 개인 키 블록: 머리말부터 꼬리말(없으면 8000자)까지 통째로. 창 크기로 자르므로 선형. */
-function maskPem(text: string): { text: string; count: number } {
-  let out = "";
+function maskPem(w: Work): void {
+  const text = w.text;
   let pos = 0;
-  let count = 0;
+  const found: [number, number][] = [];
   for (;;) {
     const i = text.indexOf("-----BEGIN ", pos);
     if (i < 0) break;
     const head = PEM_HEAD.exec(text.slice(i, i + 80));
     if (!head || head.index !== 0) {
-      out += text.slice(pos, i + 11);
       pos = i + 11;
       continue;
     }
@@ -135,54 +179,79 @@ function maskPem(text: string): { text: string; count: number } {
     const window = text.slice(bodyStart, bodyStart + PEM_WINDOW);
     const tail = /-----END [A-Z ]{0,30}PRIVATE KEY-----/.exec(window);
     const end = tail ? bodyStart + tail.index + tail[0].length : bodyStart + window.length;
-    out += text.slice(pos, i) + MASK_TOKENS.secret;
+    found.push([i, end]);
     pos = end;
-    count++;
   }
-  return { text: out + text.slice(pos), count };
+  coverMany(w, found, "secret");
 }
 
-function sub(text: string, re: RegExp, token: string, accept?: (m: string) => boolean): { text: string; count: number } {
-  let count = 0;
-  const out = text.replace(re, (m) => {
-    if (accept && !accept(m)) return m;
-    count++;
-    return token;
-  });
-  return { text: out, count };
-}
-
-/** 민감정보처럼 보이는 곳을 표지로 바꾸고 종류별 개수를 돌려준다. 같은 입력엔 같은 결과이며, 이미 가린 글에 다시 써도 바뀌지 않는다(표지에 숫자·키 꼴이 없는 동안). */
-export function maskSensitive(input: string): MaskResult {
-  const counts: MaskCounts = { secret: 0, email: 0, rrn: 0, card: 0, phone: 0, account: 0 };
-  let text = input.normalize("NFKC").replace(ZERO_WIDTH, "");
-  const run = (kind: MaskKind, r: { text: string; count: number }) => {
-    text = r.text;
-    counts[kind] += r.count;
+/** 탐지용 사본과 사본→원문 대응표(제로폭을 뺀 경우만). */
+function detectionCopy(input: string): { copy: string; map: Int32Array | null } {
+  let copy = input;
+  if (FULLWIDTH.test(copy)) {
+    FULLWIDTH.lastIndex = 0;
+    copy = copy.replace(FULLWIDTH, (c) => (c === "\u3000" ? " " : String.fromCharCode(c.charCodeAt(0) - 0xfee0)));
+  }
+  FULLWIDTH.lastIndex = 0;
+  ZERO_WIDTH.lastIndex = 0;
+  if (!ZERO_WIDTH.test(copy)) return { copy, map: null };
+  ZERO_WIDTH.lastIndex = 0;
+  const map = new Int32Array(copy.length);
+  const parts: string[] = [];
+  let k = 0;
+  let from = 0;
+  const push = (to: number) => {
+    for (let i = from; i < to; i++) map[k++] = i;
+    parts.push(copy.slice(from, to));
   };
-
-  run("secret", maskPem(text));
-  run("secret", sub(text, SECRET, MASK_TOKENS.secret));
-  run("secret", sub(text, BEARER, MASK_TOKENS.secret));
-  {
-    let n = 0;
-    text = text.replace(KEYWORD, (_m, pre: string) => {
-      n++;
-      return pre + MASK_TOKENS.secret;
-    });
-    counts.secret += n;
+  for (const m of copy.matchAll(ZERO_WIDTH)) {
+    push(m.index);
+    from = m.index + 1;
   }
-  run("email", maskEmails(text));
-  run("rrn", sub(text, RRN, MASK_TOKENS.rrn));
-  run("card", sub(text, CARD_GROUPED, MASK_TOKENS.card, (m) => { const d = digitsOf(m); return d.length >= 14 && luhn(d); }));
-  run("card", sub(text, CARD_PLAIN, MASK_TOKENS.card, (m) => luhn(m)));
-  run("phone", sub(text, PHONE, MASK_TOKENS.phone));
-  run("account", sub(text, ACCOUNT, MASK_TOKENS.account, (m) => {
+  push(copy.length);
+  return { copy: parts.join(""), map: map.subarray(0, k) };
+}
+
+/**
+ * 민감정보처럼 보이는 곳을 표지로 바꾸고 종류별 개수를 돌려준다. 같은 입력엔 같은 결과.
+ * 가릴 게 없으면 text 는 입력과 같다. 이미 가린 글에 다시 써도 바뀌지 않는다(표지에 숫자·키 꼴이 없는 동안).
+ */
+export function maskSensitive(input: string): MaskResult {
+  const { copy, map } = detectionCopy(input);
+  const w: Work = { text: copy, spans: [], counts: { secret: 0, email: 0, rrn: 0, card: 0, phone: 0, account: 0 } };
+
+  maskPem(w);
+  coverRe(w, SECRET, "secret");
+  coverRe(w, BEARER, "secret");
+  coverRe(w, KEYWORD, "secret", undefined, true);
+  maskEmails(w);
+  coverRe(w, RRN, "rrn");
+  coverRe(w, CARD_GROUPED, "card", (m) => { const d = digitsOf(m); return d.length >= 14 && luhn(d); });
+  coverRe(w, CARD_PLAIN, "card", (m) => luhn(m));
+  coverRe(w, PHONE, "phone");
+  coverRe(w, SERVICE, "phone", (m) => {
+    const [a, b] = m.split("-").map(Number);
+    return !(b >= a && b <= 2100);
+  });
+  coverRe(w, ACCOUNT, "account", (m) => {
     const d = digitsOf(m);
     return d.length >= 11 && d.length <= 14 && !/^97[89]/.test(d);
-  }));
+  });
+
+  const counts = w.counts;
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
-  return { text, counts, total };
+  if (total === 0) return { text: input, counts, total };
+
+  const spans = [...w.spans].sort((a, b) => a[0] - b[0]);
+  let out = "";
+  let last = 0;
+  for (const [s, e, kind] of spans) {
+    const os = map ? map[s] : s;
+    const oe = map ? map[e - 1] + 1 : e;
+    out += input.slice(last, os) + MASK_TOKENS[kind];
+    last = oe;
+  }
+  return { text: out + input.slice(last), counts, total };
 }
 
 /** 사용자에게 보일 안내 문장. 개수만 말한다. */
