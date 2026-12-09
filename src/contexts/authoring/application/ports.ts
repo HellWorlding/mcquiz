@@ -5,7 +5,6 @@ import type { AuthoringFailure } from "../domain/failure";
 import type { GeneratedItem } from "../domain/generated-item";
 import type { UserJobKind, UserJobStatus } from "../domain/job";
 import type { AdmissionCode, DEFAULT_LIMITS } from "../domain/limits";
-import type { AssembledQuestion } from "./assemble";
 
 /** 사용자 생성 use case 가 보는 포트. 구현(어댑터)은 infrastructure, 테스트는 fakes.test-util.ts 의 가짜 */
 
@@ -112,7 +111,7 @@ export type JobView = {
 export interface JobRepo {
   admit(input: AdmitInput): Promise<{ ok: true; data: AdmitResult } | AuthoringFailure<AdmissionCode>>;
   start(owner: string, jobId: string): Promise<Result<void>>;
-  /** 반환: 이 작업의 누적 사용액(USD) */
+  /** 반환: 이번 호출 금액(USD, authoring.record_cost 와 같다). 같은 (step, attempt, seq) 는 기존 금액(멱등), 마감된 작업의 새 키는 err("job_finished"). 누적은 getMine 에서 */
   recordCost(owner: string, jobId: string, cost: CostRecordInput): Promise<Result<number>>;
   finish(owner: string, jobId: string, status: UserJobStatus, errorCode?: string): Promise<Result<void>>;
   addItems(jobId: string, items: JobItemInput[]): Promise<Result<void>>;
@@ -120,11 +119,29 @@ export interface JobRepo {
   getMine(owner: string, jobId: string): Promise<Result<JobView | null>>;
 }
 
+/**
+ * catalog.add_personal_questions 의 p_items 한 건 모양(어댑터가 parentQuestionId → parent_question_id 로만 바꿔 jsonb 로 보낸다).
+ * AssembledQuestion 에서는 use case 가 toPersonalQuestionInput() 으로 변환한다
+ */
+export type PersonalQuestionInput = {
+  prompt: string;
+  choices: { text: string; explanation?: string }[];
+  /** 1부터 */
+  correct: number;
+  explanation?: string;
+  hint?: string;
+  /** 1~4 정수 */
+  difficulty: 1 | 2 | 3 | 4;
+  tags?: string[];
+  format?: "markdown" | "plain";
+  parentQuestionId?: string;
+};
+
 export type PersonalQuestionsInput = {
   subjectId: string;
   setTitle: string;
   unitPath: string[];
-  items: AssembledQuestion[];
+  items: PersonalQuestionInput[];
 };
 export type PersonalQuestionsResult = {
   setId: string;
@@ -157,7 +174,7 @@ export interface RecordPort {
   hasRecords(questionIds: string[]): Promise<Result<Record<string, boolean>>>;
 }
 
-/** 공개 요청 알림. 실패는 삼킨다(본 작업에 영향 없음). ownerIdHash 는 사용자 id 의 해시, title 은 80자 이하·치환 완료 */
+/** 공개 요청 알림. 실패는 삼킨다(본 작업에 영향 없음). ownerIdHash 는 사용자 id 의 해시. title 은 use case 가 80자 이하로 치환·자른 값이다(어댑터는 그대로 보낸다) */
 export interface NotifierPort {
   publishRequested(payload: { setId: string; ownerIdHash: string; title: string }): Promise<void>;
 }

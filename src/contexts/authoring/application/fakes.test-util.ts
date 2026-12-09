@@ -9,6 +9,8 @@ import type {
 
 export const owner: CurrentUser = { id: "u1", email: "u@x", displayName: null, isAdmin: false, aiLimit: null };
 
+const FINAL = new Set<UserJobStatus>(["done", "failed", "cancelled"]);
+
 /** 주입한 응답을 순서대로 돌려준다. 다 쓰면 err */
 function sequence<T>(responses: Result<T>[]) {
   const calls: unknown[] = [];
@@ -26,7 +28,7 @@ export type FakeOptions = {
   generate?: Result<ModelCall>[];
   judge?: Result<ModelCall>[];
   questions?: SourceQuestion[];
-  prompts?: string[];
+  prompts?: Record<string, string[]>; // 과목 id → 질문문
   evidence?: EvidenceChunk[];
   recorded?: string[];
   breakerOn?: boolean;
@@ -41,6 +43,7 @@ export function fakeAuthoring(opts: FakeOptions = {}) {
   const jud = sequence(opts.judge ?? []);
   const notified: { setId: string; ownerIdHash: string; title: string }[] = [];
   const jobs = new Map<string, JobView & { owner: string; key: string; spent: number; reserved: number }>();
+  const ledger = new Map<string, number>(); // `${job}|${step}|${attempt}|${seq}` → 금액
   const subjects = new Map<string, string>(); // base → personal
   const personalQuestions = new Map<string, { subjectId: string; prompt: string }>();
   const sets = new Map<string, string>(); // `${subjectId}|${title}` → setId
@@ -86,10 +89,16 @@ export function fakeAuthoring(opts: FakeOptions = {}) {
       recordCost: async (o, id, c) => {
         const j = job(o, id);
         if (!j) return err("작업을 찾을 수 없습니다");
-        j.spent += (c.inputTokens * c.unitInputUsdPer1M + c.outputTokens * c.unitOutputUsdPer1M) / 1e6;
-        return ok(j.spent);
+        const key = `${id}|${c.step}|${c.attempt}|${c.seq}`;
+        const prior = ledger.get(key);
+        if (prior !== undefined) return ok(prior); // 멱등: 마감 뒤에도 기존 금액
+        if (FINAL.has(j.status)) return err("job_finished");
+        const amount = Math.round(c.inputTokens * c.unitInputUsdPer1M + c.outputTokens * c.unitOutputUsdPer1M) / 1e6;
+        ledger.set(key, amount);
+        j.spent += amount;
+        return ok(amount);
       },
-      finish: async (o, id, status, errorCode) => { const j = job(o, id); if (!j) return err("작업을 찾을 수 없습니다"); j.status = status; j.errorCode = errorCode ?? null; return ok(undefined); },
+      finish: async (o, id, status, errorCode) => { const j = job(o, id); if (!j) return err("작업을 찾을 수 없습니다"); if (FINAL.has(j.status)) return ok(undefined); /* 마감 뒤 상태는 바뀌지 않는다 */ j.status = status; j.errorCode = errorCode ?? null; return ok(undefined); },
       addItems: async (id, items: JobItemInput[]) => { const j = jobs.get(id); if (!j) return err("작업을 찾을 수 없습니다"); j.items.push(...items); return ok(undefined); },
       listMine: async (o, limit) => ok([...jobs.values()].filter((j) => j.owner === o).slice(-limit).reverse().map(view)),
       getMine: async (o, id) => { const j = job(o, id); return ok(j ? view(j) : null); },
@@ -122,7 +131,7 @@ export function fakeAuthoring(opts: FakeOptions = {}) {
     },
     questions: {
       getQuestions: async (ids) => ok((opts.questions ?? []).filter((q) => ids.includes(q.id))),
-      promptsInSubject: async (sid) => ok([...(opts.prompts ?? []), ...[...personalQuestions.values()].filter((p) => p.subjectId === sid).map((p) => p.prompt)]),
+      promptsInSubject: async (sid) => ok([...(opts.prompts?.[sid] ?? []), ...[...personalQuestions.values()].filter((p) => p.subjectId === sid).map((p) => p.prompt)]),
     },
     evidence: { evidenceFor: async (_q, limit) => ok((opts.evidence ?? []).slice(0, limit)) },
     records: { hasRecords: async (ids) => ok(Object.fromEntries(ids.map((id) => [id, recorded.has(id)]))) },

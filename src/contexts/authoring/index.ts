@@ -29,5 +29,6 @@ export { isDuplicateVariant } from "./application/variant-dedupe";
 // 포트 (조각 12)
 export type {
   AuthoringDeps, AuthoringLimits, Clock, GenerationPort, JudgePort, JobRepo, PersonalCatalogPort, QuestionReadPort, EvidencePort, RecordPort, NotifierPort,
-  EvidenceChunk, TokenUsage, ModelCall, SourceQuestion, AdmitInput, AdmitResult, CostRecordInput, JobItemInput, JobView, PersonalQuestionsInput, PersonalQuestionsResult,
+  EvidenceChunk, TokenUsage, ModelCall, SourceQuestion, AdmitInput, AdmitResult, CostRecordInput, JobItemInput, JobView, PersonalQuestionInput, PersonalQuestionsInput, PersonalQuestionsResult,
 } from "./application/ports";
+export { toPersonalQuestionInput } from "./application/personal-input";
