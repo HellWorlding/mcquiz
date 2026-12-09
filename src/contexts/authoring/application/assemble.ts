@@ -65,14 +65,22 @@ export function roundTripDiff(doc: QuestionDocItem, q: ReadBack): string[] {
 }
 
 export function assembleVariant(input: AssembleInput): Result<AssembledQuestion> {
-  const { source, item, number } = input;
+  const { source, number } = input;
+  // 줄바꿈 정규화·trim 을 먼저 하고, 검사한 그 문자열을 그대로 조립에 쓴다 (CR 로 숨긴 구조가 검사를 지나지 않게)
+  const nl = (t: string) => t.replace(/\r\n?/g, "\n").trim();
+  const item: GeneratedItem = {
+    ...input.item,
+    prompt: nl(input.item.prompt),
+    choices: input.item.choices.map((c) => ({ text: nl(c.text), ...(c.explanation !== undefined ? { explanation: nl(c.explanation) } : {}) })),
+    ...(input.item.explanation !== undefined ? { explanation: nl(input.item.explanation) } : {}),
+    ...(input.item.hint !== undefined ? { hint: nl(input.item.hint) } : {}),
+  };
   const safe = checkItemSafety(item);
   if (!safe.ok) return err(`안전 검사 실패(${safe.code}) — ${safe.message}`);
 
   const label = source.passageLabel ?? "A";
   const tags: string[] = [];
-  const nl = (t: string) => t.replace(/\r\n?/g, "\n");
-  let prompt = nl(item.prompt).trim();
+  let prompt = item.prompt;
   if (source.passage != null) {
     const block = passageBlock(source.passage, label);
     if (!block.ok) return block;
@@ -84,12 +92,12 @@ export function assembleVariant(input: AssembleInput): Result<AssembledQuestion>
     no: number,
     unitPath: source.unitPath?.length ? source.unitPath : null,
     prompt,
-    choices: item.choices.map((c) => ({ text: nl(c.text).trim(), explanation: nl(c.explanation ?? "").trim() || null })),
+    choices: item.choices.map((c) => ({ text: c.text, explanation: c.explanation || null })),
     correct: item.correctIndex + 1,
-    explanation: nl(item.explanation ?? "").trim() || null,
+    explanation: item.explanation || null,
     difficulty: DIFFICULTY_NAMES[clampDifficulty(item.difficulty) - 1],
     tags,
-    hint: nl(item.hint ?? "").trim() || null,
+    hint: item.hint || null,
   };
 
   const checked = validateQuestions([doc]);

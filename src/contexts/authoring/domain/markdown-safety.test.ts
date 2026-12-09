@@ -101,6 +101,14 @@ describe("checkMarkdownSafety — 허용", () => {
   });
 });
 
+describe("전처리·파싱 예외", () => {
+  it("아주 큰 입력도 예외 없이 결과로 끝난다", () => {
+    const r = checkMarkdownSafety("|x|\n".repeat(200000));
+    expect(typeof r.ok).toBe("boolean");
+    if (!r.ok) expect(["parse_failed", "raw_html", "image", "external_link", "script_like", "control_chars"]).toContain(r.code);
+  });
+});
+
 describe("checkItemSafety", () => {
   const base = { prompt: "q", choices: [{ text: "a" }, { text: "b", explanation: "![x](y)" }, { text: "c" }, { text: "d" }] };
   it("어느 필드인지 알려 준다", () => {

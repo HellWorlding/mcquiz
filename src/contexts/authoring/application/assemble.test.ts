@@ -142,6 +142,11 @@ describe("assembleVariant", () => {
     expect(r.ok && r.data.explanation).toBe("a\nb");
   });
 
+  it("CR 로 숨긴 느슨한 표 이미지는 거부", () => {
+    const r = assembleVariant(input(gen({ prompt: "| a | `b |\r| c | ![i](https://evil.example/p.png) d` |" })));
+    expect(r.ok).toBe(false);
+  });
+
   it("지문 안 이미지·링크·수식 꼬리는 거부 (안전 검사 위임)", () => {
     expect(assembleVariant(input(gen(), { passage: "![a](http://e/p.png)" })).ok).toBe(false);
     expect(assembleVariant(input(gen(), { passage: "$$x$$ [a](https://e)" })).ok).toBe(false);

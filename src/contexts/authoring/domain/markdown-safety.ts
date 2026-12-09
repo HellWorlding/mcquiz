@@ -20,7 +20,7 @@ import { questionRemarkPlugins } from "@/shared/markdown-plugins";
 import { normalizeLooseTables } from "@/shared/ui/markdown-normalize";
 import type { GeneratedItem } from "./generated-item";
 
-export type SafetyCode = "raw_html" | "image" | "external_link" | "script_like" | "control_chars";
+export type SafetyCode = "raw_html" | "image" | "external_link" | "script_like" | "control_chars" | "parse_failed";
 export type SafetyResult = { ok: true } | { ok: false; code: SafetyCode; message: string };
 
 /** 제어문자(C0·C1, 탭·줄바꿈 제외) · 소프트 하이픈 · 제로폭(U+200B~200F) · U+061C · 줄/문단 구분(2028·2029) · bidi(202A~202E, 2066~2069) · BOM */
@@ -75,13 +75,13 @@ function walk(n: MdNode): SafetyResult | null {
 
 export function checkMarkdownSafety(text: string): SafetyResult {
   if (CONTROL_CHARS.test(text)) return FAIL("control_chars", "제어문자 또는 방향 조작 문자가 들어 있습니다");
-  const src = normalizeLooseTables(text);
-  if (CONTROL_CHARS.test(src)) return FAIL("control_chars", "제어문자 또는 방향 조작 문자가 들어 있습니다");
   let tree: MdNode;
   try {
+    const src = normalizeLooseTables(text);
+    if (CONTROL_CHARS.test(src)) return FAIL("control_chars", "제어문자 또는 방향 조작 문자가 들어 있습니다");
     tree = processor.runSync(processor.parse(src)) as unknown as MdNode;
   } catch {
-    return FAIL("raw_html", "마크다운을 해석할 수 없습니다");
+    return FAIL("parse_failed", "본문을 해석할 수 없어요");
   }
   return walk(tree) ?? { ok: true };
 }
