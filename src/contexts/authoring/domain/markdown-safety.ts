@@ -9,7 +9,6 @@ import type { GeneratedItem } from "./generated-item";
 export type SafetyCode = "raw_html" | "image" | "external_link" | "script_like" | "control_chars";
 export type SafetyResult = { ok: true } | { ok: false; code: SafetyCode; message: string };
 
-// eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F‪-‮⁦-⁩]/;
 
 /** 코드 울타리·`$$` 블록·인라인 코드를 같은 길이의 공백 줄로 바꾼다 (검사 대상에서 뺀다) */
