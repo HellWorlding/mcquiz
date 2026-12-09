@@ -19,8 +19,10 @@ import type { AuthoringDeps, CostRecordInput, EvidenceChunk, JobItemInput, Perso
 import { isDuplicateVariant } from "./variant-dedupe";
 
 export const VARIANT_BUDGET_MS = 50_000;
-/** 호출 1회 최대 시간(어댑터 기본 30초). 남은 예산이 이보다 적으면 새 호출을 시작하지 않는다 */
-export const VARIANT_CALL_MAX_MS = 30_000;
+/** 새 호출을 시작하는 데 필요한 최소 남은 시간. 이보다 적으면 시작하지 않는다 */
+export const VARIANT_MIN_CALL_MS = 8_000;
+/** 호출 제한 시간 = 남은 예산 − 이 여유(저장·마감용) */
+export const VARIANT_FINISH_MARGIN_MS = 2_000;
 /** catalog.add_personal_questions 의 단원 깊이 상한 */
 const MAX_UNIT_DEPTH = 2;
 export const VARIANT_PROMPT_VERSION = "variant-v1";
@@ -53,6 +55,8 @@ export type CreateVariantsOutput = {
   slots: VariantSlotResult[];
   /** 개인 세트 id (저장이 있었을 때) */
   setIds: string[];
+  /** 결과는 저장됐지만 부수 기록이 실패한 경우의 안내 */
+  warnings?: string[];
   spentUsd: number;
   hasPassage: boolean;
 };
@@ -147,13 +151,14 @@ export async function createVariants(deps: AuthoringDeps, input: CreateVariantsI
   for (const it of reqItems) for (let k = 0; k < it.count; k++) slots.push({ slot: slots.length, parent: byId.get(it.questionId)! });
   const results = new Map<number, JobItemInput>();
   const setFail = (slot: Slot, reasonCode: string) => results.set(slot.slot, { slot: slot.slot, parentQuestionId: slot.parent.id, verdict: "fail", reasonCode, attempt: 1 });
-  const safeFinish = async (status: "done" | "failed", errorCode?: string): Promise<Result<void>> => {
+  const safeFinish = async (status: "done" | "failed", errorCode?: string): Promise<Result<{ warning?: string }>> => {
     try {
       const a = await deps.jobs.addItems(jobId, [...results.values()].sort((x, y) => x.slot - y.slot));
-      const f = await deps.jobs.finish(user.id, jobId, status, errorCode);
+      let f = await deps.jobs.finish(user.id, jobId, status, errorCode);
+      if (!f.ok) f = await deps.jobs.finish(user.id, jobId, status, errorCode); // 한 번 더
       if (!f.ok) return err(`작업을 마감하지 못했어요: ${f.error}`);
-      if (!a.ok) return err(`작업 결과를 기록하지 못했어요: ${a.error}`);
-      return ok(undefined);
+      // 문항은 이미 저장됐으므로 기록 실패는 실패로 보고하지 않고 경고만 한다
+      return ok(a.ok ? {} : { warning: "작업 기록을 남기지 못했어요. 만든 문항은 저장됐어요" });
     } catch (e) {
       try { await deps.jobs.finish(user.id, jobId, "failed", "internal"); } catch { /* 마지막 시도 */ }
       return err(`작업을 마감하지 못했어요: ${e instanceof Error ? e.message : String(e)}`);
@@ -180,10 +185,12 @@ export async function createVariants(deps: AuthoringDeps, input: CreateVariantsI
   /** 새 모델 호출을 시작해도 되는가: 남은 시간이 호출 1회 최대 시간 이상이고 비용이 상한 이하일 때만 (M1) */
   const canStartCall = (): boolean => {
     if (abort) return false;
-    if (VARIANT_BUDGET_MS - elapsed() < VARIANT_CALL_MAX_MS) stop("time_budget", "시간이 오래 걸려 중단했어요. 다시 시도해 주세요");
+    if (VARIANT_BUDGET_MS - elapsed() < VARIANT_MIN_CALL_MS) stop("time_budget", "시간이 오래 걸려 중단했어요. 다시 시도해 주세요");
     else if (spent > est.data.maxUsd) stop("cost_budget", "예상 비용을 넘어 중단했어요");
     return abort === null;
   };
+  /** 이번 호출에 줄 제한 시간(ms): 남은 예산 − 마감 여유 */
+  const callTimeout = () => Math.max(1_000, VARIANT_BUDGET_MS - elapsed() - VARIANT_FINISH_MARGIN_MS);
   /** 끝난 뒤 점검: 예산을 넘겼으면 저장하지 않는다 */
   const exceeded = (): boolean => {
     if (elapsed() >= VARIANT_BUDGET_MS) stop("time_budget", "시간이 오래 걸려 중단했어요. 다시 시도해 주세요");
@@ -225,6 +232,7 @@ export async function createVariants(deps: AuthoringDeps, input: CreateVariantsI
         evidence,
         promptVersion: VARIANT_PROMPT_VERSION,
         model: deps.models.generate,
+        timeoutMs: callTimeout(),
       });
       if (!generated.ok) return { evidence, items: null, error: "generation_error" };
       await record(generated.data.usage, "generate", pi);
@@ -261,7 +269,7 @@ export async function createVariants(deps: AuthoringDeps, input: CreateVariantsI
     const passed: Passed[] = [];
     await Promise.all(candidates.map(async (c) => {
       if (!canStartCall()) { setFail(c.slot, "not_started"); return; }
-      const judged = await deps.judge.judge({ item: c.item, evidence: c.evidence, promptVersion: VARIANT_PROMPT_VERSION, model: deps.models.judge, ...(c.passage ? { passage: c.passage } : {}) });
+      const judged = await deps.judge.judge({ item: c.item, evidence: c.evidence, promptVersion: VARIANT_PROMPT_VERSION, model: deps.models.judge, timeoutMs: callTimeout(), ...(c.passage ? { passage: c.passage } : {}) });
       if (!judged.ok) { setFail(c.slot, "judge_error"); return; }
       await record(judged.data.usage, "judge", c.slot.slot);
       const resp = parseJudgeResponse(judged.data.raw);
@@ -310,7 +318,7 @@ export async function createVariants(deps: AuthoringDeps, input: CreateVariantsI
     const fin = await safeFinish("done");
     if (!fin.ok) return fail("internal", fin.error);
     const out = fromView({ id: jobId, status: "done", spentUsd: spent, items: [...results.values()] }, false, hasPassage);
-    return ok({ ...out, setIds });
+    return ok({ ...out, setIds, ...(fin.data.warning ? { warnings: [fin.data.warning] } : {}) });
   } catch (e) {
     for (const s of slots) if (!results.has(s.slot)) setFail(s, "internal");
     await safeFinish("failed", "internal");

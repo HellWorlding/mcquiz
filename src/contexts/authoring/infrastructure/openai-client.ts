@@ -67,12 +67,24 @@ function formatCaughtError(e: unknown): string {
   return "OpenAI 호출 중 알 수 없는 오류가 발생했습니다";
 }
 
+/** 시도 시간·재시도 횟수. 예산이 있으면 시도 시간을 예산 안으로 줄이고, 예산이 재시도(시도 2번)를 감당 못 하면 재시도하지 않는다 */
+export function callOptions(opts: OpenAIAdapterOptions | undefined, budgetMs?: number): { timeout: number; maxRetries: number } {
+  const timeout = opts?.timeoutMs ?? DEFAULT_OPENAI_TIMEOUT_MS;
+  const retries = opts?.maxRetries ?? DEFAULT_OPENAI_MAX_RETRIES;
+  if (budgetMs === undefined || !Number.isFinite(budgetMs)) return { timeout, maxRetries: retries };
+  const budget = Math.max(1, Math.floor(budgetMs));
+  const per = Math.min(timeout, budget);
+  return { timeout: per, maxRetries: budget >= per * (retries + 1) ? retries : 0 };
+}
+
 export async function callStructuredJson(params: {
   clientOpts?: OpenAIAdapterOptions;
   model: string;
   input: StructuredMessage[];
   format: ResponseFormatTextConfig;
   normalize?: (parsed: unknown) => unknown;
+  /** 이 호출 전체에 쓸 수 있는 시간(재시도 포함). 한 번의 시도 시간을 넘으면 재시도 없이 그 안에서 끝낸다 */
+  budgetMs?: number;
 }): Promise<Result<ModelCall>> {
   const resolved = resolveClient(params.clientOpts);
   if (!resolved.ok) return resolved;
@@ -81,7 +93,7 @@ export async function callStructuredJson(params: {
   try {
     res = await resolved.data.responses.create(
       { model: params.model, input: params.input, text: { format: params.format }, store: false },
-      { timeout: params.clientOpts?.timeoutMs ?? DEFAULT_OPENAI_TIMEOUT_MS, maxRetries: params.clientOpts?.maxRetries ?? DEFAULT_OPENAI_MAX_RETRIES },
+      callOptions(params.clientOpts, params.budgetMs),
     );
   } catch (e) {
     return err(formatCaughtError(e));

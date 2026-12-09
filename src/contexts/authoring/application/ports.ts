@@ -55,6 +55,8 @@ export interface GenerationPort {
     evidence: EvidenceChunk[];
     promptVersion: string;
     model: string;
+    /** 이 호출에 쓸 수 있는 최대 시간(ms, 재시도 포함). 어댑터는 이것을 넘기지 않는다 */
+    timeoutMs?: number;
   }): Promise<Result<ModelCall>>;
 }
 
@@ -63,7 +65,7 @@ export interface GenerationPort {
  * use case 는 GeneratedItem 전체를 넘기고, 어댑터가 정답을 빼서 프롬프트를 만든다.
  */
 export interface JudgePort {
-  judge(input: { item: GeneratedItem; evidence: EvidenceChunk[]; promptVersion: string; model: string; passage?: string }): Promise<Result<ModelCall>>;
+  judge(input: { item: GeneratedItem; evidence: EvidenceChunk[]; promptVersion: string; model: string; passage?: string; timeoutMs?: number }): Promise<Result<ModelCall>>;
 }
 
 export type AdmitInput = {

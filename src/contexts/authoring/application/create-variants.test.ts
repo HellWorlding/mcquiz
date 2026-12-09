@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { err, ok } from "@/shared/result";
-import { createVariants, estimateVariantCost, VARIANT_BUDGET_MS } from "./create-variants";
+import { createVariants, estimateVariantCost, VARIANT_BUDGET_MS, VARIANT_FINISH_MARGIN_MS, VARIANT_MIN_CALL_MS } from "./create-variants";
 import { fakeAuthoring, owner, type FakeOptions } from "./fakes.test-util";
 import type { SourceQuestion } from "./ports";
 
@@ -231,6 +231,52 @@ describe("createVariants: 안전망", () => {
     expect(code(b)).toBe("unit_path_too_deep");
     expect(f.generateCalls).toHaveLength(0);
     expect(f.jobs.size).toBe(0);
+  });
+});
+
+describe("createVariants: 예산·마감", () => {
+  it("생성이 25초 걸려도 남은 시간 안에서 검증하고 저장한다", async () => {
+    const f = setup({ generate: [genOk(1)], judge: [judgeOk(0)] });
+    const gen = f.deps.generation.generateVariants;
+    f.deps.generation.generateVariants = async (i) => { const r = await gen(i); f.advance(25_000); return r; };
+    const r = await createVariants(f.deps, req("r1", [{ questionId: "q1", count: 1 }]));
+    expect(r.ok && r.data.added).toBe(1);
+    expect((f.judgeCalls[0] as { timeoutMs?: number }).timeoutMs).toBe(50_000 - 25_000 - VARIANT_FINISH_MARGIN_MS);
+  });
+
+  it("남은 시간이 최소 호출 시간보다 적으면 검증을 시작하지 않는다", async () => {
+    const f = setup({ generate: [genOk(1)], judge: [judgeOk(0)] });
+    const gen = f.deps.generation.generateVariants;
+    f.deps.generation.generateVariants = async (i) => { const r = await gen(i); f.advance(50_000 - VARIANT_MIN_CALL_MS + 1); return r; };
+    const r = await createVariants(f.deps, req("r1", [{ questionId: "q1", count: 1 }]));
+    expect(code(r)).toBe("time_budget");
+    expect(f.judgeCalls).toHaveLength(0);
+  });
+
+  it("호출별 제한 시간(남은 예산 − 여유)을 생성 포트에 넘긴다", async () => {
+    const f = setup({ generate: [genOk(1)], judge: [judgeOk(0)] });
+    await createVariants(f.deps, req("r1", [{ questionId: "q1", count: 1 }]));
+    expect((f.generateCalls[0] as { timeoutMs?: number }).timeoutMs).toBe(VARIANT_BUDGET_MS - VARIANT_FINISH_MARGIN_MS);
+    expect((f.judgeCalls[0] as { timeoutMs?: number }).timeoutMs).toBe(VARIANT_BUDGET_MS - VARIANT_FINISH_MARGIN_MS);
+  });
+
+  it("문항 저장 뒤 addItems 만 실패하면 ok + 경고 (저장 개수 유지)", async () => {
+    const f = setup({ generate: [genOk(1)], judge: [judgeOk(0)] });
+    f.deps.jobs.addItems = async () => err("db");
+    const r = await createVariants(f.deps, req("r1", [{ questionId: "q1", count: 1 }]));
+    expect(r.ok && r.data.added).toBe(1);
+    expect(r.ok && r.data.warnings).toHaveLength(1);
+    expect([...f.jobs.values()][0].status).toBe("done");
+  });
+
+  it("finish 는 한 번 실패해도 다시 시도한다", async () => {
+    const f = setup({ generate: [genOk(1)], judge: [judgeOk(0)] });
+    const fin = f.deps.jobs.finish;
+    let n = 0;
+    f.deps.jobs.finish = async (...a) => (n++ === 0 ? err("일시 오류") : fin(...a));
+    const r = await createVariants(f.deps, req("r1", [{ questionId: "q1", count: 1 }]));
+    expect(r.ok && r.data.added).toBe(1);
+    expect([...f.jobs.values()][0].status).toBe("done");
   });
 });
 
