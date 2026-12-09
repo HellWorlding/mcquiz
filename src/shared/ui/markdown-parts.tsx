@@ -1,18 +1,13 @@
 /** Markdown·MarkdownMath 가 같이 쓰는 플러그인·요소 매핑 */
 import type { ReactNode } from "react";
 import type { Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
-import remarkBreaks from "remark-breaks";
-import { remarkInlineHtml } from "../markdown-inline-html";
+import { questionRemarkPlugins } from "../markdown-plugins";
 import type { Element, ElementContent } from "hast";
 import { Mermaid } from "./Mermaid";
 import { CodeBlock } from "./CodeBlock";
 
-// 단일 $ 는 수식이 아니다 (영어 과목의 $200 같은 금액). 수식은 $$…$$ 만.
-// 단일 ~ 도 취소선이 아니다 (3~5개 같은 범위 표기). 취소선은 ~~…~~ 만.
-// raw HTML 은 글자로 남기되, 속성 없는 <u>·<mark>·<sub>·<sup>·<ins> 짝만 요소로 (기본키 밑줄·형광펜·첨자)
-export const remarkPlugins = [[remarkGfm, { singleTilde: false }], [remarkMath, { singleDollarTextMath: false }], remarkBreaks, remarkInlineHtml] as never;
+// 플러그인 목록은 shared/markdown-plugins 에 하나만 둔다(안전 검사와 같은 목록)
+export const remarkPlugins = questionRemarkPlugins as never;
 
 function textOf(nodes: ElementContent[]): string {
   return nodes.map((n) => (n.type === "text" ? n.value : n.type === "element" ? textOf(n.children) : "")).join("");
