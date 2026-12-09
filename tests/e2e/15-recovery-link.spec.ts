@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
-import { E2E_BASE_URL } from "./env";
-import { E2E_PORT, E2E_SERVICE_KEY, E2E_SUPABASE_URL, USER_EMAIL } from "./env";
+import { login } from "./helpers";
+import { ADMIN_EMAIL, E2E_BASE_URL, E2E_PORT, E2E_SERVICE_KEY, E2E_SUPABASE_URL, USER_EMAIL } from "./env";
 
 test.describe("15. 재설정 링크는 어느 브라우저에서 열어도 된다", () => {
   test("token_hash 링크를 로그인 없는 새 브라우저에서 열면 새 비밀번호 폼", async ({ page }) => {
@@ -39,7 +39,7 @@ test.describe("15. 재설정 링크는 어느 브라우저에서 열어도 된�
     const other = await ctx.newPage();
     await other.goto(link);
     await expect(other).toHaveURL(/\/account\?reset=1/);
-    await expect(other.getByText("확인 중")).toHaveCount(0);
+    await expect(other.getByText(`${USER_EMAIL} 계정의 비밀번호를 바꿉니다`)).toBeVisible();
     expect(new URL(other.url()).hash).toBe("");
     await ctx.close();
   });
@@ -55,6 +55,35 @@ test.describe("15. 재설정 링크는 어느 브라우저에서 열어도 된�
     } finally {
       if (data?.user?.id) await admin.auth.admin.deleteUser(data.user.id);
     }
+  });
+
+  test("오류 해시·잘못된 type·토큰 없는 해시는 /login?error=link", async ({ page }) => {
+    for (const hash of ["#error=access_denied&error_code=otp_expired", "#access_token=a&refresh_token=r&type=evil", ""]) {
+      await page.goto(`/auth/recover${hash}`);
+      await expect(page).toHaveURL(/\/login\?error=link/);
+    }
+  });
+
+  test("열린 리다이렉트 시도(next=/%09/evil.com)는 사이트 안에 머문다", async ({ page }) => {
+    const admin = createClient(E2E_SUPABASE_URL, E2E_SERVICE_KEY, { auth: { persistSession: false } });
+    const { data } = await admin.auth.admin.generateLink({ type: "magiclink", email: USER_EMAIL });
+    const r = await fetch(data!.properties!.action_link, { redirect: "manual" });
+    const hash = new URL(r.headers.get("location")!).hash;
+    await page.goto(`/auth/recover?next=${encodeURIComponent("/\t/evil.com")}${hash}`);
+    await expect(page).toHaveURL(`${E2E_BASE_URL}/`);
+  });
+
+  test("이미 로그인돼 있으면 덮어쓰기 전에 묻고, 누르면 링크의 계정으로 바뀐다", async ({ page }) => {
+    await login(page, ADMIN_EMAIL);
+    const admin = createClient(E2E_SUPABASE_URL, E2E_SERVICE_KEY, { auth: { persistSession: false } });
+    const { data } = await admin.auth.admin.generateLink({ type: "recovery", email: USER_EMAIL });
+    const r = await fetch(data!.properties!.action_link, { redirect: "manual" });
+    const hash = new URL(r.headers.get("location")!).hash;
+    await page.goto(`/auth/recover?next=${encodeURIComponent("/account?reset=1")}${hash}`);
+    await expect(page.getByText(`지금 ${ADMIN_EMAIL} 로 로그인돼 있습니다`)).toBeVisible();
+    await page.getByRole("button", { name: "링크의 계정으로 바꾸기" }).click();
+    await expect(page).toHaveURL(/\/account\?reset=1/);
+    await expect(page.getByText(`${USER_EMAIL} 계정의 비밀번호를 바꿉니다`)).toBeVisible();
   });
 
   test("잘못된 토큰이면 로그인 화면에 안내", async ({ page }) => {

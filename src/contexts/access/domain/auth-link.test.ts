@@ -80,3 +80,19 @@ describe("recoverDestination", () => {
     expect(recoverDestination("recovery", "//evil.com")).toBe("/account?reset=1");
   });
 });
+
+describe("safeNext 열린 리다이렉트", () => {
+  it.each(["/\t/evil.com", "/\n/evil.com", "/%09/evil.com", "/%0a/evil.com", "/%0d/evil.com", "/%5cevil.com", "/\\evil.com", "//evil.com", "javascript:alert(1)", "https://evil.com", "/%zz"])("%j 거부", (v) => {
+    expect(safeNext(v)).toBe("/");
+  });
+  it("정상 경로는 통과", () => {
+    expect(safeNext("/saved?a=1&b=2")).toBe("/saved?a=1&b=2");
+  });
+});
+describe("parseAuthHash type 검사", () => {
+  it("모르는 type 은 error", () => {
+    expect(parseAuthHash("#access_token=a&refresh_token=r&type=evil")).toEqual({ kind: "error" });
+    expect(parseAuthHash("#access_token=a&refresh_token=r")).toEqual({ kind: "error" });
+    expect(parseAuthHash("#access_token=a&refresh_token=r&type=invite").kind).toBe("session");
+  });
+});
