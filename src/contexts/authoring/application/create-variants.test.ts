@@ -102,9 +102,9 @@ describe("createVariants", () => {
     const j = f.deps.judge.judge;
     f.deps.judge.judge = async (i) => { const r = await j(i); f.advance(VARIANT_BUDGET_MS + 1); return r; };
     const r = await createVariants(f.deps, req());
-    expect(!r.ok).toBe(true);
+    expect(!r.ok && "code" in r && r.code).toBe("time_budget");
     expect(f.personalQuestions.size).toBe(0);
-    expect(f.judgeCalls).toHaveLength(1);
+    expect(f.judgeCalls).toHaveLength(2); // 병렬로 함께 시작했다
     const job = [...f.jobs.values()][0];
     expect(job.spentUsd).toBeGreaterThan(0);
   });
@@ -145,6 +145,92 @@ describe("createVariants", () => {
     const f = setup({ generate: [genOk(1)], judge: [judgeOk(0)] });
     await createVariants(f.deps, req("r1", [{ questionId: "q1", count: 1 }]));
     expect(f.jobs.get("job-1")?.owner).toBe(owner.id);
+  });
+});
+
+const code = (r: unknown) => (r as { code?: string }).code;
+
+describe("createVariants: 안전망", () => {
+  it("같은 requestId 를 동시에 부르면 하나만 모델을 부르고 다른 쪽은 in_progress", async () => {
+    const f = setup({ generate: [genOk(2)], judge: [judgeOk(0), judgeOk(0)] });
+    const [a, b] = await Promise.all([createVariants(f.deps, req()), createVariants(f.deps, req())]);
+    const codes = [a, b].map((r) => (r.ok ? "ok" : code(r)));
+    expect(codes.sort()).toEqual(["in_progress", "ok"]);
+    expect(f.generateCalls).toHaveLength(1);
+    expect(f.jobs.size).toBe(1);
+  });
+
+  it("finish 가 실패하면 성공으로 돌려주지 않는다", async () => {
+    const f = setup({ generate: [genOk(1)], judge: [judgeOk(0)] });
+    f.deps.jobs.finish = async () => err("db down");
+    const r = await createVariants(f.deps, req("r1", [{ questionId: "q1", count: 1 }]));
+    expect(code(r)).toBe("internal");
+  });
+
+  it("포트가 예외를 던져도 finish(failed) 를 부른다", async () => {
+    const f = setup({ generate: [genOk(1)] });
+    f.deps.judge.judge = async () => { throw new Error("boom"); };
+    const r = await createVariants(f.deps, req("r1", [{ questionId: "q1", count: 1 }]));
+    expect(code(r)).toBe("internal");
+    const job = [...f.jobs.values()][0];
+    expect(job.status).toBe("failed");
+    expect(job.errorCode).toBe("internal");
+    expect(f.personalQuestions.size).toBe(0);
+  });
+
+  it("원 문항이 여럿(다른 과목)이면 과목마다 개인 과목과 호출을 따로 쓴다", async () => {
+    const f = fakeAuthoring({ questions: [parent("q1"), parent("q2", { subjectId: "s2" })], generate: [genOk(1), genOk(1)], judge: [judgeOk(0), judgeOk(0)] });
+    const r = await createVariants(f.deps, req("r1", [{ questionId: "q1", count: 1 }, { questionId: "q2", count: 1 }]));
+    expect(r.ok && r.data.added).toBe(2);
+    expect(f.generateCalls).toHaveLength(2);
+    expect(r.ok && r.data.slots.map((s) => s.parentQuestionId)).toEqual(["q1", "q2"]);
+    expect([...f.personalQuestions.values()].map((p) => p.subjectId).sort()).toEqual(["personal-s1", "personal-s2"]);
+  });
+
+  it("저장이 실패하면 슬롯은 save_failed, 비용은 남는다", async () => {
+    const f = setup({ generate: [genOk(1)], judge: [judgeOk(0)] });
+    f.deps.personal.addPersonalQuestions = async () => err("rls");
+    const r = await createVariants(f.deps, req("r1", [{ questionId: "q1", count: 1 }]));
+    expect(r.ok && r.data.added).toBe(0);
+    expect(r.ok && r.data.slots[0].reasonCode).toBe("save_failed");
+    expect(r.ok && r.data.spentUsd).toBeGreaterThan(0);
+  });
+
+  it("비용이 상한을 넘으면 검증을 시작하지 않고 저장 0 (cost_budget)", async () => {
+    const f = setup({ generate: [ok({ raw: { items: [genItem(1)] }, usage: { inputTokens: 100_000_000, outputTokens: 0 } })], judge: [judgeOk(0)] });
+    const r = await createVariants(f.deps, req("r1", [{ questionId: "q1", count: 1 }]));
+    expect(code(r)).toBe("cost_budget");
+    expect(f.judgeCalls).toHaveLength(0);
+    expect(f.personalQuestions.size).toBe(0);
+    expect([...f.jobs.values()][0].status).toBe("failed");
+  });
+
+  it("지문형 원 문항이면 생성·검증 입력에 지문이 간다", async () => {
+    const f = fakeAuthoring({ questions: [parent("q1", { passage: true, passageText: "지문 본문입니다" })], generate: [genOk(1)], judge: [judgeOk(0)] });
+    const r = await createVariants(f.deps, req("r1", [{ questionId: "q1", count: 1 }]));
+    expect(r.ok && r.data.added).toBe(1);
+    expect((f.generateCalls[0] as { parent: { passageText?: string } }).parent.passageText).toBe("지문 본문입니다");
+    expect((f.judgeCalls[0] as { passage?: string }).passage).toBe("지문 본문입니다");
+  });
+
+  it("근거를 생성·검증에 넘기고 모르는 chunkId 는 거른다", async () => {
+    const cid = "11111111-1111-4111-8111-111111111111";
+    const raw = { items: [{ ...genItem(1), evidenceChunkIds: [cid, "22222222-2222-4222-8222-222222222222"] }] };
+    const f = setup({ evidence: [{ chunkId: cid, content: "근거" }], generate: [ok({ raw, usage })], judge: [ok({ raw: { ...judgeRaw(0), evidenceSupports: true }, usage })] });
+    const r = await createVariants(f.deps, req("r1", [{ questionId: "q1", count: 1 }]));
+    expect(r.ok && r.data.added).toBe(1);
+    expect((f.judgeCalls[0] as { evidence: unknown[]; item: { evidenceChunkIds?: string[] } }).evidence).toHaveLength(1);
+    expect((f.judgeCalls[0] as { item: { evidenceChunkIds?: string[] } }).item.evidenceChunkIds).toEqual([cid]);
+  });
+
+  it("개인 문항·너무 깊은 단원은 접수 전에 거부한다 (모델 0, 작업 0)", async () => {
+    const f = fakeAuthoring({ questions: [parent("q1", { isPersonal: true }), parent("q2", { unitPath: ["a", "b", "c"] })] });
+    const a = await createVariants(f.deps, req("r1", [{ questionId: "q1", count: 1 }]));
+    const b = await createVariants(f.deps, req("r2", [{ questionId: "q2", count: 1 }]));
+    expect(code(a)).toBe("base_is_personal");
+    expect(code(b)).toBe("unit_path_too_deep");
+    expect(f.generateCalls).toHaveLength(0);
+    expect(f.jobs.size).toBe(0);
   });
 });
 

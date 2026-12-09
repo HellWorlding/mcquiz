@@ -19,6 +19,10 @@ import type { AuthoringDeps, CostRecordInput, EvidenceChunk, JobItemInput, Perso
 import { isDuplicateVariant } from "./variant-dedupe";
 
 export const VARIANT_BUDGET_MS = 50_000;
+/** 호출 1회 최대 시간(어댑터 기본 30초). 남은 예산이 이보다 적으면 새 호출을 시작하지 않는다 */
+export const VARIANT_CALL_MAX_MS = 30_000;
+/** catalog.add_personal_questions 의 단원 깊이 상한 */
+const MAX_UNIT_DEPTH = 2;
 export const VARIANT_PROMPT_VERSION = "variant-v1";
 const EVIDENCE_LIMIT = 5;
 const ADD_BATCH = 30;
@@ -53,7 +57,7 @@ export type CreateVariantsOutput = {
   hasPassage: boolean;
 };
 
-export type VariantFailureCode = AdmissionCode | VariantRequestErrorCode | "guest" | "bad_request" | "read_failed" | "in_progress" | "time_budget" | "cost_budget" | "ledger_error" | "save_failed" | "internal";
+export type VariantFailureCode = AdmissionCode | VariantRequestErrorCode | "guest" | "base_is_personal" | "unit_path_too_deep" | "bad_request" | "read_failed" | "in_progress" | "time_budget" | "cost_budget" | "ledger_error" | "save_failed" | "internal";
 
 export type CreateVariantsResult = Result<CreateVariantsOutput> | AuthoringFailure<VariantFailureCode>;
 
@@ -90,9 +94,9 @@ export async function createVariants(deps: AuthoringDeps, input: CreateVariantsI
   if (!requestId || requestId.length > 100) return fail("bad_request", "요청 번호가 올바르지 않아요");
 
   const startedAt = deps.clock.now().getTime();
-  const overTime = () => deps.clock.now().getTime() - startedAt >= VARIANT_BUDGET_MS;
+  const elapsed = () => deps.clock.now().getTime() - startedAt;
 
-  // 1. 원 문항 읽기 + 요청 검증 (모델 호출 전)
+  // 1. 원 문항 읽기 + 요청 검증 (모델 호출·접수 전)
   const ids = input.items.map((i) => i.questionId);
   const read = await deps.questions.getQuestions(ids);
   if (!read.ok) return fail("read_failed", read.error);
@@ -103,6 +107,13 @@ export async function createVariants(deps: AuthoringDeps, input: CreateVariantsI
   );
   if (!validated.ok) return validated;
   const { items: reqItems, total, hasPassage } = validated.data;
+
+  // 저장 단계에서 어차피 실패할 원 문항은 접수·예약 없이 미리 거부한다 (M4)
+  for (const it of reqItems) {
+    const q = byId.get(it.questionId)!;
+    if (q.isPersonal) return fail("base_is_personal", "내 개인 문항으로는 변형을 만들 수 없어요. 원래 과목의 문항을 골라 주세요");
+    if ((q.unitPath?.length ?? 0) > MAX_UNIT_DEPTH) return fail("unit_path_too_deep", "단원 단계가 너무 깊은 문항은 변형을 만들 수 없어요");
+  }
 
   // 2. 접수 (UG20: 거부되면 모델은 부르지 않는다)
   const est = estimateVariantCost(deps, total);
@@ -131,139 +142,178 @@ export async function createVariants(deps: AuthoringDeps, input: CreateVariantsI
     return ok(fromView(view.data, true, hasPassage));
   }
 
-  const started = await deps.jobs.start(user.id, jobId);
-  if (!started.ok) return fail("internal", started.error);
-
-  // 슬롯 = 요청 순서대로 펼친 변형 한 개
+  // 접수 이후에는 어떤 경로로 끝나도 finish 가 불린다 (B1). 서버리스가 중간에 죽어 남는 running 은 조각 32(임대)가 정리한다.
   const slots: Slot[] = [];
   for (const it of reqItems) for (let k = 0; k < it.count; k++) slots.push({ slot: slots.length, parent: byId.get(it.questionId)! });
+  const results = new Map<number, JobItemInput>();
+  const setFail = (slot: Slot, reasonCode: string) => results.set(slot.slot, { slot: slot.slot, parentQuestionId: slot.parent.id, verdict: "fail", reasonCode, attempt: 1 });
+  const safeFinish = async (status: "done" | "failed", errorCode?: string): Promise<Result<void>> => {
+    try {
+      const a = await deps.jobs.addItems(jobId, [...results.values()].sort((x, y) => x.slot - y.slot));
+      const f = await deps.jobs.finish(user.id, jobId, status, errorCode);
+      if (!f.ok) return err(`작업을 마감하지 못했어요: ${f.error}`);
+      if (!a.ok) return err(`작업 결과를 기록하지 못했어요: ${a.error}`);
+      return ok(undefined);
+    } catch (e) {
+      try { await deps.jobs.finish(user.id, jobId, "failed", "internal"); } catch { /* 마지막 시도 */ }
+      return err(`작업을 마감하지 못했어요: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
+  const started = await deps.jobs.start(user.id, jobId);
+  if (!started.ok) {
+    await safeFinish("failed", "internal");
+    return fail("internal", started.error);
+  }
 
   let spent = 0;
   let abort: { code: VariantFailureCode; message: string } | null = null;
-  const results = new Map<number, JobItemInput>();
-  const setFail = (slot: Slot, reasonCode: string) => results.set(slot.slot, { slot: slot.slot, parentQuestionId: slot.parent.id, verdict: "fail", reasonCode, attempt: 1 });
+  const stop = (code: VariantFailureCode, message: string) => { abort ??= { code, message }; };
 
   const record = async (usage: { inputTokens: number; outputTokens: number }, step: CostRecordInput["step"], seq: number) => {
     const price = step === "generate" ? deps.prices.generate : deps.prices.judge;
     const model = step === "generate" ? deps.models.generate : deps.models.judge;
     const r = await deps.jobs.recordCost(user.id, jobId, { step, attempt: 1, seq, model, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, unitInputUsdPer1M: price.inputPer1M, unitOutputUsdPer1M: price.outputPer1M });
-    if (!r.ok) { abort ??= { code: "ledger_error", message: r.error }; return; }
-    spent += r.data;
+    if (!r.ok) stop("ledger_error", r.error);
+    else spent += r.data;
   };
-  const budgetStop = (): boolean => {
-    if (abort) return true;
-    if (overTime()) abort = { code: "time_budget", message: "시간이 오래 걸려 중단했어요. 다시 시도해 주세요" };
-    else if (spent > est.data.maxUsd) abort = { code: "cost_budget", message: "예상 비용을 넘어 중단했어요" };
+  /** 새 모델 호출을 시작해도 되는가: 남은 시간이 호출 1회 최대 시간 이상이고 비용이 상한 이하일 때만 (M1) */
+  const canStartCall = (): boolean => {
+    if (abort) return false;
+    if (VARIANT_BUDGET_MS - elapsed() < VARIANT_CALL_MAX_MS) stop("time_budget", "시간이 오래 걸려 중단했어요. 다시 시도해 주세요");
+    else if (spent > est.data.maxUsd) stop("cost_budget", "예상 비용을 넘어 중단했어요");
+    return abort === null;
+  };
+  /** 끝난 뒤 점검: 예산을 넘겼으면 저장하지 않는다 */
+  const exceeded = (): boolean => {
+    if (elapsed() >= VARIANT_BUDGET_MS) stop("time_budget", "시간이 오래 걸려 중단했어요. 다시 시도해 주세요");
+    else if (spent > est.data.maxUsd) stop("cost_budget", "예상 비용을 넘어 중단했어요");
     return abort !== null;
   };
-
-  // 3. 개인 과목 (중복 판정에 필요) — 원 문항 과목마다 하나
-  const personalBySubject = new Map<string, string>();
-  const existingBySubject = new Map<string, { prompt: string }[]>();
-  const passed: Passed[] = [];
-  const finishWith = async (status: "done" | "failed", errorCode?: string) => {
-    // 못 끝낸 슬롯도 사유를 남긴다
-    for (const s of slots) if (!results.has(s.slot)) setFail(s, errorCode ?? "not_processed");
-    await deps.jobs.addItems(jobId, [...results.values()].sort((a, b) => a.slot - b.slot));
-    await deps.jobs.finish(user.id, jobId, status, errorCode);
+  const abortRun = async (): Promise<CreateVariantsResult> => {
+    const a = abort as { code: VariantFailureCode; message: string } | null;
+    for (const s of slots) if (!results.has(s.slot)) setFail(s, a?.code ?? "not_processed");
+    await safeFinish("failed", a?.code ?? "internal");
+    return fail(a?.code ?? "internal", a?.message ?? "중단했어요");
   };
 
-  for (const s of slots.filter((x, i, arr) => arr.findIndex((y) => y.parent.id === x.parent.id) === i)) {
-    const sid = s.parent.subjectId;
-    if (personalBySubject.has(sid)) continue;
-    const p = await deps.personal.ensurePersonalSubject(sid);
-    if (!p.ok) { await finishWith("failed", "save_failed"); return fail("save_failed", p.error); }
-    personalBySubject.set(sid, p.data);
-    const prompts = await deps.questions.promptsInSubject(p.data);
-    existingBySubject.set(sid, prompts.ok ? prompts.data.map((prompt) => ({ prompt })) : []);
-  }
-
-  // 4. 원 문항마다 생성 → 조립 → 중복 → 검증
-  const parents = reqItems.map((r) => byId.get(r.questionId)!);
-  for (let pi = 0; pi < parents.length && !budgetStop(); pi++) {
-    const parent = parents[pi];
-    const mine = slots.filter((s) => s.parent.id === parent.id);
-    const ev = await deps.evidence.evidenceFor(parent, EVIDENCE_LIMIT);
-    const evidence: EvidenceChunk[] = ev.ok ? ev.data : [];
-    const evidenceIds = new Set(evidence.map((e) => e.chunkId.toLowerCase()));
-
-    const generated = await deps.generation.generateVariants({
-      parent: { prompt: parent.prompt, choices: parent.choices, correctIndex: parent.correctIndex, explanation: parent.explanation, difficulty: parent.difficulty, unitPath: parent.unitPath, subjectName: parent.subjectName },
-      count: mine.length,
-      evidence,
-      promptVersion: VARIANT_PROMPT_VERSION,
-      model: deps.models.generate,
-    });
-    if (!generated.ok) { for (const s of mine) setFail(s, "generation_error"); continue; }
-    await record(generated.data.usage, "generate", pi);
-    const parsed = parseGenerated(generated.data.raw, { maxItems: mine.length });
-    if (!parsed.ok) { for (const s of mine) setFail(s, "generation_invalid"); continue; }
-
-    const existing = existingBySubject.get(parent.subjectId) ?? [];
-    const parentCorrect = parent.choices[parent.correctIndex]?.text ?? "";
-    const passageText = parent.passage && parent.passageText ? parent.passageText : undefined;
-
-    for (let k = 0; k < mine.length; k++) {
-      const slot = mine[k];
-      const raw = parsed.data[k];
-      if (!raw) { setFail(slot, "generation_short"); continue; }
-      if (budgetStop()) break;
-      const item: GeneratedItem = { ...raw, ...(raw.evidenceChunkIds ? { evidenceChunkIds: raw.evidenceChunkIds.filter((c) => evidenceIds.has(c.toLowerCase())) } : {}) };
-
-      const assembled = assembleVariant({ source: { unitPath: parent.unitPath, subjectName: parent.subjectName, parentQuestionId: parent.id, passage: passageText }, item, number: slot.slot + 1 });
-      if (!assembled.ok) { setFail(slot, "assemble_failed"); continue; }
-      const dup = isDuplicateVariant({ prompt: assembled.data.prompt, correctChoiceText: item.choices[item.correctIndex].text }, { prompt: parent.prompt, correctChoiceText: parentCorrect }, existing);
-      if (dup.duplicate) { setFail(slot, dup.code); continue; }
-
-      const judged = await deps.judge.judge({ item, evidence, promptVersion: VARIANT_PROMPT_VERSION, model: deps.models.judge });
-      if (!judged.ok) { setFail(slot, "judge_error"); continue; }
-      await record(judged.data.usage, "judge", slot.slot);
-      const resp = parseJudgeResponse(judged.data.raw);
-      if (!resp.ok) { setFail(slot, "judge_invalid"); continue; }
-      const verdict = decideVerdict({ correctIndex: item.correctIndex, targetDifficulty: parent.difficulty, hasEvidence: evidence.length > 0, isPassage: passageText !== undefined }, resp.data);
-      if (!verdict.pass) { setFail(slot, verdict.code); continue; }
-
-      existing.push({ prompt: assembled.data.prompt });
-      passed.push({ slot: slot.slot, parent, q: assembled.data });
+  try {
+    // 3. 개인 과목 (중복 판정에 필요) — 원 문항 과목마다 하나
+    const personalBySubject = new Map<string, string>();
+    const existingBySubject = new Map<string, { prompt: string }[]>();
+    for (const q of reqItems.map((r) => byId.get(r.questionId)!)) {
+      if (personalBySubject.has(q.subjectId)) continue;
+      const p = await deps.personal.ensurePersonalSubject(q.subjectId);
+      if (!p.ok) { stop("save_failed", p.error); return await abortRun(); }
+      personalBySubject.set(q.subjectId, p.data);
+      const prompts = await deps.questions.promptsInSubject(p.data);
+      existingBySubject.set(q.subjectId, prompts.ok ? prompts.data.map((prompt) => ({ prompt })) : []);
     }
-  }
 
-  // 시간·비용 예산을 넘기면 하나도 저장하지 않는다(원장은 실제 쓴 만큼)
-  if (budgetStop()) {
-    const a = abort as { code: VariantFailureCode; message: string } | null;
-    await finishWith("failed", a?.code ?? "time_budget");
-    return fail(a?.code ?? "time_budget", a?.message ?? "중단했어요");
-  }
-
-  // 5. 통과분만 개인 세트에 저장 (UG30). 과목·단원이 같은 것끼리 한 번에
-  const setIds: string[] = [];
-  const groups = new Map<string, Passed[]>();
-  for (const p of passed) {
-    const key = `${p.parent.subjectId}\u0000${(p.parent.unitPath ?? []).join("\u0001")}`;
-    groups.set(key, [...(groups.get(key) ?? []), p]);
-  }
-  const date = deps.clock.now().toISOString().slice(0, 10);
-  for (const group of groups.values()) {
-    const { parent } = group[0];
-    for (let from = 0; from < group.length; from += ADD_BATCH) {
-      const chunk = group.slice(from, from + ADD_BATCH);
-      const items: PersonalQuestionInput[] = chunk.map((p) => toPersonalQuestionInput(p.q));
-      const saved = await deps.personal.addPersonalQuestions({ subjectId: personalBySubject.get(parent.subjectId)!, setTitle: `변형 문항 ${date}`, unitPath: parent.unitPath ?? [], items });
-      if (!saved.ok) {
-        for (const p of chunk) results.set(p.slot, { slot: p.slot, parentQuestionId: p.parent.id, verdict: "fail", reasonCode: "save_failed", attempt: 1 });
-        continue;
-      }
-      if (!setIds.includes(saved.data.setId)) setIds.push(saved.data.setId);
-      const skipped = new Set(saved.data.skipped.map((s) => s.index));
-      let next = 0;
-      chunk.forEach((p, i) => {
-        if (skipped.has(i)) { results.set(p.slot, { slot: p.slot, parentQuestionId: p.parent.id, verdict: "fail", reasonCode: "duplicate_in_personal", attempt: 1 }); return; }
-        results.set(p.slot, { slot: p.slot, parentQuestionId: p.parent.id, questionId: saved.data.inserted[next++], verdict: "pass", attempt: 1 });
+    // 4a. 원 문항마다 생성 (병렬)
+    const parents = reqItems.map((r) => byId.get(r.questionId)!);
+    type Generated = { evidence: EvidenceChunk[]; items: GeneratedItem[] | null; error?: string };
+    const generatedBy = await Promise.all(parents.map(async (parent, pi): Promise<Generated | null> => {
+      const mine = slots.filter((s) => s.parent.id === parent.id);
+      if (!canStartCall()) return null;
+      const ev = await deps.evidence.evidenceFor(parent, EVIDENCE_LIMIT);
+      const evidence: EvidenceChunk[] = ev.ok ? ev.data : [];
+      const passage = parent.passage && parent.passageText ? parent.passageText : undefined;
+      const generated = await deps.generation.generateVariants({
+        parent: { prompt: parent.prompt, choices: parent.choices, correctIndex: parent.correctIndex, explanation: parent.explanation, difficulty: parent.difficulty, unitPath: parent.unitPath, subjectName: parent.subjectName, ...(passage ? { passageText: passage } : {}) },
+        count: mine.length,
+        evidence,
+        promptVersion: VARIANT_PROMPT_VERSION,
+        model: deps.models.generate,
       });
-    }
-  }
+      if (!generated.ok) return { evidence, items: null, error: "generation_error" };
+      await record(generated.data.usage, "generate", pi);
+      const parsed = parseGenerated(generated.data.raw, { maxItems: mine.length });
+      return parsed.ok ? { evidence, items: parsed.data } : { evidence, items: null, error: "generation_invalid" };
+    }));
 
-  await finishWith("done");
-  const out = fromView({ id: jobId, status: "done", spentUsd: spent, items: [...results.values()] }, false, hasPassage);
-  return ok({ ...out, setIds });
+    // 4b. 조립 → 중복 제거 (순서대로)
+    type Candidate = { slot: Slot; item: GeneratedItem; q: AssembledQuestion; evidence: EvidenceChunk[]; passage?: string };
+    const candidates: Candidate[] = [];
+    parents.forEach((parent, pi) => {
+      const mine = slots.filter((s) => s.parent.id === parent.id);
+      const g = generatedBy[pi];
+      if (!g) return; // 시작하지 못함: 예산 중단으로 처리된다
+      if (!g.items) { for (const s of mine) setFail(s, g.error ?? "generation_error"); return; }
+      const evidenceIds = new Set(g.evidence.map((e) => e.chunkId.toLowerCase()));
+      const existing = existingBySubject.get(parent.subjectId) ?? [];
+      const parentCorrect = parent.choices[parent.correctIndex]?.text ?? "";
+      const passage = parent.passage && parent.passageText ? parent.passageText : undefined;
+      mine.forEach((slot, k) => {
+        const raw = g.items![k];
+        if (!raw) { setFail(slot, "generation_short"); return; }
+        const item: GeneratedItem = { ...raw, ...(raw.evidenceChunkIds ? { evidenceChunkIds: raw.evidenceChunkIds.filter((c) => evidenceIds.has(c.toLowerCase())) } : {}) };
+        const assembled = assembleVariant({ source: { unitPath: parent.unitPath, subjectName: parent.subjectName, parentQuestionId: parent.id, passage }, item, number: slot.slot + 1 });
+        if (!assembled.ok) { setFail(slot, "assemble_failed"); return; }
+        const dup = isDuplicateVariant({ prompt: assembled.data.prompt, correctChoiceText: item.choices[item.correctIndex].text }, { prompt: parent.prompt, correctChoiceText: parentCorrect }, existing);
+        if (dup.duplicate) { setFail(slot, dup.code); return; }
+        existing.push({ prompt: assembled.data.prompt });
+        candidates.push({ slot, item, q: assembled.data, evidence: g.evidence, passage });
+      });
+    });
+
+    // 4c. 검증 (병렬)
+    const passed: Passed[] = [];
+    await Promise.all(candidates.map(async (c) => {
+      if (!canStartCall()) { setFail(c.slot, "not_started"); return; }
+      const judged = await deps.judge.judge({ item: c.item, evidence: c.evidence, promptVersion: VARIANT_PROMPT_VERSION, model: deps.models.judge, ...(c.passage ? { passage: c.passage } : {}) });
+      if (!judged.ok) { setFail(c.slot, "judge_error"); return; }
+      await record(judged.data.usage, "judge", c.slot.slot);
+      const resp = parseJudgeResponse(judged.data.raw);
+      if (!resp.ok) { setFail(c.slot, "judge_invalid"); return; }
+      const verdict = decideVerdict({ correctIndex: c.item.correctIndex, targetDifficulty: c.slot.parent.difficulty, hasEvidence: c.evidence.length > 0, isPassage: c.passage !== undefined }, resp.data);
+      if (!verdict.pass) { setFail(c.slot, verdict.code); return; }
+      passed.push({ slot: c.slot.slot, parent: c.slot.parent, q: c.q });
+    }));
+    passed.sort((a, b) => a.slot - b.slot);
+
+    // 생성 단계에서 시작하지 못한 원 문항이 있거나 예산을 넘겼으면 하나도 저장하지 않는다(원장은 실제 쓴 만큼)
+    if (generatedBy.some((g) => g === null) && !abort) stop("time_budget", "시간이 오래 걸려 중단했어요. 다시 시도해 주세요");
+    if (exceeded()) return await abortRun();
+
+    // 5. 통과분만 개인 세트에 저장 (UG30). 과목·단원이 같은 것끼리 한 번에
+    const setIds: string[] = [];
+    const groups = new Map<string, Passed[]>();
+    for (const p of passed) {
+      const key = `${p.parent.subjectId}\u0000${(p.parent.unitPath ?? []).join("\u0001")}`;
+      groups.set(key, [...(groups.get(key) ?? []), p]);
+    }
+    const date = deps.clock.now().toISOString().slice(0, 10);
+    for (const group of groups.values()) {
+      const { parent } = group[0];
+      for (let from = 0; from < group.length; from += ADD_BATCH) {
+        const chunk = group.slice(from, from + ADD_BATCH);
+        const items: PersonalQuestionInput[] = chunk.map((p) => toPersonalQuestionInput(p.q));
+        const saved = await deps.personal.addPersonalQuestions({ subjectId: personalBySubject.get(parent.subjectId)!, setTitle: `변형 문항 ${date}`, unitPath: parent.unitPath ?? [], items });
+        if (!saved.ok) {
+          for (const p of chunk) results.set(p.slot, { slot: p.slot, parentQuestionId: p.parent.id, verdict: "fail", reasonCode: "save_failed", attempt: 1 });
+          continue;
+        }
+        if (!setIds.includes(saved.data.setId)) setIds.push(saved.data.setId);
+        const skipped = new Map(saved.data.skipped.map((s) => [s.index, s.reason]));
+        // inserted 는 건너뛴 것을 뺀 입력 순서대로 온다 (catalog.add_personal_questions)
+        let next = 0;
+        chunk.forEach((p, i) => {
+          const why = skipped.get(i);
+          if (why !== undefined) { results.set(p.slot, { slot: p.slot, parentQuestionId: p.parent.id, verdict: "fail", reasonCode: why, attempt: 1 }); return; }
+          results.set(p.slot, { slot: p.slot, parentQuestionId: p.parent.id, questionId: saved.data.inserted[next++], verdict: "pass", attempt: 1 });
+        });
+      }
+    }
+
+    for (const s of slots) if (!results.has(s.slot)) setFail(s, "not_processed");
+    const fin = await safeFinish("done");
+    if (!fin.ok) return fail("internal", fin.error);
+    const out = fromView({ id: jobId, status: "done", spentUsd: spent, items: [...results.values()] }, false, hasPassage);
+    return ok({ ...out, setIds });
+  } catch (e) {
+    for (const s of slots) if (!results.has(s.slot)) setFail(s, "internal");
+    await safeFinish("failed", "internal");
+    return fail("internal", `예기치 못한 오류: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
