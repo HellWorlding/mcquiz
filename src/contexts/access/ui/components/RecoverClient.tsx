@@ -11,13 +11,25 @@ export function RecoverClient() {
   const [pending, setPending] = useState<Pending | null>(null);
   const started = useRef(false);
 
+  /** 실패 안내. 로그인돼 있으면 /login 은 proxy 가 / 로 돌리며 쿼리를 지우므로 홈에서 안내한다 */
+  async function fail() {
+    let loggedIn = false;
+    try {
+      loggedIn = !!(await browserDb().auth.getUser()).data.user;
+    } catch {
+      /* 비로그인으로 본다 */
+    }
+    window.location.replace(loggedIn ? "/?error=link" : "/login?error=link");
+  }
+
   async function apply(p: { accessToken: string; refreshToken: string; dest: string }) {
     try {
       const { error } = await browserDb().auth.setSession({ access_token: p.accessToken, refresh_token: p.refreshToken });
-      window.location.replace(error ? "/login?error=link" : p.dest);
+      if (error) await fail();
+      else window.location.replace(p.dest);
     } catch {
       // 깨진 토큰은 SDK 가 예외를 던진다
-      window.location.replace("/login?error=link");
+      await fail();
     }
   }
 
@@ -28,8 +40,7 @@ export function RecoverClient() {
     const next = new URLSearchParams(window.location.search).get("next");
     window.history.replaceState(null, "", window.location.pathname + window.location.search);
     if (parsed.kind !== "session") {
-      // 로그인돼 있으면 /login 은 proxy 가 / 로 돌리며 쿼리를 지우므로 홈에서 안내한다
-      void browserDb().auth.getUser().then(({ data }) => window.location.replace(data.user ? "/?error=link" : "/login?error=link"));
+      void fail();
       return;
     }
     const p = { accessToken: parsed.accessToken, refreshToken: parsed.refreshToken, dest: recoverDestination(parsed.type, next) };
