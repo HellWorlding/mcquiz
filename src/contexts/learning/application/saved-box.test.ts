@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { err } from "@/shared/result";
 import { fakeDeps, makeQuestion, stat, user } from "./fakes.test-util";
 import type { SavedBoxRow } from "./saved-box";
 import { dismiss, markSaved, savedBox, savedBoxIds, savedBoxSummary, savedIdsFor, undismiss } from "./saved-box";
@@ -65,9 +66,7 @@ describe("savedBox / savedBoxIds", () => {
   });
   it("세트 목록 조회가 던져도 요약은 뜬다(세트 없이)", async () => {
     const { deps } = fakeDeps(user, { questions: qs, stats });
-    deps.catalog.listSets = async () => {
-      throw new Error("db down");
-    };
+    deps.catalog.listSets = async () => err("db down");
     const s = await savedBoxSummary(deps, "S", { bySet: true });
     expect(s?.items.map((i) => i.questionId)).toEqual(["q1", "q3"]);
     expect(s?.bySet.every((r) => r.label !== "세트 1")).toBe(true); // 세트 이름을 몰라 일반 이름으로

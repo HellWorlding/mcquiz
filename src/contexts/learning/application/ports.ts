@@ -1,4 +1,5 @@
 import type { CurrentUser } from "@/contexts/access";
+import type { Result } from "@/shared/result";
 import type {
   Attempt,
   LearningUnit,
@@ -74,7 +75,7 @@ export type CatalogQuestions = {
   /** 범위의 문항 id (정렬 보장) */
   questionIds(scope: CatalogScope): Promise<string[]>;
   listUnits(subjectId: string): Promise<LearningUnit[]>;
-  listSets(subjectId: string): Promise<{ id: string; title: string }[]>;
+  listSets(subjectId: string): Promise<Result<{ id: string; title: string }[]>>;
   /** 세트 하나와 그 과목. 읽을 수 없거나 없으면 null */
   getSet(setId: string): Promise<{ id: string; title: string; subjectId: string } | null>;
   /** examOnly: 모의고사 전용 과목(일반 퀴즈 거부) */

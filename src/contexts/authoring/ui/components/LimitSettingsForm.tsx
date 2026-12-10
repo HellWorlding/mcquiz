@@ -1,4 +1,5 @@
 "use client";
+import { shouldRestoreFocus } from "./focus-restore";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { LimitSettings, MonthUsage } from "../../application/limit-settings";
@@ -26,7 +27,8 @@ export function LimitSettingsForm({ settings, usage }: { settings: LimitSettings
   // pending true→false 로 입력이 다시 enabled 가 된 렌더 뒤에 복원한다(disabled 요소는 focus() 가 무시된다)
   const wasPending = useRef(false);
   useEffect(() => {
-    if (wasPending.current && !pending) lastFocus.current?.focus();
+    // 사용자가 저장 중 직접 옮긴 포커스는 건드리지 않는다: body(또는 없음)로 떨어졌을 때만 되돌린다
+    if (wasPending.current && !pending && shouldRestoreFocus(document.activeElement, document.body, lastFocus.current)) lastFocus.current?.focus();
     wasPending.current = pending;
   }, [pending]);
   const save = () => {

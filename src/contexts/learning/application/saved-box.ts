@@ -131,11 +131,14 @@ export async function savedBoxSummary(deps: LearningDeps, subjectId: string, opt
   // 세트 목록 조회 실패는 저장함 전체를 막지 않는다: 세트 없이(세트별 표·회차 묶기 없이, 단원 묶기로) 요약한다
   const loadSets = async () => {
     try {
-      return await deps.catalog.listSets(subjectId);
+      const r = await deps.catalog.listSets(subjectId);
+      if (r.ok) return r.data;
+      console.error(`[savedBoxSummary] 세트 목록 조회 실패(과목 ${subjectId}) — 단원 묶기로 후퇴`, r.error);
     } catch (e) {
-      console.error("[savedBoxSummary] 세트 목록 조회 실패 — 단원 묶기로 후퇴", e);
-      return [];
+      console.error(`[savedBoxSummary] 세트 목록 조회 실패(과목 ${subjectId}) — 단원 묶기로 후퇴`, e);
     }
+    // err Result·예외 모두 여기로 흘러 세트 없이(단원 묶기) 요약한다
+    return [];
   };
   const [stats, units, sets] = await Promise.all([deps.stats.questionStats(subjectId), deps.catalog.listUnits(subjectId), loadSets()]);
   return summarizeSavedBox(stats, units, sets, opts);
