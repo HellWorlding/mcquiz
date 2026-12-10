@@ -51,7 +51,7 @@ export function MySetsList({ subjects }: { subjects: MySubject[] }) {
                     <span>{x.createdAt.slice(0, 10)}</span>
                   </p>
                 </div>
-                <button type="button" className="btn-danger btn-sm" disabled={pending} onClick={() => remove(x.id, x.title)}>
+                <button type="button" className="btn-danger btn-sm min-h-11 min-w-16 px-4" disabled={pending} onClick={() => remove(x.id, x.title)}>
                   {t("common.delete")}
                 </button>
               </li>
