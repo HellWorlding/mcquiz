@@ -3,5 +3,5 @@ export type { CurrentUser, UserId, SubjectId, Visibility } from "./domain/user";
 export { canReadSubject } from "./domain/user";
 export type { AccessDeps, Member, ProfileRepo, MembershipRepo } from "./application/ports";
 export { listMembers, grantMember, revokeMember, listProfiles, setAdmin } from "./application/members";
-export { isOtpType, safeNext, resolveNext } from "./domain/auth-link";
+export { isOtpType, safeNext, resolveNext, parseAuthHash, recoverDestination } from "./domain/auth-link";
 export type { OtpType } from "./domain/auth-link";

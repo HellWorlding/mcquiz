@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { sessionDb } from "@/shared/db/server";
+import { implicitAuthDb } from "@/shared/db/implicit";
 import { adminDb } from "@/shared/db/admin";
 import { env } from "@/shared/env";
 import type { Result } from "@/shared/result";
@@ -30,15 +31,20 @@ export async function signupAction(_prev: AuthState, formData: FormData): Promis
   const displayName = String(formData.get("display_name") ?? "").trim();
   if (!email || !password) return { error: "이메일과 비밀번호를 입력하세요." };
   if (password.length < 6) return { error: "비밀번호는 6자 이상이어야 합니다." };
-  const db = await sessionDb();
   const origin = (await headers()).get("origin") ?? "";
-  const { data, error } = await db.auth.signUp({
+  // implicit flow: 메일 링크가 해시로 세션을 돌려줘 어느 브라우저에서 열어도 된다 (/auth/recover 가 받는다)
+  const { data, error } = await implicitAuthDb().auth.signUp({
     email,
     password,
-    options: { data: { display_name: displayName || email.split("@")[0] }, emailRedirectTo: `${origin}/auth/confirm?next=${encodeURIComponent("/")}` },
+    options: { data: { display_name: displayName || email.split("@")[0] }, emailRedirectTo: `${origin}/auth/recover?next=${encodeURIComponent("/")}` },
   });
   if (error) return { error: error.message };
-  if (data.session) redirect("/");
+  if (data.session) {
+    const db = await sessionDb();
+    const { error: sessionError } = await db.auth.setSession({ access_token: data.session.access_token, refresh_token: data.session.refresh_token });
+    if (sessionError) return { message: "가입은 완료됐지만 로그인에 실패했습니다. 로그인 화면에서 다시 로그인하세요." };
+    redirect("/");
+  }
   return { message: "가입 확인 메일을 보냈습니다. 메일의 링크를 눌러 가입을 완료하세요." };
 }
 
@@ -46,21 +52,19 @@ export async function signupAction(_prev: AuthState, formData: FormData): Promis
 export async function magicLinkAction(_prev: AuthState, formData: FormData): Promise<AuthState> {
   const email = String(formData.get("email") ?? "").trim();
   if (!email) return { error: "이메일을 입력하세요." };
-  const db = await sessionDb();
   const origin = (await headers()).get("origin") ?? "";
   const next = safeNext(formData.get("next"));
-  const { error } = await db.auth.signInWithOtp({ email, options: { emailRedirectTo: `${origin}/auth/confirm?next=${encodeURIComponent(next)}` } });
+  const { error } = await implicitAuthDb().auth.signInWithOtp({ email, options: { emailRedirectTo: `${origin}/auth/recover?next=${encodeURIComponent(next)}` } });
   if (error) return { error: error.message };
   return { message: "로그인 링크를 메일로 보냈습니다. 메일의 링크를 누르면 바로 로그인됩니다." };
 }
 
-/** 비밀번호 재설정 메일. 링크 → /auth/confirm(verifyOtp) → /account?reset=1 (새 비밀번호 폼) */
+/** 비밀번호 재설정 메일. 링크 → supabase verify → /auth/recover(#해시 세션) → /account?reset=1 (새 비밀번호 폼) */
 export async function resetPasswordAction(_prev: AuthState, formData: FormData): Promise<AuthState> {
   const email = String(formData.get("email") ?? "").trim();
   if (!email) return { error: "이메일을 입력하세요." };
-  const db = await sessionDb();
   const origin = (await headers()).get("origin") ?? "";
-  const { error } = await db.auth.resetPasswordForEmail(email, { redirectTo: `${origin}/auth/confirm?next=${encodeURIComponent("/account?reset=1")}` });
+  const { error } = await implicitAuthDb().auth.resetPasswordForEmail(email, { redirectTo: `${origin}/auth/recover?next=${encodeURIComponent("/account?reset=1")}` });
   if (error) return { error: error.message };
   return { message: "재설정 링크를 메일로 보냈습니다. 메일의 링크를 누르면 새 비밀번호를 정할 수 있습니다." };
 }
