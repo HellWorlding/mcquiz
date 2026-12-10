@@ -3,7 +3,7 @@
 -- 소유자 정책은 삽입·삭제만 둔다(수정 없음: 고치려면 지우고 다시 넣는다). 임베딩 갱신은 서버(service_role) 몫이다.
 -- 공개·제한 과목에는 일반 회원이 쓸 수 없다: 소유 확인이 owned_personal_subject_ids() 한 곳이다.
 -- 상한은 트리거로 DB 에서 막는다(개인 과목 행에만 적용): 자료 1건 글자 200만(UG11), 사용자당 자료 30건·글자 600만, 조각 1개 4000자(chunkText 최대 2000),
---   사용자당 조각 글자 합 1200만(겹침 여유). 상한값은 팀장 결정 전 잠정치다. 초과하면 raise P0001 '<코드>'.
+--   사용자당 조각 글자 합 1200만(겹침 여유)·조각 행 6000개, 빈 본문 거부, 자료 title 200자·url 2000자·조각 heading 500자. 상한값은 팀장 결정 전 잠정치다. 초과하면 raise P0001 '<코드>'.
 
 -- 호출자가 소유한 개인 과목 id 집합. definer 라 호출자 RLS 와 무관하게 판정한다(쿼리당 1회 평가: in (select …))
 create function knowledge.owned_personal_subject_ids()
@@ -23,6 +23,7 @@ create policy "sources: owner delete" on knowledge.sources for delete to authent
 create policy "chunks: owner insert" on knowledge.chunks for insert to authenticated
   with check (
     subject_id in (select knowledge.owned_personal_subject_ids()) and unit_id is null
+    and embedding is null and embedding_model is null and embedded_at is null -- 임베딩은 service_role 만 채운다
     and source_id in (select src.id from knowledge.sources src where src.subject_id = knowledge.chunks.subject_id)
   );
 create policy "chunks: owner delete" on knowledge.chunks for delete to authenticated
@@ -45,6 +46,15 @@ begin
                where s.owner_id = r.owner_id and s.visibility = 'personal' and char_length(n.content) > c_one) then
       raise exception 'personal_source_too_large' using errcode = 'P0001';
     end if;
+    if exists (select 1 from new_rows n join catalog.subjects s on s.id = n.subject_id
+               where s.owner_id = r.owner_id and s.visibility = 'personal' and btrim(n.content) = '') then
+      raise exception 'personal_source_empty' using errcode = 'P0001';
+    end if;
+    if exists (select 1 from new_rows n join catalog.subjects s on s.id = n.subject_id
+               where s.owner_id = r.owner_id and s.visibility = 'personal'
+                 and (char_length(n.title) > 200 or char_length(coalesce(n.url, '')) > 2000)) then
+      raise exception 'personal_source_meta_too_large' using errcode = 'P0001';
+    end if;
     if (select count(*) from knowledge.sources x join catalog.subjects s on s.id = x.subject_id
         where s.owner_id = r.owner_id and s.visibility = 'personal') > c_count then
       raise exception 'personal_source_count_limit' using errcode = 'P0001';
@@ -66,6 +76,7 @@ declare
   r record;
   c_one constant int := 4000;
   c_total constant int := 12000000;
+  c_rows constant int := 6000;
 begin
   for r in
     select distinct s.owner_id from new_rows n join catalog.subjects s on s.id = n.subject_id where s.visibility = 'personal'
@@ -74,6 +85,18 @@ begin
     if exists (select 1 from new_rows n join catalog.subjects s on s.id = n.subject_id
                where s.owner_id = r.owner_id and s.visibility = 'personal' and char_length(n.content) > c_one) then
       raise exception 'personal_chunk_too_large' using errcode = 'P0001';
+    end if;
+    if exists (select 1 from new_rows n join catalog.subjects s on s.id = n.subject_id
+               where s.owner_id = r.owner_id and s.visibility = 'personal' and btrim(n.content) = '') then
+      raise exception 'personal_chunk_empty' using errcode = 'P0001';
+    end if;
+    if exists (select 1 from new_rows n join catalog.subjects s on s.id = n.subject_id
+               where s.owner_id = r.owner_id and s.visibility = 'personal' and char_length(coalesce(n.heading, '')) > 500) then
+      raise exception 'personal_chunk_meta_too_large' using errcode = 'P0001';
+    end if;
+    if (select count(*) from knowledge.chunks x join catalog.subjects s on s.id = x.subject_id
+        where s.owner_id = r.owner_id and s.visibility = 'personal') > c_rows then
+      raise exception 'personal_chunk_count_limit' using errcode = 'P0001';
     end if;
     if (select coalesce(sum(char_length(x.content)), 0) from knowledge.chunks x join catalog.subjects s on s.id = x.subject_id
         where s.owner_id = r.owner_id and s.visibility = 'personal') > c_total then

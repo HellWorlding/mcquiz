@@ -102,6 +102,52 @@ describe("개인 자료 쓰기 (UG1)", () => {
     expect((await k.from("sources").insert({ subject_id: sid, title: "31", content: "c" })).error?.message).toContain("personal_source_count_limit");
   });
 
+  it("동시 삽입도 자료 수 상한을 넘지 못한다(사용자 단위 잠금)", async () => {
+    const a = await userDb(`ps-a7-${stamp}@test.local`);
+    const sid = await personalFor(a);
+    const k = a.db.schema("knowledge");
+    expect((await k.from("sources").insert(Array.from({ length: 28 }, (_, i) => ({ subject_id: sid, title: `s${i}`, content: "c" })))).error).toBeNull();
+    const rs = await Promise.all(Array.from({ length: 6 }, (_, i) => k.from("sources").insert({ subject_id: sid, title: `p${i}`, content: "c" })));
+    expect(rs.filter((r) => !r.error)).toHaveLength(2);
+    expect((await svc.schema("knowledge").from("sources").select("id").eq("subject_id", sid)).data).toHaveLength(30);
+  });
+
+  it("조각: 글자 합·행 수 상한, 빈 본문, 긴 heading, unit_id 지정, 교차 부착, 임베딩 열 쓰기를 거부한다", async () => {
+    const a = await userDb(`ps-a8-${stamp}@test.local`);
+    const b = await userDb(`ps-b8-${stamp}@test.local`);
+    const sid = await personalFor(a);
+    const sidB = await personalFor(b);
+    const k = a.db.schema("knowledge");
+    const src = await k.from("sources").insert({ subject_id: sid, title: "t", content: "c" }).select("id").single();
+    const srcB = await b.db.schema("knowledge").from("sources").insert({ subject_id: sidB, title: "t", content: "c" }).select("id").single();
+    const id = src.data!.id;
+    const ch = (o: Record<string, unknown> = {}) => ({ source_id: id, subject_id: sid, ord: 1, content: "c", ...o });
+    expect((await k.from("chunks").insert(ch({ content: "  " }))).error?.message).toContain("personal_chunk_empty");
+    expect((await k.from("chunks").insert(ch({ heading: "h".repeat(501) }))).error?.message).toContain("personal_chunk_meta_too_large");
+    expect((await k.from("sources").insert({ subject_id: sid, title: "t".repeat(201), content: "c" })).error?.message).toContain("personal_source_meta_too_large");
+    expect((await k.from("sources").insert({ subject_id: sid, title: "t", content: " " })).error?.message).toContain("personal_source_empty");
+    const unit = await svc.schema("catalog").from("units").insert({ subject_id: sid, no: 1, title: "u" }).select("id").single();
+    expect((await k.from("chunks").insert(ch({ unit_id: unit.data!.id }))).error).not.toBeNull();
+    expect((await k.from("sources").insert({ subject_id: sid, title: "t", content: "c", unit_id: unit.data!.id })).error).not.toBeNull();
+    // 교차 부착: 남의 자료에 내 과목 조각, 내 자료에 남의 과목 조각
+    expect((await k.from("chunks").insert(ch({ source_id: srcB.data!.id }))).error).not.toBeNull();
+    expect((await k.from("chunks").insert(ch({ subject_id: sidB }))).error).not.toBeNull();
+    // 임베딩 열은 소유자가 쓸 수 없다
+    expect((await k.from("chunks").insert(ch({ embedding_model: "m" }))).error).not.toBeNull();
+    expect((await k.from("chunks").insert(ch({ embedded_at: new Date().toISOString() }))).error).not.toBeNull();
+    expect((await k.from("chunks").insert(ch({ embedding: `[${Array(3072).fill(0).join(",")}]` as never }))).error).not.toBeNull();
+    // 행 수 6000: 서비스 키로 채운 뒤 소유자 삽입 거부
+    const rows = Array.from({ length: 6000 }, (_, i) => ({ source_id: id, subject_id: sid, ord: i + 1, content: "c" }));
+    for (let i = 0; i < rows.length; i += 2000) expect((await svc.schema("knowledge").from("chunks").insert(rows.slice(i, i + 2000))).error).toBeNull();
+    expect((await k.from("chunks").insert(ch({ ord: 9999 }))).error?.message).toContain("personal_chunk_count_limit");
+    // 글자 합 1200만: 행을 비우고 4000자 3001개
+    await svc.schema("knowledge").from("chunks").delete().eq("subject_id", sid);
+    const fat = Array.from({ length: 3001 }, (_, i) => ({ source_id: id, subject_id: sid, ord: i + 1, content: "가".repeat(4000) }));
+    let err: string | undefined;
+    for (let i = 0; i < fat.length && !err; i += 500) err = (await k.from("chunks").insert(fat.slice(i, i + 500))).error?.message;
+    expect(err).toContain("personal_chunk_chars_limit");
+  });
+
   it("공개 과목 자료는 관리자 경로 그대로 쓰인다(상한 없음)", async () => {
     const adm = await userDb(`ps-adm6-${stamp}@test.local`, undefined, { admin: true });
     const pub = await tempSubject("public");
