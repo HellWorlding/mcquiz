@@ -4,8 +4,9 @@ import { MODEL_PRICES, priceOf, resolvePrices } from "./model-prices";
 const table = { gen: { inputPer1M: 1, outputPer1M: 4, cachedInputPer1M: 0.1 }, judge: { inputPer1M: 0.5, outputPer1M: 2, cachedInputPer1M: 0.05 }, bad: { inputPer1M: 0, outputPer1M: 2, cachedInputPer1M: 0 } };
 
 describe("모델 단가 표", () => {
-  it("값을 아직 채우지 않았다 — 어떤 모델도 단가를 모른다", () => {
-    expect(Object.keys(MODEL_PRICES)).toEqual([]);
+  it("gpt-6.1-terra 단가가 들어 있고, 다른 모델은 모른다", () => {
+    expect(MODEL_PRICES["gpt-6.1-terra"]).toEqual({ inputPer1M: 1, cachedInputPer1M: 0.05, outputPer1M: 5 });
+    expect(resolvePrices({ generate: "gpt-6.1-terra", judge: "gpt-6.1-terra" })).toEqual({ ok: true, data: { generate: { inputPer1M: 1, outputPer1M: 5 }, judge: { inputPer1M: 1, outputPer1M: 5 } } });
     expect(resolvePrices({ generate: "a", judge: "b" })).toEqual({ ok: false, error: "price_unknown" });
   });
   it("표에 있으면 단가를 돌려준다", () => {

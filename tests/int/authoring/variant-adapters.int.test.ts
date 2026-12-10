@@ -1,6 +1,5 @@
 /**
  * 조각 16b 변형 어댑터 통합 테스트 (로컬 Supabase 전용). 사용자 세션 + RLS 로 원 문항 읽기·기록 확인을 확인한다.
- * 단가 표는 비어 있으므로 makeVariantDeps 는 price_unknown 이다 — 어댑터는 개별로 만든다.
  */
 import { afterAll, describe, expect, it } from "vitest";
 import { makeCatalogApi } from "@/contexts/catalog/server";

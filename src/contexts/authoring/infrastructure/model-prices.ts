@@ -7,10 +7,14 @@ export type ModelPriceEntry = ModelPrice & { cachedInputPer1M: number };
 
 /**
  * 모델 이름 → 단가 표 (PRD 11b 955행: 최소판은 코드 상수 + 원장 스냅샷).
- * 값은 공식 가격표를 확인한 사람이 채운다. 표에 없는 모델은 접수 자체를 막는다(price_unknown) — 가격을 모르면 만들지 않는다.
- * 예) "모델-이름": { inputPer1M: 0, outputPer1M: 0, cachedInputPer1M: 0 }
+ * 표에 없는 모델은 접수 자체를 막는다(price_unknown) — 가격을 모르면 만들지 않는다.
+ * 출처: https://developers.openai.com/api/docs/pricing (Standard, 2026-12-10)
+ * gpt-6.1-terra 는 입력 272K 토큰 초과 구간이 더 비싸다(입력 2.00 / 캐시 0.10 / 출력 7.50). 이 앱의 호출은 입력이 수천 토큰이라
+ * 구간을 두지 않고 기본 구간 값만 적는다. 긴 컨텍스트를 쓰게 되면 구간 단가를 도입한다.
  */
-export const MODEL_PRICES: Readonly<Record<string, ModelPriceEntry>> = {};
+export const MODEL_PRICES: Readonly<Record<string, ModelPriceEntry>> = {
+  "gpt-6.1-terra": { inputPer1M: 1.0, cachedInputPer1M: 0.05, outputPer1M: 5.0 },
+};
 
 const valid = (e: ModelPriceEntry | undefined): e is ModelPriceEntry =>
   !!e && [e.inputPer1M, e.outputPer1M, e.cachedInputPer1M].every((n) => Number.isFinite(n) && n >= 0) && e.inputPer1M > 0 && e.outputPer1M > 0;
