@@ -44,4 +44,4 @@ export { createVariants, estimateVariantCost, VARIANT_BUDGET_MS, VARIANT_PROMPT_
 // 업로드 입구 (조각 31)
 export type { SafeExtractPort, ExtractedText, ExtractedTextSink, UploadIntakeDeps, UploadIntakeCode, UploadIntakeResult } from "./application/upload-intake";
 export { intakeUpload } from "./application/upload-intake";
-export { UPLOAD_MAX_BYTES, parseContentLength, bodyCeiling } from "./domain/upload-limits";
+export { parseContentLength, bodyCeiling } from "./domain/upload-limits";

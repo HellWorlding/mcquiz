@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { err, ok } from "@/shared/result";
 import type { UploadIntakeDeps } from "../application/upload-intake";
-import { UPLOAD_MAX_BYTES } from "../domain/upload-limits";
+import { UPLOAD_LIMITS } from "@/contexts/knowledge";
 import { handleUploadRequest } from "./upload-route";
 
 function makeDeps(over: { user?: { id: string } | null; admit?: unknown; extract?: unknown } = {}) {
@@ -70,7 +70,7 @@ describe("업로드 입구", () => {
     const t = makeDeps();
     let pulled = false;
     const body = new ReadableStream<Uint8Array>({ pull(c) { pulled = true; c.enqueue(new Uint8Array(10)); c.close(); } }, { highWaterMark: 0 });
-    const res = await handleUploadRequest(req(body, { "content-type": "multipart/form-data; boundary=a", "content-length": String(UPLOAD_MAX_BYTES * 2) }), t.deps);
+    const res = await handleUploadRequest(req(body, { "content-type": "multipart/form-data; boundary=a", "content-length": String(UPLOAD_LIMITS.maxBytes * 2) }), t.deps);
     expect(res.status).toBe(413);
     expect(pulled).toBe(false);
     expect(t.admit).not.toHaveBeenCalled();
@@ -86,7 +86,7 @@ describe("업로드 입구", () => {
       }, { highWaterMark: 0 });
       const res = await handleUploadRequest(req(body, { "content-type": "multipart/form-data; boundary=a", ...(lie ? { "content-length": lie } : {}) }), t.deps);
       expect(res.status).toBe(413);
-      expect(chunks).toBeLessThan(40); // 상한(~20MB) 근처에서 멈춤
+      expect(chunks).toBeLessThan(10); // 상한(~4MB) 근처에서 멈춤
       expect(t.admit).not.toHaveBeenCalled();
       expect(t.extract).not.toHaveBeenCalled();
     }

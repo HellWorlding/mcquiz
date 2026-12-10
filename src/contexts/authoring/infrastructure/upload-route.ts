@@ -1,6 +1,6 @@
-import { UPLOAD_REJECT_MESSAGE } from "@/contexts/knowledge";
+import { UPLOAD_LIMITS, UPLOAD_REJECT_MESSAGE } from "@/contexts/knowledge";
 import { validateBrief, type BriefInput } from "../domain/brief";
-import { bodyCeiling, parseContentLength, UPLOAD_MAX_BYTES } from "../domain/upload-limits";
+import { bodyCeiling, parseContentLength } from "../domain/upload-limits";
 import { intakeUpload, type UploadIntakeDeps } from "../application/upload-intake";
 
 /**
@@ -53,7 +53,7 @@ function sameSite(req: Request): boolean {
   return true;
 }
 
-/** 이 인스턴스에서 본문을 읽고 있는 사용자. 본문(최대 ~20MB)을 겹쳐 읽지 않게 하는 1차 가드다. 계정 전체의 동시 1개는 admit 의 concurrent 가 맡는다 */
+/** 이 인스턴스에서 본문을 읽고 있는 사용자. 본문(최대 ~4MB)을 겹쳐 읽지 않게 하는 1차 가드다. 계정 전체의 동시 1개는 admit 의 concurrent 가 맡는다 */
 const active = new Set<string>();
 
 const EXTRACT_FAILED_MESSAGE = "파일에서 글을 읽지 못했어요. 다른 파일로 시도해 주세요";
@@ -79,7 +79,7 @@ async function process(req: Request, deps: UploadIntakeDeps): Promise<Response> 
   if (!/^multipart\/form-data\s*;/i.test(contentType)) return bad(415, "bad_request", "파일을 양식으로 올려 주세요");
 
   // 1. content-length 선거름: 선언이 상한을 넘으면 본문을 읽지 않는다
-  const ceiling = bodyCeiling();
+  const ceiling = bodyCeiling(UPLOAD_LIMITS.maxBytes);
   const declared = parseContentLength(req.headers.get("content-length"));
   if (declared.kind === "invalid") return bad(400, "bad_request", "요청이 올바르지 않아요");
   if (declared.kind === "ok" && declared.bytes > ceiling) return bad(413, "too_large", TOO_BIG);
@@ -104,7 +104,7 @@ async function process(req: Request, deps: UploadIntakeDeps): Promise<Response> 
     if (briefInput === null || typeof briefInput !== "object" || Array.isArray(briefInput)) return bad(400, "bad_request", "만들 방식을 확인할 수 없어요");
     const brief = validateBrief(briefInput);
     if (!brief.ok) return bad(400, brief.code, brief.error);
-    if (part.size > UPLOAD_MAX_BYTES) return bad(413, "too_large", TOO_BIG);
+    if (part.size > UPLOAD_LIMITS.maxBytes) return bad(413, "too_large", TOO_BIG);
     if (part.size === 0) return bad(400, "empty", UPLOAD_REJECT_MESSAGE.empty);
     file = new Uint8Array(await part.arrayBuffer());
 

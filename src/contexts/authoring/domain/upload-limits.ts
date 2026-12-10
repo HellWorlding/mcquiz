@@ -1,5 +1,4 @@
-/** 업로드 입구 상한 (UG11). 파일 20MB. 쪽·글자·시간 상한은 안전 추출(knowledge)이 적용한다 */
-export const UPLOAD_MAX_BYTES = 20 * 1024 * 1024;
+/** 업로드 입구 상한 (UG11). 파일 크기 상한은 knowledge 의 UPLOAD_LIMITS.maxBytes(4MB, D-047)를 공용으로 쓴다. 쪽·글자·시간 상한은 안전 추출이 적용한다 */
 /** 멀티파트 머리·필드가 차지하는 여유. 본문 전체 상한 = 파일 상한 + 여유 */
 export const UPLOAD_ENVELOPE_BYTES = 256 * 1024;
 
@@ -12,4 +11,4 @@ export function parseContentLength(header: string | null): ContentLength {
   return { kind: "ok", bytes: Number(header.trim()) };
 }
 
-export const bodyCeiling = (maxFileBytes: number = UPLOAD_MAX_BYTES): number => maxFileBytes + UPLOAD_ENVELOPE_BYTES;
+export const bodyCeiling = (maxFileBytes: number): number => maxFileBytes + UPLOAD_ENVELOPE_BYTES;
