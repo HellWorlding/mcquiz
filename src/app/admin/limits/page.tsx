@@ -1,6 +1,5 @@
 import { requireAdmin } from "@/contexts/access/server";
-import { LimitSettingsForm } from "@/contexts/authoring/ui/components/LimitSettingsForm";
-import { loadLimitSettings } from "@/contexts/authoring/ui/loaders";
+import { LimitSettingsForm, loadLimitSettings } from "@/contexts/authoring/ui";
 
 export const metadata = { title: "사용자 생성 한도" };
 

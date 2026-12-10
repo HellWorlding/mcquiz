@@ -46,7 +46,7 @@ export function LimitSettingsForm({ settings, usage }: { settings: LimitSettings
   return (
     <div className="flex flex-col gap-3">
       <section className="card flex flex-col gap-1">
-        <h2 className="font-semibold">이번 달 사용 금액 (UTC 기준 확정분)</h2>
+        <h2 className="font-semibold">이번 달 사용 금액 (UTC 기준, 확정분만. 진행 중 예약분은 포함 안 됨)</h2>
         <p className="text-2xl font-bold">
           {usd(usage.totalUsd)} <span className="text-sm font-normal text-muted">/ 전체 상한 {usd(settings.globalMonthCapUsd)}</span>
         </p>
@@ -56,7 +56,7 @@ export function LimitSettingsForm({ settings, usage }: { settings: LimitSettings
           <input type="checkbox" className="mt-1" checked={f.stopSwitch} onChange={set("stopSwitch")} />
           <span>
             <span className="font-semibold">멈춤 스위치</span>
-            <span className="block break-words text-sm text-muted">켜면 새 문항 만들기 요청을 즉시 받지 않습니다. 진행 중인 작업은 현재 단계를 마친 뒤 멈춥니다.</span>
+            <span className="block break-words text-sm text-muted">켜면 새 문항 만들기 요청을 받지 않습니다. 이미 접수된 작업에는 영향이 없습니다.</span>
           </span>
         </label>
       </section>

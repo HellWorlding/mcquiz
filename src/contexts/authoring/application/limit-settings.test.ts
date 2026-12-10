@@ -47,6 +47,13 @@ describe("한도 설정 use case", () => {
     }
     expect(calls).toEqual([]);
   });
+  it("null·비객체 입력은 예외 없이 err, 여분 키는 버린다", async () => {
+    const { d, calls } = deps(admin);
+    for (const bad of [null, undefined, "x", 3]) expect((await updateLimitSettings(d, bad)).ok).toBe(false);
+    expect(calls).toEqual([]);
+    const v = validateLimitSettings({ ...patch, extra: 1 });
+    expect(v.ok && Object.keys(v.data).sort()).toEqual(Object.keys(patch).sort());
+  });
   it("검사: 금액은 마이크로달러로 반올림", () => {
     const r = validateLimitSettings({ ...patch, userMonthCapUsd: 2.12345678 });
     expect(r.ok && r.data.userMonthCapUsd).toBe(2.123457);

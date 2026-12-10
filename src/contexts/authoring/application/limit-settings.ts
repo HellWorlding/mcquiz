@@ -31,12 +31,21 @@ const isMoney = (n: unknown): n is number => typeof n === "number" && Number.isF
 const isCount = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= MAX_DAILY_CAP;
 
 /** 입력 검사: 모르면 거부. 금액은 마이크로달러로 반올림한다 */
-export function validateLimitSettings(p: LimitSettingsPatch): Result<LimitSettingsPatch> {
+export function validateLimitSettings(input: unknown): Result<LimitSettingsPatch> {
+  if (typeof input !== "object" || input === null) return err("요청 값이 올바르지 않습니다");
+  const p = input as LimitSettingsPatch;
   if (!isMoney(p.globalMonthCapUsd) || !isMoney(p.userMonthCapUsd) || !isMoney(p.adminMonthCapUsd)) return err(`월 상한은 0~${MAX_CAP_USD} 달러 사이 숫자여야 합니다`);
   if (!isCount(p.dailyVariantCap) || !isCount(p.dailyUploadCap)) return err(`일일 횟수는 0~${MAX_DAILY_CAP} 사이 정수여야 합니다`);
   if (typeof p.stopSwitch !== "boolean") return err("멈춤 스위치 값이 올바르지 않습니다");
   const r = (n: number) => Math.round(n * 1e6) / 1e6;
-  return ok({ ...p, globalMonthCapUsd: r(p.globalMonthCapUsd), userMonthCapUsd: r(p.userMonthCapUsd), adminMonthCapUsd: r(p.adminMonthCapUsd) });
+  return ok({
+    globalMonthCapUsd: r(p.globalMonthCapUsd),
+    userMonthCapUsd: r(p.userMonthCapUsd),
+    adminMonthCapUsd: r(p.adminMonthCapUsd),
+    dailyVariantCap: p.dailyVariantCap,
+    dailyUploadCap: p.dailyUploadCap,
+    stopSwitch: p.stopSwitch,
+  });
 }
 
 /** 이번 달 시작(UTC). 한도 함수(admit_job)의 월 경계와 같다 */
@@ -51,7 +60,7 @@ export async function getLimitSettings(deps: LimitSettingsDeps): Promise<Result<
   return ok({ settings: s.data, usage: u.data });
 }
 
-export async function updateLimitSettings(deps: LimitSettingsDeps, input: LimitSettingsPatch): Promise<Result<LimitSettings>> {
+export async function updateLimitSettings(deps: LimitSettingsDeps, input: unknown): Promise<Result<LimitSettings>> {
   if (!deps.user?.isAdmin) return err(FORBIDDEN);
   const v = validateLimitSettings(input);
   if (!v.ok) return v;
