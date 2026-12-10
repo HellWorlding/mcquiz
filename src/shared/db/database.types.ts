@@ -174,14 +174,14 @@ isOneToOne: false
                   ]
                 },"publish_requests": {
                   Row: {
-                    "id": string,"owner_id": string,"published_set_id": string | null,"reason": string | null,"requested_at": string,"reviewed_at": string | null,"reviewed_by": string | null,"set_id": string,"status": string
+                    "content_hash": string | null,"id": string,"owner_id": string,"published_set_id": string | null,"question_ids": (string)[] | null,"reason": string | null,"requested_at": string,"reviewed_at": string | null,"reviewed_by": string | null,"set_id": string,"status": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "id"?: string,"owner_id": string,"published_set_id"?: string | null,"reason"?: string | null,"requested_at"?: string,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"set_id": string,"status"?: string
+                    "content_hash"?: string | null,"id"?: string,"owner_id": string,"published_set_id"?: string | null,"question_ids"?: (string)[] | null,"reason"?: string | null,"requested_at"?: string,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"set_id": string,"status"?: string
                   }
                   Update: {
-                    "id"?: string,"owner_id"?: string,"published_set_id"?: string | null,"reason"?: string | null,"requested_at"?: string,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"set_id"?: string,"status"?: string
+                    "content_hash"?: string | null,"id"?: string,"owner_id"?: string,"published_set_id"?: string | null,"question_ids"?: (string)[] | null,"reason"?: string | null,"requested_at"?: string,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"set_id"?: string,"status"?: string
                   }
                   Relationships: [
                     
@@ -215,6 +215,9 @@ isOneToOne: false
 "admit_job":
 { Args: { "p_estimated_usd": number,"p_gen_model": string,"p_idempotency_key": string,"p_judge_model": string,"p_kind": string,"p_max_usd": number,"p_owner": string,"p_params": Json,"p_prompt_version": string,"p_subject"?: string }; Returns: Json
                            },
+"approve_publish_request":
+{ Args: { "p_content_hash": string,"p_memo"?: string,"p_request_id": string,"p_subject": string,"p_title": string,"p_unit_path": (string)[] }; Returns: Json
+                           },
 "complete_step":
 { Args: { "p_error"?: string,"p_log"?: Json,"p_status": string,"p_step": string,"p_token": string }; Returns: undefined
                            },
@@ -229,14 +232,23 @@ isOneToOne: false
                            },
 "pending_request_preview":
 { Args: { "p_request_id": string }; Returns: {
-              "choices": Json,"correct_choice": number,"explanation": string,"format": string,"ord": number,"prompt": string,"question_id": string
+              "choices": Json,"content_hash": string,"correct_choice": number,"difficulty": string,"explanation": string,"format": string,"hint": string,"ord": number,"prompt": string,"question_id": string,"source_quote": string,"tags": (string)[]
             }[]
+                           },
+"reap_my_stale_jobs":
+{ Args: Record<PropertyKey, never>; Returns: number
                            },
 "reap_stale_jobs":
 { Args: { "p_grace_sec"?: number,"p_owner"?: string }; Returns: number
                            },
 "record_cost":
 { Args: { "p_attempt": number,"p_input_tokens": number,"p_job": string,"p_model": string,"p_output_tokens": number,"p_owner": string,"p_seq": number,"p_step": string,"p_unit_in": number,"p_unit_out": number }; Returns: number
+                           },
+"requeue_step":
+{ Args: { "p_step": string }; Returns: undefined
+                           },
+"set_content_hash":
+{ Args: { "p_set": string }; Returns: string
                            },
 "start_job":
 { Args: { "p_job": string,"p_owner": string }; Returns: undefined

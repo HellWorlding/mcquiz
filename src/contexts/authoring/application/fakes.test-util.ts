@@ -1,10 +1,12 @@
 /** application 테스트용 인메모리 가짜 포트 (조각 12) */
+import { createHash } from "node:crypto";
 import type { CurrentUser } from "@/contexts/access";
 import { err, ok } from "@/shared/result";
+import { checkPublishable } from "../domain/publish-rules";
 import { decideAdmission, DEFAULT_LIMITS } from "../domain/limits";
 import type { UserJobStatus } from "../domain/job";
 import type {
-  AdmitInput, AuthoringDeps, EvidenceChunk, JobItemInput, JobView, ModelResult, PersonalQuestionsInput, SourceQuestion,
+  AdmitInput, AuthoringDeps, EvidenceChunk, JobItemInput, JobView, ModelResult, PersonalQuestionsInput, PublishDeps, PublishQuestion, PublishRequest, SourceQuestion,
 } from "./ports";
 
 export const owner: CurrentUser = { id: "u1", email: "u@x", displayName: null, isAdmin: false, aiLimit: null };
@@ -86,7 +88,6 @@ export function fakeAuthoring(opts: FakeOptions = {}) {
     user: opts.user === undefined ? owner : opts.user,
     models: { generate: "gen-model", judge: "judge-model" },
     prices: { generate: { inputPer1M: 1, outputPer1M: 4 }, judge: { inputPer1M: 0.5, outputPer1M: 2 } },
-    limits: { ...DEFAULT_LIMITS },
     clock: { now: () => new Date(t) },
     generation: { generateVariants: async (input) => gen.next(input) },
     judge: { judge: async (input) => jud.next(input) },
@@ -145,4 +146,106 @@ export function fakeAuthoring(opts: FakeOptions = {}) {
     notifier: { publishRequested: async (p) => { notified.push(p); } },
   };
   return { deps, notified, generateCalls: gen.calls, judgeCalls: jud.calls, jobs, personalQuestions, advance: (ms: number) => { t += ms; } };
+}
+
+export const admin: CurrentUser = { id: "admin1", email: "a@x", displayName: null, isAdmin: true, aiLimit: null };
+
+export type FakePublishOptions = {
+  user?: CurrentUser | null;
+  /** 세트 id → 소유자·제목·문항 (개인 세트) */
+  sets?: Record<string, { owner: string; title: string; questions: PublishQuestion[] }>;
+  /** 공개 과목 id → 이미 있는 질문문 */
+  existing?: Record<string, string[]>;
+  notifyFails?: boolean;
+  /** 과목 id → 종류(기본 public) */
+  subjects?: Record<string, "public" | "personal" | "exam_only">;
+  /** 승인 함수가 이 코드로 실패하게 한다 (실패 시 아무것도 바뀌지 않아야 한다) */
+  approveFails?: string;
+};
+
+/** 공개 요청 포트의 인메모리 가짜 (조각 21). 세트 본문은 소유자 또는 (대기 요청 + 관리자) 에게만 보인다 */
+const md5 = (t: string) => createHash("md5").update(t).digest("hex");
+/** 내용 해시 흉내: 질문·선지·정답·해설·힌트·난이도·태그를 이어 붙인 문자열(공백 압축·소문자) */
+const hashOf = (qs: PublishQuestion[]) => md5(JSON.stringify(qs.map((q) => [q.prompt, q.choices, q.correct, q.explanation, q.hint, q.difficulty, q.tags])).replace(/\s+/g, " ").toLowerCase());
+
+export function fakePublish(opts: FakePublishOptions = {}) {
+  const requests = new Map<string, PublishRequest>();
+  const notified: { setId: string; ownerIdHash: string; title: string }[] = [];
+  const imports: { subjectId: string; unitPath: string[]; title: string; sourceFilename: null; questions: PublishQuestion[] }[] = [];
+  const published = new Map<string, Set<string>>(Object.entries(opts.existing ?? {}).map(([k, v]) => [k, new Set(v)]));
+  const approveCalls: { requestId: string; subjectId: string; unitPath: string[]; title: string; memo: string | null }[] = [];
+  let n = 0;
+  const build = (user: CurrentUser | null): PublishDeps => ({
+    user,
+    clock: { now: () => new Date("2026-12-10T00:00:00Z") },
+    requests: {
+      create: async (setId, ownerId) => {
+        if (opts.sets?.[setId]?.owner !== ownerId) return err("not_owner");
+        const mine = [...requests.values()].filter((r) => r.ownerId === ownerId && r.status === "pending");
+        if (mine.some((r) => r.setId === setId)) return err("already_pending");
+        if (mine.length >= 5) return err("pending_limit");
+        const r: PublishRequest = { id: `req-${++n}`, setId, ownerId, status: "pending", requestedAt: "2026-12-10T00:00:00Z", reviewedAt: null, reviewedBy: null, reason: null, publishedSetId: null, contentHash: hashOf(opts.sets?.[setId]?.questions ?? []) };
+        requests.set(r.id, r);
+        return ok(r);
+      },
+      get: async (id) => ok(requests.get(id) ?? null),
+      listPending: async () => ok([...requests.values()].filter((r) => r.status === "pending")),
+      withdraw: async (id, ownerId) => {
+        const r = requests.get(id);
+        if (!r || r.ownerId !== ownerId || r.status !== "pending") return ok(false);
+        r.status = "withdrawn";
+        return ok(true);
+      },
+      review: async (id, v) => {
+        const r = requests.get(id);
+        if (!r || r.status !== "pending") return ok(false);
+        Object.assign(r, { status: v.status, reviewedAt: v.reviewedAt, reviewedBy: v.reviewerId, reason: v.reason, publishedSetId: v.publishedSetId });
+        return ok(true);
+      },
+    },
+    sets: {
+      ownSet: async (setId) => {
+        const s = opts.sets?.[setId];
+        return ok(s && s.owner === user?.id ? { title: s.title, questions: s.questions } : null);
+      },
+      pendingPreview: async (requestId) => {
+        const r = requests.get(requestId);
+        if (!r || r.status !== "pending" || !user?.isAdmin) return ok({ contentHash: null, questions: [] });
+        return ok({ contentHash: r.contentHash, questions: opts.sets?.[r.setId]?.questions ?? [] });
+      },
+    },
+    // DB 함수 approve_publish_request 의 동작을 흉내: 한 번에 검사하고 한 번에 반영(실패하면 아무것도 안 바뀐다)
+    approval: {
+      approve: async (i) => {
+        approveCalls.push(i);
+        if (opts.approveFails) return err(opts.approveFails);
+        if (!user?.isAdmin) return err("admin_only");
+        const r = requests.get(i.requestId);
+        if (!r) return err("request_not_found");
+        if (r.status !== "pending") return err("already_reviewed");
+        const now = opts.sets?.[r.setId]?.questions ?? [];
+        if (!r.contentHash || i.contentHash !== r.contentHash || hashOf(now) !== r.contentHash) return err("content_changed");
+        const sub = opts.subjects?.[i.subjectId] ?? "public";
+        if (sub === "personal") return err("subject_personal");
+        if (sub === "exam_only") return err("subject_exam_only");
+        const qs = opts.sets?.[r.setId]?.questions ?? [];
+        const check = checkPublishable(qs);
+        if (!check.ok) return err(check.code === "passage" ? "passage_set" : "source_quote_set");
+        const have = published.get(i.subjectId) ?? new Set<string>();
+        const norm = (p: string) => p.replace(/\s+/g, "").toLowerCase();
+        const taken = new Set([...have].map(norm));
+        const fresh = qs.filter((q) => (taken.has(norm(q.prompt)) ? false : (taken.add(norm(q.prompt)), true)));
+        if (fresh.length === 0) return err("all_held");
+        fresh.forEach((q) => have.add(q.prompt));
+        published.set(i.subjectId, have);
+        imports.push({ ...i, sourceFilename: null, questions: fresh });
+        const setId = `pub-${imports.length}`;
+        Object.assign(r, { status: "approved", reviewedAt: "2026-12-10T00:00:00Z", reviewedBy: user.id, reason: i.memo, publishedSetId: setId });
+        return ok({ publishedSetId: setId, inserted: fresh.length, held: qs.length - fresh.length });
+      },
+    },
+    notifier: { publishRequested: async (p) => { if (opts.notifyFails) throw new Error("webhook down"); notified.push(p); } },
+  });
+  /** as(user): 같은 저장 상태를 다른 세션(소유자·관리자·비관리자)으로 본다 */
+  return { deps: build(opts.user === undefined ? owner : opts.user), requests, notified, imports, approveCalls, as: build };
 }

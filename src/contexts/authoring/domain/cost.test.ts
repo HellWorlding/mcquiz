@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimateCost } from "./cost";
+import { estimateCost, ledgerInputPer1M } from "./cost";
 
 const est = (...a: Parameters<typeof estimateCost>) => {
   const r = estimateCost(...a);
@@ -41,5 +41,22 @@ describe("estimateCost", () => {
   it("부동소수 흔들림 없음 (6자리 이내)", () => {
     const c = est({ inputPer1M: 0.15, outputPer1M: 0.6 }, mini, 3);
     expect(Number(c.totalUsd.toFixed(6))).toBe(c.totalUsd);
+  });
+});
+
+describe("ledgerInputPer1M (캐시 가중 입력 단가)", () => {
+  const price = { inputPer1M: 1, outputPer1M: 5, cachedInputPer1M: 0.05 };
+  it("캐시가 없거나 캐시 단가를 모르면 입력 단가 그대로", () => {
+    expect(ledgerInputPer1M({ inputTokens: 1000 }, price)).toBe(1);
+    expect(ledgerInputPer1M({ inputTokens: 1000, cachedInputTokens: 500 }, { inputPer1M: 1, outputPer1M: 5 })).toBe(1);
+    expect(ledgerInputPer1M({ inputTokens: 0, cachedInputTokens: 0 }, price)).toBe(1);
+  });
+  it("(입력−캐시)×입력단가 + 캐시×캐시단가 가 되도록 가중한다", () => {
+    expect(ledgerInputPer1M({ inputTokens: 1000, cachedInputTokens: 800 }, price)).toBeCloseTo(0.24, 6);
+    expect(ledgerInputPer1M({ inputTokens: 1000, cachedInputTokens: 1000 }, price)).toBe(0.05);
+  });
+  it("캐시가 입력보다 크거나 음수여도 범위 안으로", () => {
+    expect(ledgerInputPer1M({ inputTokens: 100, cachedInputTokens: 500 }, price)).toBe(0.05);
+    expect(ledgerInputPer1M({ inputTokens: 100, cachedInputTokens: -5 }, price)).toBe(1);
   });
 });
