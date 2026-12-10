@@ -184,6 +184,11 @@ describe("maskSensitive (UG14)", () => {
     expect(maskSensitive("eyJhbGci-OiJIUzI1.eyJzdWIiOiIxMjMifQ.abcdefghijkl").text).toBe(MASK_TOKENS.secret);
   });
 
+  it("Bearer 는 대소문자 무시, 공백·탭 개수 제한 없음", () => {
+    expect(maskSensitive("bearer \t" + " ".repeat(30) + "abc.def.ghi").text).toBe(`bearer \t${" ".repeat(30)}${MASK_TOKENS.secret}`);
+    expect(maskSensitive("BEARER abc.def.ghi").text).toBe(`BEARER ${MASK_TOKENS.secret}`);
+  });
+
   it("Luhn 을 우연히 통과하는 연도 나열은 남긴다", () => {
     expect(maskSensitive("연도 1800-1900-2000-2100").total).toBe(0);
   });

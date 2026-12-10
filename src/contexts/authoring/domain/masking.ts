@@ -49,7 +49,8 @@ const SECRET = new RegExp(
 );
 // JWT: 첫 마디(헤더)는 200자 상한을 둬 `eyJ-eyJ-…` 반복에서 후보마다 끝까지 읽지 않게 하고(선형), 앞 경계는 `-` 를 허용한다. SECRET 보다 먼저 돈다.
 const JWT = new RegExp(`(?<![A-Za-z0-9_])eyJ[${KEYCH}]{5,200}\\.[${KEYCH}]{2,}\\.[${KEYCH}]+`, "g");
-const BEARER = /(?<=\bBearer\s{1,10})[A-Za-z0-9._~+/-]{8,}=*/g;
+// 스킴은 대소문자 무시, 뒤 공백·탭은 개수 제한 없이 한 번에 소비하고 값만 가린다(리터럴로 시작하므로 선형)
+const BEARER = /(\bBearer[ \t]+)([A-Za-z0-9._~+/-]{8,}=*)/gi;
 // 키워드 뒤 값. 값 6자 이상(짧은 "token = 5" 같은 글은 남긴다)
 const KEYWORD = /((?<![A-Za-z0-9_])(?:api[_-]?key|api[_-]?secret|secret|access[_-]?token|token|passw(?:or)?d|passwd|pwd)\s{0,3}[:=]\s{0,3})("(?:[^"\\\n\uE000]|\\[^\n\uE000])+"|'(?:[^'\\\n\uE000]|\\[^\n\uE000])+'|[^\s\uE000]{6,})/gi;
 const PEM_HEAD = /-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----/;
@@ -320,7 +321,7 @@ export function maskSensitive(input: string): MaskResult {
   coverRe(w, KEYWORD, "secret", undefined, true); // 값 전체(따옴표 포함)를 먼저 확보 — 안의 키가 따로 잡혀 겹치지 않게
   coverRe(w, JWT, "secret"); // SECRET 이 서명 일부를 먼저 가리지 않게
   coverRe(w, SECRET, "secret");
-  coverRe(w, BEARER, "secret");
+  coverRe(w, BEARER, "secret", undefined, true);
   maskEmails(w);
   coverRe(w, RRN, "rrn");
   coverRe(w, CARD_GROUPED, "card", (m) => { const d = digitsOf(m); return d.length >= 14 && luhn(d) && !isYearRun(m); });
