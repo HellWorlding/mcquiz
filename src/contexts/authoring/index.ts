@@ -40,3 +40,8 @@ export { validateBrief, normalizeMix, apportion, distributeDifficulty, allocateC
 // 변형 만들기 use case (조각 15)
 export type { CreateVariantsInput, CreateVariantsOutput, CreateVariantsResult, VariantSlotResult, VariantFailureCode } from "./application/create-variants";
 export { createVariants, estimateVariantCost, VARIANT_BUDGET_MS, VARIANT_PROMPT_VERSION } from "./application/create-variants";
+
+// 업로드 입구 (조각 31)
+export type { SafeExtractPort, ExtractedText, ExtractedTextSink, UploadIntakeDeps, UploadIntakeCode, UploadIntakeResult } from "./application/upload-intake";
+export { intakeUpload } from "./application/upload-intake";
+export { parseContentLength, bodyCeiling } from "./domain/upload-limits";

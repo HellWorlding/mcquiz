@@ -1,7 +1,7 @@
 /** 사용자 업로드 파일 판별·정제 규칙 (UG10·UG11). 순수 함수 — 파일을 읽지 않고 판정 결과만 받는다. */
 
 export const UPLOAD_LIMITS = {
-  maxBytes: 20 * 1024 * 1024,
+  maxBytes: 4 * 1024 * 1024, // D-047: Vercel 함수 본문 한도(4.5MB) 안쪽
   maxPages: 200,
   maxChars: 2_000_000,
   maxExtractMs: 30_000,
@@ -93,7 +93,7 @@ export function judgeUpload(p: UploadProbe, limits = UPLOAD_LIMITS): UploadVerdi
 export const UPLOAD_REJECT_MESSAGE: Record<UploadRejectCode, string> = {
   invalid_input: "파일을 확인할 수 없어요.",
   empty: "빈 파일이에요.",
-  too_large: "파일이 너무 커요(최대 20MB).",
+  too_large: "파일이 너무 커요(최대 4MB).",
   unsupported: "지원하지 않는 파일이에요(pdf·md·txt·html).",
   extension_mismatch: "지원하지 않는 파일이에요(pdf·md·txt·html).",
   too_many_pages: "쪽이 너무 많아요(최대 200).",
