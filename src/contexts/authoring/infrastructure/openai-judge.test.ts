@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { APIConnectionTimeoutError } from "openai";
 import { env } from "@/shared/env";
 import type { GeneratedItem } from "../domain/generated-item";
 import { parseJudgeResponse } from "../domain/judge-response";
@@ -127,6 +128,32 @@ describe("openaiJudge", () => {
     const { client } = routed(true, { input_tokens: 100, output_tokens: 10 });
     const res = await openaiJudge({ client }).judge({ item: secretItem, ...judgeInput });
     expect(res.ok && res.data.usage).toEqual({ inputTokens: 200, outputTokens: 20 });
+  });
+
+  it("2단계가 실패하면 1단계 사용량을 실어 실패한다", async () => {
+    let n = 0;
+    const client: OpenAIResponsesClient = { responses: { create: async () => (n++ === 0
+      ? { status: "completed", output_text: JSON.stringify(okWire), usage: { input_tokens: 100, output_tokens: 10 } }
+      : { status: "incomplete", incomplete_details: { reason: "max_output_tokens" }, usage: { input_tokens: 40, output_tokens: 5 } }) } };
+    const res = await openaiJudge({ client }).judge({ item: secretItem, ...judgeInput });
+    expect(res.ok).toBe(false);
+    expect(!res.ok && res.usage).toEqual({ inputTokens: 140, outputTokens: 15 });
+  });
+
+  it("2단계가 시간 초과로 실패해도 1단계 사용량은 남는다", async () => {
+    let n = 0;
+    const client: OpenAIResponsesClient = { responses: { create: async () => { if (n++ === 0) return { status: "completed", output_text: JSON.stringify(okWire), usage: { input_tokens: 100, output_tokens: 10 } }; throw new APIConnectionTimeoutError(); } } };
+    const res = await openaiJudge({ client }).judge({ item: secretItem, ...judgeInput });
+    expect(!res.ok && res.usage).toEqual({ inputTokens: 100, outputTokens: 10 });
+  });
+
+  it("남은 예산이 최소 호출 시간 미만이면 2단계를 시작하지 않고 1단계 사용량으로 실패한다", async () => {
+    let n = 0;
+    const client: OpenAIResponsesClient = { responses: { create: async () => { n++; await new Promise((r) => setTimeout(r, 60)); return { status: "completed", output_text: JSON.stringify(okWire), usage: { input_tokens: 100, output_tokens: 10 } }; } } };
+    const res = await openaiJudge({ client }).judge({ item: secretItem, ...judgeInput, timeoutMs: 8_030 });
+    expect(n).toBe(1);
+    expect(res.ok).toBe(false);
+    expect(!res.ok && res.usage).toEqual({ inputTokens: 100, outputTokens: 10 });
   });
 
   it("해설이 없는 문항은 호출 1회이고 explanationConsistent=true", async () => {
