@@ -3,7 +3,7 @@
  * authoring 은 PostgREST 에 아직 노출되지 않아 psql 로 사용자 세션을 흉내 낸다(_psql.ts).
  */
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { userDb } from "../helpers";
+import { tempSubject, userDb } from "../helpers";
 import { sql, sqlAsync } from "./_psql";
 
 let u1: string, u2: string;
@@ -28,6 +28,9 @@ function newJob(uid = u1, key = `k${Math.random()}`): string {
 const enqueue = (job: string, kind = "generate", concept = "null", as = u1) =>
   sql(`select authoring.enqueue_step('${job}', '${kind}', ${concept})`, as);
 const acquire = (job: string, as = u1, lease = 90) => sql(`select authoring.acquire_step('${job}', null, ${lease})`, as);
+/** 단계 마감은 서버(service_role)만: 소유자 id 를 p_owner 로 넘긴다 */
+const complete = (step: string | undefined, token: string | undefined, status: string, owner = u1, error = "null") =>
+  sql(`select authoring.complete_step('${owner}', '${step}', '${token}', '${status}', ${error})`, owner, "service_role");
 const got = (r: { rows: string[] }) => JSON.parse(r.rows[0]) as { acquired: boolean; reason?: string; step_id?: string; token?: string; attempt?: number };
 const expire = (job: string) => svc(`update authoring.job_steps set lease_until = now() - interval '1 second' where job_id = '${job}' and status = 'running'`);
 
@@ -79,9 +82,9 @@ describe("임대", () => {
     const second = got(acquire(job));
     expect(second).toMatchObject({ acquired: true, attempt: 2 });
     expect(second.token).not.toBe(first.token);
-    const stale = sql(`select authoring.complete_step('${first.step_id}', '${first.token}', 'done')`, u1);
+    const stale = complete(first.step_id, first.token, 'done');
     expect(stale.message).toBe("lease_lost");
-    expect(sql(`select authoring.complete_step('${second.step_id}', '${second.token}', 'done')`, u1).ok).toBe(true);
+    expect(complete(second.step_id, second.token, 'done').ok).toBe(true);
     expect(got(acquire(job))).toMatchObject({ acquired: false, reason: "none" });
   });
 
@@ -192,6 +195,8 @@ describe("재시도 상한·입력 제한", () => {
   it("시도 3회를 쓰면 만료 단계는 failed(max_attempts), 재큐는 상한 안에서만", () => {
     const job = newJob();
     const sid = enqueue(job).rows[0];
+    enqueue(job, "save"); // 아직 기다리는 단계가 있어 작업은 살아 있다(전부 실패 규칙은 아래 후속 테스트)
+    svc(`update authoring.job_steps set not_before = now() + interval '1 hour' where job_id = '${job}' and kind = 'save'`);
     for (let i = 1; i <= 3; i++) {
       expect(got(acquire(job))).toMatchObject({ acquired: true, attempt: i });
       expire(job);
@@ -206,7 +211,7 @@ describe("재시도 상한·입력 제한", () => {
     const sid = enqueue(job).rows[0];
     expect(sql(`select authoring.requeue_step('${sid}')`, u1).code).toBe("P0001"); // queued 는 재큐 대상 아님
     const g = got(acquire(job));
-    sql(`select authoring.complete_step('${sid}', '${g.token}', 'failed', 'boom')`, u1);
+    complete(sid, g.token, 'failed', u1, "'boom'");
     expect(sql(`select authoring.requeue_step('${sid}')`, u2).code).toBe("42501");
     expect(sql(`select authoring.requeue_step('${sid}')`, u1).ok).toBe(true);
     expect(got(acquire(job))).toMatchObject({ acquired: true, attempt: 2 });
@@ -219,7 +224,119 @@ describe("재시도 상한·입력 제한", () => {
     expect(sql(`select authoring.add_concept('${job}', 'c', '{}', '{}', 1, 1, '{}')`, u1).code).toBe("P0001");
     enqueue(job);
     const g = got(acquire(job));
-    expect(sql(`select authoring.complete_step('${g.step_id}', '${g.token}', 'skipped')`, u1).code).toBe("P0001");
-    expect(sql(`select authoring.complete_step('${g.step_id}', '${crypto.randomUUID()}', 'done')`, u1).message).toBe("lease_lost");
+    expect(complete(g.step_id, g.token, 'skipped').code).toBe("P0001");
+    expect(complete(g.step_id, crypto.randomUUID(), 'done').message).toBe("lease_lost");
+  });
+});
+
+describe("후속(32b): 완료 위조 방지·소속 재확인·전 단계 실패·상한", () => {
+  it("사용자 세션은 complete_step 을 못 부른다(done 위조 불가). 서버(service_role)만, 남의 작업은 거부", () => {
+    const job = newJob();
+    const sid = enqueue(job).rows[0];
+    const g = got(acquire(job));
+    const forged = sql(`select authoring.complete_step('${u1}', '${sid}', '${g.token}', 'done')`, u1, "authenticated");
+    expect(forged.ok).toBe(false);
+    expect(forged.code).toBe("42501");
+    expect(svc(`select status from authoring.job_steps where id = '${sid}'`).rows[0]).toBe("running");
+    expect(complete(sid, g.token, "done", u2).code).toBe("42501");
+    expect(complete(sid, g.token, "done").ok).toBe(true);
+  });
+
+  it("남의 과목 chunk·단원은 거부, 이 작업 과목 것은 통과, 과목 없는 작업은 거부", async () => {
+    const mine = await tempSubject();
+    const other = await tempSubject();
+    try {
+      const mk = (sub: string) => {
+        const src = svc(`insert into knowledge.sources (subject_id, title, content) values ('${sub}', 't', 'c') returning id`).rows[0];
+        return svc(`insert into knowledge.chunks (source_id, subject_id, ord, content) values ('${src}', '${sub}', 0, 'c') returning id`).rows[0];
+      };
+      const cMine = mk(mine.id);
+      const cOther = mk(other.id);
+      const uOther = svc(`insert into catalog.units (subject_id, no, title, sort) values ('${other.id}', '1', 'u', 1) returning id`).rows[0];
+      const job = newJob();
+      const add = (chunks: string, unit = "null") => sql(`select authoring.add_concept('${job}', 'c${Math.random()}', '[]', ${chunks}, 1, 1, '{}', ${unit})`, u1);
+      expect(add(`array['${cMine}']::uuid[]`).code).toBe("P0001"); // 작업에 과목이 아직 없다
+      svc(`update authoring.jobs set subject_id = '${mine.id}' where id = '${job}'`);
+      expect(add(`array['${cOther}']::uuid[]`).code).toBe("P0001");
+      expect(add(`array['${cMine}','${cOther}']::uuid[]`).code).toBe("P0001");
+      expect(add(`array[gen_random_uuid()]`).code).toBe("P0001");
+      expect(add(`'{}'`, `'${uOther}'`).code).toBe("P0001");
+      expect(add(`array['${cMine}','${cMine}']::uuid[]`).ok).toBe(true);
+    } finally {
+      await mine.cleanup();
+      await other.cleanup();
+    }
+  });
+
+  it("모든 단계가 실패로 끝나면 작업이 failed(all_steps_failed), 재시도 여지가 있거나 done 이 있으면 아니다", () => {
+    const job = newJob();
+    const a = enqueue(job, "map").rows[0];
+    const b = enqueue(job, "save").rows[0];
+    let g = got(acquire(job));
+    complete(g.step_id, g.token, "done");
+    g = got(acquire(job));
+    complete(g.step_id, g.token, "failed", u1, "'x'");
+    expect(svc(`select status from authoring.jobs where id = '${job}'`).rows[0]).toBe("running"); // done 이 하나 있다
+    // 단일 단계: 시도 3회를 모두 실패하면 작업 failed
+    const job2 = newJob(u2);
+    const only = enqueue(job2, "map", "null", u2).rows[0];
+    for (let i = 1; i <= 3; i++) {
+      const x = got(acquire(job2, u2));
+      expect(x).toMatchObject({ acquired: true, attempt: i });
+      complete(x.step_id, x.token, "failed", u2);
+      expect(svc(`select status from authoring.jobs where id = '${job2}'`).rows[0]).toBe(i < 3 ? "running" : "failed");
+      if (i < 3) expect(sql(`select authoring.requeue_step('${only}')`, u2).ok).toBe(true);
+    }
+    expect(svc(`select status, error_code, reserved_usd from authoring.jobs where id = '${job2}'`).rows[0]).toBe("failed|all_steps_failed|0.000000");
+    void a;
+    void b;
+  });
+
+  it("앞 단계 done·뒤 단계 3회 소진이면 작업 failed(초안은 남고) 곧바로 재접수된다", () => {
+    const job = newJob();
+    enqueue(job, "map");
+    enqueue(job, "save");
+    const a = got(acquire(job));
+    complete(a.step_id, a.token, "done");
+    sql(`insert into authoring.job_items (job_id, slot) values ('${job}', 1)`, u1, "service_role");
+    for (let i = 1; i <= 3; i++) {
+      const x = got(acquire(job));
+      expect(x).toMatchObject({ acquired: true, attempt: i });
+      complete(x.step_id, x.token, "failed");
+      if (i < 3) sql(`select authoring.requeue_step('${x.step_id}')`, u1);
+    }
+    expect(svc(`select status, error_code from authoring.jobs where id = '${job}'`).rows[0]).toBe("failed|all_steps_failed");
+    expect(svc(`select count(*) from authoring.job_items where job_id = '${job}'`).rows[0]).toBe("1");
+    expect(sql(`select authoring.admit_job('${u1}', 'upload', 'again', '{}', 'g', 'j', 'v1', 0.5, 1)`, u1, "service_role").ok).toBe(true);
+  });
+
+  it("만료로 max_attempts 가 된 단계만 남아도 acquire 가 작업을 failed 로 마감한다", () => {
+    const job = newJob();
+    enqueue(job);
+    for (let i = 1; i <= 3; i++) {
+      expect(got(acquire(job)).acquired).toBe(true);
+      expire(job);
+    }
+    expect(got(acquire(job)).reason).toBe("job_failed");
+    expect(svc(`select status, error_code from authoring.jobs where id = '${job}'`).rows[0]).toBe("failed|all_steps_failed");
+  });
+
+  it("끊긴 작업이 있어도 30분 뒤 admit 경로(reap_stale_jobs, service_role)로 정리돼 다시 접수된다", () => {
+    const job = newJob();
+    enqueue(job);
+    acquire(job, u1, 10);
+    svc(`update authoring.job_steps set started_at = now() - interval '31 minutes', lease_until = now() - interval '31 minutes' where job_id = '${job}'`);
+    svc(`update authoring.jobs set started_at = now() - interval '2 hours', created_at = now() - interval '2 hours' where id = '${job}'`);
+    expect(sql(`select authoring.admit_job('${u1}', 'upload', 'again', '{}', 'g', 'j', 'v1', 0.5, 1)`, u1, "service_role").message).toBe("concurrent");
+    expect(sql(`select authoring.reap_stale_jobs('${u1}', 1800)`, u1, "service_role").rows[0]).toBe("1");
+    expect(sql(`select authoring.admit_job('${u1}', 'upload', 'again', '{}', 'g', 'j', 'v1', 0.5, 1)`, u1, "service_role").ok).toBe(true);
+  });
+
+  it("target_count·weight 상한", () => {
+    const job = newJob();
+    expect(sql(`select authoring.add_concept('${job}', 'a', '[]', '{}', 1, 1001, '{}')`, u1).code).toBe("P0001");
+    expect(sql(`select authoring.add_concept('${job}', 'b', '[]', '{}', 1001, 1, '{}')`, u1).code).toBe("P0001");
+    expect(sql(`select authoring.add_concept('${job}', 'c', '[]', '{}', 1000, 1000, '{}')`, u1).ok).toBe(true);
+    expect(svc(`update authoring.concepts set target_count = 1001 where job_id = '${job}'`).code).toBe("23514");
   });
 });

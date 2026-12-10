@@ -80,6 +80,15 @@ export function jobRepo(db: Db, admin: () => Db, ownerId: string | null): JobRep
   const r = () => db.schema("authoring");
   const repo: JobRepo = {
     async admit(i) {
+      // 접수 앞에서 이 사용자의 끊긴 작업을 정리한다(service_role 전용 reap_stale_jobs, 소유자 id 는 세션 고정 값). 실패해도 접수는 계속한다:
+      // admit_job 안에서 부르면 뒤 한도 예외로 정리가 되돌려지므로 별도 호출이다. 정리 대상이 아니면 admit_job 이 concurrent 로 거부한다.
+      if (i.owner === ownerId) {
+        try {
+          await w().rpc("reap_stale_jobs", { p_owner: i.owner, p_grace_sec: 1800 });
+        } catch {
+          /* 정리 실패는 접수를 막지 않는다 */
+        }
+      }
       const { data, error } = await w().rpc("admit_job", {
         p_owner: i.owner,
         p_kind: i.kind,
