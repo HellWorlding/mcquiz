@@ -154,6 +154,8 @@ const listQuestions = defineTool({
     format: z.enum(["json", "markdown"]).default("json"),
   }),
   async run(ctx, { subject_id, unit_id, filter, limit, offset, format }) {
+    // 조회 오류(allRows 가 던진다)를 예외로 올리지 않고 도구 오류로 돌려준다
+    try {
     const [subject, units, ids, stats] = await Promise.all([
       ctx.catalog.getSubject(subject_id),
       ctx.catalog.listUnits(subject_id),
@@ -170,6 +172,9 @@ const listQuestions = defineTool({
     if (format === "markdown") return text(`total=${total} offset=${offset} returned=${rows.length}\n\n${built.markdown}`);
     const j = built.json as { questions: unknown[] };
     return json({ total, offset, returned: rows.length, questions: j.questions });
+    } catch (e) {
+      return fail(e instanceof Error ? e.message : String(e));
+    }
   },
 });
 

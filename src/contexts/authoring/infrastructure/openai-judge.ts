@@ -46,10 +46,11 @@ export function openaiJudge(opts?: OpenAIAdapterOptions): JudgePort {
       if (!msgs.ok) return msgs;
       const t0 = Date.now();
       const total = input.timeoutMs;
-      // 해설 확인(2단계)까지 해야 하면 1단계를 부르기 전에 2단계 몫(40%)이 최소 호출 시간 이상인지 본다 — 모자라면 토큰을 쓰기 전에 멈춘다
-      if (total !== undefined && hasExplanation(input.item) && Math.floor(total * 0.4) < MIN_RETRY_MS) return err("해설 확인을 시작할 시간이 부족합니다");
+      // 해설 확인(2단계)까지 해야 하면 2단계 몫 = max(40%, 최소 호출 시간). 1단계에 남는 시간도 최소 호출 시간 미만이면(총 16초 미만) 토큰을 쓰기 전에 멈춘다
+      const reserve2 = total === undefined ? 0 : Math.max(Math.floor(total * 0.4), MIN_RETRY_MS);
+      if (total !== undefined && hasExplanation(input.item) && total - reserve2 < MIN_RETRY_MS) return err("해설 확인을 시작할 시간이 부족합니다");
       // 예산이 있으면 해설 확인이 필요한 문항은 1단계에 60%, 나머지는 2단계에 쓴다
-      const stage1 = total === undefined ? undefined : hasExplanation(input.item) ? Math.floor(total * 0.6) : total;
+      const stage1 = total === undefined ? undefined : hasExplanation(input.item) ? total - reserve2 : total;
       // 1단계: 정답·해설을 가린 블라인드 풀이
       const solved = await callStructuredJson({ clientOpts: opts, model: input.model, input: msgs.data, format: JUDGE_FORMAT, normalize: normalizeJudgeWire, budgetMs: stage1 });
       if (!solved.ok) return solved;

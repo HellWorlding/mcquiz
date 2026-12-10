@@ -125,6 +125,13 @@ describe("list_questions", () => {
     return { c, savedBoxIds, questionsByIds, notesFor };
   }
 
+  it("저장함 id 조회가 던져도 예외 대신 도구 오류로 돌려준다", async () => {
+    const { c } = fakes();
+    c.learning.savedBoxIds = async () => { throw new Error("db down"); };
+    const r = await tools.list_questions.run(c, { subject_id: SUBJECT, filter: "all", limit: 5, offset: 0, format: "json" });
+    expect(r.isError).toBe(true);
+  });
+
   it("입력 기본값: filter all, limit 50, offset 0, format json", () => {
     expect(tools.list_questions.inputSchema.parse({ subject_id: SUBJECT })).toEqual({ subject_id: SUBJECT, filter: "all", limit: 50, offset: 0, format: "json" });
     expect(() => tools.list_questions.inputSchema.parse({ subject_id: SUBJECT, filter: "unknown" })).toThrow();

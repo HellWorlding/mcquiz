@@ -156,6 +156,16 @@ describe("openaiJudge", () => {
     expect(!res.ok && res.usage).toBeUndefined();
   });
 
+  it("총 16초면(= 1단계 최소 8초 + 2단계 최소 8초) 해설 확인까지 두 번 부른다. 변형 만들기의 첫 문항은 48초 안팎이라 걸리지 않는다", async () => {
+    let n = 0;
+    const client: OpenAIResponsesClient = { responses: { create: async () => { n++; return { status: "completed", output_text: JSON.stringify(okWire), usage: { input_tokens: 1, output_tokens: 1 } }; } } };
+    await openaiJudge({ client }).judge({ item: secretItem, ...judgeInput, timeoutMs: 16_000 });
+    expect(n).toBe(2);
+    n = 0;
+    await openaiJudge({ client }).judge({ item: secretItem, ...judgeInput, timeoutMs: 15_999 });
+    expect(n).toBe(0);
+  });
+
   it("해설이 없는 문항은 호출 1회이고 explanationConsistent=true", async () => {
     const { client, bodies } = routed(false);
     const noExp: GeneratedItem = { ...secretItem, explanation: undefined, choices: secretItem.choices.map((c) => ({ text: c.text })) };
