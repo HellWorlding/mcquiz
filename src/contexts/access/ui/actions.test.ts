@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const setSession = vi.fn(async (_s?: unknown): Promise<{ error: Error | null }> => ({ error: null }));
+const setSession = vi.fn<(...args: unknown[]) => Promise<{ error: Error | null }>>(async () => ({ error: null }));
 const signUp = vi.fn();
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`REDIRECT:${to}`); } }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
