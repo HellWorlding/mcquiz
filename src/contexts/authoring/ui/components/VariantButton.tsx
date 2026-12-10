@@ -147,6 +147,11 @@ function Result({ done, onClose }: { done: Extract<Done, { kind: "ok" }>; onClos
           {t("authoring.variant.close")}
         </button>
         {summary.added > 0 && (
+          <Link href="/account/sets" className="btn-ghost btn-sm inline-flex min-h-11 items-center">
+            {t("authoring.mySets.link")}
+          </Link>
+        )}
+        {summary.added > 0 && (
           <Link href={`/quiz?ids=${summary.questionIds.join(",")}`} className="btn-primary btn-sm inline-flex min-h-11 items-center">
             {t("authoring.variant.solve_now")}
           </Link>
