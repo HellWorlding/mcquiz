@@ -620,6 +620,9 @@ isOneToOne: false
               "chunk_id": string,"content": string,"heading": string,"kind": string,"kw_rank": number,"ord": number,"page": number,"score": number,"source_id": string,"source_title": string,"source_url": string,"unit_id": string,"unit_no": number,"vec_rank": number
             }[]
                            },
+"owned_personal_subject_ids":
+{ Args: Record<PropertyKey, never>; Returns: string[]
+                           },
 "search_chunks":
 { Args: { "p_limit"?: number,"p_subject": string,"p_tokens": (string)[],"p_unit_ids"?: (string)[] }; Returns: {
               "chunk_id": string,"content": string,"heading": string,"kind": string,"ord": number,"page": number,"score": number,"source_id": string,"source_title": string,"source_url": string,"unit_id": string,"unit_no": number
