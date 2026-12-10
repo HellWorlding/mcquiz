@@ -8,6 +8,8 @@ import { VariantButton, isVariantEnabled } from "@/contexts/authoring/ui";
 import { getT } from "@/shared/i18n/server";
 
 export const metadata = { title: "저장된 문항" };
+// 변형 만들기 서버 액션(예산 50초)이 함수 시간 제한에 끊기지 않게
+export const maxDuration = 60;
 
 export default async function SavedPage({ searchParams }: { searchParams: Promise<{ subject?: string }> }) {
   await requireUser("/saved");

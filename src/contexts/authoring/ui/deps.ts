@@ -2,6 +2,7 @@ import "server-only";
 import { getCurrentUser } from "@/contexts/access/server";
 import { makeCatalogApi, personalCatalog } from "@/contexts/catalog/server";
 import { sessionDb } from "@/shared/db/server";
+import { hasOpenAI } from "@/shared/env";
 import { err } from "@/shared/result";
 import type { LimitSettingsDeps } from "../application/limit-settings";
 import type { MySetsDeps } from "../application/my-sets";
@@ -33,6 +34,8 @@ export async function sessionMySetsDeps(): Promise<MySetsDeps> {
 
 /** 변형 만들기 전체 deps. 모델 단가를 모르는 등(price_unknown) 만들 수 없으면 null — 화면은 숨겨지고 액션은 unavailable */
 export async function sessionVariantDeps(): Promise<AuthoringDeps | null> {
+  // 화면 조건(isVariantEnabled)과 같게: OpenAI 키가 없으면 접수(admit)에 닿기 전에 막는다
+  if (!hasOpenAI()) return null;
   const [db, user] = await Promise.all([sessionDb(), getCurrentUser()]);
   const r = await makeVariantDeps(db, user);
   return r.ok ? r.data : null;

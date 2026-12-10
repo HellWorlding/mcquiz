@@ -4,9 +4,9 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/contexts/access/server", () => ({ getCurrentUser: async () => ({ id: "u1", isAdmin: false }) }));
 vi.mock("@/shared/db/server", () => ({ sessionDb: async () => ({}) }));
-const state = vi.hoisted(() => ({ model: "gpt-6.1-terra", deps: null as unknown }));
+const state = vi.hoisted(() => ({ model: "gpt-6.1-terra", deps: null as unknown, openai: true }));
 vi.mock("@/shared/env", () => ({
-  hasOpenAI: () => true,
+  hasOpenAI: () => state.openai,
   get env() { return { openaiModelGenerate: state.model, openaiModelJudge: state.model }; },
 }));
 vi.mock("../infrastructure/make-deps", async (orig) => {
@@ -37,6 +37,15 @@ describe("변형 만들기 액션", () => {
   it("deps 를 만들 수 없으면(price_unknown) unavailable", async () => {
     state.deps = null;
     const r = await createVariantsAction({ requestId: "r", items: [{ questionId: Q1, count: 1 }] });
+    expect(r).toMatchObject({ ok: false, code: "unavailable" });
+    expect(createVariants).not.toHaveBeenCalled();
+  });
+  it("OpenAI 키가 없으면 deps 가 있어도 unavailable (접수 전 차단)", async () => {
+    state.deps = { marker: 1 };
+    state.openai = false;
+    createVariants.mockClear();
+    const r = await createVariantsAction({ requestId: "r", items: [{ questionId: Q1, count: 1 }] });
+    state.openai = true;
     expect(r).toMatchObject({ ok: false, code: "unavailable" });
     expect(createVariants).not.toHaveBeenCalled();
   });

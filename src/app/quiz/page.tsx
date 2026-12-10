@@ -5,6 +5,8 @@ import { loadQuiz, type QuizSearchParams } from "@/contexts/learning/ui/loaders"
 import { QuizRunner } from "@/contexts/learning/ui/components/QuizRunner";
 
 export const metadata = { title: "퀴즈" };
+// 변형 만들기 서버 액션(예산 50초)이 함수 시간 제한에 끊기지 않게
+export const maxDuration = 60;
 
 export default async function QuizPage({ searchParams }: { searchParams: Promise<QuizSearchParams> }) {
   const [user, quiz, variantEnabled] = await Promise.all([getCurrentUser(), loadQuiz(await searchParams), isVariantEnabled()]);
