@@ -9,6 +9,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     ["/admin/sources", "스크립트"],
     ["/admin/upload", "문제 업로드"],
     ["/admin/reports", "신고"],
+    ["/admin/limits", "생성 한도"],
   ];
   return (
     <div className="flex flex-col gap-4">
