@@ -2,7 +2,6 @@ import "server-only";
 import { cookies } from "next/headers";
 import { difficultyLabel, unitPathLabel } from "@/shared/labels";
 import { hashString } from "../domain/shuffle";
-import { pickWeakMix } from "../domain/weak-mix";
 import { capForGuest, GUEST_TRIAL_COOKIE, GUEST_TRIAL_LIMIT, isTrialUsed, quizKeyOf } from "../domain/guest";
 import type { Subject } from "@/contexts/catalog";
 import { parseQuizParams, type QuizSearchParams } from "../domain/quiz";
@@ -10,7 +9,7 @@ import { questionNumbers as numberLabels } from "../domain/runner";
 import type { LearningUnit, NoteItem, QuizQuestion, ResumeState, SavedBoxSummary, SubjectActivity, UnfinishedSession, UnitAttemptCounts, UnitProgressRow, UnitRoundScores } from "../domain/types";
 import { sessionCatalogApi, sessionLearningDeps } from "../infrastructure/session-deps";
 import { confusedCarryIds, examOnlyBlock, getSession, listUnfinishedSessions as listUnfinished, resolveQuizIds, scopeTitle, EXAM_ONLY_ERROR } from "../application/quiz";
-import { savedBoxIds, savedBoxSummary as summary, savedIdsFor, visibleSavedIds } from "../application/saved-box";
+import { savedBoxSummary as summary, savedIdsFor, visibleSavedIds } from "../application/saved-box";
 import { listNotes, notesFor } from "../application/notes";
 import { examDefaults, getExamPaper, getExamResult, listExamSittings, type ExamDefaults, type ExamPaperView, type ExamResultView } from "../application/exam";
 import type { ExamSittingRow } from "../application/ports";
@@ -176,19 +175,6 @@ export async function getSavedIdsFor(questionIds: string[]): Promise<string[]> {
 /** 문항별 풀이 횟수 */
 export async function getAttemptCounts(subjectId: string): Promise<Record<string, number>> {
   return attemptCounts(await sessionLearningDeps(), subjectId);
-}
-
-/** 약점 섞어 풀기 문항 id (D-007 옛 동작: 약한 영역 안 푼 문항 60% + 저장함 40%) */
-export async function buildWeakMix(subjectId: string, n: number): Promise<Result<string[]>> {
-  try {
-    const deps = await sessionLearningDeps();
-    if (!deps.user) return ok([]);
-    const [saved, stats, unsolved] = await Promise.all([savedBoxIds(deps, subjectId, "weak"), deps.stats.questionStats(subjectId), deps.stats.unsolvedQuestions(subjectId)]);
-    if (!saved.ok) return saved;
-    return ok(pickWeakMix({ stats, unsolved, savedBoxIds: saved.data.ids }, n, deps.rng.seed()));
-  } catch (e) {
-    return err(e instanceof Error ? e.message : String(e));
-  }
 }
 
 /** 주어진 문항들의 내 메모 (question_id → content) */

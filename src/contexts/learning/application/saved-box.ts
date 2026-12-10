@@ -128,6 +128,14 @@ export async function savedBoxQuestions(deps: LearningDeps, ids: string[], statB
 /** 저장함 화면 요약 (옛 getWeakSummary). 게스트는 null */
 export async function savedBoxSummary(deps: LearningDeps, subjectId: string, opts: { bySet?: boolean } = {}): Promise<SavedBoxSummary | null> {
   if (!deps.user) return null;
-  const [stats, units, sets] = await Promise.all([deps.stats.questionStats(subjectId), deps.catalog.listUnits(subjectId), deps.catalog.listSets(subjectId)]);
+  // 세트 목록 조회 실패는 저장함 전체를 막지 않는다: 세트 없이(세트별 표·회차 묶기 없이, 단원 묶기로) 요약한다
+  const loadSets = async () => {
+    try {
+      return await deps.catalog.listSets(subjectId);
+    } catch {
+      return [];
+    }
+  };
+  const [stats, units, sets] = await Promise.all([deps.stats.questionStats(subjectId), deps.catalog.listUnits(subjectId), loadSets()]);
   return summarizeSavedBox(stats, units, sets, opts);
 }

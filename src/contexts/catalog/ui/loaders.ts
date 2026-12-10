@@ -1,9 +1,10 @@
 import "server-only";
 import { cache } from "react";
-import { err, ok, type Result } from "@/shared/result";
+import type { Result } from "@/shared/result";
+import { guarded } from "./guarded";
 import { sessionDb } from "@/shared/db/server";
 import { getCurrentUser } from "@/contexts/access/server";
-import type { Collection, Question, QuestionScope, QuestionSet, Subject, Unit } from "../domain/types";
+import type { Collection, Question, QuestionSet, Subject, Unit } from "../domain/types";
 import type { TreeNode } from "../domain/tree";
 import { makeApi } from "../application/api";
 import { makeCatalogDeps } from "../infrastructure/make-deps";
@@ -58,19 +59,8 @@ export async function getSet(id: string): Promise<QuestionSet | null> {
 export async function countQuestionsByUnit(subjectId: string): Promise<Record<string, number>> {
   return Object.fromEntries(await (await catalogApi()).questionCountsByUnit(subjectId));
 }
-/** 전체 페이지 조회(allRows)는 오류를 던진다: 페이지 경계에서 Result 로 바꿔 빈 값으로 숨기지 않고 화면이 오류를 안내하게 한다 */
-async function guarded<T>(run: () => Promise<T>): Promise<Result<T>> {
-  try {
-    return ok(await run());
-  } catch (e) {
-    return err(e instanceof Error ? e.message : String(e));
-  }
-}
 export async function countQuestionsByCollection(subjectId: string): Promise<Result<Record<string, number>>> {
   return guarded(async () => Object.fromEntries(await (await catalogApi()).questionCountsByCollection(subjectId)));
-}
-export async function listQuestionIds(scope: QuestionScope): Promise<Result<string[]>> {
-  return guarded(async () => (await catalogApi()).questionIds(scope));
 }
 export async function getQuestionsByIds(ids: string[]): Promise<Question[]> {
   return (await catalogApi()).questionsByIds(ids);

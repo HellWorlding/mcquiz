@@ -63,6 +63,15 @@ describe("savedBox / savedBoxIds", () => {
     expect(await savedBox(deps, "S", "weak")).toEqual({ ok: true, data: [] });
     expect(await savedBoxSummary(deps, "S")).toBeNull();
   });
+  it("세트 목록 조회가 던져도 요약은 뜬다(세트 없이)", async () => {
+    const { deps } = fakeDeps(user, { questions: qs, stats });
+    deps.catalog.listSets = async () => {
+      throw new Error("db down");
+    };
+    const s = await savedBoxSummary(deps, "S", { bySet: true });
+    expect(s?.items.map((i) => i.questionId)).toEqual(["q1", "q3"]);
+    expect(s?.bySet.every((r) => r.label !== "세트 1")).toBe(true); // 세트 이름을 몰라 일반 이름으로
+  });
   it("요약", async () => {
     const { deps } = fakeDeps(user, { questions: qs, stats });
     const s = await savedBoxSummary(deps, "S");
