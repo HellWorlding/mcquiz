@@ -143,8 +143,12 @@
 | 사용자 생성 작업 | UserJob | 사용자가 시작한 출제 작업. 종류 `variant` / `upload` | 1단계 AuthoringJob 과 같은 표 |
 | 출제 지침 | AuthoringBrief | 업로드 생성 때 사용자가 고른 구조화 선택지 + 한 줄 자유 문장(≤200자) | 모델에는 데이터로만 전달 |
 | 공개 요청 | PublishRequest | 개인 세트를 공개해 달라는 요청. 상태 대기 / 승인 / 반려 | 승인 시 공개 과목으로 복사 반입 |
+| 비용 원장 | CostLedger (`authoring.cost_ledger`) | 호출 단위 예약(`reserved`)·확정(`final`) 금액과 호출 시점 단가 스냅샷을 남기는 삽입 전용 장부 | 수정·삭제 불가(UG23) |
+| 생성 한도 | AuthoringLimits | 회원·관리자·전체 월 금액 상한과 하루 요청 횟수 상한(변형·업로드 별도) | `authoring.settings` 기본값·DB 원자 확인(UG20·UG21) |
 | 개인 한도 | UserBudget | 회원 월 $3 · 하루 횟수 | 관리자 $30 |
 | 전체 차단기 | GlobalBreaker | 전체 월 상한 도달 또는 멈춤 스위치로 사용자 생성 전체를 닫는 장치 | 설정 행 1개 |
+| 멈춤 스위치 | StopSwitch (`settings.stop_switch`) | 관리자가 새 사용자 생성 작업 접수를 즉시 멈추는 긴급 정지 설정 | 진행 중 단계는 마무리 후 멈춤(UG22) |
+| 가리기 | Masking (`MaskKind`, `MaskResult`) | 업로드 텍스트를 저장·임베딩·모델로 보내기 전에 주민등록번호·전화번호·이메일·카드/계좌번호·키/토큰 꼴을 치환 표지로 바꾸는 처리 | 원값 미보관·종류별 개수만 기록(UG14) |
 
 ## 7. API v2 이름 규칙
 
