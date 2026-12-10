@@ -60,6 +60,13 @@ function findRefusal(output: ReadonlyArray<unknown> | undefined): string | null 
 
 const safeTokens = (n: unknown): number => (typeof n === "number" && Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0);
 
+/** 서버의 Retry-After(초)를 따르고, 없으면 짧은 백오프. 호출자가 남은 예산과 비교한다 */
+function retryWaitMs(e: unknown, attempt: number): number {
+  const h = e instanceof APIError ? (e.headers as { get?: (k: string) => string | null } | undefined) : undefined;
+  const sec = Number.parseFloat(h?.get?.("retry-after") ?? "");
+  return Number.isFinite(sec) && sec >= 0 ? Math.round(sec * 1000) : 500 * (attempt + 1);
+}
+
 function isRetriable(e: unknown): boolean {
   if (e instanceof APIConnectionTimeoutError) return true;
   if (e instanceof APIError) return typeof e.status !== "number" || e.status === 408 || e.status === 429 || e.status >= 500;
@@ -113,7 +120,13 @@ export async function callStructuredJson(params: {
       break;
     } catch (e) {
       // 예산이 있을 때만 직접 재시도한다: 일시 오류이고 남은 시간이 충분할 때 한 번씩
-      if (hasBudget && attempt < maxRetries && isRetriable(e) && deadline - Date.now() >= MIN_RETRY_MS) continue;
+      if (hasBudget && attempt < maxRetries && isRetriable(e)) {
+        const wait = retryWaitMs(e, attempt);
+        if (deadline - Date.now() - wait >= MIN_RETRY_MS) {
+          if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+          continue;
+        }
+      }
       return err(formatCaughtError(e));
     }
   }

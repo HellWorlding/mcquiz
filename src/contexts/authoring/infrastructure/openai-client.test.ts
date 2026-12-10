@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APIConnectionTimeoutError } from "openai";
+import { APIConnectionTimeoutError, APIError } from "openai";
 import { VARIANT_PROMPT_VERSION } from "../application/create-variants";
 import { callOptions, callStructuredJson, type OpenAIResponsesClient } from "./openai-client";
 import { buildGenerationMessages } from "./openai-prompts";
@@ -27,6 +27,20 @@ describe("callStructuredJson 예산 재시도", () => {
     const r = await callStructuredJson({ clientOpts: { client: c }, model: "m", input: [], format, budgetMs: 40_000 });
     expect(r.ok).toBe(true);
     expect(count()).toBe(2);
+  });
+  it("Retry-After 만큼 기다린 뒤 재시도하고, 대기가 예산에 안 들어가면 재시도하지 않는다", async () => {
+    const mk = (retryAfter: string) => {
+      let calls = 0;
+      const c: OpenAIResponsesClient = { responses: { create: async () => { if (calls++ < 1) throw new APIError(429, undefined, "rate", new Headers({ "retry-after": retryAfter })); return okRes; } } };
+      return { c, count: () => calls };
+    };
+    const a = mk("0.05");
+    const t0 = Date.now();
+    expect((await callStructuredJson({ clientOpts: { client: a.c }, model: "m", input: [], format, budgetMs: 40_000 })).ok).toBe(true);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(45);
+    const b = mk("60");
+    expect((await callStructuredJson({ clientOpts: { client: b.c }, model: "m", input: [], format, budgetMs: 40_000 })).ok).toBe(false);
+    expect(b.count()).toBe(1);
   });
   it("남은 예산이 적으면 재시도하지 않는다", async () => {
     const { c, count } = client(1);
