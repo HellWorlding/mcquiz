@@ -187,6 +187,67 @@ export interface NotifierPort {
   publishRequested(payload: { setId: string; ownerIdHash: string; title: string }): Promise<void>;
 }
 
+/** ---- 공개 요청 (조각 21) ---- */
+export type PublishStatus = "pending" | "approved" | "rejected" | "withdrawn";
+export type PublishRequest = {
+  id: string;
+  setId: string;
+  ownerId: string;
+  status: PublishStatus;
+  requestedAt: string;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  reason: string | null;
+  publishedSetId: string | null;
+};
+/** 공개 대상 문항 값. correct 는 1부터 */
+export type PublishQuestion = {
+  prompt: string;
+  choices: { text: string; explanation?: string }[];
+  correct: number | null;
+  explanation?: string;
+  hint?: string;
+  difficulty?: 1 | 2 | 3 | 4;
+  tags: string[];
+  sourceQuote?: string | null;
+};
+export type PublishReview = { status: "approved" | "rejected"; reviewerId: string; reviewedAt: string; reason: string | null; publishedSetId: string | null };
+
+/** 공개 요청 저장소 (authoring.publish_requests, 세션 클라이언트 + RLS). create 실패 사유 코드: pending_limit(대기 5건 초과) · already_pending(같은 세트 대기 중) · not_owner */
+export interface PublishRequestRepo {
+  create(setId: string, ownerId: string): Promise<Result<PublishRequest>>;
+  get(id: string): Promise<Result<PublishRequest | null>>;
+  /** 관리자: 대기 요청 목록 */
+  listPending(): Promise<Result<PublishRequest[]>>;
+  /** 소유자 철회. 바뀐 행이 있으면 true */
+  withdraw(id: string, ownerId: string): Promise<Result<boolean>>;
+  /** 관리자 검토(대기 → 승인/반려 한 번). 바뀐 행이 없으면 false */
+  review(id: string, review: PublishReview): Promise<Result<boolean>>;
+}
+
+/** 세트 읽기: 소유자는 자기 세트(RLS), 관리자는 대기 요청 미리보기 함수(UG3)로만 본다 */
+export interface PublishSetReader {
+  ownSet(setId: string): Promise<Result<{ title: string; questions: PublishQuestion[] } | null>>;
+  /** 대기 요청의 세트 문항. 대기가 아니거나 관리자가 아니면 빈 배열 */
+  pendingPreview(requestId: string): Promise<Result<PublishQuestion[]>>;
+}
+
+/** 공개 과목으로 새 문항만 반입한다(catalog apply_import 경유, 관리자 세션). sourceFilename 은 항상 null, 덮어쓰기는 없다(UG4·UG6) */
+export interface PublicImportPort {
+  /** 과목 안에 이미 있는 질문문(주어진 것 중). 과목이 없거나 공개 과목이 아니면 err */
+  existingPrompts(subjectId: string, prompts: string[]): Promise<Result<string[]>>;
+  importNew(input: { subjectId: string; unitPath: string[]; title: string; sourceFilename: null; questions: PublishQuestion[] }): Promise<Result<{ setId: string | null; inserted: number }>>;
+}
+
+export type PublishDeps = {
+  user: CurrentUser | null;
+  clock: Clock;
+  requests: PublishRequestRepo;
+  sets: PublishSetReader;
+  importer: PublicImportPort;
+  notifier: NotifierPort;
+};
+
 export interface Clock {
   now(): Date;
 }

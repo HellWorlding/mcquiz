@@ -4,7 +4,7 @@ import { err, ok, type Result } from "@/shared/result";
 import { decideAdmission, DEFAULT_LIMITS } from "../domain/limits";
 import type { UserJobStatus } from "../domain/job";
 import type {
-  AdmitInput, AuthoringDeps, EvidenceChunk, JobItemInput, JobView, ModelCall, PersonalQuestionsInput, SourceQuestion,
+  AdmitInput, AuthoringDeps, EvidenceChunk, JobItemInput, JobView, ModelCall, PersonalQuestionsInput, PublishDeps, PublishQuestion, PublishRequest, SourceQuestion,
 } from "./ports";
 
 export const owner: CurrentUser = { id: "u1", email: "u@x", displayName: null, isAdmin: false, aiLimit: null };
@@ -145,4 +145,77 @@ export function fakeAuthoring(opts: FakeOptions = {}) {
     notifier: { publishRequested: async (p) => { notified.push(p); } },
   };
   return { deps, notified, generateCalls: gen.calls, judgeCalls: jud.calls, jobs, personalQuestions, advance: (ms: number) => { t += ms; } };
+}
+
+export const admin: CurrentUser = { id: "admin1", email: "a@x", displayName: null, isAdmin: true, aiLimit: null };
+
+export type FakePublishOptions = {
+  user?: CurrentUser | null;
+  /** 세트 id → 소유자·제목·문항 (개인 세트) */
+  sets?: Record<string, { owner: string; title: string; questions: PublishQuestion[] }>;
+  /** 공개 과목 id → 이미 있는 질문문 */
+  existing?: Record<string, string[]>;
+  notifyFails?: boolean;
+};
+
+/** 공개 요청 포트의 인메모리 가짜 (조각 21). 세트 본문은 소유자 또는 (대기 요청 + 관리자) 에게만 보인다 */
+export function fakePublish(opts: FakePublishOptions = {}) {
+  const requests = new Map<string, PublishRequest>();
+  const notified: { setId: string; ownerIdHash: string; title: string }[] = [];
+  const imports: { subjectId: string; unitPath: string[]; title: string; sourceFilename: null; questions: PublishQuestion[] }[] = [];
+  const published = new Map<string, Set<string>>(Object.entries(opts.existing ?? {}).map(([k, v]) => [k, new Set(v)]));
+  let n = 0;
+  const build = (user: CurrentUser | null): PublishDeps => ({
+    user,
+    clock: { now: () => new Date("2026-12-10T00:00:00Z") },
+    requests: {
+      create: async (setId, ownerId) => {
+        if (opts.sets?.[setId]?.owner !== ownerId) return err("not_owner");
+        const mine = [...requests.values()].filter((r) => r.ownerId === ownerId && r.status === "pending");
+        if (mine.some((r) => r.setId === setId)) return err("already_pending");
+        if (mine.length >= 5) return err("pending_limit");
+        const r: PublishRequest = { id: `req-${++n}`, setId, ownerId, status: "pending", requestedAt: "2026-12-10T00:00:00Z", reviewedAt: null, reviewedBy: null, reason: null, publishedSetId: null };
+        requests.set(r.id, r);
+        return ok(r);
+      },
+      get: async (id) => ok(requests.get(id) ?? null),
+      listPending: async () => ok([...requests.values()].filter((r) => r.status === "pending")),
+      withdraw: async (id, ownerId) => {
+        const r = requests.get(id);
+        if (!r || r.ownerId !== ownerId || r.status !== "pending") return ok(false);
+        r.status = "withdrawn";
+        return ok(true);
+      },
+      review: async (id, v) => {
+        const r = requests.get(id);
+        if (!r || r.status !== "pending") return ok(false);
+        Object.assign(r, { status: v.status, reviewedAt: v.reviewedAt, reviewedBy: v.reviewerId, reason: v.reason, publishedSetId: v.publishedSetId });
+        return ok(true);
+      },
+    },
+    sets: {
+      ownSet: async (setId) => {
+        const s = opts.sets?.[setId];
+        return ok(s && s.owner === user?.id ? { title: s.title, questions: s.questions } : null);
+      },
+      pendingPreview: async (requestId) => {
+        const r = requests.get(requestId);
+        if (!r || r.status !== "pending" || !user?.isAdmin) return ok([]);
+        return ok(opts.sets?.[r.setId]?.questions ?? []);
+      },
+    },
+    importer: {
+      existingPrompts: async (subjectId, prompts) => ok(prompts.filter((p) => published.get(subjectId)?.has(p))),
+      importNew: async (input) => {
+        imports.push(input);
+        const set = published.get(input.subjectId) ?? new Set<string>();
+        input.questions.forEach((q) => set.add(q.prompt));
+        published.set(input.subjectId, set);
+        return ok({ setId: `pub-${imports.length}`, inserted: input.questions.length });
+      },
+    },
+    notifier: { publishRequested: async (p) => { if (opts.notifyFails) throw new Error("webhook down"); notified.push(p); } },
+  });
+  /** as(user): 같은 저장 상태를 다른 세션(소유자·관리자·비관리자)으로 본다 */
+  return { deps: build(opts.user === undefined ? owner : opts.user), requests, notified, imports, as: build };
 }

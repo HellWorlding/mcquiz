@@ -40,3 +40,10 @@ export { validateBrief, normalizeMix, apportion, distributeDifficulty, allocateC
 // 변형 만들기 use case (조각 15)
 export type { CreateVariantsInput, CreateVariantsOutput, CreateVariantsResult, VariantSlotResult, VariantFailureCode } from "./application/create-variants";
 export { createVariants, estimateVariantCost, VARIANT_BUDGET_MS, VARIANT_PROMPT_VERSION } from "./application/create-variants";
+
+// 공개 요청·승인 (조각 21)
+export type { PublishCheck, PublishCheckItem, PublishBlock } from "./domain/publish-rules";
+export { checkPublishable, isPassageItem, hasSourceQuote } from "./domain/publish-rules";
+export type { PublishDeps, PublishRequest, PublishStatus, PublishQuestion, PublishReview, PublishRequestRepo, PublishSetReader, PublicImportPort } from "./application/ports";
+export type { ApprovePublishInput, ApprovePublishOutput } from "./application/publish";
+export { requestPublish, approvePublish, rejectPublish, withdrawPublish, listPendingPublish, PUBLISH_TITLE_MAX, PUBLISH_REASON_MAX } from "./application/publish";
