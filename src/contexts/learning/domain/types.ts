@@ -159,8 +159,8 @@ export type SavedBoxSummary = StatTables & {
   wrongIds: QuestionId[];
   confusedIds: QuestionId[];
   attemptCounts: Record<QuestionId, number>;
-  /** 모의고사 전용 과목만: 회차(세트 id, 세트 없음은 "__none__")별 통계 탭 표 */
-  byRound?: Record<string, StatTables>;
+  /** 모의고사 전용 과목만: 세트(회차) id, 세트 없음은 "__none__")별 통계 탭 표 */
+  statsBySet?: Record<string, StatTables>;
 };
 
 /** 메모 화면의 한 항목 */

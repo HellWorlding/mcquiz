@@ -84,20 +84,22 @@ export function summarizeSavedBox(
   stats: readonly QuestionStat[],
   units: readonly LearningUnit[],
   sets: readonly { id: string; title: string }[],
-  opts: { byRound?: boolean } = {},
+  opts: { bySet?: boolean } = {},
 ): SavedBoxSummary {
   const items = savedBoxItems(stats);
   const all = statTables(stats, units, sets);
-  let byRound: SavedBoxSummary["byRound"];
-  if (opts.byRound) {
+  let statsBySet: SavedBoxSummary["statsBySet"];
+  if (opts.bySet) {
     // 회차 = 세트. 세트 없는(또는 목록에 없는) 문항은 "__none__" (SavedBoxView 의 미지정 묶음과 같은 키)
     const known = new Set(sets.map((x) => x.id));
     const buckets = new Map<string, QuestionStat[]>();
     for (const s of stats) {
       const key = s.setId && known.has(s.setId) ? s.setId : UNASSIGNED_ROUND;
-      buckets.set(key, [...(buckets.get(key) ?? []), s]);
+      const b = buckets.get(key);
+      if (b) b.push(s);
+      else buckets.set(key, [s]);
     }
-    byRound = Object.fromEntries([...buckets].map(([k, v]) => [k, statTables(v, units, sets)]));
+    statsBySet = Object.fromEntries([...buckets].map(([k, v]) => [k, statTables(v, units, sets)]));
   }
   return {
     items,
@@ -105,7 +107,7 @@ export function summarizeSavedBox(
     confusedIds: items.filter((i) => i.reasons.includes("confused")).map((i) => i.questionId),
     ...all,
     attemptCounts: Object.fromEntries(stats.map((s) => [s.questionId, s.attemptCount])),
-    byRound,
+    statsBySet,
   };
 }
 

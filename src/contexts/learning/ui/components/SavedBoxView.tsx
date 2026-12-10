@@ -97,7 +97,7 @@ export function SavedBoxView({
   const byRound = !!subject.examOnly && sets.length > 0;
   const byId = new Map(questions.map((q) => [q.id, q]));
   // 통계 탭: 회차 칩을 골랐으면 그 회차 표, 아니면 과목 전체
-  const statSrc = byRound && roundFilter ? (summary.byRound?.[roundFilter] ?? EMPTY_TABLES) : summary;
+  const statSrc = byRound && roundFilter ? (summary.statsBySet?.[roundFilter] ?? EMPTY_TABLES) : summary;
   const statRoundLabel = byRound && roundFilter ? (sets.find((x) => x.id === roundFilter)?.title ?? t("saved.round_unassigned")) : "";
   const byReason = summary.items.filter((it) => matches(it, filters)).filter((it) => byId.has(it.questionId));
   // 단원별 묶음 (단원 순 → 문항 번호 순)

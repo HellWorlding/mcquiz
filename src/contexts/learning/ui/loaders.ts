@@ -159,7 +159,7 @@ export async function savedBoxSummary(subjectId: string): Promise<SavedBoxSummar
 /** 저장함 페이지에 필요한 것 한 번에: 요약 + 목록 문항 본문 + 단원 + 회독 점수 */
 export async function loadSavedBox(subjectId: string, opts: { examOnly?: boolean } = {}): Promise<{ summary: SavedBoxSummary | null; questions: QuizQuestion[]; units: LearningUnit[]; roundScores: UnitRoundScores }> {
   const deps = await sessionLearningDeps();
-  const [s, units, roundScores] = await Promise.all([summary(deps, subjectId, { byRound: !!opts.examOnly }), deps.catalog.listUnits(subjectId), unitRoundScoreMap(deps, subjectId)]);
+  const [s, units, roundScores] = await Promise.all([summary(deps, subjectId, { bySet: !!opts.examOnly }), deps.catalog.listUnits(subjectId), unitRoundScoreMap(deps, subjectId)]);
   const questions = s ? await deps.catalog.questionsByIds(s.items.map((i) => i.questionId)) : [];
   return { summary: s, questions, units, roundScores };
 }
