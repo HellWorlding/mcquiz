@@ -143,6 +143,7 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
     },
     sets: {
       list: async (sid) => sets.filter((s) => s.subjectId === sid).map((s) => ({ ...s, questionCount: questions.filter((q) => q.setId === s.id).length })),
+      listChecked: async (sid) => ({ ok: true as const, data: sets.filter((s) => s.subjectId === sid).map((s) => ({ ...s, questionCount: questions.filter((q) => q.setId === s.id).length })) }),
       listAll: async () => sets,
       byId: async (sid) => sets.find((s) => s.id === sid) ?? null,
       idsBySourceFilename: async (sid, f) => sets.filter((s) => s.subjectId === sid && s.sourceFilename === f).map((s) => s.id),

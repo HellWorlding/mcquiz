@@ -51,6 +51,10 @@ export async function listSets(deps: CatalogDeps, subjectId: string): Promise<Qu
   return deps.sets.list(subjectId);
 }
 
+export async function listSetsChecked(deps: CatalogDeps, subjectId: string): Promise<Result<QuestionSet[]>> {
+  return deps.sets.listChecked(subjectId);
+}
+
 export async function listAllSets(deps: CatalogDeps): Promise<QuestionSet[]> {
   return deps.sets.listAll();
 }

@@ -150,6 +150,12 @@ describe("겹 6 정제와 정상 경로", () => {
     const r = await run("a.pdf", PDF, fakePdf(okPdf("첫\u202E쪽\u0007", "", "셋째")).reader);
     expect(r).toMatchObject({ ok: true, data: { kind: "pdf", pages: 3, text: "[p.1]\n첫쪽\n\n[p.3]\n셋째", removed: 2 } });
   });
+  it("사용자 본문에 적힌 [p.N] 은 글자 수에서 빼지 않는다 (pdf 의 쪽 표지만 뺀다)", async () => {
+    const t = await run("a.txt", enc("보기 [p.3] 참조"));
+    expect(t.ok && t.data.chars).toBe("보기 [p.3] 참조".length);
+    const p = await run("a.pdf", PDF, fakePdf(okPdf("가나", "다라")).reader);
+    expect(p.ok && p.data.chars).toBe("[p.1]\n가나\n\n[p.2]\n다라".replace(/\[p\.\d\]/g, "").trim().length);
+  });
   it("긴 한 줄은 강제 줄바꿈", async () => {
     const r = await run("a.txt", enc("x".repeat(UPLOAD_LIMITS.maxLineChars + 1)));
     expect(r.ok && r.data.text.split("\n").length).toBe(2);

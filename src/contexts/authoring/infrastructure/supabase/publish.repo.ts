@@ -2,6 +2,7 @@ import { makeCatalogApi } from "@/contexts/catalog/server";
 import { difficultyFromDoc, difficultyToDoc } from "@/contexts/catalog";
 import type { CurrentUser } from "@/contexts/access";
 import type { Db, Row } from "@/shared/db/types";
+import { allRows } from "@/shared/paginate";
 import { err, ok } from "@/shared/result";
 import type { PublishApprovalPort, PublishQuestion, PublishRequest, PublishRequestRepo, PublishSetReader, PublishStatus } from "../../application/ports";
 
@@ -94,9 +95,15 @@ export function publishSetReader(db: Db, user: CurrentUser | null): PublishSetRe
       }
     },
     async pendingPreview(requestId) {
-      const { data, error } = await db.schema("authoring").rpc("pending_request_preview", { p_request_id: requestId });
-      if (error) return err(error.message);
-      const rows = data ?? [];
+      // PostgREST 는 한 번에 1000행까지 → 안정 순서(ord, question_id)로 전체 쪽을 읽는다. 오류는 err 로
+      let rows;
+      try {
+        rows = await allRows((from, to) =>
+          db.schema("authoring").rpc("pending_request_preview", { p_request_id: requestId }).order("ord").order("question_id").range(from, to),
+        );
+      } catch (e) {
+        return err((e as Error).message);
+      }
       return ok({
         contentHash: rows[0]?.content_hash ?? null,
         questions: rows.map((r) => {

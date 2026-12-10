@@ -16,7 +16,7 @@ function deps(user: MySetsDeps["user"], del: (ids: string[]) => Promise<Result<n
     user,
     catalog: {
       async listSubjects() { return [subj("pub", "public", null), subj("mine", "personal", "u1"), subj("theirs", "personal", "u2")]; },
-      async listSets(id) { return id === "mine" ? [set("s1", "mine", 3), set("empty", "mine", 0)] : [set("x", id, 5)]; },
+      async listSets(id) { return ok(id === "mine" ? [set("s1", "mine", 3), set("empty", "mine", 0)] : [set("x", id, 5)]); },
       async setQuestionIds(id) { return id === "s1" ? ["q1", "q2", "q3"] : []; },
     },
     jobs: { async listMine() { return ok(jobList); } },
@@ -26,6 +26,13 @@ function deps(user: MySetsDeps["user"], del: (ids: string[]) => Promise<Result<n
 }
 
 describe("내 세트 목록", () => {
+  it("과목의 세트 조회가 실패하면 빈 목록이 아니라 오류로 돌려준다", async () => {
+    const d = deps(owner).d;
+    d.catalog.listSets = async () => err("db down");
+    const r = await listMySets(d);
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.error).toContain("db down");
+  });
   it("내 개인 과목만 보이고 빈 세트·남의 개인 과목·공개 과목은 빠진다", async () => {
     const r = await listMySets(deps(owner).d);
     expect(r).toEqual({ ok: true, data: [{ id: "mine", name: "mine", creating: false, sets: [{ id: "s1", title: "s1", questionCount: 3, createdAt: "2026-12-01T00:00:00Z", status: "done" }] }] });

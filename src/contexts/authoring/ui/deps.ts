@@ -27,7 +27,7 @@ export async function sessionMySetsDeps(): Promise<MySetsDeps> {
   return {
     user,
     jobs: { listMine: async (limit) => (user ? jobs.listMine(user.id, limit) : err("로그인이 필요합니다")) },
-    catalog: { listSubjects: () => api.listSubjects(), listSets: (id) => api.listSets(id), setQuestionIds: (setId) => api.questionIds({ kind: "set", setId }) },
+    catalog: { listSubjects: () => api.listSubjects(), listSets: (id) => api.listSetsChecked(id), setQuestionIds: (setId) => api.questionIds({ kind: "set", setId }) },
     personal: { deleteUnrecorded: (ids) => personal.deleteUnrecorded(ids) },
   };
 }

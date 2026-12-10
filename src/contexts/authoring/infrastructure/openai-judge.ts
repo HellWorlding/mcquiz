@@ -5,7 +5,7 @@
  */
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
-import { ok } from "@/shared/result";
+import { err, ok } from "@/shared/result";
 
 import type { JudgePort, TokenUsage } from "../application/ports";
 import { callStructuredJson, MIN_RETRY_MS, type OpenAIAdapterOptions } from "./openai-client";
@@ -46,6 +46,8 @@ export function openaiJudge(opts?: OpenAIAdapterOptions): JudgePort {
       if (!msgs.ok) return msgs;
       const t0 = Date.now();
       const total = input.timeoutMs;
+      // 해설 확인(2단계)까지 해야 하면 1단계를 부르기 전에 2단계 몫(40%)이 최소 호출 시간 이상인지 본다 — 모자라면 토큰을 쓰기 전에 멈춘다
+      if (total !== undefined && hasExplanation(input.item) && Math.floor(total * 0.4) < MIN_RETRY_MS) return err("해설 확인을 시작할 시간이 부족합니다");
       // 예산이 있으면 해설 확인이 필요한 문항은 1단계에 60%, 나머지는 2단계에 쓴다
       const stage1 = total === undefined ? undefined : hasExplanation(input.item) ? Math.floor(total * 0.6) : total;
       // 1단계: 정답·해설을 가린 블라인드 풀이

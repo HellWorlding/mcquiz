@@ -118,7 +118,8 @@ async function run(deps: SafeExtractDeps, input: SafeExtractInput): Promise<Safe
 
   // 4. 정제 → post_extract 재판정 (통과가 최종 허용이다)
   const clean = sanitizeText(raw, limits.maxLineChars);
-  const chars = clean.text.replace(/\[p\.\d+\]/g, "").trim().length;
+  // 쪽 표지는 PDF 추출이 줄 단독으로 넣은 것만 뺀다. 사용자 본문에 적힌 [p.N] 은 글자 수에 그대로 센다
+  const chars = (pre.kind === "pdf" ? clean.text.replace(/^\[p\.\d+\]$/gm, "") : clean.text).trim().length;
   const elapsedMs = now() - started;
   const post = judgeUpload({ stage: "post_extract", extension, content, bytes: bytes.length, pages, chars, elapsedMs }, limits);
   if (!post.ok) return fail(post.code);
