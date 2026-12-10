@@ -114,6 +114,8 @@ export type JobView = {
   /** final 비용 누적(USD) */
   spentUsd: number;
   createdAt: string;
+  /** 생성물이 들어갈 개인 과목(접수 때는 없을 수 있다) */
+  subjectId?: string;
   items: (JobItemInput & { id?: string })[];
 };
 

@@ -2,8 +2,10 @@ import "server-only";
 import { getCurrentUser } from "@/contexts/access/server";
 import { makeCatalogApi, personalCatalog } from "@/contexts/catalog/server";
 import { sessionDb } from "@/shared/db/server";
+import { err } from "@/shared/result";
 import type { LimitSettingsDeps } from "../application/limit-settings";
 import type { MySetsDeps } from "../application/my-sets";
+import { jobRepo } from "../infrastructure/supabase/job.repo";
 import { settingsRepo } from "../infrastructure/supabase/settings.repo";
 
 /** 세션 사용자 + RLS 클라이언트 (한도 설정 화면 로더·액션 공용) */
@@ -17,8 +19,11 @@ export async function sessionMySetsDeps(): Promise<MySetsDeps> {
   const [db, user] = await Promise.all([sessionDb(), getCurrentUser()]);
   const api = makeCatalogApi(db, user, { ai: null });
   const personal = personalCatalog(db);
+  // 읽기만 쓴다: 쓰기용 service_role 은 만들지 않는다(불리면 실패)
+  const jobs = jobRepo(db, () => { throw new Error("no admin in my-sets"); }, user?.id ?? null);
   return {
     user,
+    jobs: { listMine: async (limit) => (user ? jobs.listMine(user.id, limit) : err("로그인이 필요합니다")) },
     catalog: { listSubjects: () => api.listSubjects(), listSets: (id) => api.listSets(id), setQuestionIds: (setId) => api.questionIds({ kind: "set", setId }) },
     personal: { deleteUnrecorded: (ids) => personal.deleteUnrecorded(ids) },
   };

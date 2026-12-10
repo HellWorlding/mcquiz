@@ -10,7 +10,7 @@ export function MySetsList({ subjects }: { subjects: MySubject[] }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const hasAny = subjects.some((s) => s.sets.length > 0);
+  const shown = subjects.filter((s) => s.sets.length > 0 || s.creating);
 
   const remove = (setId: string, title: string) => {
     if (!window.confirm(t("authoring.mySets.confirm_delete", { title }))) return;
@@ -29,14 +29,17 @@ export function MySetsList({ subjects }: { subjects: MySubject[] }) {
     });
   };
 
-  if (!hasAny) return <p className="card text-muted">{t("authoring.mySets.empty")}</p>;
+  if (shown.length === 0) return <p className="card text-muted">{t("authoring.mySets.empty")}</p>;
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-muted">{t("authoring.mySets.note")}</p>
       {msg && <p className={`card ${msg.ok ? "" : "text-warn"}`} role="status">{msg.text}</p>}
-      {subjects.filter((s) => s.sets.length > 0).map((s) => (
+      {shown.map((s) => (
         <section key={s.id} className="flex flex-col gap-2">
-          <h2 className="text-lg font-semibold break-words">{s.name}</h2>
+          <h2 className="flex flex-wrap items-center gap-2 text-lg font-semibold break-words">
+            {s.name}
+            {s.creating && <span className="badge">{t("authoring.mySets.status_creating")}</span>}
+          </h2>
           <ul className="flex flex-col gap-2">
             {s.sets.map((x) => (
               <li key={x.id} className="card flex flex-wrap items-center justify-between gap-2">
