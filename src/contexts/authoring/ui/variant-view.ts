@@ -1,6 +1,6 @@
 import type { MsgKey } from "@/shared/i18n/messages";
 import { MAX_VARIANTS_PER_REQUEST } from "../domain/variant-request";
-import type { CreateVariantsResult } from "../application/create-variants";
+import type { CreateVariantsInput, CreateVariantsResult } from "../application/create-variants";
 
 /** 액션이 돌려주는 결과. unavailable = 이 서버에서 변형 만들기가 꺼져 있음 */
 export type VariantActionResult = CreateVariantsResult | { ok: false; code: "unavailable"; error: string };
@@ -23,6 +23,7 @@ const FAILURE_KEYS: Record<string, MsgKey> = {
   guest: "authoring.variant.err.guest",
   base_is_personal: "authoring.variant.err.base_is_personal",
   unavailable: "authoring.variant.err.unavailable",
+  bad_request: "authoring.variant.err.generic",
 };
 
 /** 실패 코드 → 문구 키. 모르는 코드는 일반 문구 (서버 문장은 보이지 않는다) */
@@ -59,4 +60,25 @@ export function summarize(out: { slots: { questionId?: string; reasonCode?: stri
     counts.set(k, (counts.get(k) ?? 0) + 1);
   }
   return { added: questionIds.length, failed: out.slots.length - questionIds.length, questionIds, reasons: [...counts].map(([key, n]) => ({ key, n })) };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 서버 액션 입력을 DB 를 읽기 전에 확인한다. 위반은 Result 오류(예외 없음). 자격(읽기 가능 여부 등)은 use case 가 본다 */
+export function checkActionInput(input: unknown): { ok: true; data: CreateVariantsInput } | { ok: false; code: "bad_request"; error: string } {
+  const bad = { ok: false as const, code: "bad_request" as const, error: "bad_request" };
+  if (typeof input !== "object" || input === null) return bad;
+  const { requestId, items } = input as { requestId?: unknown; items?: unknown };
+  if (typeof requestId !== "string" || requestId.length === 0 || requestId.length > 100) return bad;
+  if (!Array.isArray(items) || items.length === 0 || items.length > MAX_VARIANTS_PER_REQUEST) return bad;
+  let total = 0;
+  for (const it of items) {
+    if (typeof it !== "object" || it === null) return bad;
+    const { questionId, count } = it as { questionId?: unknown; count?: unknown };
+    if (typeof questionId !== "string" || !UUID.test(questionId)) return bad;
+    if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > MAX_VARIANTS_PER_REQUEST) return bad;
+    total += count;
+  }
+  if (total > MAX_VARIANTS_PER_REQUEST) return bad;
+  return { ok: true, data: { requestId, items: (items as { questionId: string; count: number }[]).map((i) => ({ questionId: i.questionId, count: i.count })) } };
 }
