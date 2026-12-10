@@ -58,8 +58,8 @@ describe("단계 키·멱등", () => {
 describe("임대", () => {
   it("두 탭이 동시에 불러도 한 탭만 잡는다", async () => {
     const job = newJob();
-    enqueue(job, "a");
-    enqueue(job, "b");
+    enqueue(job, "map");
+    enqueue(job, "save");
     const q = `select authoring.acquire_step('${job}', null, 90)`;
     const [x, y] = await Promise.all([sqlAsync(q, u1, "authenticated"), sqlAsync(q, u1, "authenticated")]);
     const rs = [got(x), got(y)];
@@ -109,7 +109,7 @@ describe("임대", () => {
 
   it("not_before 가 미래인 단계는 잡히지 않는다", () => {
     const job = newJob();
-    sql(`select authoring.enqueue_step('${job}', 'later', null, now() + interval '1 hour')`, u1);
+    sql(`select authoring.enqueue_step('${job}', 'save', null, now() + interval '1 hour')`, u1);
     expect(got(acquire(job)).reason).toBe("none");
   });
 });
@@ -132,49 +132,94 @@ describe("타인 작업 격리", () => {
   });
 });
 
-describe("끊긴 running 작업 정리", () => {
-  const age = (job: string, sec: number) => svc(`update authoring.jobs set started_at = now() - interval '${sec} seconds' where id = '${job}'`);
+describe("끊긴 작업 정리", () => {
+  const age = (job: string, sec: number) => svc(`update authoring.jobs set started_at = now() - interval '${sec} seconds', created_at = now() - interval '${sec} seconds' where id = '${job}'`);
+  const admitAgain = () => sql(`select authoring.admit_job('${u1}', 'upload', 'again', '{}', 'g', 'j', 'v1', 0.5, 1)`, u1, "service_role");
 
-  it("임대 만료 + grace 지난 running 작업을 접수 때 정리하고, 사용자가 다시 접수할 수 있다", () => {
+  it("임대·시작이 30분 넘게 조용한 running 작업은 reap_my_stale_jobs 뒤 다시 접수할 수 있다. 원장은 insert-only", () => {
     const job = newJob();
     enqueue(job);
-    expect(sql(`select authoring.acquire_step('${job}', null, 10)`, u1).ok).toBe(true);
-    // 비용 한 건은 확정, 예약금은 남은 상태
+    expect(acquire(job, u1, 10).ok).toBe(true);
     expect(svc(`select authoring.record_cost('${u1}', '${job}', 'gen', 1, 1, 'g', 100000, 0, 1, 0)`).ok).toBe(true);
     const ledgerBefore = svc(`select count(*) from authoring.cost_ledger where job_id = '${job}'`).rows[0];
-    // 아직 신선하면 정리되지 않아 concurrent
-    const again = sql(`select authoring.admit_job('${u1}', 'upload', 'again', '{}', 'g', 'j', 'v1', 0.5, 1)`, u1, "service_role");
-    expect(again.message).toBe("concurrent");
-    // 임대·시작이 오래됐으면 정리된다
-    svc(`update authoring.job_steps set started_at = now() - interval '1 hour', lease_until = now() - interval '1 hour' where job_id = '${job}'`);
+    // 29분 전 신호: 아직 이어 갈 수 있다 -> 정리 0건, admit 은 concurrent
+    svc(`update authoring.job_steps set started_at = now() - interval '29 minutes', lease_until = now() - interval '29 minutes' where job_id = '${job}'`);
     age(job, 3600);
-    const next = sql(`select authoring.admit_job('${u1}', 'upload', 'again', '{}', 'g', 'j', 'v1', 0.5, 1)`, u1, "service_role");
-    expect(next.ok).toBe(true);
+    expect(sql(`select authoring.reap_my_stale_jobs()`, u1).rows[0]).toBe("0");
+    expect(admitAgain().message).toBe("concurrent");
+    // 만료된 임대를 이어서 다시 잡을 수 있다
+    expect(got(acquire(job))).toMatchObject({ acquired: true, attempt: 2 });
+    svc(`update authoring.job_steps set started_at = now() - interval '31 minutes', lease_until = now() - interval '31 minutes' where job_id = '${job}'`);
+    expect(sql(`select authoring.reap_my_stale_jobs()`, u1).rows[0]).toBe("1");
+    expect(admitAgain().ok).toBe(true);
     expect(svc(`select status, error_code, reserved_usd, final_usd from authoring.jobs where id = '${job}'`).rows[0]).toBe("failed|abandoned|0.000000|0.100000");
     expect(svc(`select status, error from authoring.job_steps where job_id = '${job}'`).rows[0]).toBe("failed|abandoned");
-    // 원장은 insert-only: 행 수는 그대로(정리가 새 행을 넣지 않는다), 예약 행도 남는다
     expect(svc(`select count(*) from authoring.cost_ledger where job_id = '${job}'`).rows[0]).toBe(ledgerBefore);
     expect(svc(`select count(*) from authoring.cost_ledger where job_id = '${job}' and state = 'reserved'`).rows[0]).toBe("1");
   });
 
-  it("살아 있는 임대가 있는 작업은 정리되지 않는다. 정리 함수는 service_role 만", () => {
+  it("시작 안 한 queued 작업도 30분 뒤 cancelled 로 정리되고 예약이 풀린다", () => {
+    const job = newJob();
+    expect(sql(`select authoring.reap_my_stale_jobs()`, u1).rows[0]).toBe("0");
+    age(job, 31 * 60);
+    expect(sql(`select authoring.reap_my_stale_jobs()`, u1).rows[0]).toBe("1");
+    expect(svc(`select status, error_code, reserved_usd from authoring.jobs where id = '${job}'`).rows[0]).toBe("cancelled|abandoned|0.000000");
+    expect(admitAgain().ok).toBe(true);
+  });
+
+  it("살아 있는 임대가 있으면 정리되지 않는다. 정리(전체)는 service_role 만, 내 정리는 내 작업만", () => {
     const job = newJob();
     enqueue(job);
     got(acquire(job));
-    age(job, 3600); // 시작은 오래됐지만 임대가 살아 있다
-    expect(svc(`select authoring.reap_stale_jobs('${u1}', 300)`).rows[0]).toBe("0");
-    expect(svc(`select status from authoring.jobs where id = '${job}'`).rows[0]).toBe("running");
+    age(job, 3600);
+    expect(svc(`select authoring.reap_stale_jobs('${u1}')`).rows[0]).toBe("0");
     expect(sql(`select authoring.reap_stale_jobs()`, u1).ok).toBe(false);
+    const j2 = newJob(u2);
+    age(j2, 3600);
+    expect(sql(`select authoring.reap_my_stale_jobs()`, u1).rows[0]).toBe("0");
+    expect(svc(`select status from authoring.jobs where id = '${j2}'`).rows[0]).toBe("queued");
   });
 
-  it("임대 없는 running 작업(동기 변형)도 시작이 grace 보다 오래되면 정리된다. 다른 사용자 작업은 건드리지 않는다", () => {
-    const j1 = newJob(u1);
-    const j2 = newJob(u2);
-    for (const [uid, j] of [[u1, j1], [u2, j2]] as const) svc(`select authoring.start_job('${uid}', '${j}')`);
-    age(j1, 3600);
-    age(j2, 3600);
-    expect(svc(`select authoring.reap_stale_jobs('${u1}', 300)`).rows[0]).toBe("1");
-    expect(svc(`select status from authoring.jobs where id = '${j1}'`).rows[0]).toBe("failed");
-    expect(svc(`select status from authoring.jobs where id = '${j2}'`).rows[0]).toBe("running");
+  it("admit_job 은 정리하지 않는다(뒤 예외로 되돌려지지 않게 use case 가 따로 부른다)", () => {
+    const job = newJob();
+    age(job, 3600);
+    expect(admitAgain().message).toBe("concurrent");
+    expect(svc(`select status from authoring.jobs where id = '${job}'`).rows[0]).toBe("queued");
+  });
+});
+
+describe("재시도 상한·입력 제한", () => {
+  it("시도 3회를 쓰면 만료 단계는 failed(max_attempts), 재큐는 상한 안에서만", () => {
+    const job = newJob();
+    const sid = enqueue(job).rows[0];
+    for (let i = 1; i <= 3; i++) {
+      expect(got(acquire(job))).toMatchObject({ acquired: true, attempt: i });
+      expire(job);
+    }
+    expect(got(acquire(job)).reason).toBe("none");
+    expect(svc(`select status, error, attempt from authoring.job_steps where id = '${sid}'`).rows[0]).toBe("failed|max_attempts|3");
+    expect(sql(`select authoring.requeue_step('${sid}')`, u1).message).toBe("max_attempts");
+  });
+
+  it("실패 단계는 상한 안에서 다시 줄 선다. 타인·비실패 단계는 거부", () => {
+    const job = newJob();
+    const sid = enqueue(job).rows[0];
+    expect(sql(`select authoring.requeue_step('${sid}')`, u1).code).toBe("P0001"); // queued 는 재큐 대상 아님
+    const g = got(acquire(job));
+    sql(`select authoring.complete_step('${sid}', '${g.token}', 'failed', 'boom')`, u1);
+    expect(sql(`select authoring.requeue_step('${sid}')`, u2).code).toBe("42501");
+    expect(sql(`select authoring.requeue_step('${sid}')`, u1).ok).toBe(true);
+    expect(got(acquire(job))).toMatchObject({ acquired: true, attempt: 2 });
+  });
+
+  it("kind 허용 목록·크기 상한·skipped 마감 거부", () => {
+    const job = newJob();
+    expect(enqueue(job, "evil").code).toBe("P0001");
+    expect(sql(`select authoring.add_concept('${job}', 'c', '[]', array(select gen_random_uuid() from generate_series(1, 201)), 1, 1, '{}')`, u1).code).toBe("P0001");
+    expect(sql(`select authoring.add_concept('${job}', 'c', '{}', '{}', 1, 1, '{}')`, u1).code).toBe("P0001");
+    enqueue(job);
+    const g = got(acquire(job));
+    expect(sql(`select authoring.complete_step('${g.step_id}', '${g.token}', 'skipped')`, u1).code).toBe("P0001");
+    expect(sql(`select authoring.complete_step('${g.step_id}', '${crypto.randomUUID()}', 'done')`, u1).message).toBe("lease_lost");
   });
 });

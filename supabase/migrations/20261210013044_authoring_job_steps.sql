@@ -2,19 +2,21 @@
 -- 단계 임대는 사용자 세션(탭 구동, auth.uid())으로 부른다 — service role 을 쓰지 않는다. 작업 행을 for update 로 잠가 같은 작업의 단계를 한 번에 한 탭만 잡는다.
 --   (사용자 간 라운드로빈은 하지 않는다: 동시 작업은 사용자당 1개(admit_job)라 작업 잠금이 곧 사용자 단위 잠금이다.)
 -- 단계 키: unique nulls not distinct (job_id, kind, concept_id). 개념 없는 단계는 작업당 kind 별 하나(AU31). 같은 단계가 다시 돌아도 job_items (job_id, slot) unique 로 초안은 1벌(UG33).
--- 끊긴 running 정리: reap_stale_jobs (service_role). 마지막 신호(시작·임대 만료·단계 종료)에서 grace 가 지난 running 작업을 finish_job 으로 failed 마감한다.
---   원장은 insert-only 그대로 — 새 행을 넣지 않고, finish_job 이 final 행 합계를 final_usd 로 확정하고 reserved_usd 를 0 으로 푼다(예약 행은 감사 기록으로 남는다).
--- 기존 함수 변경: admit_job 은 본문이 같고, 동시 작업 확인 앞에서 같은 사용자의 끊긴 작업을 먼저 정리하는 한 줄만 더했다. start_job·record_cost·finish_job 은 그대로다.
+-- 끊긴 작업 정리: reap_stale_jobs(service_role, cron) · reap_my_stale_jobs(소유자 세션). 모든 단계 임대가 만료됐고 마지막 신호 뒤 30분이 지난 running 작업은 failed('abandoned'),
+--   시작 안 한 queued 작업도 같은 기준으로 cancelled('abandoned') 로 마감한다. 마감은 기존 finish_job 이 한다: 원장은 insert-only 그대로(행을 넣지 않음), final_usd = 확정 행 합계, reserved_usd = 0.
+--   30분 안에는 사용자가 "이어서" 로 다시 와서 단계를 이어 갈 수 있다.
+-- 호출 순서: use case 는 admit_job 앞에서 reap_my_stale_jobs() 를 따로 부른다(admit_job 안에서 부르면 뒤 예외(daily_cap 등)로 정리가 되돌려진다). admit_job 은 바뀌지 않았다.
+-- 단계 재시도 상한 3회(attempt). 상한을 넘긴 만료 단계는 failed('max_attempts'), 실패 단계 재큐(requeue_step)는 상한 안에서만 된다.
 
 create table authoring.concepts (
   id uuid primary key default gen_random_uuid(),
   job_id uuid not null references authoring.jobs(id) on delete cascade,
   title text not null check (char_length(title) between 1 and 200),
-  heading_paths jsonb not null default '[]',
-  chunk_ids uuid[] not null default '{}',
+  heading_paths jsonb not null default '[]' check (jsonb_typeof(heading_paths) = 'array' and jsonb_array_length(heading_paths) <= 50 and octet_length(heading_paths::text) <= 20000),
+  chunk_ids uuid[] not null default '{}' check (cardinality(chunk_ids) <= 200),
   weight numeric(8,4) not null default 1 check (weight >= 0 and weight <> 'NaN'::numeric),
   target_count int not null default 0 check (target_count >= 0),
-  difficulty_slots jsonb not null default '{}',
+  difficulty_slots jsonb not null default '{}' check (octet_length(difficulty_slots::text) <= 2000),
   unit_id uuid references catalog.units(id) on delete set null,
   excluded boolean not null default false,
   created_at timestamptz not null default now(),
@@ -26,15 +28,15 @@ create index concepts_unit_idx on authoring.concepts (unit_id) where unit_id is 
 create table authoring.job_steps (
   id uuid primary key default gen_random_uuid(),
   job_id uuid not null references authoring.jobs(id) on delete cascade,
-  kind text not null check (kind ~ '^[a-z_]{1,32}$'),
+  kind text not null check (kind in ('map', 'concepts', 'register', 'passage', 'generate', 'validate', 'save')),
   concept_id uuid references authoring.concepts(id) on delete cascade,
   status text not null default 'queued' check (status in ('queued', 'running', 'done', 'failed', 'skipped')),
-  attempt int not null default 0 check (attempt >= 0),
+  attempt int not null default 0 check (attempt between 0 and 3),
   lease_until timestamptz,
   leased_by uuid, -- 임대 토큰: 단계를 끝낼 때 같은 토큰이어야 한다(만료 뒤 다른 탭이 다시 잡았으면 거부)
   not_before timestamptz not null default now(),
   error text,
-  log jsonb,
+  log jsonb check (log is null or octet_length(log::text) <= 4000),
   created_at timestamptz not null default now(),
   started_at timestamptz,
   finished_at timestamptz,
@@ -73,7 +75,10 @@ begin
   if not found then raise exception 'add_concept: 내 작업이 아닙니다' using errcode = '42501'; end if;
   if jstatus not in ('queued', 'running') then raise exception 'job_finished' using errcode = 'P0001'; end if;
   if p_title is null or char_length(p_title) not between 1 and 200 or p_weight is null or p_weight < 0 or p_weight = 'NaN'::numeric
-     or p_target_count is null or p_target_count < 0 then
+     or p_target_count is null or p_target_count < 0
+     or (p_heading_paths is not null and (jsonb_typeof(p_heading_paths) <> 'array' or jsonb_array_length(p_heading_paths) > 50 or octet_length(p_heading_paths::text) > 20000))
+     or (p_chunk_ids is not null and cardinality(p_chunk_ids) > 200)
+     or (p_difficulty_slots is not null and octet_length(p_difficulty_slots::text) > 2000) then
     raise exception 'invalid_input' using errcode = 'P0001';
   end if;
   if (select count(*) from authoring.concepts c where c.job_id = p_job) >= 200
@@ -103,7 +108,7 @@ begin
   select j.status into jstatus from authoring.jobs j where j.id = p_job and j.owner_id = uid for update;
   if not found then raise exception 'enqueue_step: 내 작업이 아닙니다' using errcode = '42501'; end if;
   if jstatus not in ('queued', 'running') then raise exception 'job_finished' using errcode = 'P0001'; end if;
-  if p_kind is null or p_kind !~ '^[a-z_]{1,32}$' then raise exception 'invalid_input' using errcode = 'P0001'; end if;
+  if p_kind is null or p_kind not in ('map', 'concepts', 'register', 'passage', 'generate', 'validate', 'save') then raise exception 'invalid_input' using errcode = 'P0001'; end if;
   if p_concept is not null and not exists (select 1 from authoring.concepts c where c.id = p_concept and c.job_id = p_job) then
     raise exception 'invalid_input' using errcode = 'P0001';
   end if;
@@ -145,10 +150,14 @@ begin
   if exists (select 1 from authoring.job_steps s where s.job_id = p_job and s.status = 'running' and s.lease_until > clock_timestamp()) then
     return jsonb_build_object('acquired', false, 'reason', 'busy');
   end if;
+  -- 시도 3회를 다 쓴 만료 단계는 더 잡지 않고 실패로 닫는다(requeue_step 도 상한 안에서만 된다)
+  update authoring.job_steps set status = 'failed', error = 'max_attempts', lease_until = null, finished_at = clock_timestamp()
+  where job_id = p_job and status = 'running' and lease_until <= clock_timestamp() and attempt >= 3;
   select * into picked from authoring.job_steps s
   where s.job_id = p_job and (p_step is null or s.id = p_step)
     and ((s.status = 'queued' and s.not_before <= clock_timestamp())
-      or (s.status = 'running' and s.lease_until <= clock_timestamp()))
+      or (s.status = 'running' and s.lease_until <= clock_timestamp() and s.attempt < 3))
+    and s.attempt < 3
   order by s.created_at, s.id limit 1;
   if not found then
     return jsonb_build_object('acquired', false, 'reason', 'none');
@@ -174,7 +183,7 @@ declare
   cur authoring.job_steps%rowtype;
 begin
   if uid is null then raise exception 'owner_required' using errcode = '22023'; end if;
-  if p_token is null or p_status is null or p_status not in ('done', 'failed', 'skipped') then
+  if p_token is null or p_status is null or p_status not in ('done', 'failed') then
     raise exception 'invalid_input' using errcode = 'P0001';
   end if;
   select s.job_id into jid from authoring.job_steps s where s.id = p_step;
@@ -185,18 +194,44 @@ begin
   if cur.status <> 'running' or cur.leased_by is distinct from p_token then
     raise exception 'lease_lost' using errcode = 'P0001';
   end if;
-  update authoring.job_steps set status = p_status, error = left(p_error, 500), log = p_log,
+  update authoring.job_steps set status = p_status, error = left(p_error, 500), log = case when p_log is not null and octet_length(p_log::text) > 4000 then null else p_log end,
     lease_until = null, finished_at = clock_timestamp()
   where id = p_step;
 end;
 $$;
 
 -- ---------------------------------------------------------------
--- 끊긴 running 작업 정리 (service_role: 서버·cron). p_owner 가 null 이면 모든 사용자.
--- 마지막 신호 = max(작업 시작, 단계 임대 만료·시작·종료). 거기서 grace 초가 지났으면 끊긴 것이다.
--- 마감은 finish_job 이 한다: failed + error_code 'abandoned' + final_usd = 확정 원장 합 + reserved_usd 0. 원장 행은 늘리지도 지우지도 않는다.
+-- 실패 단계 재큐(소유자): 시도 상한(3) 안에서만
 -- ---------------------------------------------------------------
-create function authoring.reap_stale_jobs(p_owner uuid default null, p_grace_sec int default 300)
+create function authoring.requeue_step(p_step uuid) returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  uid uuid := (select auth.uid());
+  jid uuid;
+  jstatus text;
+  cur authoring.job_steps%rowtype;
+begin
+  if uid is null then raise exception 'owner_required' using errcode = '22023'; end if;
+  select s.job_id into jid from authoring.job_steps s where s.id = p_step;
+  if not found then raise exception 'requeue_step: 내 단계가 아닙니다' using errcode = '42501'; end if;
+  select j.status into jstatus from authoring.jobs j where j.id = jid and j.owner_id = uid for update;
+  if not found then raise exception 'requeue_step: 내 단계가 아닙니다' using errcode = '42501'; end if;
+  if jstatus not in ('queued', 'running') then raise exception 'job_finished' using errcode = 'P0001'; end if;
+  select * into cur from authoring.job_steps s where s.id = p_step;
+  if cur.status <> 'failed' then raise exception 'invalid_input' using errcode = 'P0001'; end if;
+  if cur.attempt >= 3 then raise exception 'max_attempts' using errcode = 'P0001'; end if;
+  update authoring.job_steps set status = 'queued', error = null, lease_until = null, leased_by = null, finished_at = null,
+    not_before = clock_timestamp()
+  where id = p_step;
+end;
+$$;
+
+-- ---------------------------------------------------------------
+-- 끊긴 작업 정리. 대상: (running 또는 queued) 이면서 살아 있는 단계 임대가 없고, 마지막 신호 뒤 grace(기본 30분)가 지난 작업.
+-- 마지막 신호 = max(작업 생성·시작, 단계 임대 만료·시작·종료). running → failed, queued(시작 안 함) → cancelled, 오류 코드 'abandoned'.
+-- 마감은 finish_job 이 한다(원장 insert-only 유지, final_usd 확정, reserved_usd 0). p_owner 가 null 이면 모든 사용자(cron).
+-- ---------------------------------------------------------------
+create function authoring.reap_stale_jobs(p_owner uuid default null, p_grace_sec int default 1800)
 returns int language plpgsql volatile security definer set search_path = '' as $$
 declare
   r record;
@@ -204,8 +239,9 @@ declare
 begin
   if p_grace_sec is null or p_grace_sec < 0 then raise exception 'invalid_input' using errcode = 'P0001'; end if;
   for r in
-    select j.id, j.owner_id from authoring.jobs j
-    where j.status = 'running' and (p_owner is null or j.owner_id = p_owner)
+    select j.id, j.owner_id, j.status from authoring.jobs j
+    where j.status in ('queued', 'running') and (p_owner is null or j.owner_id = p_owner)
+      and not exists (select 1 from authoring.job_steps s where s.job_id = j.id and s.status = 'running' and s.lease_until > clock_timestamp())
       and greatest(
             coalesce(j.started_at, j.created_at),
             coalesce((select max(greatest(s.lease_until, s.started_at, s.finished_at)) from authoring.job_steps s where s.job_id = j.id), '-infinity'::timestamptz)
@@ -216,110 +252,20 @@ begin
     update authoring.job_steps set status = case when status = 'running' then 'failed' else 'skipped' end,
       error = 'abandoned', lease_until = null, finished_at = clock_timestamp()
     where job_id = r.id and status in ('queued', 'running');
-    perform authoring.finish_job(r.owner_id, r.id, 'failed', 'abandoned');
+    perform authoring.finish_job(r.owner_id, r.id, case r.status when 'running' then 'failed' else 'cancelled' end, 'abandoned');
     n := n + 1;
   end loop;
   return n;
 end;
 $$;
 
--- admit_job: 20261209075202 본문 그대로 + 동시 작업 확인 앞에 같은 사용자의 끊긴 작업 정리 한 줄
-create or replace function authoring.admit_job(
-  p_owner uuid, p_kind text, p_idempotency_key text, p_params jsonb, p_gen_model text, p_judge_model text,
-  p_prompt_version text, p_estimated_usd numeric, p_max_usd numeric, p_subject uuid default null
-) returns jsonb language plpgsql volatile security definer set search_path = '' as $$
-declare
-  uid uuid := p_owner;
-  s authoring.settings%rowtype;
-  existing authoring.jobs%rowtype;
-  new_id uuid;
-  day_start timestamptz := date_trunc('day', now() at time zone 'utc') at time zone 'utc';
-  month_start timestamptz := date_trunc('month', now() at time zone 'utc') at time zone 'utc';
-  daily_count int;
-  daily_cap int;
-  user_cap numeric;
-  user_spent numeric;
-  global_spent numeric;
+-- 소유자 세션용: 내 끊긴 작업만 정리한다. use case 는 admit_job 앞에서 따로 부른다
+create function authoring.reap_my_stale_jobs() returns int
+language plpgsql volatile security definer set search_path = '' as $$
+declare uid uuid := (select auth.uid());
 begin
-  if uid is null then
-    raise exception 'owner_required' using errcode = '22023';
-  end if;
-  if p_kind is null or p_kind not in ('variant', 'upload')
-     or p_idempotency_key is null or char_length(p_idempotency_key) not between 1 and 128
-     or p_gen_model is null or p_judge_model is null or p_prompt_version is null
-     or p_estimated_usd is null or p_max_usd is null
-     or p_estimated_usd < 0 or p_max_usd < 0.001 or (p_kind = 'upload' and p_max_usd < 0.01)
-     or p_estimated_usd = 'NaN'::numeric or p_max_usd = 'NaN'::numeric then
-    raise exception 'invalid_input' using errcode = 'P0001';
-  end if;
-
-  perform pg_advisory_xact_lock(hashtextextended('authoring.admit:' || uid::text, 0));
-
-  select * into existing from authoring.jobs where owner_id = uid and idempotency_key = p_idempotency_key;
-  if found then
-    return jsonb_build_object('job_id', existing.id, 'status', existing.status, 'reused', true);
-  end if;
-
-  perform pg_advisory_xact_lock(hashtextextended('authoring.admit:global', 0));
-
-  select * into s from authoring.settings limit 1;
-  if not found then
-    s.global_month_cap_usd := 15; s.user_month_cap_usd := 3; s.admin_month_cap_usd := 30;
-    s.daily_variant_cap := 20; s.daily_upload_cap := 3; s.stop_switch := false;
-  end if;
-
-  if s.global_month_cap_usd = 'NaN'::numeric or s.user_month_cap_usd = 'NaN'::numeric or s.admin_month_cap_usd = 'NaN'::numeric
-     or s.global_month_cap_usd < 0 or s.user_month_cap_usd < 0 or s.admin_month_cap_usd < 0
-     or s.daily_variant_cap < 0 or s.daily_upload_cap < 0 then
-    raise exception 'invalid_settings' using errcode = 'P0001';
-  end if;
-
-  if s.stop_switch then
-    raise exception 'breaker' using errcode = 'P0001';
-  end if;
-
-  perform authoring.reap_stale_jobs(uid); -- 끊긴 running 작업을 먼저 마감해 동시 작업 자리와 예약금을 푼다(이 줄만 새로 더해졌다)
-
-  if exists (select 1 from authoring.jobs j where j.owner_id = uid and j.status in ('queued', 'running')) then
-    raise exception 'concurrent' using errcode = 'P0001';
-  end if;
-
-  daily_cap := case p_kind when 'variant' then s.daily_variant_cap else s.daily_upload_cap end;
-  select count(*) into daily_count from authoring.jobs j
-  where j.owner_id = uid and j.kind = p_kind and j.created_at >= day_start;
-  if daily_count >= daily_cap then
-    raise exception 'daily_cap' using errcode = 'P0001';
-  end if;
-
-  user_cap := case when coalesce((select pr.is_admin from access.profiles pr where pr.id = uid), false) then s.admin_month_cap_usd else s.user_month_cap_usd end;
-  select coalesce((select sum(l.amount_usd) from authoring.cost_ledger l
-                   where l.owner_id = uid and l.state = 'final' and l.created_at >= month_start), 0)
-       + coalesce((select sum(j.reserved_usd) from authoring.jobs j
-                   where j.owner_id = uid and j.status in ('queued', 'running')), 0)
-    into user_spent;
-  if round(user_spent + p_max_usd, 6) > round(user_cap, 6) then
-    raise exception 'user_cap' using errcode = 'P0001';
-  end if;
-
-  select coalesce((select sum(l.amount_usd) from authoring.cost_ledger l
-                   where l.state = 'final' and l.created_at >= month_start), 0)
-       + coalesce((select sum(j.reserved_usd) from authoring.jobs j
-                   where j.status in ('queued', 'running')), 0)
-    into global_spent;
-  if round(global_spent + p_max_usd, 6) > round(s.global_month_cap_usd, 6) then
-    raise exception 'global_cap' using errcode = 'P0001';
-  end if;
-
-  insert into authoring.jobs (owner_id, kind, status, subject_id, idempotency_key, params, gen_model, judge_model,
-                              prompt_version, estimated_usd, reserved_usd)
-  values (uid, p_kind, 'queued', p_subject, p_idempotency_key, coalesce(p_params, '{}'::jsonb), p_gen_model, p_judge_model,
-          p_prompt_version, p_estimated_usd, p_max_usd)
-  returning id into new_id;
-
-  insert into authoring.cost_ledger (job_id, owner_id, step, attempt, seq, state, model, amount_usd)
-  values (new_id, uid, 'admission', 1, 0, 'reserved', p_gen_model, p_max_usd);
-
-  return jsonb_build_object('job_id', new_id, 'status', 'queued', 'reused', false);
+  if uid is null then raise exception 'owner_required' using errcode = '22023'; end if;
+  return authoring.reap_stale_jobs(uid, 1800);
 end;
 $$;
 
@@ -329,8 +275,12 @@ revoke all on function authoring.enqueue_step(uuid, text, uuid, timestamptz) fro
 revoke all on function authoring.acquire_step(uuid, uuid, int) from public, anon;
 revoke all on function authoring.complete_step(uuid, uuid, text, text, jsonb) from public, anon;
 revoke all on function authoring.reap_stale_jobs(uuid, int) from public, anon, authenticated;
+revoke all on function authoring.requeue_step(uuid) from public, anon;
+revoke all on function authoring.reap_my_stale_jobs() from public, anon;
 grant execute on function authoring.add_concept(uuid, text, jsonb, uuid[], numeric, int, jsonb, uuid) to authenticated, service_role;
 grant execute on function authoring.enqueue_step(uuid, text, uuid, timestamptz) to authenticated, service_role;
 grant execute on function authoring.acquire_step(uuid, uuid, int) to authenticated, service_role;
 grant execute on function authoring.complete_step(uuid, uuid, text, text, jsonb) to authenticated, service_role;
 grant execute on function authoring.reap_stale_jobs(uuid, int) to service_role;
+grant execute on function authoring.requeue_step(uuid) to authenticated, service_role;
+grant execute on function authoring.reap_my_stale_jobs() to authenticated, service_role;
