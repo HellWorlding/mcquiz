@@ -47,11 +47,11 @@ const SECRET = new RegExp(
   ].join("|")})`,
   "g",
 );
-// JWT 는 `-` 도 토큰 글자라서 앞 경계에 `-` 를 넣는다(`eyJ-eyJ-…` 반복에서 후보마다 끝까지 읽는 이차 시간 방지)
-const JWT = new RegExp(`(?<![A-Za-z0-9_-])eyJ[${KEYCH}]{5,}\\.[${KEYCH}]{2,}\\.[${KEYCH}]+`, "g");
+// JWT: 첫 마디(헤더)는 `-` 없이 읽어 `eyJ-eyJ-…` 반복에서 후보마다 끝까지 읽지 않게 하고(선형), 앞 경계는 `-` 를 허용한다. SECRET 보다 먼저 돈다.
+const JWT = new RegExp(`(?<![A-Za-z0-9_])eyJ[A-Za-z0-9_]{5,}\\.[${KEYCH}]{2,}\\.[${KEYCH}]+`, "g");
 const BEARER = /(?<=\bBearer\s)[A-Za-z0-9._~+/-]{8,}=*/g;
 // 키워드 뒤 값. 값 6자 이상(짧은 "token = 5" 같은 글은 남긴다)
-const KEYWORD = /((?<![A-Za-z0-9_])(?:api[_-]?key|api[_-]?secret|secret|access[_-]?token|token|passw(?:or)?d|passwd|pwd)\s{0,3}[:=]\s{0,3})("[^"\n]{1,500}"|'[^'\n]{1,500}'|[^\s\uE000]{6,})/gi;
+const KEYWORD = /((?<![A-Za-z0-9_])(?:api[_-]?key|api[_-]?secret|secret|access[_-]?token|token|passw(?:or)?d|passwd|pwd)\s{0,3}[:=]\s{0,3})("(?:[^"\\\n\uE000]|\\[^\n\uE000])+"|'(?:[^'\\\n\uE000]|\\[^\n\uE000])+'|[^\s\uE000]{6,})/gi;
 const PEM_HEAD = /-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----/;
 const PEM_TAIL = /^-----END [A-Z ]{0,30}PRIVATE KEY-----/;
 
@@ -172,26 +172,60 @@ function pemBodyEnd(text: string, from: number): number {
   let pos = from;
   let big = false;
   while (pos < text.length) {
-    let nl = text.indexOf("\n", pos);
-    if (nl < 0) nl = text.length;
-    const line = text.slice(pos, nl).trim();
-    if (line === "") {
-      pos = nl + 1;
-      continue;
+    // 줄은 300자 창 안에서만 찾는다(개행 없는 긴 글에서 머리말마다 끝까지 훑지 않게)
+    const win = text.slice(pos, pos + 301);
+    let rel = win.indexOf("\n");
+    if (rel < 0) {
+      if (win.length > 300) break;
+      rel = win.length;
     }
-    if (/^(?:Proc-Type|DEK-Info):/.test(line)) {
-      // 헤더 줄
-    } else if (/^[A-Za-z0-9+/=]{16,}$/.test(line)) {
-      big = true;
-    } else if (!(big && /^[A-Za-z0-9+/=]{4,}$/.test(line))) {
-      const tail = PEM_TAIL.exec(line);
-      if (tail && big) end = pos + text.slice(pos, nl).indexOf("-----END ") + tail[0].length;
-      break;
+    const raw = win.slice(0, rel);
+    const line = raw.trim();
+    if (line !== "") {
+      if (/^(?:Proc-Type|DEK-Info):/.test(line)) {
+        end = pos + raw.trimEnd().length;
+      } else if (/^[A-Za-z0-9+/=]{16,}$/.test(line)) {
+        big = true;
+        end = pos + raw.trimEnd().length;
+      } else if (/^[A-Za-z0-9+/=]+$/.test(line)) {
+        // 짧은 본문 줄: 큰 줄이 앞서 있거나 꼬리말이 이어질 때만 본문으로 친다(꼬리말은 아래에서 확정)
+        if (big && line.length >= 4) end = pos + raw.trimEnd().length;
+        else if (!big) {
+          const tailEnd = tailAfter(text, pos + rel + 1);
+          if (tailEnd >= 0) return tailEnd;
+          break;
+        }
+      } else {
+        const tail = PEM_TAIL.exec(line);
+        if (tail) end = pos + raw.indexOf("-----END ") + tail[0].length;
+        break;
+      }
     }
-    end = pos + text.slice(pos, nl).trimEnd().length;
-    pos = nl + 1;
+    pos += rel + 1;
   }
   return end;
+}
+
+/** from 부터 base64 꼴 줄만 건너뛰어 꼬리말이 나오면 그 끝, 아니면 -1. */
+function tailAfter(text: string, from: number): number {
+  let pos = from;
+  while (pos < text.length) {
+    const win = text.slice(pos, pos + 301);
+    let rel = win.indexOf("\n");
+    if (rel < 0) {
+      if (win.length > 300) return -1;
+      rel = win.length;
+    }
+    const raw = win.slice(0, rel);
+    const line = raw.trim();
+    if (line !== "") {
+      const tail = PEM_TAIL.exec(line);
+      if (tail) return pos + raw.indexOf("-----END ") + tail[0].length;
+      if (!/^[A-Za-z0-9+/=]+$/.test(line)) return -1;
+    }
+    pos += rel + 1;
+  }
+  return -1;
 }
 
 /** 개인 키 블록: 머리말과 이어진 본문(·꼬리말). */
@@ -251,10 +285,10 @@ export function maskSensitive(input: string): MaskResult {
   const w: Work = { text: copy, spans: [], counts: { secret: 0, email: 0, rrn: 0, card: 0, phone: 0, account: 0 } };
 
   maskPem(w);
+  coverRe(w, KEYWORD, "secret", undefined, true); // 값 전체(따옴표 포함)를 먼저 확보 — 안의 키가 따로 잡혀 겹치지 않게
+  coverRe(w, JWT, "secret"); // SECRET 이 서명 일부를 먼저 가리지 않게
   coverRe(w, SECRET, "secret");
-  coverRe(w, JWT, "secret");
   coverRe(w, BEARER, "secret");
-  coverRe(w, KEYWORD, "secret", undefined, true);
   maskEmails(w);
   coverRe(w, RRN, "rrn");
   coverRe(w, CARD_GROUPED, "card", (m) => { const d = digitsOf(m); return d.length >= 14 && luhn(d); });
@@ -279,6 +313,10 @@ export function maskSensitive(input: string): MaskResult {
   for (const [s, e, kind] of spans) {
     const os = map ? map[s] : s;
     const oe = map ? map[e - 1] + 1 : e;
+    if (os < last) {
+      last = Math.max(last, oe); // 겹침 방어(설계상 없음): 표지를 더 늘리지 않고 구간만 넓힌다
+      continue;
+    }
     out += input.slice(last, os) + MASK_TOKENS[kind];
     last = oe;
   }

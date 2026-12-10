@@ -148,6 +148,26 @@ describe("maskSensitive (UG14)", () => {
     expect(r.counts.secret).toBe(1);
   });
 
+  it("JWT: 하이픈 뒤도 가리고, sk- 서명이 JWT 일부만 먼저 가리지 않는다", () => {
+    const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.";
+    expect(maskSensitive(`token-${jwt}abcdefghijklmnop`).text).toBe(`token-${MASK_TOKENS.secret}`);
+    const r = maskSensitive(`x ${jwt}sk-${"a".repeat(39)}A y`);
+    expect(r.text).toBe(`x ${MASK_TOKENS.secret} y`);
+    expect(r.counts.secret).toBe(1);
+  });
+
+  it("따옴표 값: 이스케이프·500자 초과·이미 가린 키를 품은 값도 한 번만 센다", () => {
+    expect(maskSensitive('password: "ab\\"cd ef"').text).toBe(`password: ${MASK_TOKENS.secret}`);
+    expect(maskSensitive(`password: "${"a b ".repeat(300)}" 끝`).text).toBe(`password: ${MASK_TOKENS.secret} 끝`);
+    const r = maskSensitive('api_key="sk-proj-' + "a".repeat(30) + ' abc"');
+    expect(r.text).toBe(`api_key=${MASK_TOKENS.secret}`);
+    expect(r.counts.secret).toBe(1);
+  });
+
+  it("완결된 개인 키 블록은 본문 줄이 짧아도 꼬리말까지 가린다", () => {
+    expect(maskSensitive("-----BEGIN PRIVATE KEY-----\nabcdefgh\nijklmnop\n-----END PRIVATE KEY-----\n끝").text).toBe(`${MASK_TOKENS.secret}\n끝`);
+  });
+
   it("개인 키: 긴 본문·꼬리말 없는 본문은 가리고, 머리말만 언급한 설명 뒤 글은 남긴다", () => {
     const body = ("A".repeat(64) + "\n").repeat(300) + "abcd==";
     expect(maskSensitive(`x -----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY----- y`).text).toBe(`x ${MASK_TOKENS.secret} y`);
@@ -181,7 +201,7 @@ describe("maskSensitive (UG14)", () => {
 
 describe("maskSensitive 성능 (200만 자 최악 입력, 패턴당 3초 이내)", () => {
   const unit: Record<string, string> = {
-    a: "a", digit: "1", hyphenGroups: "12-", zeroOne: "01", eyJ: "eyJ", eyJdash: "eyJ-", bearerLong: "Bearer aaaaaaaaaaaaaaaa", kwQuote: "password: \"", pemEndless: "-----END ", eyJdots: "eyJaaaaaaaa.", sk: "sk-", at: "@", aAt: "a@", dots: "a.", atDomain: "a@a.",
+    a: "a", digit: "1", hyphenGroups: "12-", zeroOne: "01", eyJ: "eyJ", eyJdash: "eyJ-", bearerLong: "Bearer aaaaaaaaaaaaaaaa", kwQuote: "password: \"", pemOneLine: "-----BEGIN PRIVATE KEY-----", pemEndless: "-----END ", eyJdots: "eyJaaaaaaaa.", sk: "sk-", at: "@", aAt: "a@", dots: "a.", atDomain: "a@a.",
     pem: "-----BEGIN PRIVATE KEY-----", pemHalf: "-----BEGIN ", bearer: "Bearer ", token: "token:", plus82: "+82 ", paren: "(", zeroHyphen: "0-",
     space: " ", dot: ".", hyphen: "-", atWord: "[at]", digitsSpace: "1 ", cardLike: "1234 ", phoneLike: "010-", rrnLike: "900101-", fullWidth: "０", mixed: "a@b.c d-1.", zw: "0\u200B", svc: "1588-", manyAt: "a@b.com@",
   };
