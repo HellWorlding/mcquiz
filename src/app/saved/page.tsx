@@ -4,6 +4,7 @@ import { listSubjectsByActivity as listSubjects } from "@/contexts/learning/ui/l
 import { loadSavedBox } from "@/contexts/learning/ui/loaders";
 import { SavedBoxView } from "@/contexts/learning/ui/components/SavedBoxView";
 import { listSets } from "@/contexts/catalog/ui/loaders";
+import { VariantButton, isVariantEnabled } from "@/contexts/authoring/ui";
 import { getT } from "@/shared/i18n/server";
 
 export const metadata = { title: "저장된 문항" };
@@ -12,7 +13,7 @@ export default async function SavedPage({ searchParams }: { searchParams: Promis
   await requireUser("/saved");
   const t = await getT();
   const { subject } = await searchParams;
-  const subjects = await listSubjects();
+  const [subjects, variantEnabled] = await Promise.all([listSubjects(), isVariantEnabled()]);
   const current = subjects.find((s) => s.id === subject) ?? subjects[0];
   if (!current) return <p className="card text-muted">{t("saved.no_subject")}</p>;
   const [{ summary, questions, units, roundScores }, sets] = await Promise.all([
@@ -34,7 +35,7 @@ export default async function SavedPage({ searchParams }: { searchParams: Promis
           </Link>
         ))}
       </div>
-      {summary && <SavedBoxView key={current.id} subject={current} summary={summary} questions={questions} units={units} roundScores={roundScores} sets={sets.map((x) => ({ id: x.id, title: x.title, createdAt: x.createdAt }))} />}
+      {summary && <SavedBoxView key={current.id} subject={current} summary={summary} questions={questions} units={units} roundScores={roundScores} VariantButton={variantEnabled ? VariantButton : undefined} sets={sets.map((x) => ({ id: x.id, title: x.title, createdAt: x.createdAt }))} />}
     </section>
   );
 }

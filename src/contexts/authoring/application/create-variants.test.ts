@@ -33,6 +33,15 @@ const setup = (o: FakeOptions = {}) => fakeAuthoring({ questions: [parent("q1"),
 const req = (requestId = "r1", items = [{ questionId: "q1", count: 2 }]) => ({ requestId, items });
 
 describe("createVariants", () => {
+  it("캐시 입력 토큰은 캐시 단가로 센다: (입력−캐시)×입력단가 + 캐시×캐시단가 + 출력×출력단가", async () => {
+    const f = setup({ generate: [ok({ raw: { items: [genItem(1)] }, usage: { inputTokens: 1000, outputTokens: 500, cachedInputTokens: 800 } })], judge: [judgeOk(0)] });
+    f.deps.prices = { generate: { inputPer1M: 1, outputPer1M: 4, cachedInputPer1M: 0.1 }, judge: { inputPer1M: 0.5, outputPer1M: 2, cachedInputPer1M: 0.05 } };
+    const r = await createVariants(f.deps, req("rc", [{ questionId: "q1", count: 1 }]));
+    expect(r.ok).toBe(true);
+    // 생성 200×1 + 800×0.1 + 500×4 = 2280 마이크로달러, 판정(캐시 없음) 1000×0.5 + 500×2 = 1500
+    expect(r.ok && r.data.spentUsd).toBeCloseTo(0.00378, 6);
+  });
+
   it("게스트는 거부하고 아무것도 부르지 않는다", async () => {
     const f = setup({ user: null, generate: [genOk(2)] });
     const r = await createVariants(f.deps, req());

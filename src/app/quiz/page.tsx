@@ -1,3 +1,4 @@
+import { VariantButton, isVariantEnabled } from "@/contexts/authoring/ui";
 import { getCurrentUser } from "@/contexts/access/server";
 import { hashString } from "@/contexts/learning";
 import { loadQuiz, type QuizSearchParams } from "@/contexts/learning/ui/loaders";
@@ -6,7 +7,7 @@ import { QuizRunner } from "@/contexts/learning/ui/components/QuizRunner";
 export const metadata = { title: "퀴즈" };
 
 export default async function QuizPage({ searchParams }: { searchParams: Promise<QuizSearchParams> }) {
-  const [user, quiz] = await Promise.all([getCurrentUser(), loadQuiz(await searchParams)]);
+  const [user, quiz, variantEnabled] = await Promise.all([getCurrentUser(), loadQuiz(await searchParams), isVariantEnabled()]);
   const backHref = quiz.subjectId ? `/subjects/${quiz.subjectId}` : "/";
   return (
     <QuizRunner
@@ -31,6 +32,7 @@ export default async function QuizPage({ searchParams }: { searchParams: Promise
       unitLabels={quiz.unitLabels}
       confusedIds={quiz.confusedIds}
       questionNumbers={quiz.questionNumbers}
+      VariantButton={variantEnabled ? VariantButton : undefined}
     />
   );
 }

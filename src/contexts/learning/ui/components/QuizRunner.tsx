@@ -27,6 +27,7 @@ function explanationText(q: QuestionWithChoices): string | null {
   return t || null;
 }
 import { AddToCollection } from "./AddToCollection";
+import type { VariantSlot } from "../variant-slot";
 
 /** AI 채팅에 넘기는 문항 모양 (Knowledge 의 ChatDockQuestion) */
 const toChatQuestion = (q: QuestionWithChoices): ChatDockQuestion => ({ id: q.id, prompt: q.prompt, explanation: q.explanation, correctChoice: q.correct_choice, choices: q.choices.map((c) => ({ ord: c.ord, text: c.text })), format: formatOf(q) });
@@ -62,6 +63,8 @@ type Props = {
   confusedIds?: string[];
   /** question_id → 원래 문항 번호 "단원번호.문항번호" */
   questionNumbers?: Record<string, string>;
+  /** 결과 화면에서 고른 문항으로 변형 문항을 만드는 버튼 (src/app 이 꽂는다. 없으면 숨김) */
+  VariantButton?: VariantSlot;
 };
 
 // 문항별 스톱워치(0초부터 올라간다). 모의고사(제한 시간) 모드는 나중에 이 값 위에 얹는다
@@ -134,7 +137,7 @@ export function QuizRunner(props: Props) {
   return <QuizRunnerInner key={hydrated ? "client" : "server"} {...props} hydrated={hydrated} urlSession={urlSession} />;
 }
 
-function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestLimit = null, guestLocked = false, error = null, guestQuizKey = "", quizKey: quizKeyProp, isAdmin = false, backHref, seed, resume, notes = {}, savedIds: initialSaved = [], unitLabels = {}, confusedIds = [], questionNumbers = {}, hydrated, urlSession }: Props & { hydrated: boolean; urlSession: string | null }) {
+function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestLimit = null, guestLocked = false, error = null, guestQuizKey = "", quizKey: quizKeyProp, isAdmin = false, backHref, seed, resume, notes = {}, savedIds: initialSaved = [], unitLabels = {}, confusedIds = [], questionNumbers = {}, VariantButton, hydrated, urlSession }: Props & { hydrated: boolean; urlSession: string | null }) {
   const t = useT();
   const quizKey = quizKeyProp ?? guestQuizKey;
   // 탭 스냅샷: 서버 세션(resume)보다 우선한다 (이 탭에서 가장 최근 상태). 문항 목록이 다르면 키가 달라 쓰지 않는다
@@ -673,6 +676,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
           dismissedCount={dismissed.size}
           onUndoDismiss={() => undoDismiss()}
           busy={dismissBusy}
+          VariantButton={VariantButton}
         />
         {!isGuest && subjectId && chatTarget && (
           <ChatDock key={chatTarget.id} subjectId={subjectId} subjectName={title} question={toChatQuestion(chatTarget)} revealed open={chatOpen} onOpenChange={setChatOpen} />
@@ -990,6 +994,7 @@ function ReviewList({
   dismissedCount,
   onUndoDismiss,
   busy,
+  VariantButton,
 }: {
   items: QuestionWithChoices[];
   counts: Record<ReviewFilter, number>;
@@ -1011,6 +1016,7 @@ function ReviewList({
   dismissedCount: number;
   onUndoDismiss: () => void;
   busy: boolean;
+  VariantButton?: VariantSlot;
 }) {
   const t = useT();
   // 여러 개 고르기 → 한 번에 빼기
@@ -1065,6 +1071,7 @@ function ReviewList({
                 <button type="button" className="btn-secondary btn-sm" onClick={() => setSel(pickedVisible.length === shownIds.length ? new Set() : new Set(shownIds))}>
                   {pickedVisible.length === shownIds.length ? t("saved.pick_none") : t("saved.pick_all")}
                 </button>
+                {VariantButton && subjectId && <VariantButton subjectId={subjectId} questionIds={pickedVisible} />}
                 <button
                   type="button"
                   className="btn-sm rounded-xl bg-bad px-3 py-1.5 font-semibold text-white disabled:opacity-40"
