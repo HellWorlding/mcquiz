@@ -227,6 +227,9 @@ isOneToOne: false
 "finish_job":
 { Args: { "p_error_code"?: string,"p_job": string,"p_owner": string,"p_status": string }; Returns: undefined
                            },
+"month_final_usd":
+{ Args: { "p_from": string }; Returns: number
+                           },
 "owns_personal_set":
 { Args: { "p_set": string }; Returns: boolean
                            },

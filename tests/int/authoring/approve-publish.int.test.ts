@@ -107,11 +107,14 @@ describe("승인 함수", () => {
     const quote = await addSet(["인용 질문"], { source_quote: "원문 문장" });
     const tagged = await addSet(["태그 질문"], { tags: ["지문A"] });
     const before = countPub();
-    for (const [set, code] of [[passage, "passage_set"], [tagged, "passage_set"], [quote, "source_quote_set"]] as const) {
-      const id = req(set);
-      expect(sql(approveSql(id), admin).message).toMatch(new RegExp(code));
-      expect(status(id)).toBe("pending");
+    // 지문형은 요청 생성 때 트리거가 거부한다(직접 insert 포함). 원문 인용은 승인 때 재검사
+    for (const set of [passage, tagged]) {
+      sql(`delete from authoring.publish_requests where owner_id = '${owner}' and status = 'pending'`);
+      expect(sql(`insert into authoring.publish_requests (set_id, owner_id) values ('${set}', '${owner}')`, owner).message).toBe("passage_set");
     }
+    const qid = req(quote);
+    expect(sql(approveSql(qid), admin).message).toMatch(/source_quote_set/);
+    expect(status(qid)).toBe("pending");
     const id = req(await addSet(["경로 질문"]));
     expect(sql(approveSql(id, pubId, "array['a','b','c']"), admin).message).toMatch(/invalid_unit_path/);
     expect(sql(approveSql(id, pubId, "array[]::text[]"), admin).message).toMatch(/invalid_unit_path/);
