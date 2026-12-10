@@ -3,6 +3,7 @@ import { PasswordForm } from "@/contexts/access/ui/components/PasswordForm";
 import { getT } from "@/shared/i18n/server";
 import { McpConnectCard } from "@/contexts/integration/ui";
 import { headers } from "next/headers";
+import Link from "next/link";
 
 export const metadata = { title: "내 계정" };
 
@@ -17,6 +18,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
       <h1 className="text-2xl font-bold">{t("account.title")}</h1>
       {(await searchParams).reset === "1" && <p className="card text-sm text-accent">{t("account.reset_notice")}</p>}
       {(await searchParams).reset === "1" && <p className="text-sm text-muted">{user.email} 계정의 비밀번호를 바꿉니다.</p>}
+      <Link href="/account/sets" className="card font-medium">{t("authoring.mySets.link")}</Link>
       <PasswordForm email={user.email} />
       <McpConnectCard url={`${proto}://${host}/api/mcp`} />
     </section>
