@@ -1,3 +1,4 @@
+import { allRows } from "@/shared/paginate";
 import type { Db, Row } from "@/shared/db/types";
 import type { ExamRepo, ExamSittingRow } from "../../application/ports";
 
@@ -42,9 +43,11 @@ export function examRepo(db: Db): ExamRepo {
       return data ? toSitting(data) : null;
     },
     async answers(id) {
-      const { data, error } = await s().from("exam_answers").select("question_id, selected_ord, confused, answered_at, is_correct").eq("sitting_id", id);
-      if (error) throw new Error(error.message);
-      return (data ?? []).map((a) => ({ questionId: a.question_id, selectedOrd: a.selected_ord, confused: a.confused, answeredAt: a.answered_at, isCorrect: a.is_correct }));
+      // max_rows(1000) 를 넘는 시험도 끝까지: 기본키 순 고정 정렬 + 페이지 조회
+      const data = await allRows((from, to) =>
+        s().from("exam_answers").select("question_id, selected_ord, confused, answered_at, is_correct").eq("sitting_id", id).order("question_id", { ascending: true }).range(from, to),
+      );
+      return data.map((a) => ({ questionId: a.question_id, selectedOrd: a.selected_ord, confused: a.confused, answeredAt: a.answered_at, isCorrect: a.is_correct }));
     },
     async answer(i) {
       // p_confused 를 빼면 DB 기본값(null) → 기존 헷갈림 표시 유지. p_ord 는 null 허용(선택 해제)이지만 생성 타입이 number 라 단언한다

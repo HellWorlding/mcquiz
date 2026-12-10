@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { err } from "@/shared/result";
 import { fakeDeps, makeQuestion, user } from "./fakes.test-util";
 import { examDefaults, getExamSitting, listExamSittings, saveExamAnswer, startExam, startExamForSet, submitExam } from "./exam";
 
@@ -33,9 +34,7 @@ describe("모의고사 use case", () => {
 
   it("startExam: 세트 목록 조회가 던지면 '세트 없음' 이 아니라 불러오기 실패로 구분", async () => {
     const { deps } = fake(user);
-    deps.catalog.listSets = async () => {
-      throw new Error("db down");
-    };
+    deps.catalog.listSets = async () => err("db down");
     const r = await startExam(deps, { subjectId: "S", setId: "set1", durationSec: 600 });
     expect(r).toEqual({ ok: false, error: "세트를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요." });
   });

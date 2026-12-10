@@ -81,12 +81,8 @@ export function catalogQuestions(catalog: CatalogApiSubset): CatalogQuestions {
     async listUnits(subjectId) {
       return (await catalog.listUnits(subjectId)).map(toLearningUnit);
     },
-    // learning 포트는 예외 기반(use case 가 잡는다): 조회 오류는 던져서 "세트 없음" 과 구분한다
-    async listSets(subjectId) {
-      const r = await catalog.listSets(subjectId);
-      if (!r.ok) throw new Error(`세트를 불러오지 못했습니다: ${r.error}`);
-      return r.data;
-    },
+    // 조회 오류는 Result 로 돌려 "세트 없음" 과 구분한다
+    listSets: (subjectId) => catalog.listSets(subjectId),
     async getSet(setId) {
       const s = await catalog.getSet(setId);
       return s ? { id: s.id, title: s.title, subjectId: s.subjectId } : null;
