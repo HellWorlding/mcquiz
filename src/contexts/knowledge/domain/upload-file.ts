@@ -21,7 +21,8 @@ export type UploadRejectCode =
   | "too_many_chars"
   | "encrypted"
   | "no_text_layer"
-  | "timeout";
+  | "timeout"
+  | "unsupported_encoding";
 
 /**
  * 내용 판별 결과. pdf=매직 바이트 PDF, binary=그 밖의 매직 바이트(실행 파일·압축 등) 또는 텍스트 아님,
@@ -115,6 +116,7 @@ export const UPLOAD_REJECT_MESSAGE: Record<UploadRejectCode, string> = {
   encrypted: "암호가 걸린 PDF 는 읽을 수 없어요.",
   no_text_layer: "글자를 읽을 수 없는 PDF 예요(스캔본은 아직 안 돼요).",
   timeout: "읽는 데 너무 오래 걸려요.",
+  unsupported_encoding: "UTF-8 텍스트 파일만 읽을 수 있어요(메모장·편집기에서 UTF-8 로 저장해 다시 올려 주세요).",
 };
 
 // 줄 구분으로 취급해 \n 으로 바꾸는 것: CR·VT·FF·NEL·LS·PS
@@ -162,21 +164,29 @@ const HTML_SCAN_CHARS = 8192;
  * 매직 바이트로 걸러지지 않은 바이트를 텍스트류로 분류한다.
  * binary: UTF-8 이 아님·NUL 포함·제어 문자 비율 초과·svg/xml 문서. html: 앞부분에 <!doctype html·<html·<body 가 있음. 그 밖은 text.
  */
-export function classifyTextBytes(bytes: Uint8Array): { content: "text" | "html" | "binary"; text: string } {
-  const bad = { content: "binary", text: "" } as const;
+export function classifyTextBytes(bytes: Uint8Array): { content: "text" | "html" | "binary"; text: string; notUtf8: boolean } {
+  const bad = (notUtf8: boolean) => ({ content: "binary", text: "", notUtf8 }) as const;
+  // UTF-16 BOM: 글이지만 UTF-8 이 아니다
+  if (bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff))) return bad(true);
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
-    return bad;
+    // CP949·EUC-KR·UTF-16(BOM 없음) 등
+    return bad(true);
   }
-  if (text.includes("\u0000")) return bad;
+  if (text.includes("\u0000")) {
+    // BOM 없는 UTF-16 은 NUL 이 아주 많다(영문 절반). 그 밖의 NUL 은 그냥 바이너리
+    let nul = 0;
+    for (let i = 0; i < bytes.length; i++) if (bytes[i] === 0) nul++;
+    return bad(nul / bytes.length > 0.3);
+  }
   const controls = text.match(CONTROL_CHARS)?.length ?? 0;
-  if (text.length > 0 && controls / text.length > MAX_CONTROL_RATIO) return bad;
+  if (text.length > 0 && controls / text.length > MAX_CONTROL_RATIO) return bad(false);
   const head = text.slice(0, HTML_SCAN_CHARS);
   const lead = head.replace(/^\uFEFF/, "").trimStart();
-  if (/^<svg[\s>]/i.test(lead)) return bad;
+  if (/^<svg[\s>]/i.test(lead)) return bad(false);
   const isHtml = HTML_MARK.test(head);
-  if (/^<\?xml/i.test(lead) && !isHtml && /<svg[\s>]/i.test(head)) return bad;
-  return { content: isHtml ? "html" : "text", text };
+  if (/^<\?xml/i.test(lead) && !isHtml && /<svg[\s>]/i.test(head)) return bad(false);
+  return { content: isHtml ? "html" : "text", text, notUtf8: false };
 }

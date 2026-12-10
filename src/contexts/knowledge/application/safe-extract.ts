@@ -3,14 +3,14 @@
  * 관리자 등록 경로(TextExtractor)와 별개의 새 경로. 파일은 메모리에서만 다루고 어디에도 저장하지 않는다.
  * 순서: 내용 판별 → pre_extract 판정 → 추출(쪽 단위·누적 글자·시간 상한) → 정제 → post_extract 재판정.
  */
-import { htmlToText } from "../domain/chunk";
+import { htmlToTextLinear } from "../domain/html-text";
 import {
   UPLOAD_LIMITS,
   UPLOAD_REJECT_MESSAGE,
   classifyTextBytes,
+  extensionKind,
   judgeUpload,
   sanitizeText,
-  type DetectedContent,
   type UploadKind,
   type UploadLimits,
   type UploadRejectCode,
@@ -21,19 +21,21 @@ export type FileSniffer = {
   sniff(bytes: Uint8Array): Promise<{ mime: string } | null>;
 };
 
-export type PdfDocument = {
-  pageCount: number;
-  /** n 은 1부터. 그 쪽의 텍스트 */
-  readPage(n: number): Promise<string>;
-  /** 진행 중인 읽기를 끊고 자원을 푼다 */
-  close(): Promise<void>;
+/**
+ * PDF 추출 전체(열기·쪽 수·쪽별 읽기·정리)를 마감 안에 끝내는 포트. 마감이 지나면 구현이 작업을 강제로 끊고 timeout 을 돌려준다
+ * (infrastructure 는 별도 스레드에서 돌려 terminate 한다). parts 는 쪽별 텍스트(글자 없는 쪽은 "").
+ */
+export type PdfExtractResult =
+  | { kind: "ok"; pages: number; parts: string[] }
+  | { kind: "encrypted" | "broken" | "timeout" | "too_many_chars" }
+  | { kind: "too_many_pages"; pages: number };
+export type PdfExtractor = {
+  extract(bytes: Uint8Array, opts: { maxPages: number; maxChars: number; deadlineMs: number }): Promise<PdfExtractResult>;
 };
-export type PdfOpenResult = { kind: "ok"; doc: PdfDocument } | { kind: "encrypted" } | { kind: "broken" };
-export type PdfReader = { open(bytes: Uint8Array): Promise<PdfOpenResult> };
 
 export type SafeExtractDeps = {
   sniffer: FileSniffer;
-  pdf: PdfReader;
+  pdf: PdfExtractor;
   now?: () => number;
   limits?: UploadLimits;
 };
@@ -60,72 +62,61 @@ const fail = (code: UploadRejectCode): SafeExtractResult => ({ ok: false, error:
 const EXT = /\.([^./\\]*)$/;
 const extensionOf = (filename: string) => EXT.exec(filename)?.[1] ?? "";
 
-/** 마감 시각까지만 기다린다. 마감이 지나면 "timeout" */
-function withDeadline<T>(work: Promise<T>, ms: number): Promise<T | "timeout"> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<"timeout">((resolve) => {
-    timer = setTimeout(() => resolve("timeout"), Math.max(0, ms));
-  });
-  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
-}
-
-async function detect(deps: SafeExtractDeps, bytes: Uint8Array): Promise<{ content: DetectedContent; text: string }> {
-  const sniffed = await deps.sniffer.sniff(bytes.subarray(0, 4100)).catch(() => null);
+async function detect(deps: SafeExtractDeps, bytes: Uint8Array) {
+  // 판별기가 실패하면 거부한다(fail-closed). 호출 쪽 try/catch 가 invalid_input 으로 바꾼다
+  const sniffed = await deps.sniffer.sniff(bytes.subarray(0, 4100));
   if (sniffed) {
-    if (sniffed.mime === "application/pdf") return { content: "pdf", text: "" };
+    if (sniffed.mime === "application/pdf") return { content: "pdf" as const, text: "", notUtf8: false };
     // 텍스트 계열로 알아본 것은 아래 텍스트 판별에 맡긴다. 그 밖(실행 파일·압축·이미지 등)은 거부 대상
-    if (!sniffed.mime.startsWith("text/") && sniffed.mime !== "application/xml") return { content: "binary", text: "" };
+    if (!sniffed.mime.startsWith("text/") && sniffed.mime !== "application/xml") return { content: "binary" as const, text: "", notUtf8: false };
   }
   return classifyTextBytes(bytes);
 }
 
 export async function safeExtract(deps: SafeExtractDeps, input: SafeExtractInput): Promise<SafeExtractResult> {
+  try {
+    return await run(deps, input);
+  } catch {
+    // 어떤 예기치 못한 오류도 예외로 새지 않는다. 내용은 로그에 남기지 않는다
+    return fail("invalid_input");
+  }
+}
+
+async function run(deps: SafeExtractDeps, input: SafeExtractInput): Promise<SafeExtractResult> {
   const limits = deps.limits ?? UPLOAD_LIMITS;
   const now = deps.now ?? Date.now;
   const started = now();
   const { bytes } = input;
   const extension = extensionOf(input.filename);
 
-  // 1. 판별 + pre_extract 판정 (크기 상한은 읽기 전에)
+  // 1. 크기·확장자는 내용을 읽기 전에 거른다
   const early = judgeUpload({ stage: "pre_extract", extension, content: "text", bytes: bytes.length }, limits);
   if (!early.ok && (early.code === "empty" || early.code === "too_large" || early.code === "invalid_input")) return fail(early.code);
-  const { content, text: decoded } = await detect(deps, bytes);
+  const wanted = extensionKind(extension);
+  if (!wanted) return fail("unsupported");
+
+  // 2. 판별 + pre_extract 판정
+  const found = await detect(deps, bytes);
+  if (found.content === "binary" && found.notUtf8 && wanted !== "pdf") return fail("unsupported_encoding");
+  const { content, text: decoded } = found;
   const pre = judgeUpload({ stage: "pre_extract", extension, content, bytes: bytes.length }, limits);
   if (!pre.ok) return fail(pre.code);
 
+  // 3. 추출
   let raw: string;
   let pages: number | undefined;
   if (pre.kind === "pdf") {
-    const opened = await deps.pdf.open(bytes);
-    if (opened.kind === "encrypted") return fail("encrypted");
-    if (opened.kind === "broken") return fail("invalid_input");
-    const doc = opened.doc;
-    try {
-      pages = doc.pageCount;
-      const tooMany = judgeUpload({ stage: "pre_extract", extension, content, bytes: bytes.length, pages }, limits);
-      if (!tooMany.ok) return fail(tooMany.code);
-      const parts: string[] = [];
-      let total = 0;
-      for (let n = 1; n <= doc.pageCount; n++) {
-        const remaining = limits.maxExtractMs - (now() - started);
-        const got = await withDeadline(doc.readPage(n).catch(() => null), remaining);
-        if (got === "timeout") return fail("timeout");
-        if (got === null) return fail("invalid_input");
-        const pageText = got.trim();
-        total += pageText.length;
-        // 쪽마다 누적을 확인해 상한을 넘으면 더 읽지 않는다
-        if (total > limits.maxChars) return fail("too_many_chars");
-        if (pageText) parts.push(`[p.${n}]\n${pageText}`);
-      }
-      raw = parts.join("\n\n");
-    } finally {
-      await doc.close().catch(() => undefined);
-    }
+    const r = await deps.pdf.extract(bytes, { maxPages: limits.maxPages, maxChars: limits.maxChars, deadlineMs: limits.maxExtractMs - (now() - started) });
+    if (r.kind === "ok") {
+      pages = r.pages;
+      raw = r.parts.map((t, i) => (t ? `[p.${i + 1}]\n${t}` : "")).filter(Boolean).join("\n\n");
+    } else if (r.kind === "broken") return fail("invalid_input");
+    else return fail(r.kind);
   } else {
-    raw = pre.kind === "html" ? htmlToText(decoded) : decoded;
+    raw = pre.kind === "html" ? htmlToTextLinear(decoded) : decoded;
   }
 
-  // 2. 정제 → post_extract 재판정 (통과가 최종 허용이다)
+  // 4. 정제 → post_extract 재판정 (통과가 최종 허용이다)
   const clean = sanitizeText(raw, limits.maxLineChars);
   const chars = clean.text.replace(/\[p\.\d+\]/g, "").trim().length;
   const elapsedMs = now() - started;

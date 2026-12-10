@@ -1,7 +1,7 @@
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import { safeExtract } from "../application/safe-extract";
-import { fileSniffer, pdfReader, safeExtractDeps } from "./safe-extract-adapters";
+import { fileSniffer, pdfExtractor, safeExtractDeps } from "./safe-extract-adapters";
 
 /** 작은 PDF 를 코드로 만든다. texts[i] 가 빈 문자열이면 글자 없는 쪽 */
 async function makePdf(texts: string[]): Promise<Uint8Array> {
@@ -34,7 +34,21 @@ describe("file-type 판별 (실바이트)", () => {
 });
 
 // pdf-parse 첫 불러오기가 느리다(수 초)
-describe("pdf-parse 어댑터 (실제 PDF)", { timeout: 30_000 }, () => {
+describe("pdf-parse 어댑터 (워커, 실제 PDF)", { timeout: 30_000 }, () => {
+  it("쪽 수·글자 상한은 워커 안에서 확인한다", async () => {
+    const bytes = await makePdf(["one", "two", "three"]);
+    expect(await pdfExtractor.extract(bytes, { maxPages: 2, maxChars: 1000, deadlineMs: 20_000 })).toEqual({ kind: "too_many_pages", pages: 3 });
+    expect(await pdfExtractor.extract(bytes, { maxPages: 10, maxChars: 5, deadlineMs: 20_000 })).toEqual({ kind: "too_many_chars" });
+  });
+  it("마감이 0 이면 timeout (워커를 강제 종료)", async () => {
+    expect(await pdfExtractor.extract(await makePdf(["one"]), { maxPages: 10, maxChars: 1000, deadlineMs: 0 })).toEqual({ kind: "timeout" });
+  });
+  it("호출자의 버퍼는 그대로 남는다", async () => {
+    const bytes = await makePdf(["one"]);
+    const len = bytes.length;
+    await pdfExtractor.extract(bytes, { maxPages: 10, maxChars: 1000, deadlineMs: 20_000 });
+    expect(bytes.length).toBe(len);
+  });
   it("쪽별 텍스트를 읽는다", async () => {
     const r = await safeExtract(safeExtractDeps, { filename: "a.pdf", bytes: await makePdf(["Hello one", "", "Third page"]) });
     expect(r).toMatchObject({ ok: true, data: { kind: "pdf", pages: 3 } });
@@ -50,15 +64,5 @@ describe("pdf-parse 어댑터 (실제 PDF)", { timeout: 30_000 }, () => {
     const bytes = new TextEncoder().encode("%PDF-1.4\nnot really a pdf");
     const r = await safeExtract(safeExtractDeps, { filename: "a.pdf", bytes });
     expect(r.ok).toBe(false);
-  });
-  it("close 뒤 진행 중이던 읽기는 끝나거나 실패한다(취소 확인)", async () => {
-    const opened = await pdfReader.open(await makePdf(["a", "b", "c"]));
-    if (opened.kind !== "ok") throw new Error("open failed");
-    const pending = opened.doc.readPage(1).then(
-      () => "done",
-      () => "rejected",
-    );
-    await opened.doc.close();
-    expect(["done", "rejected"]).toContain(await pending);
   });
 });

@@ -42,4 +42,5 @@ export type { UploadKind, UploadRejectCode, DetectedContent, UploadProbe, Upload
 // 사용자 업로드 안전 추출 (사용자 생성 29). 관리자 등록 경로(textExtractor)와 별개
 export { classifyTextBytes } from "./domain/upload-file";
 export { safeExtract } from "./application/safe-extract";
-export type { SafeExtractDeps, SafeExtractInput, SafeExtracted, SafeExtractResult, FileSniffer, PdfReader, PdfDocument, PdfOpenResult } from "./application/safe-extract";
+export type { SafeExtractDeps, SafeExtractInput, SafeExtracted, SafeExtractResult, FileSniffer, PdfExtractor, PdfExtractResult } from "./application/safe-extract";
+export { htmlToTextLinear } from "./domain/html-text";
