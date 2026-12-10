@@ -3,7 +3,7 @@ import { difficultyFromDoc, difficultyToDoc } from "@/contexts/catalog";
 import type { CurrentUser } from "@/contexts/access";
 import type { Db, Row } from "@/shared/db/types";
 import { err, ok } from "@/shared/result";
-import type { PublishQuestion, PublishRequest, PublishRequestRepo, PublishSetReader, PublishStatus } from "../../application/ports";
+import type { PublishApprovalPort, PublishQuestion, PublishRequest, PublishRequestRepo, PublishSetReader, PublishStatus } from "../../application/ports";
 
 /**
  * 공개 요청 저장소 (조각 21). 세션 클라이언트 + RLS: 소유자는 자기 요청 생성·읽기, 관리자는 읽기·검토.
@@ -90,17 +90,22 @@ export function publishSetReader(db: Db, user: CurrentUser | null): PublishSetRe
       }
     },
     async pendingPreview(requestId) {
+      // 마이그레이션 적용 후 `npm run db:types` 를 돌리면 생성 타입이 새 열을 알게 된다(팀장). 그때까지 이 모양을 직접 적는다
       const { data, error } = await db.schema("authoring").rpc("pending_request_preview", { p_request_id: requestId });
       if (error) return err(error.message);
       return ok(
-        (data ?? []).map((r) => {
+        ((data ?? []) as unknown as PreviewRow[]).map((r) => {
           const choices = (Array.isArray(r.choices) ? r.choices : []) as { text?: string; explanation?: string | null }[];
+          const diff = difficultyOf(r.difficulty);
           return {
             prompt: r.prompt,
             choices: choices.map((c) => ({ text: String(c.text ?? ""), ...(c.explanation ? { explanation: c.explanation } : {}) })),
             correct: r.correct_choice ?? null,
             ...(r.explanation ? { explanation: r.explanation } : {}),
-            tags: [],
+            ...(r.hint ? { hint: r.hint } : {}),
+            ...(diff ? { difficulty: diff } : {}),
+            tags: r.tags ?? [],
+            sourceQuote: r.source_quote,
           };
         }),
       );
@@ -108,8 +113,35 @@ export function publishSetReader(db: Db, user: CurrentUser | null): PublishSetRe
   };
 }
 
+type PreviewRow = {
+  prompt: string; choices: unknown; correct_choice: number | null; explanation: string | null;
+  hint: string | null; difficulty: string | null; tags: string[] | null; source_quote: string | null;
+};
+
 function difficultyOf(name: string | null): 1 | 2 | 3 | 4 | null {
   if (!name) return null;
   const d = difficultyFromDoc(name);
   return d ? (difficultyToDoc(d) as 1 | 2 | 3 | 4) : null;
+}
+
+const APPROVE_CODES = [
+  "admin_only", "already_reviewed", "request_not_found", "subject_not_found", "subject_personal", "subject_exam_only",
+  "passage_set", "source_quote_set", "all_held", "empty_set", "invalid_title", "invalid_unit_path", "invalid_memo",
+];
+
+/** 승인: DB 함수 한 번 호출(한 트랜잭션). 예외 메시지의 코드만 돌려준다 */
+export function publishApproval(db: Db): PublishApprovalPort {
+  return {
+    async approve(i) {
+      // 생성 타입(db:types)에 아직 없는 함수라 호출 모양을 직접 적는다(팀장이 마이그레이션 적용 후 타입을 다시 만들면 캐스트를 지운다)
+      const rpc = db.schema("authoring").rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
+      const { data, error } = await rpc.call(db.schema("authoring"), "approve_publish_request", {
+        p_request_id: i.requestId, p_subject: i.subjectId, p_unit_path: i.unitPath, p_title: i.title, ...(i.memo ? { p_memo: i.memo } : {}),
+      });
+      if (error) return err(APPROVE_CODES.find((c) => error.message.includes(c)) ?? error.message);
+      const o = data as { published_set_id?: unknown; inserted?: unknown; held?: unknown } | null;
+      if (!o || typeof o.published_set_id !== "string") return err("승인 결과를 읽지 못했습니다");
+      return ok({ publishedSetId: o.published_set_id, inserted: Number(o.inserted ?? 0), held: Number(o.held ?? 0) });
+    },
+  };
 }

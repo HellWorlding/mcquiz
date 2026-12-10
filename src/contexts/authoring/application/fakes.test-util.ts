@@ -1,6 +1,7 @@
 /** application 테스트용 인메모리 가짜 포트 (조각 12) */
 import type { CurrentUser } from "@/contexts/access";
 import { err, ok, type Result } from "@/shared/result";
+import { checkPublishable } from "../domain/publish-rules";
 import { decideAdmission, DEFAULT_LIMITS } from "../domain/limits";
 import type { UserJobStatus } from "../domain/job";
 import type {
@@ -156,6 +157,10 @@ export type FakePublishOptions = {
   /** 공개 과목 id → 이미 있는 질문문 */
   existing?: Record<string, string[]>;
   notifyFails?: boolean;
+  /** 과목 id → 종류(기본 public) */
+  subjects?: Record<string, "public" | "personal" | "exam_only">;
+  /** 승인 함수가 이 코드로 실패하게 한다 (실패 시 아무것도 바뀌지 않아야 한다) */
+  approveFails?: string;
 };
 
 /** 공개 요청 포트의 인메모리 가짜 (조각 21). 세트 본문은 소유자 또는 (대기 요청 + 관리자) 에게만 보인다 */
@@ -164,6 +169,7 @@ export function fakePublish(opts: FakePublishOptions = {}) {
   const notified: { setId: string; ownerIdHash: string; title: string }[] = [];
   const imports: { subjectId: string; unitPath: string[]; title: string; sourceFilename: null; questions: PublishQuestion[] }[] = [];
   const published = new Map<string, Set<string>>(Object.entries(opts.existing ?? {}).map(([k, v]) => [k, new Set(v)]));
+  const approveCalls: { requestId: string; subjectId: string; unitPath: string[]; title: string; memo: string | null }[] = [];
   let n = 0;
   const build = (user: CurrentUser | null): PublishDeps => ({
     user,
@@ -204,18 +210,36 @@ export function fakePublish(opts: FakePublishOptions = {}) {
         return ok(opts.sets?.[r.setId]?.questions ?? []);
       },
     },
-    importer: {
-      existingPrompts: async (subjectId, prompts) => ok(prompts.filter((p) => published.get(subjectId)?.has(p))),
-      importNew: async (input) => {
-        imports.push(input);
-        const set = published.get(input.subjectId) ?? new Set<string>();
-        input.questions.forEach((q) => set.add(q.prompt));
-        published.set(input.subjectId, set);
-        return ok({ setId: `pub-${imports.length}`, inserted: input.questions.length });
+    // DB 함수 approve_publish_request 의 동작을 흉내: 한 번에 검사하고 한 번에 반영(실패하면 아무것도 안 바뀐다)
+    approval: {
+      approve: async (i) => {
+        approveCalls.push(i);
+        if (opts.approveFails) return err(opts.approveFails);
+        if (!user?.isAdmin) return err("admin_only");
+        const r = requests.get(i.requestId);
+        if (!r) return err("request_not_found");
+        if (r.status !== "pending") return err("already_reviewed");
+        const sub = opts.subjects?.[i.subjectId] ?? "public";
+        if (sub === "personal") return err("subject_personal");
+        if (sub === "exam_only") return err("subject_exam_only");
+        const qs = opts.sets?.[r.setId]?.questions ?? [];
+        const check = checkPublishable(qs);
+        if (!check.ok) return err(check.code === "passage" ? "passage_set" : "source_quote_set");
+        const have = published.get(i.subjectId) ?? new Set<string>();
+        const norm = (p: string) => p.replace(/\s+/g, "").toLowerCase();
+        const taken = new Set([...have].map(norm));
+        const fresh = qs.filter((q) => (taken.has(norm(q.prompt)) ? false : (taken.add(norm(q.prompt)), true)));
+        if (fresh.length === 0) return err("all_held");
+        fresh.forEach((q) => have.add(q.prompt));
+        published.set(i.subjectId, have);
+        imports.push({ ...i, sourceFilename: null, questions: fresh });
+        const setId = `pub-${imports.length}`;
+        Object.assign(r, { status: "approved", reviewedAt: "2026-12-10T00:00:00Z", reviewedBy: user.id, reason: i.memo, publishedSetId: setId });
+        return ok({ publishedSetId: setId, inserted: fresh.length, held: qs.length - fresh.length });
       },
     },
     notifier: { publishRequested: async (p) => { if (opts.notifyFails) throw new Error("webhook down"); notified.push(p); } },
   });
   /** as(user): 같은 저장 상태를 다른 세션(소유자·관리자·비관리자)으로 본다 */
-  return { deps: build(opts.user === undefined ? owner : opts.user), requests, notified, imports, as: build };
+  return { deps: build(opts.user === undefined ? owner : opts.user), requests, notified, imports, approveCalls, as: build };
 }

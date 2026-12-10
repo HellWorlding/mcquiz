@@ -9,8 +9,7 @@ import { discordNotifier } from "./discord-notifier";
 import { openaiGeneration } from "./openai-generation";
 import { openaiJudge } from "./openai-judge";
 import { jobRepo } from "./supabase/job.repo";
-import { publicImport } from "./supabase/public-import";
-import { publishRequestRepo, publishSetReader } from "./supabase/publish.repo";
+import { publishApproval, publishRequestRepo, publishSetReader } from "./supabase/publish.repo";
 
 export type AuthoringExtra = {
   now?: () => Date;
@@ -57,7 +56,7 @@ export function makePublishDeps(db: Db, user: CurrentUser | null, extra: Pick<Au
     clock: { now: extra.now ?? (() => new Date()) },
     requests: publishRequestRepo(db),
     sets: publishSetReader(db, user),
-    importer: publicImport(db, user),
+    approval: publishApproval(db),
     notifier: extra.notifier ?? discordNotifier(),
   };
 }

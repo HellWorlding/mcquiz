@@ -65,6 +65,7 @@ describe("approvePublish", () => {
     const r = await approvePublish(f.as(admin), { requestId: req.data.id, ...target });
     expect(r).toEqual({ ok: true, data: { publishedSetId: "pub-1", inserted: 2, held: 0 } });
     expect(f.imports[0]).toMatchObject({ subjectId: "pub-1", unitPath: ["1장", "1절"], title: "공개 세트", sourceFilename: null });
+    expect(f.approveCalls).toHaveLength(1);
     expect(f.requests.get(req.data.id)).toMatchObject({ status: "approved", reviewedBy: admin.id, publishedSetId: "pub-1" });
   });
   it("비관리자는 승인 거부, 가져오기도 없음", async () => {
@@ -86,6 +87,13 @@ describe("approvePublish", () => {
     expect(r).toMatchObject({ ok: true, data: { inserted: 1, held: 1 } });
     expect(f.imports[1].questions.map((x) => x.prompt)).toEqual(["질문 9"]);
   });
+  it("공백·대소문자만 다른 질문문도 보류 (정규화 비교)", async () => {
+    const f = fakePublish({ sets, existing: { "pub-1": ["질문   1"] } });
+    const a = await requestPublish(f.deps, { setId: "s1" });
+    if (!a.ok) throw new Error("x");
+    const r = await approvePublish(f.as(admin), { requestId: a.data.id, ...target });
+    expect(r).toMatchObject({ ok: true, data: { inserted: 1, held: 1 } });
+  });
   it("모든 문항이 중복이면 승인하지 않고 대기로 남긴다", async () => {
     const f = fakePublish({ sets, existing: { "pub-1": ["질문 1", "질문 2"] } });
     const a = await requestPublish(f.deps, { setId: "s1" });
@@ -94,6 +102,55 @@ describe("approvePublish", () => {
     expect(!r.ok && r.error).toMatch(/보류/);
     expect(f.imports).toHaveLength(0);
     expect(f.requests.get(a.data.id)?.status).toBe("pending");
+  });
+  it("개인·모의고사 전용 과목은 거부하고 아무것도 바뀌지 않는다", async () => {
+    const f = fakePublish({ sets, subjects: { p1: "personal", e1: "exam_only" } });
+    const a = await requestPublish(f.deps, { setId: "s1" });
+    if (!a.ok) throw new Error("x");
+    expect((await approvePublish(f.as(admin), { requestId: a.data.id, ...target, subjectId: "e1" }))).toMatchObject({ ok: false, error: expect.stringMatching(/모의고사/) });
+    expect((await approvePublish(f.as(admin), { requestId: a.data.id, ...target, subjectId: "p1" })).ok).toBe(false);
+    expect(f.imports).toHaveLength(0);
+    expect(f.requests.get(a.data.id)?.status).toBe("pending");
+  });
+  it("중간 실패(승인 함수 오류)면 문항 0개·요청 대기 유지, 재시도 가능", async () => {
+    const f = fakePublish({ sets, approveFails: "boom" });
+    const a = await requestPublish(f.deps, { setId: "s1" });
+    if (!a.ok) throw new Error("x");
+    expect((await approvePublish(f.as(admin), { requestId: a.data.id, ...target })).ok).toBe(false);
+    expect(f.imports).toHaveLength(0);
+    expect(f.requests.get(a.data.id)?.status).toBe("pending");
+  });
+  it("같은 요청을 두 번 승인하면 두 번째는 already_reviewed (한 번만 공개)", async () => {
+    const f = fakePublish({ sets });
+    const a = await requestPublish(f.deps, { setId: "s1" });
+    if (!a.ok) throw new Error("x");
+    const [r1, r2] = [await approvePublish(f.as(admin), { requestId: a.data.id, ...target }), await approvePublish(f.as(admin), { requestId: a.data.id, ...target })];
+    expect(r1.ok).toBe(true);
+    expect(!r2.ok && r2.error).toMatch(/이미 처리/);
+    expect(f.imports).toHaveLength(1);
+  });
+  it("승인 함수가 지문 태그·원문 인용을 재검사해 거부한 결과를 알린다", async () => {
+    const f = fakePublish({ sets });
+    const a = await requestPublish(f.deps, { setId: "s1" });
+    if (!a.ok) throw new Error("x");
+    sets.s1.questions.push(q("태그만 지문", { tags: ["지문A"] }));
+    const r = await approvePublish(f.as(admin), { requestId: a.data.id, ...target });
+    sets.s1.questions.pop();
+    expect(!r.ok && r.error).toMatch(/지문형/);
+  });
+  it("입력 형식 오류는 throw 없이 err", async () => {
+    const f = fakePublish({ sets });
+    const bad = (x: unknown) => approvePublish(f.as(admin), x as never);
+    expect((await bad({ requestId: "r", subjectId: "s", unitPath: "1장", title: "t" })).ok).toBe(false);
+    expect((await bad({ requestId: "r", subjectId: "s", unitPath: [1], title: "t" })).ok).toBe(false);
+    expect((await bad({ requestId: "r", subjectId: "s", unitPath: ["a", "b", "c"], title: "t" })).ok).toBe(false);
+    expect((await bad({ requestId: "r", subjectId: "s", unitPath: ["가".repeat(201)], title: "t" })).ok).toBe(false);
+    expect((await bad({ requestId: 5, subjectId: "s", unitPath: ["a"], title: "t" })).ok).toBe(false);
+    expect((await bad({ requestId: "r", subjectId: "s", unitPath: ["a"], title: 3 })).ok).toBe(false);
+    expect((await bad(null)).ok).toBe(false);
+    expect((await requestPublish(f.deps, null as never)).ok).toBe(false);
+    expect((await rejectPublish(f.as(admin), { requestId: "r", reason: 1 } as never)).ok).toBe(false);
+    expect(f.approveCalls).toHaveLength(0);
   });
   it("이미 처리된 요청·철회된 요청은 승인할 수 없다", async () => {
     const f = fakePublish({ sets });

@@ -232,11 +232,13 @@ export interface PublishSetReader {
   pendingPreview(requestId: string): Promise<Result<PublishQuestion[]>>;
 }
 
-/** 공개 과목으로 새 문항만 반입한다(catalog apply_import 경유, 관리자 세션). sourceFilename 은 항상 null, 덮어쓰기는 없다(UG4·UG6) */
-export interface PublicImportPort {
-  /** 과목 안에 이미 있는 질문문(주어진 것 중). 과목이 없거나 공개 과목이 아니면 err */
-  existingPrompts(subjectId: string, prompts: string[]): Promise<Result<string[]>>;
-  importNew(input: { subjectId: string; unitPath: string[]; title: string; sourceFilename: null; questions: PublishQuestion[] }): Promise<Result<{ setId: string | null; inserted: number }>>;
+/**
+ * 승인 (관리자 세션). DB 함수 authoring.approve_publish_request 하나가 재검사·중복 보류(정규화 질문문)·단원·apply_import(새 문항만, sourceFilename 비움, UG4·UG6)·
+ * 요청 승인 기록을 한 트랜잭션으로 한다. 실패 코드(err 메시지): admin_only · already_reviewed · request_not_found · subject_not_found · subject_personal ·
+ * subject_exam_only · passage_set · source_quote_set · all_held · empty_set · invalid_title · invalid_unit_path · invalid_memo
+ */
+export interface PublishApprovalPort {
+  approve(input: { requestId: string; subjectId: string; unitPath: string[]; title: string; memo: string | null }): Promise<Result<{ publishedSetId: string; inserted: number; held: number }>>;
 }
 
 export type PublishDeps = {
@@ -244,7 +246,7 @@ export type PublishDeps = {
   clock: Clock;
   requests: PublishRequestRepo;
   sets: PublishSetReader;
-  importer: PublicImportPort;
+  approval: PublishApprovalPort;
   notifier: NotifierPort;
 };
 

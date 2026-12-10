@@ -3,10 +3,9 @@
  * 자동 승인은 없다. 승인은 PublicImportPort(catalog apply_import 경유)로만 쓰고 saveQuestionSet 을 직접 부르지 않는다.
  */
 import { createHash } from "node:crypto";
-import { normalizePrompt } from "@/contexts/catalog";
 import { err, ok, type Result } from "@/shared/result";
-import { checkPublishable, isPassageItem } from "../domain/publish-rules";
-import type { PublishDeps, PublishQuestion, PublishRequest } from "./ports";
+import { checkPublishable } from "../domain/publish-rules";
+import type { PublishDeps, PublishRequest } from "./ports";
 
 export const PUBLISH_TITLE_MAX = 100;
 export const PUBLISH_REASON_MAX = 500;
@@ -31,6 +30,7 @@ const CREATE_ERRORS: Record<string, string> = {
 export async function requestPublish(deps: PublishDeps, input: { setId: string }): Promise<Result<PublishRequest>> {
   const u = need(deps, false);
   if (!u.ok) return u;
+  if (typeof input !== "object" || input === null || !isId(input.setId)) return err("세트가 올바르지 않습니다");
   const set = await deps.sets.ownSet(input.setId);
   if (!set.ok) return set;
   if (!set.data) return err("내 개인 세트만 공개 요청할 수 있습니다");
@@ -52,9 +52,9 @@ export async function requestPublish(deps: PublishDeps, input: { setId: string }
 
 export type ApprovePublishInput = {
   requestId: string;
-  /** 공개 과목(대상). 개인 과목은 거부 */
+  /** 공개 과목(대상). 개인·모의고사 전용 과목은 거부 */
   subjectId: string;
-  /** 대상 단원 경로(없으면 만든다). 최소 한 단계 */
+  /** 대상 단원 경로(없으면 만든다). 1~2단계(개인 문항 쓰기와 같은 깊이) */
   unitPath: string[];
   /** 공개본 세트 이름 */
   title: string;
@@ -62,61 +62,58 @@ export type ApprovePublishInput = {
 };
 export type ApprovePublishOutput = { publishedSetId: string; inserted: number; held: number };
 
-/** 승인(관리자). 이미 있는 질문문은 덮어쓰지 않고 보류(UG6). 새 문항이 하나도 없으면 승인하지 않는다 */
+export const UNIT_PATH_MAX_DEPTH = 2;
+export const UNIT_TITLE_MAX = 200;
+
+const APPROVE_ERRORS: Record<string, string> = {
+  admin_only: "관리자만 할 수 있습니다",
+  already_reviewed: "이미 처리되었거나 철회된 요청입니다",
+  request_not_found: "요청을 찾을 수 없습니다",
+  subject_not_found: "대상 과목을 찾을 수 없습니다",
+  subject_personal: "개인 과목에는 공개할 수 없습니다",
+  subject_exam_only: "모의고사 전용 과목에는 공개할 수 없습니다",
+  passage_set: "지문형 문항이 든 세트는 공개할 수 없습니다",
+  source_quote_set: "원문 인용이 든 문항이 있는 세트는 공개할 수 없습니다",
+  all_held: "모든 문항이 대상 과목에 이미 있어 승인하지 않았습니다 (보류). 반려하거나 다른 과목을 고르세요",
+  empty_set: "승인할 문항이 없습니다",
+  invalid_title: "공개 세트 이름이 올바르지 않습니다",
+  invalid_unit_path: "단원 경로가 올바르지 않습니다",
+  invalid_memo: "메모가 너무 깁니다",
+};
+
+const isId = (v: unknown): v is string => typeof v === "string" && v.trim() !== "" && v.length <= 64;
+
+/**
+ * 승인(관리자). 재검사·중복 보류(UG6)·단원 만들기·apply_import(UG4)·승인 기록은 DB 함수 한 번(한 트랜잭션)이 한다.
+ * 실패하면 문항도 요청 상태도 바뀌지 않고, 동시 승인은 한쪽만 성공한다.
+ */
 export async function approvePublish(deps: PublishDeps, input: ApprovePublishInput): Promise<Result<ApprovePublishOutput>> {
   const a = need(deps, true);
   if (!a.ok) return a;
+  if (typeof input !== "object" || input === null) return err("요청 값이 올바르지 않습니다");
+  if (!isId(input.requestId) || !isId(input.subjectId)) return err("요청 또는 과목이 올바르지 않습니다");
+  if (typeof input.title !== "string") return err("공개 세트 이름을 입력하세요");
   const title = clean(input.title);
   if (!title) return err("공개 세트 이름을 입력하세요");
   if (Array.from(title).length > PUBLISH_TITLE_MAX) return err(`세트 이름은 ${PUBLISH_TITLE_MAX}자 이하여야 합니다`);
+  if (!Array.isArray(input.unitPath) || input.unitPath.some((t) => typeof t !== "string")) return err("단원 경로가 올바르지 않습니다");
   const unitPath = input.unitPath.map(clean).filter(Boolean);
-  if (!input.subjectId || unitPath.length === 0) return err("대상 과목과 단원을 고르세요");
+  if (unitPath.length === 0) return err("대상 과목과 단원을 고르세요");
+  if (unitPath.length > UNIT_PATH_MAX_DEPTH) return err(`단원은 ${UNIT_PATH_MAX_DEPTH}단계까지 고를 수 있습니다`);
+  if (unitPath.some((t) => Array.from(t).length > UNIT_TITLE_MAX)) return err(`단원 이름은 ${UNIT_TITLE_MAX}자 이하여야 합니다`);
+  if (input.memo !== undefined && typeof input.memo !== "string") return err("메모가 올바르지 않습니다");
   const memo = input.memo ? clean(input.memo).slice(0, PUBLISH_REASON_MAX) : null;
 
-  const req = await deps.requests.get(input.requestId);
-  if (!req.ok) return req;
-  if (!req.data) return err("요청을 찾을 수 없습니다");
-  if (req.data.status !== "pending") return err("이미 처리되었거나 철회된 요청입니다");
-
-  const preview = await deps.sets.pendingPreview(input.requestId);
-  if (!preview.ok) return preview;
-  const questions = preview.data;
-  if (questions.length === 0) return err("승인할 문항을 읽을 수 없습니다");
-  // 요청 뒤 내용이 바뀌었을 수 있다 — 승인 때도 지문형은 막는다(UG5)
-  if (questions.some(isPassageItem)) return err("지문형 문항이 든 세트는 공개할 수 없습니다");
-
-  const existing = await deps.importer.existingPrompts(input.subjectId, questions.map((q) => q.prompt));
-  if (!existing.ok) return existing;
-  const taken = new Set(existing.data.map(normalizePrompt));
-  const fresh: PublishQuestion[] = [];
-  for (const q of questions) {
-    const key = normalizePrompt(q.prompt);
-    if (taken.has(key)) continue; // 보류: 기존 문항을 덮어쓰지 않는다
-    taken.add(key); // 세트 안 중복도 한 번만
-    fresh.push(q);
-  }
-  if (fresh.length === 0) return err("모든 문항이 대상 과목에 이미 있어 승인하지 않았습니다 (보류). 반려하거나 다른 과목을 고르세요");
-
-  const imported = await deps.importer.importNew({ subjectId: input.subjectId, unitPath, title, sourceFilename: null, questions: fresh });
-  if (!imported.ok) return imported;
-  if (!imported.data.setId || imported.data.inserted === 0) return err("공개 과목에 문항을 넣지 못했습니다");
-
-  const reviewed = await deps.requests.review(input.requestId, {
-    status: "approved",
-    reviewerId: a.data.id,
-    reviewedAt: deps.clock.now().toISOString(),
-    reason: memo,
-    publishedSetId: imported.data.setId,
-  });
-  if (!reviewed.ok) return err(`문항은 공개되었지만 요청 상태를 바꾸지 못했습니다(공개 세트 ${imported.data.setId}): ${reviewed.error}`);
-  if (!reviewed.data) return err(`문항은 공개되었지만 요청이 이미 처리되어 있습니다(공개 세트 ${imported.data.setId})`);
-  return ok({ publishedSetId: imported.data.setId, inserted: imported.data.inserted, held: questions.length - fresh.length });
+  const r = await deps.approval.approve({ requestId: input.requestId, subjectId: input.subjectId, unitPath, title, memo });
+  if (!r.ok) return err(APPROVE_ERRORS[r.error] ?? r.error);
+  return r;
 }
 
 /** 반려(관리자). 사유 필수 */
 export async function rejectPublish(deps: PublishDeps, input: { requestId: string; reason: string }): Promise<Result<void>> {
   const a = need(deps, true);
   if (!a.ok) return a;
+  if (typeof input !== "object" || input === null || !isId(input.requestId) || typeof input.reason !== "string") return err("요청 값이 올바르지 않습니다");
   const reason = clean(input.reason);
   if (!reason) return err("반려 사유를 입력하세요");
   const req = await deps.requests.get(input.requestId);
@@ -138,6 +135,7 @@ export async function rejectPublish(deps: PublishDeps, input: { requestId: strin
 export async function withdrawPublish(deps: PublishDeps, input: { requestId: string }): Promise<Result<void>> {
   const u = need(deps, false);
   if (!u.ok) return u;
+  if (typeof input !== "object" || input === null || !isId(input.requestId)) return err("요청이 올바르지 않습니다");
   const r = await deps.requests.withdraw(input.requestId, u.data.id);
   if (!r.ok) return r;
   return r.data ? ok(undefined) : err("철회할 수 있는 대기 요청이 없습니다");
