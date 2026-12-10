@@ -1,6 +1,6 @@
 import "server-only";
 import { hasOpenAI } from "@/shared/env";
-import { UPLOAD_LIMITS, UPLOAD_REJECT_MESSAGE, extensionKind } from "@/contexts/knowledge";
+import { UPLOAD_LIMITS, extensionKind } from "@/contexts/knowledge";
 import type { Result } from "@/shared/result";
 import { getLimitSettings, type LimitSettings, type MonthUsage } from "../application/limit-settings";
 import { sessionLimitDeps } from "./deps";
@@ -19,7 +19,6 @@ export async function loadUploadFormInfo(): Promise<UploadFormInfo> {
     enabled: hasOpenAI(),
     maxBytes: UPLOAD_LIMITS.maxBytes,
     extensions: FORM_EXTENSIONS,
-    messages: { empty: UPLOAD_REJECT_MESSAGE.empty, too_large: UPLOAD_REJECT_MESSAGE.too_large, unsupported: UPLOAD_REJECT_MESSAGE.unsupported },
     // 모델 단가 설정이 아직 없다(AuthoringDeps.prices 공급 조각 대기) — 생기면 estimateCost 결과로 채운다
     perQuestionUsd: null,
   };

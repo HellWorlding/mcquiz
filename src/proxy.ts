@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PROTECTED_PREFIXES = ["/subjects", "/quiz", "/exam", "/saved", "/weak", "/admin", "/collections", "/account", "/chat", "/notes", "/board", "/sources", "/oauth"];
+const PROTECTED_PREFIXES = ["/subjects", "/quiz", "/exam", "/saved", "/weak", "/admin", "/collections", "/account", "/chat", "/notes", "/board", "/sources", "/oauth", "/authoring"];
 
 const CANONICAL_HOST = process.env.NEXT_PUBLIC_CANONICAL_HOST || "mcquiz.site";
 

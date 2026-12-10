@@ -1,23 +1,34 @@
 import { describe, expect, it } from "vitest";
 import { validateBrief } from "../domain/brief";
-import { checkFile, displayEstimate, DIFFICULTY_PRESETS, type UploadFormInfo } from "./upload-form-rules";
+import { t } from "@/shared/i18n/messages";
+import { checkFile, displayEstimate, errorKey, DIFFICULTY_PRESETS } from "./upload-form-rules";
 
-const info: Pick<UploadFormInfo, "maxBytes" | "extensions" | "messages"> = {
-  maxBytes: 1000,
-  extensions: ["pdf", "md", "txt"],
-  messages: { empty: "빈", too_large: "큼", unsupported: "종류" },
-};
+const info = { maxBytes: 1000, extensions: ["pdf", "md", "txt"] };
 
 describe("checkFile", () => {
   it("파일 없음은 통과(제출 때 따로 안내)", () => expect(checkFile(null, info)).toBeNull());
-  it("빈 파일", () => expect(checkFile({ name: "a.pdf", size: 0 }, info)).toBe("빈"));
-  it("상한 초과", () => expect(checkFile({ name: "a.pdf", size: 1001 }, info)).toBe("큼"));
+  it("빈 파일", () => expect(checkFile({ name: "a.pdf", size: 0 }, info)).toBe("empty"));
+  it("상한 초과", () => expect(checkFile({ name: "a.pdf", size: 1001 }, info)).toBe("too_large"));
   it("상한 딱 맞으면 통과", () => expect(checkFile({ name: "a.pdf", size: 1000 }, info)).toBeNull());
   it("종류 오류·확장자 없음", () => {
-    expect(checkFile({ name: "a.exe", size: 5 }, info)).toBe("종류");
-    expect(checkFile({ name: "noext", size: 5 }, info)).toBe("종류");
+    expect(checkFile({ name: "a.exe", size: 5 }, info)).toBe("unsupported");
+    expect(checkFile({ name: "noext", size: 5 }, info)).toBe("unsupported");
   });
   it("대문자 확장자", () => expect(checkFile({ name: "A.PDF", size: 5 }, info)).toBeNull());
+});
+
+describe("errorKey", () => {
+  it("서버 코드는 ko/en 문구로 번역된다", () => {
+    for (const c of ["too_large", "daily_cap", "guest", "unavailable", "concurrent", "count", "delimiter"]) {
+      expect(errorKey(c)).toBe(`authoring.upload.err.${c}`);
+      expect(t("en", errorKey(c), { mb: 4, max: 30 })).not.toMatch(/[가-힣]/);
+    }
+  });
+  it("extension_mismatch 는 unsupported, 모르는 코드는 generic", () => {
+    expect(errorKey("extension_mismatch")).toBe("authoring.upload.err.unsupported");
+    expect(errorKey("zzz")).toBe("authoring.upload.err.generic");
+    expect(errorKey("__proto__")).toBe("authoring.upload.err.generic");
+  });
 });
 
 describe("displayEstimate", () => {
