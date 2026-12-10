@@ -3,12 +3,14 @@ import { personalCatalog } from "@/contexts/catalog/server";
 import { adminDb } from "@/shared/db/admin";
 import type { Db } from "@/shared/db/types";
 import { env } from "@/shared/env";
-import type { AuthoringDeps, AuthoringModels, GenerationPort, JudgePort, NotifierPort } from "../application/ports";
+import type { AuthoringDeps, AuthoringModels, GenerationPort, JudgePort, NotifierPort, PublishDeps } from "../application/ports";
 import type { OpenAIAdapterOptions } from "./openai-client";
 import { discordNotifier } from "./discord-notifier";
 import { openaiGeneration } from "./openai-generation";
 import { openaiJudge } from "./openai-judge";
 import { jobRepo } from "./supabase/job.repo";
+import { publicImport } from "./supabase/public-import";
+import { publishRequestRepo, publishSetReader } from "./supabase/publish.repo";
 
 export type AuthoringExtra = {
   now?: () => Date;
@@ -46,4 +48,16 @@ export function makeAuthoringDeps(
 /** 생성·검증 모델 이름. 따로 정하지 않으면 둘 다 기본 모델(같은 모델이면 AU50 경고 대상) */
 export function authoringModels(): AuthoringModels {
   return { generate: env.openaiModelGenerate, judge: env.openaiModelJudge };
+}
+
+/** 공개 요청·승인 use case 의 deps (조각 21). db 는 사용자(소유자 또는 관리자) 세션 클라이언트 */
+export function makePublishDeps(db: Db, user: CurrentUser | null, extra: Pick<AuthoringExtra, "now" | "notifier"> = {}): PublishDeps {
+  return {
+    user,
+    clock: { now: extra.now ?? (() => new Date()) },
+    requests: publishRequestRepo(db),
+    sets: publishSetReader(db, user),
+    importer: publicImport(db, user),
+    notifier: extra.notifier ?? discordNotifier(),
+  };
 }
