@@ -163,6 +163,9 @@ isOneToOne: false
             "admit_job":
 { Args: { "p_estimated_usd": number,"p_gen_model": string,"p_idempotency_key": string,"p_judge_model": string,"p_kind": string,"p_max_usd": number,"p_owner": string,"p_params": Json,"p_prompt_version": string,"p_subject"?: string }; Returns: Json
                            },
+"approve_publish_request":
+{ Args: { "p_memo"?: string,"p_request_id": string,"p_subject": string,"p_title": string,"p_unit_path": (string)[] }; Returns: Json
+                           },
 "finish_job":
 { Args: { "p_error_code"?: string,"p_job": string,"p_owner": string,"p_status": string }; Returns: undefined
                            },
@@ -171,7 +174,7 @@ isOneToOne: false
                            },
 "pending_request_preview":
 { Args: { "p_request_id": string }; Returns: {
-              "choices": Json,"correct_choice": number,"explanation": string,"format": string,"ord": number,"prompt": string,"question_id": string
+              "choices": Json,"correct_choice": number,"difficulty": string,"explanation": string,"format": string,"hint": string,"ord": number,"prompt": string,"question_id": string,"source_quote": string,"tags": (string)[]
             }[]
                            },
 "record_cost":

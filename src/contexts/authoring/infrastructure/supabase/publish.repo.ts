@@ -90,11 +90,10 @@ export function publishSetReader(db: Db, user: CurrentUser | null): PublishSetRe
       }
     },
     async pendingPreview(requestId) {
-      // 마이그레이션 적용 후 `npm run db:types` 를 돌리면 생성 타입이 새 열을 알게 된다(팀장). 그때까지 이 모양을 직접 적는다
       const { data, error } = await db.schema("authoring").rpc("pending_request_preview", { p_request_id: requestId });
       if (error) return err(error.message);
       return ok(
-        ((data ?? []) as unknown as PreviewRow[]).map((r) => {
+        (data ?? []).map((r) => {
           const choices = (Array.isArray(r.choices) ? r.choices : []) as { text?: string; explanation?: string | null }[];
           const diff = difficultyOf(r.difficulty);
           return {
@@ -113,11 +112,6 @@ export function publishSetReader(db: Db, user: CurrentUser | null): PublishSetRe
   };
 }
 
-type PreviewRow = {
-  prompt: string; choices: unknown; correct_choice: number | null; explanation: string | null;
-  hint: string | null; difficulty: string | null; tags: string[] | null; source_quote: string | null;
-};
-
 function difficultyOf(name: string | null): 1 | 2 | 3 | 4 | null {
   if (!name) return null;
   const d = difficultyFromDoc(name);
@@ -133,9 +127,7 @@ const APPROVE_CODES = [
 export function publishApproval(db: Db): PublishApprovalPort {
   return {
     async approve(i) {
-      // 생성 타입(db:types)에 아직 없는 함수라 호출 모양을 직접 적는다(팀장이 마이그레이션 적용 후 타입을 다시 만들면 캐스트를 지운다)
-      const rpc = db.schema("authoring").rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
-      const { data, error } = await rpc.call(db.schema("authoring"), "approve_publish_request", {
+      const { data, error } = await db.schema("authoring").rpc("approve_publish_request", {
         p_request_id: i.requestId, p_subject: i.subjectId, p_unit_path: i.unitPath, p_title: i.title, ...(i.memo ? { p_memo: i.memo } : {}),
       });
       if (error) return err(APPROVE_CODES.find((c) => error.message.includes(c)) ?? error.message);

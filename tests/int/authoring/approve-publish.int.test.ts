@@ -11,7 +11,9 @@ let personalId: string, pubId: string, examId: string, setId: string;
 const tag = `ap${Date.now()}`;
 const svc = () => serviceDb().schema("catalog");
 const cleanupReq = () => sql(`delete from authoring.publish_requests where owner_id = '${owner}'`);
-const req = (set = setId) => sql(`insert into authoring.publish_requests (set_id, owner_id) values ('${set}', '${owner}') returning id`, owner).rows[0];
+// 소유자당 대기 5건 상한 때문에 새 요청 전에 이전 테스트의 대기 요청을 치운다(승인된 것은 남긴다)
+const req = (set = setId) => (sql(`delete from authoring.publish_requests where owner_id = '${owner}' and status = 'pending'`), reqInsert(set));
+const reqInsert = (set: string) => sql(`insert into authoring.publish_requests (set_id, owner_id) values ('${set}', '${owner}') returning id`, owner).rows[0];
 const approveSql = (id: string, subject = pubId, path = "array['1장','1절']", title = "공개본") =>
   `select authoring.approve_publish_request('${id}', '${subject}', ${path}, '${title}')`;
 const countPub = (subject = pubId) => sql(`select count(*) from catalog.questions where subject_id = '${subject}'`).rows[0];
