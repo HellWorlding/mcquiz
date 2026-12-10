@@ -11,50 +11,17 @@ export const fileSniffer: FileSniffer = {
 };
 
 /**
- * 워커 스레드 안에서 pdf-parse 를 돌리는 코드. pdf-parse 는 취소를 지원하지 않고 pdfjs 가 같은 스레드에서 도므로,
+ * 워커 스레드 안에서 pdf-parse 를 돌린다(pdf-worker.cjs). pdf-parse 는 취소를 지원하지 않고 pdfjs 가 같은 스레드에서 도므로,
  * open·getInfo·쪽 읽기·destroy 전부를 워커에 넣고 바깥에서 마감이 지나면 terminate 한다.
- * 쪽 수·쪽당·누적 글자 상한은 워커 안에서 쪽마다 확인해 일찍 멈춘다.
+ * 파일은 new URL(…, import.meta.url) 로 가리켜 배포 파일 추적이 보게 한다.
  */
-const PDF_WORKER_CODE = `
-const { parentPort, workerData } = require("node:worker_threads");
-(async () => {
-  const { PDFParse } = require("pdf-parse");
-  const { bytes, maxPages, maxChars } = workerData;
-  const parser = new PDFParse({ data: new Uint8Array(bytes) });
-  let result = { kind: "broken" };
-  try {
-    let total;
-    try {
-      total = (await parser.getInfo()).total;
-    } catch (e) {
-      result = { kind: e && e.name === "PasswordException" ? "encrypted" : "broken" };
-      return;
-    }
-    if (total > maxPages) { result = { kind: "too_many_pages", pages: total }; return; }
-    const parts = [];
-    let sum = 0;
-    for (let n = 1; n <= total; n++) {
-      const r = await parser.getText({ partial: [n] });
-      const t = String((r.pages && r.pages.length ? r.pages[0].text : r.text) || "").trim();
-      sum += t.length;
-      if (sum > maxChars) { result = { kind: "too_many_chars" }; return; }
-      parts.push(t);
-    }
-    result = { kind: "ok", pages: total, parts };
-  } catch (e) {
-    result = { kind: "broken" };
-  } finally {
-    await parser.destroy().catch(() => {});
-    parentPort.postMessage(result);
-  }
-})();
-`;
+const PDF_WORKER = new URL("./pdf-worker.cjs", import.meta.url);
 
 export const pdfExtractor: PdfExtractor = {
   async extract(bytes, opts): Promise<PdfExtractResult> {
     // 호출자의 버퍼는 건드리지 않도록 사본을 넘긴다
     const copy = bytes.slice().buffer as ArrayBuffer;
-    const out = await runInWorker<PdfExtractResult>(PDF_WORKER_CODE, { bytes: copy, maxPages: opts.maxPages, maxChars: opts.maxChars }, [copy], opts.deadlineMs);
+    const out = await runInWorker<PdfExtractResult>(PDF_WORKER, { bytes: copy, maxPages: opts.maxPages, maxChars: opts.maxChars }, [copy], opts.deadlineMs);
     if (out.kind === "done") return out.value;
     return out.kind === "timeout" ? { kind: "timeout" } : { kind: "broken" };
   },

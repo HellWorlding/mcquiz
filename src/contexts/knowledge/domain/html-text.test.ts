@@ -25,8 +25,9 @@ describe("htmlToTextLinear 내용", () => {
   });
 });
 
-describe("htmlToTextLinear 최악 입력 (2천만 자) 1초 이내", () => {
-  const N = 20_000_000;
+describe("htmlToTextLinear 최악 입력 (4백만 자) 1초 이내", () => {
+  // 업로드 상한(D-047 4MB) 기준. 상한 상수에 묶지 않고 고정 크기로 잰다
+  const N = 4_000_000;
   const cases: [string, string][] = [
     ["닫히지 않은 <script 반복", "<script "],
     ["닫히지 않은 <a 반복", "<a"],
