@@ -415,6 +415,15 @@ const M = {
   "exam.history.empty": ["아직 응시한 모의고사가 없습니다.", "No mock exams yet."],
   "exam.history.in_progress": ["진행 중", "In progress"],
   "exam.not_found": ["응시를 찾을 수 없습니다.", "Exam sitting not found."],
+  // 내 문항 세트 (사용자 생성 W3)
+  "authoring.mySets.title": ["내 문항 세트", "My question sets"],
+  "authoring.mySets.empty": ["아직 만든 세트가 없어요.", "You have no sets yet."],
+  "authoring.mySets.note": ["내가 만든 문항은 나에게만 보여요. 세트를 지워도 풀이·표시·메모 기록이 있는 문항은 남아요.", "Questions you created are visible only to you. Deleting a set keeps any question that has solve, mark or note records."],
+  "authoring.mySets.status_done": ["완료", "Done"],
+  "authoring.mySets.confirm_delete": ["'{title}' 세트의 문항을 지울까요? 풀이·표시·메모 기록이 있는 문항은 지워지지 않고 그대로 남아요.", "Delete the questions in '{title}'? Questions with solve, mark or note records are not deleted and stay as they are."],
+  "authoring.mySets.deleted_all": ["문항 {n}개를 지웠어요.", "Deleted {n} questions."],
+  "authoring.mySets.deleted_partial": ["문항 {n}개를 지웠어요. 기록이 있는 {kept}개는 그대로 남겨 뒀어요.", "Deleted {n} questions. {kept} with records were kept."],
+  "authoring.mySets.deleted_none": ["풀이 기록이 있는 문항 {kept}개라 지우지 않았어요.", "Nothing deleted: all {kept} questions have records."],
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type MsgKey = keyof typeof M;
