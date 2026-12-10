@@ -113,8 +113,8 @@ export async function savedBoxQuestions(deps: LearningDeps, ids: string[], statB
 }
 
 /** 저장함 화면 요약 (옛 getWeakSummary). 게스트는 null */
-export async function savedBoxSummary(deps: LearningDeps, subjectId: string): Promise<SavedBoxSummary | null> {
+export async function savedBoxSummary(deps: LearningDeps, subjectId: string, opts: { byRound?: boolean } = {}): Promise<SavedBoxSummary | null> {
   if (!deps.user) return null;
   const [stats, units, sets] = await Promise.all([deps.stats.questionStats(subjectId), deps.catalog.listUnits(subjectId), deps.catalog.listSets(subjectId)]);
-  return summarizeSavedBox(stats, units, sets);
+  return summarizeSavedBox(stats, units, sets, opts);
 }

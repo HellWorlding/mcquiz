@@ -71,6 +71,16 @@ describe("summarizeSavedBox", () => {
     expect(s.byTrap[0].label).toBe("순서·관계 뒤집기");
     expect(s.byDifficulty[0].label).toBe("상");
   });
+  it("byRound 는 옵션을 켰을 때만, 회차별로 좁혀 집계한다", () => {
+    expect(s.byRound).toBeUndefined();
+    const r = summarizeSavedBox(stats, units, [{ id: "set1", title: "세트 1" }], { byRound: true }).byRound!;
+    expect(Object.keys(r).sort()).toEqual(["__none__", "set1"]);
+    expect(r.set1.totalAttempts).toBe(2);
+    expect(r.set1.accuracy).toBeCloseTo(1 / 2);
+    expect(r.set1.byUnit).toHaveLength(1);
+    expect(r.__none__.totalAttempts).toBe(1);
+    expect(r.__none__.accuracy).toBe(1);
+  });
   it("목록과 이유별 id", () => {
     expect(s.items.map((i) => i.questionId)).toEqual(["a", "b"]);
     expect(s.wrongIds).toEqual(["a", "b"]);

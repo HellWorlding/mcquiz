@@ -3,7 +3,7 @@ import { cleanExplanation, unitLabel } from "@/shared/labels";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import type { GroupStat, LearningUnit as Unit, QuizQuestion as QuestionWithChoices, SavedBoxSummary as WeakSummary, SavedItem, UnitRoundScores } from "../../domain/types";
+import type { GroupStat, LearningUnit as Unit, QuizQuestion as QuestionWithChoices, SavedBoxSummary as WeakSummary, SavedItem, StatTables, UnitRoundScores } from "../../domain/types";
 import { dismissQuestionAction, dismissQuestionsAction, exportSavedAction } from "../actions";
 import { AddToCollection } from "./AddToCollection";
 import { QuestionBadges, SourceQuote } from "@/shared/ui/QuestionMeta";
@@ -24,6 +24,7 @@ function fmtKst(iso: string): string {
   const parts = Object.fromEntries(KST.formatToParts(new Date(iso)).map((p) => [p.type, p.value]));
   return `${parts.year}.${parts.month}.${parts.day} ${parts.hour}:${parts.minute}`;
 }
+const EMPTY_TABLES: StatTables = { byGroup: [], byUnit: [], byTopic: [], byDifficulty: [], byTrap: [], bySet: [], byTag: [], totalAttempts: 0, accuracy: 0 };
 const FILTERS: Filter[] = ["wrong", "repeat", "confused", "saved"];
 
 /** 필터 조건 하나. repeat = 2회 이상 틀린 문항 (회독을 거듭해도 다시 틀린 것) */
@@ -95,6 +96,9 @@ export function SavedBoxView({
   const [roundFilter, setRoundFilter] = useState<string | null>(null); // 회차 (모의고사 과목). null = 전체
   const byRound = !!subject.examOnly && sets.length > 0;
   const byId = new Map(questions.map((q) => [q.id, q]));
+  // 통계 탭: 회차 칩을 골랐으면 그 회차 표, 아니면 과목 전체
+  const statSrc = byRound && roundFilter ? (summary.byRound?.[roundFilter] ?? EMPTY_TABLES) : summary;
+  const statRoundLabel = byRound && roundFilter ? (sets.find((x) => x.id === roundFilter)?.title ?? t("saved.round_unassigned")) : "";
   const byReason = summary.items.filter((it) => matches(it, filters)).filter((it) => byId.has(it.questionId));
   // 단원별 묶음 (단원 순 → 문항 번호 순)
   const groups = new Map<string, { label: string; sort: number; groupKey: string; items: SavedItem[] }>();
@@ -329,14 +333,17 @@ export function SavedBoxView({
       )}
       {tab === "stats" && (
         <div className="flex flex-col gap-4">
-          <p className="text-xs text-muted">{t("saved.stats_basis")}</p>
-          <StatTable title={t("saved.stat_group")} rows={summary.byGroup} />
-          <StatTable title={t("saved.stat_unit")} rows={summary.byUnit} />
-          <StatTable title={t("saved.stat_topic")} rows={summary.byTopic.filter((r) => r.weak > 0)} empty={t("saved.no_weak_topic")} />
-          <StatTable title={t("saved.stat_difficulty")} rows={summary.byDifficulty} />
-          <StatTable title={t("saved.stat_trap")} rows={summary.byTrap} />
-          <StatTable title={t("saved.stat_set")} rows={summary.bySet} />
-          <StatTable title={t("saved.stat_tag")} rows={summary.byTag} />
+          <p className="text-xs text-muted">
+            {statRoundLabel ? `${statRoundLabel} · ` : ""}
+            {t("saved.stats_basis")}
+          </p>
+          <StatTable title={t("saved.stat_group")} rows={statSrc.byGroup} />
+          <StatTable title={t("saved.stat_unit")} rows={statSrc.byUnit} />
+          <StatTable title={t("saved.stat_topic")} rows={statSrc.byTopic.filter((r) => r.weak > 0)} empty={t("saved.no_weak_topic")} />
+          <StatTable title={t("saved.stat_difficulty")} rows={statSrc.byDifficulty} />
+          <StatTable title={t("saved.stat_trap")} rows={statSrc.byTrap} />
+          <StatTable title={t("saved.stat_set")} rows={statSrc.bySet} />
+          <StatTable title={t("saved.stat_tag")} rows={statSrc.byTag} />
         </div>
       )}
     </div>
