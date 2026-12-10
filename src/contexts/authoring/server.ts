@@ -6,3 +6,4 @@ export type { OpenAIAdapterOptions } from "./infrastructure/openai-client";
 export { PROMPT_VERSION } from "./infrastructure/openai-prompts";
 export { makeVariantDeps, type VariantExtra } from "./infrastructure/make-deps";
 export { MODEL_PRICES, priceOf, resolvePrices, type ModelPriceEntry } from "./infrastructure/model-prices";
+export { uploadHandler } from "./infrastructure/upload-handler";

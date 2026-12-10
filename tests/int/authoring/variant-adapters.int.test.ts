@@ -23,9 +23,9 @@ describe("변형 어댑터 (실제 DB)", () => {
     const mk = async (subjectId: string, prompt: string) => {
       const set = await admin.schema("catalog").from("question_sets").insert({ subject_id: subjectId, title: "t" }).select("id").single();
       if (set.error) throw set.error;
-      const { data, error } = await admin.schema("catalog").from("questions").insert({ set_id: set.data.id, subject_id: subjectId, ord: 1, prompt, choice_count: 2, correct_choice: 1 }).select("id").single();
+      const { data, error } = await admin.schema("catalog").from("questions").insert({ set_id: set.data.id, subject_id: subjectId, ord: 1, prompt, choice_count: 4, correct_choice: 1 }).select("id").single();
       if (error) throw error;
-      await admin.schema("catalog").from("choices").insert([{ question_id: data.id, ord: 1, text: "가" }, { question_id: data.id, ord: 2, text: "나" }]);
+      await admin.schema("catalog").from("choices").insert(["가", "나", "다", "라"].map((text, i) => ({ question_id: data.id, ord: i + 1, text })));
       return data.id;
     };
     const a = await mk(pub.id, "공개 문항");
@@ -55,7 +55,7 @@ describe("변형 어댑터 (실제 DB)", () => {
     if (!sub.ok) return;
     const added = await personalCatalog(owner.db).addPersonalQuestions({
       subjectId: sub.data, setTitle: "변형", unitPath: [],
-      items: [{ prompt: "개인 문항", choices: [{ text: "가" }, { text: "나" }], correct: 1, difficulty: 2 }],
+      items: [{ prompt: "개인 문항", choices: [{ text: "가" }, { text: "나" }, { text: "다" }, { text: "라" }], correct: 1, difficulty: 2 }],
     });
     expect(added.ok).toBe(true);
     if (!added.ok) return;
