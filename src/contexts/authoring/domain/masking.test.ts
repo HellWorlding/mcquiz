@@ -174,6 +174,20 @@ describe("maskSensitive (UG14)", () => {
     expect(maskSensitive(`-----BEGIN PRIVATE KEY-----\n${body}\n끝`).text).toBe(`${MASK_TOKENS.secret}\n끝`);
   });
 
+  it("개인 키: 들여쓴 300자 넘는 본문 줄도 가린다", () => {
+    const body = " \t" + "A".repeat(320);
+    expect(maskSensitive(`-----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY-----\n끝`).text).toBe(`${MASK_TOKENS.secret}\n끝`);
+  });
+
+  it("Bearer 뒤 공백이 여럿이어도, JWT 헤더에 '-' 가 있어도 가린다", () => {
+    expect(maskSensitive("Authorization: Bearer   abc.def.ghi").text).toBe(`Authorization: Bearer   ${MASK_TOKENS.secret}`);
+    expect(maskSensitive("eyJhbGci-OiJIUzI1.eyJzdWIiOiIxMjMifQ.abcdefghijkl").text).toBe(MASK_TOKENS.secret);
+  });
+
+  it("Luhn 을 우연히 통과하는 연도 나열은 남긴다", () => {
+    expect(maskSensitive("연도 1800-1900-2000-2100").total).toBe(0);
+  });
+
   it("개인 키: 긴 본문·꼬리말 없는 본문은 가리고, 머리말만 언급한 설명 뒤 글은 남긴다", () => {
     const body = ("A".repeat(64) + "\n").repeat(300) + "abcd==";
     expect(maskSensitive(`x -----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY----- y`).text).toBe(`x ${MASK_TOKENS.secret} y`);

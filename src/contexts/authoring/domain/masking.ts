@@ -47,9 +47,9 @@ const SECRET = new RegExp(
   ].join("|")})`,
   "g",
 );
-// JWT: 첫 마디(헤더)는 `-` 없이 읽어 `eyJ-eyJ-…` 반복에서 후보마다 끝까지 읽지 않게 하고(선형), 앞 경계는 `-` 를 허용한다. SECRET 보다 먼저 돈다.
-const JWT = new RegExp(`(?<![A-Za-z0-9_])eyJ[A-Za-z0-9_]{5,}\\.[${KEYCH}]{2,}\\.[${KEYCH}]+`, "g");
-const BEARER = /(?<=\bBearer\s)[A-Za-z0-9._~+/-]{8,}=*/g;
+// JWT: 첫 마디(헤더)는 200자 상한을 둬 `eyJ-eyJ-…` 반복에서 후보마다 끝까지 읽지 않게 하고(선형), 앞 경계는 `-` 를 허용한다. SECRET 보다 먼저 돈다.
+const JWT = new RegExp(`(?<![A-Za-z0-9_])eyJ[${KEYCH}]{5,200}\\.[${KEYCH}]{2,}\\.[${KEYCH}]+`, "g");
+const BEARER = /(?<=\bBearer\s{1,10})[A-Za-z0-9._~+/-]{8,}=*/g;
 // 키워드 뒤 값. 값 6자 이상(짧은 "token = 5" 같은 글은 남긴다)
 const KEYWORD = /((?<![A-Za-z0-9_])(?:api[_-]?key|api[_-]?secret|secret|access[_-]?token|token|passw(?:or)?d|passwd|pwd)\s{0,3}[:=]\s{0,3})("(?:[^"\\\n\uE000]|\\[^\n\uE000])+"|'(?:[^'\\\n\uE000]|\\[^\n\uE000])+'|[^\s\uE000]{6,})/gi;
 const PEM_HEAD = /-----BEGIN [A-Z ]{0,30}PRIVATE KEY-----/;
@@ -97,6 +97,12 @@ function luhn(digits: string): boolean {
     dbl = !dbl;
   }
   return sum % 10 === 0;
+}
+
+/** 1500~2100 의 네 자리 수가 오름차순으로 이어진 열(연도 나열)이면 카드가 아니다 */
+function isYearRun(m: string): boolean {
+  const g = m.split(/[^\d]+/).filter(Boolean).map(Number);
+  return g.length >= 3 && g.every((n, i) => n >= 1500 && n <= 2100 && (i === 0 || n >= g[i - 1]));
 }
 
 const digitsOf = (s: string) => s.replace(/\D/g, "");
@@ -163,7 +169,7 @@ function maskEmails(w: Work): void {
   coverMany(w, found, "email");
 }
 
-const B64_RUN = /[A-Za-z0-9+/=]{301,}/y;
+const B64_RUN = /[ \t]*[A-Za-z0-9+/=]{301,}/y;
 const LINE_REST = /[ \t\r]*(?:\n|$)/y;
 
 /** pos 에서 시작하는 300자 넘는 base64 한 줄이면 그 줄의 (본문 끝, 다음 줄 시작), 아니면 null. 길어도 한 번만 읽고 소비한다. */
@@ -317,7 +323,7 @@ export function maskSensitive(input: string): MaskResult {
   coverRe(w, BEARER, "secret");
   maskEmails(w);
   coverRe(w, RRN, "rrn");
-  coverRe(w, CARD_GROUPED, "card", (m) => { const d = digitsOf(m); return d.length >= 14 && luhn(d); });
+  coverRe(w, CARD_GROUPED, "card", (m) => { const d = digitsOf(m); return d.length >= 14 && luhn(d) && !isYearRun(m); });
   coverRe(w, CARD_PLAIN, "card", (m) => luhn(m));
   coverRe(w, PHONE, "phone");
   coverRe(w, SERVICE, "phone", (m) => {
