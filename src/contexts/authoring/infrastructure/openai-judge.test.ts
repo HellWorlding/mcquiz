@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { APIConnectionTimeoutError } from "openai";
 import { env } from "@/shared/env";
 import type { GeneratedItem } from "../domain/generated-item";
 import { parseJudgeResponse } from "../domain/judge-response";
@@ -127,6 +128,42 @@ describe("openaiJudge", () => {
     const { client } = routed(true, { input_tokens: 100, output_tokens: 10 });
     const res = await openaiJudge({ client }).judge({ item: secretItem, ...judgeInput });
     expect(res.ok && res.data.usage).toEqual({ inputTokens: 200, outputTokens: 20 });
+  });
+
+  it("2단계가 실패하면 1단계 사용량을 실어 실패한다", async () => {
+    let n = 0;
+    const client: OpenAIResponsesClient = { responses: { create: async () => (n++ === 0
+      ? { status: "completed", output_text: JSON.stringify(okWire), usage: { input_tokens: 100, output_tokens: 10 } }
+      : { status: "incomplete", incomplete_details: { reason: "max_output_tokens" }, usage: { input_tokens: 40, output_tokens: 5 } }) } };
+    const res = await openaiJudge({ client }).judge({ item: secretItem, ...judgeInput });
+    expect(res.ok).toBe(false);
+    expect(!res.ok && res.usage).toEqual({ inputTokens: 140, outputTokens: 15 });
+  });
+
+  it("2단계가 시간 초과로 실패해도 1단계 사용량은 남는다", async () => {
+    let n = 0;
+    const client: OpenAIResponsesClient = { responses: { create: async () => { if (n++ === 0) return { status: "completed", output_text: JSON.stringify(okWire), usage: { input_tokens: 100, output_tokens: 10 } }; throw new APIConnectionTimeoutError(); } } };
+    const res = await openaiJudge({ client }).judge({ item: secretItem, ...judgeInput });
+    expect(!res.ok && res.usage).toEqual({ inputTokens: 100, outputTokens: 10 });
+  });
+
+  it("해설 확인이 필요한데 2단계 몫(40%)이 최소 호출 시간 미만이면 1단계 전에 멈춘다 (토큰을 쓰지 않는다)", async () => {
+    let n = 0;
+    const client: OpenAIResponsesClient = { responses: { create: async () => { n++; return { status: "completed", output_text: JSON.stringify(okWire), usage: { input_tokens: 100, output_tokens: 10 } }; } } };
+    const res = await openaiJudge({ client }).judge({ item: secretItem, ...judgeInput, timeoutMs: 8_030 });
+    expect(n).toBe(0);
+    expect(res.ok).toBe(false);
+    expect(!res.ok && res.usage).toBeUndefined();
+  });
+
+  it("총 16초면(= 1단계 최소 8초 + 2단계 최소 8초) 해설 확인까지 두 번 부른다. 변형 만들기의 첫 문항은 48초 안팎이라 걸리지 않는다", async () => {
+    let n = 0;
+    const client: OpenAIResponsesClient = { responses: { create: async () => { n++; return { status: "completed", output_text: JSON.stringify(okWire), usage: { input_tokens: 1, output_tokens: 1 } }; } } };
+    await openaiJudge({ client }).judge({ item: secretItem, ...judgeInput, timeoutMs: 16_000 });
+    expect(n).toBe(2);
+    n = 0;
+    await openaiJudge({ client }).judge({ item: secretItem, ...judgeInput, timeoutMs: 15_999 });
+    expect(n).toBe(0);
   });
 
   it("해설이 없는 문항은 호출 1회이고 explanationConsistent=true", async () => {

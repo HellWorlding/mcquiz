@@ -12,12 +12,12 @@ import type { JobItemInput, JobRepo, JobView } from "../../application/ports";
  * admin 은 처음 쓸 때 만든다(서비스 키가 없는 환경에서도 읽기는 동작하게).
  */
 
-type JobRow = Pick<Row<"authoring", "jobs">, "id" | "kind" | "status" | "error_code" | "estimated_usd" | "final_usd" | "created_at">;
+type JobRow = Pick<Row<"authoring", "jobs">, "id" | "kind" | "status" | "error_code" | "estimated_usd" | "final_usd" | "created_at" | "subject_id">;
 type ItemRow = Pick<Row<"authoring", "job_items">, "id" | "slot" | "parent_question_id" | "question_id" | "verdict" | "reason_code" | "attempt">;
 type LedgerRow = Pick<Row<"authoring", "cost_ledger">, "state" | "amount_usd">;
 type JobWithChildren = JobRow & { job_items: ItemRow[] | null; cost_ledger: LedgerRow[] | null };
 
-const JOB_SELECT = "id, kind, status, error_code, estimated_usd, final_usd, created_at, job_items(id, slot, parent_question_id, question_id, verdict, reason_code, attempt), cost_ledger(state, amount_usd)";
+const JOB_SELECT = "id, kind, status, error_code, estimated_usd, final_usd, created_at, subject_id, job_items(id, slot, parent_question_id, question_id, verdict, reason_code, attempt), cost_ledger(state, amount_usd)";
 
 /** 포트의 판정(pass/fail) ↔ DB 의 verdict. 모델 호출 실패 같은 'failed' 도 포트에서는 fail 로 읽힌다 */
 export const toDbVerdict = (v: JobItemInput["verdict"]) => (v === "pass" ? "passed" : "rejected");
@@ -52,6 +52,7 @@ export function toJobView(r: JobWithChildren): JobView {
     estimatedUsd: money(r.estimated_usd),
     spentUsd: Math.round(spent * 1e6) / 1e6,
     createdAt: r.created_at,
+    ...(r.subject_id ? { subjectId: r.subject_id } : {}),
     items,
   };
 }
@@ -79,6 +80,15 @@ export function jobRepo(db: Db, admin: () => Db, ownerId: string | null): JobRep
   const r = () => db.schema("authoring");
   const repo: JobRepo = {
     async admit(i) {
+      // 접수 앞에서 이 사용자의 끊긴 작업을 정리한다(service_role 전용 reap_stale_jobs, 소유자 id 는 세션 고정 값). 실패해도 접수는 계속한다:
+      // admit_job 안에서 부르면 뒤 한도 예외로 정리가 되돌려지므로 별도 호출이다. 정리 대상이 아니면 admit_job 이 concurrent 로 거부한다.
+      if (i.owner === ownerId) {
+        try {
+          await w().rpc("reap_stale_jobs", { p_owner: i.owner, p_grace_sec: 1800 });
+        } catch {
+          /* 정리 실패는 접수를 막지 않는다 */
+        }
+      }
       const { data, error } = await w().rpc("admit_job", {
         p_owner: i.owner,
         p_kind: i.kind,

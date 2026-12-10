@@ -115,7 +115,7 @@ describe("list_questions", () => {
   const questions = [question(1), question(2), question(3)];
   const stats = [stat(1, { attemptCount: 3, wrongCount: 2, lastCorrect: false, lastGradedAt: "2026-11-01T00:00:00.000Z", wrongAfter: true }), stat(2, { attemptCount: 1, wrongCount: 1, wrongAfter: true, saved: true })];
   function fakes() {
-    const savedBoxIds = vi.fn(async () => [qid(1), qid(2), qid(3)]);
+    const savedBoxIds = vi.fn(async () => ({ ok: true as const, data: [qid(1), qid(2), qid(3)] }));
     const questionsByIds = vi.fn(async (ids: string[]) => ids.map((id) => questions.find((q) => q.id === id)!));
     const notesFor = vi.fn(async (ids: string[]) => new Map(ids.filter((id) => id === qid(1)).map((id) => [id, "메모 1"])));
     const c = ctx({
@@ -124,6 +124,20 @@ describe("list_questions", () => {
     });
     return { c, savedBoxIds, questionsByIds, notesFor };
   }
+
+  it("저장함 id 조회가 던져도 예외 대신 도구 오류로 돌려준다", async () => {
+    const { c } = fakes();
+    c.learning.savedBoxIds = async () => { throw new Error("db down"); };
+    const r = await tools.list_questions.run(c, { subject_id: SUBJECT, filter: "all", limit: 5, offset: 0, format: "json" });
+    expect(r.isError).toBe(true);
+  });
+
+  it("저장함 id 조회가 err 를 돌려주면 도구 오류로 돌려준다", async () => {
+    const { c } = fakes();
+    c.learning.savedBoxIds = async () => ({ ok: false as const, error: "db down" });
+    const r = await tools.list_questions.run(c, { subject_id: SUBJECT, filter: "all", limit: 5, offset: 0, format: "json" });
+    expect(r.isError).toBe(true);
+  });
 
   it("입력 기본값: filter all, limit 50, offset 0, format json", () => {
     expect(tools.list_questions.inputSchema.parse({ subject_id: SUBJECT })).toEqual({ subject_id: SUBJECT, filter: "all", limit: 50, offset: 0, format: "json" });
@@ -179,7 +193,7 @@ describe("list_questions", () => {
     expect(back.questions.map((x) => [x.no, x.prompt, x.correct, x.unitPath, x.difficulty])).toEqual([1, 2, 3].map((n) => [n, `문제 ${n}`, 1, ["Learning", "학교 경영"], "medium"]));
     expect(back.questions[0].choices[0].explanation).toBe("정답 해설");
     expect(back.questions.every((x) => x.warnings.length === 0)).toBe(true);
-    const none = ctx({ catalog: { getSubject: async () => null, listUnits: async () => [] }, learning: { savedBoxIds: async () => [], questionStats: async () => [] } });
+    const none = ctx({ catalog: { getSubject: async () => null, listUnits: async () => [] }, learning: { savedBoxIds: async () => ({ ok: true as const, data: [] as string[] }), questionStats: async () => [] } });
     const e = await tools.list_questions.run(none, { subject_id: SUBJECT, filter: "all", limit: 50, offset: 0, format: "json" });
     expect(e.isError).toBe(true);
   });

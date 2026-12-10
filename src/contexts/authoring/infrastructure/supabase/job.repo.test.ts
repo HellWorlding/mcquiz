@@ -72,3 +72,33 @@ describe("소유자 고정", () => {
     expect(await repo("o").admit({ owner: "x" } as never)).toMatchObject({ ok: false, code: "invalid_input" });
   });
 });
+
+describe("접수 앞 끊긴 작업 정리 (32b)", () => {
+  const input = { owner: "o", kind: "variant", idempotencyKey: "k", genModel: "g", judgeModel: "j", promptVersion: "v", estimatedUsd: 0.01, maxUsd: 0.02 } as never;
+  const fakeAdmin = (calls: string[], reapFails = false) =>
+    ({
+      schema: () => ({
+        rpc: async (name: string) => {
+          calls.push(name);
+          if (name === "reap_stale_jobs" && reapFails) throw new Error("boom");
+          return { data: name === "admit_job" ? { job_id: "j1", status: "queued" } : 1, error: null };
+        },
+      }),
+    }) as never;
+
+  it("admit_job 앞에서 reap_stale_jobs 를 세션 소유자로 부른다", async () => {
+    const calls: string[] = [];
+    const res = await jobRepo({} as never, () => fakeAdmin(calls), "o").admit(input);
+    expect(calls).toEqual(["reap_stale_jobs", "admit_job"]);
+    expect(res.ok).toBe(true);
+  });
+
+  it("정리가 던져도 접수는 계속된다. 소유자가 다르면 정리하지 않는다", async () => {
+    const calls: string[] = [];
+    expect((await jobRepo({} as never, () => fakeAdmin(calls, true), "o").admit(input)).ok).toBe(true);
+    expect(calls).toEqual(["reap_stale_jobs", "admit_job"]);
+    const other: string[] = [];
+    await jobRepo({} as never, () => fakeAdmin(other), "x").admit(input);
+    expect(other).not.toContain("reap_stale_jobs"); // 소유자 불일치는 접수 자체가 거부된다
+  });
+});

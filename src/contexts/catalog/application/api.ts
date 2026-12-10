@@ -19,7 +19,8 @@ export type CatalogApi = {
   expandUnitIds(unitIds: string[]): Promise<string[]>;
   /** 단원 없는 문항은 "__none__" 키 */
   questionCountsByUnit(subjectId: string): Promise<Map<string, number>>;
-  listSets(subjectId: string): Promise<QuestionSet[]>;
+  /** 조회 오류는 빈 목록이 아니라 err */
+  listSets(subjectId: string): Promise<Result<QuestionSet[]>>;
   getSet(id: string): Promise<QuestionSet | null>;
   listCollections(subjectId: string): Promise<Collection[]>;
   getCollection(id: string): Promise<Collection | null>;

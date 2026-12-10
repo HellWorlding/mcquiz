@@ -47,7 +47,7 @@ export async function searchQuestions(deps: CatalogDeps, subjectId: string, text
   return deps.questions.search(subjectId, q, limit);
 }
 
-export async function listSets(deps: CatalogDeps, subjectId: string): Promise<QuestionSet[]> {
+export async function listSets(deps: CatalogDeps, subjectId: string): Promise<Result<QuestionSet[]>> {
   return deps.sets.list(subjectId);
 }
 

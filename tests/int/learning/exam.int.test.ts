@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { examRepo } from "@/contexts/learning/infrastructure/supabase/exam.repo";
 import { serviceDb, tempSubject, userDb } from "../helpers";
 
 /**
@@ -25,6 +26,7 @@ describe("learning 모의고사 응시·답안", () => {
   let pub: Awaited<ReturnType<typeof tempSubject>>;
   let restricted: Awaited<ReturnType<typeof tempSubject>>;
   let owner: Raw;
+  let ownerTyped: Awaited<ReturnType<typeof userDb>>["db"];
   let owner2: Raw;
   let other: Raw;
   let ownerId: string;
@@ -39,6 +41,7 @@ describe("learning 모의고사 응시·답안", () => {
     [foreignQ] = await seedQuestions(restricted.id, 1);
     const o = await userDb("exam-owner@test.local");
     owner = raw(o.db);
+    ownerTyped = o.db;
     ownerId = o.id;
     owner2 = raw((await userDb("exam-owner@test.local")).db);
     other = raw((await userDb("exam-other@test.local")).db);
@@ -381,5 +384,17 @@ describe("learning 모의고사 응시·답안", () => {
       const row = (data as Record<string, unknown>[]).find((r) => r.question_id === ids[0]);
       expect(row).toMatchObject({ attempt_count: 1, wrong_count: 1, last_correct: false });
     });
+  });
+
+  it("답안이 1000행을 넘어도 examRepo.answers 는 전부 돌려준다 (max_rows 잘림 방지)", async () => {
+    const { data: id, error } = await start(owner, { ref: { set_id: randomUUID() } });
+    if (error) throw error;
+    const rows = Array.from({ length: 1001 }, () => ({ sitting_id: id as string, question_id: randomUUID(), selected_ord: 1 }));
+    const ins = await admin().from("exam_answers").insert(rows);
+    if (ins.error) throw ins.error;
+    const got = await examRepo(ownerTyped).answers(id as string);
+    expect(got).toHaveLength(1001);
+    const ids = got.map((a) => a.questionId);
+    expect(ids).toEqual([...ids].sort());
   });
 });

@@ -33,6 +33,15 @@ const setup = (o: FakeOptions = {}) => fakeAuthoring({ questions: [parent("q1"),
 const req = (requestId = "r1", items = [{ questionId: "q1", count: 2 }]) => ({ requestId, items });
 
 describe("createVariants", () => {
+  it("캐시 입력 토큰은 캐시 단가로 센다: (입력−캐시)×입력단가 + 캐시×캐시단가 + 출력×출력단가", async () => {
+    const f = setup({ generate: [ok({ raw: { items: [genItem(1)] }, usage: { inputTokens: 1000, outputTokens: 500, cachedInputTokens: 800 } })], judge: [judgeOk(0)] });
+    f.deps.prices = { generate: { inputPer1M: 1, outputPer1M: 4, cachedInputPer1M: 0.1 }, judge: { inputPer1M: 0.5, outputPer1M: 2, cachedInputPer1M: 0.05 } };
+    const r = await createVariants(f.deps, req("rc", [{ questionId: "q1", count: 1 }]));
+    expect(r.ok).toBe(true);
+    // 생성 200×1 + 800×0.1 + 500×4 = 2280 마이크로달러, 판정(캐시 없음) 1000×0.5 + 500×2 = 1500
+    expect(r.ok && r.data.spentUsd).toBeCloseTo(0.00378, 6);
+  });
+
   it("게스트는 거부하고 아무것도 부르지 않는다", async () => {
     const f = setup({ user: null, generate: [genOk(2)] });
     const r = await createVariants(f.deps, req());
@@ -60,6 +69,30 @@ describe("createVariants", () => {
     const r = await createVariants(f.deps, req());
     expect(r.ok && r.data.added).toBe(1);
     expect(r.ok && r.data.slots[0].reasonCode).toBe("judge_error");
+  });
+
+  it("생성 호출이 사용량과 함께 실패하면 그 사용량을 원장에 남긴다", async () => {
+    const f = setup({ generate: [{ ok: false, error: "모델이 요청을 거부했습니다", usage: { inputTokens: 1000, outputTokens: 500 } }] });
+    const r = await createVariants(f.deps, req("r1", [{ questionId: "q1", count: 1 }]));
+    expect(r.ok && r.data.added).toBe(0);
+    const job = [...f.jobs.values()][0];
+    expect(job.spentUsd).toBeCloseTo((1000 * 1 + 500 * 4) / 1e6, 9);
+    expect(r.ok && r.data.slots[0].reasonCode).toBe("generation_error");
+  });
+
+  it("사용량 없는 생성 실패는 원장을 건드리지 않는다", async () => {
+    const f = setup({ generate: [err("OpenAI 응답 시간이 초과되었습니다")] });
+    await createVariants(f.deps, req("r1", [{ questionId: "q1", count: 1 }]));
+    expect([...f.jobs.values()][0].spentUsd).toBe(0);
+  });
+
+  it("검증 호출이 사용량과 함께 실패하면(2단계 실패의 1단계 포함) 그 사용량도 남긴다", async () => {
+    const f = setup({ generate: [genOk(1)], judge: [{ ok: false, error: "해설 확인 실패", usage: { inputTokens: 2000, outputTokens: 100 } }] });
+    const r = await createVariants(f.deps, req("r1", [{ questionId: "q1", count: 1 }]));
+    expect(r.ok && r.data.slots[0].reasonCode).toBe("judge_error");
+    const judgeUsd = (2000 * 0.5 + 100 * 2) / 1e6;
+    const genUsd = (1000 * 1 + 500 * 4) / 1e6;
+    expect([...f.jobs.values()][0].spentUsd).toBeCloseTo(genUsd + judgeUsd, 9);
   });
 
   it("같은 요청을 두 번 불러도 중복이 없고 모델을 다시 부르지 않는다 (UG33)", async () => {

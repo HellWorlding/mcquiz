@@ -4,22 +4,28 @@ import { listSubjectsByActivity as listSubjects } from "@/contexts/learning/ui/l
 import { loadSavedBox } from "@/contexts/learning/ui/loaders";
 import { SavedBoxView } from "@/contexts/learning/ui/components/SavedBoxView";
 import { listSets } from "@/contexts/catalog/ui/loaders";
+import { VariantButton, isVariantEnabled } from "@/contexts/authoring/ui";
 import { getT } from "@/shared/i18n/server";
 
 export const metadata = { title: "저장된 문항" };
+// 변형 만들기 서버 액션(예산 50초)이 함수 시간 제한에 끊기지 않게
+export const maxDuration = 60;
 
 export default async function SavedPage({ searchParams }: { searchParams: Promise<{ subject?: string }> }) {
   await requireUser("/saved");
   const t = await getT();
   const { subject } = await searchParams;
-  const subjects = await listSubjects();
+  const [subjects, variantEnabled] = await Promise.all([listSubjects(), isVariantEnabled()]);
   const current = subjects.find((s) => s.id === subject) ?? subjects[0];
   if (!current) return <p className="card text-muted">{t("saved.no_subject")}</p>;
-  const [{ summary, questions, units, roundScores }, sets] = await Promise.all([
+  const [saved, setsR] = await Promise.all([
     loadSavedBox(current.id, { examOnly: !!current.examOnly }),
-    // 세트 목록을 못 읽어도 저장함은 떠야 한다 → 단원 묶기로 후퇴
-    current.examOnly ? listSets(current.id).catch(() => []) : Promise.resolve([]),
+    // 세트 목록을 못 읽어도 저장함은 떠야 한다(세트는 묶기 방식만 바꾼다) → 단원 묶기로 후퇴
+    current.examOnly ? listSets(current.id) : Promise.resolve({ ok: true as const, data: [] }),
   ]);
+  const sets = setsR.ok ? setsR.data : [];
+  const loadFailed = !saved.ok;
+  const { summary, questions, units, roundScores } = saved.ok ? saved.data : { summary: null, questions: [], units: [], roundScores: {} as Record<string, never> };
   return (
     <section className="flex flex-col gap-4">
       <h1 className="text-2xl font-bold">{t("saved.title")}</h1>
@@ -34,7 +40,8 @@ export default async function SavedPage({ searchParams }: { searchParams: Promis
           </Link>
         ))}
       </div>
-      {summary && <SavedBoxView key={current.id} subject={current} summary={summary} questions={questions} units={units} roundScores={roundScores} sets={sets.map((x) => ({ id: x.id, title: x.title, createdAt: x.createdAt }))} />}
+      {loadFailed && <p role="alert" className="card text-bad">저장된 문항을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.</p>}
+      {summary && <SavedBoxView key={current.id} subject={current} summary={summary} questions={questions} units={units} roundScores={roundScores} VariantButton={variantEnabled ? VariantButton : undefined} sets={sets.map((x) => ({ id: x.id, title: x.title, createdAt: x.createdAt }))} />}
     </section>
   );
 }

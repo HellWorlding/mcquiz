@@ -154,22 +154,29 @@ const listQuestions = defineTool({
     format: z.enum(["json", "markdown"]).default("json"),
   }),
   async run(ctx, { subject_id, unit_id, filter, limit, offset, format }) {
-    const [subject, units, ids, stats] = await Promise.all([
-      ctx.catalog.getSubject(subject_id),
-      ctx.catalog.listUnits(subject_id),
-      ctx.learning.savedBoxIds(subject_id, filter, { unitId: unit_id ?? null }),
-      ctx.learning.questionStats(subject_id),
-    ]);
-    if (!subject) return fail(SUBJECT_MISSING);
-    const total = ids.length;
-    const page = ids.slice(offset, offset + limit);
-    const [questions, notes] = await Promise.all([ctx.catalog.questionsByIds(page), ctx.learning.notesFor(page)]);
-    const byId = statMap(stats);
-    const rows: ExportRow[] = questions.map((q) => ({ q: toExportQuestion(q), r: recordFromStat(byId.get(q.id), notes.get(q.id) ?? null) }));
-    const built = buildSavedExport({ subjectName: subject.name, exportedAt: new Date().toISOString(), filterLabel: filter === "all" ? null : filter, units: units.map(toExportUnit), rows }, questionDocWriter);
-    if (format === "markdown") return text(`total=${total} offset=${offset} returned=${rows.length}\n\n${built.markdown}`);
-    const j = built.json as { questions: unknown[] };
-    return json({ total, offset, returned: rows.length, questions: j.questions });
+    // 조회 오류(allRows 가 던진다)를 예외로 올리지 않고 도구 오류로 돌려준다
+    try {
+      const [subject, units, idsR, stats] = await Promise.all([
+        ctx.catalog.getSubject(subject_id),
+        ctx.catalog.listUnits(subject_id),
+        ctx.learning.savedBoxIds(subject_id, filter, { unitId: unit_id ?? null }),
+        ctx.learning.questionStats(subject_id),
+      ]);
+      if (!subject) return fail(SUBJECT_MISSING);
+      if (!idsR.ok) return fail(idsR.error);
+      const ids = idsR.data;
+      const total = ids.length;
+      const page = ids.slice(offset, offset + limit);
+      const [questions, notes] = await Promise.all([ctx.catalog.questionsByIds(page), ctx.learning.notesFor(page)]);
+      const byId = statMap(stats);
+      const rows: ExportRow[] = questions.map((q) => ({ q: toExportQuestion(q), r: recordFromStat(byId.get(q.id), notes.get(q.id) ?? null) }));
+      const built = buildSavedExport({ subjectName: subject.name, exportedAt: new Date().toISOString(), filterLabel: filter === "all" ? null : filter, units: units.map(toExportUnit), rows }, questionDocWriter);
+      if (format === "markdown") return text(`total=${total} offset=${offset} returned=${rows.length}\n\n${built.markdown}`);
+      const j = built.json as { questions: unknown[] };
+      return json({ total, offset, returned: rows.length, questions: j.questions });
+    } catch (e) {
+      return fail(e instanceof Error ? e.message : String(e));
+    }
   },
 });
 

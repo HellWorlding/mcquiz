@@ -6,7 +6,7 @@
  * 풀이 기록이 있는 문항은 지우지 않는다(이 use case 는 삭제를 하지 않는다). 공개 과목에는 쓰지 않는다(개인 과목에만 추가).
  */
 import { err, ok, type Result } from "@/shared/result";
-import { estimateCost, type CostEstimate } from "../domain/cost";
+import { estimateCost, ledgerInputPer1M, type CostEstimate } from "../domain/cost";
 import { failure, type AuthoringFailure } from "../domain/failure";
 import { parseGenerated, type GeneratedItem } from "../domain/generated-item";
 import { parseJudgeResponse } from "../domain/judge-response";
@@ -15,7 +15,7 @@ import { validateVariantRequest, type VariantRequestErrorCode, type VariantReque
 import { decideVerdict } from "../domain/verdict";
 import { assembleVariant, type AssembledQuestion } from "./assemble";
 import { toPersonalQuestionInput } from "./personal-input";
-import type { AuthoringDeps, CostRecordInput, EvidenceChunk, JobItemInput, PersonalQuestionInput, SourceQuestion } from "./ports";
+import type { AuthoringDeps, CostRecordInput, EvidenceChunk, JobItemInput, PersonalQuestionInput, SourceQuestion, TokenUsage } from "./ports";
 import { isDuplicateVariant } from "./variant-dedupe";
 
 export const VARIANT_BUDGET_MS = 50_000;
@@ -67,6 +67,8 @@ export type VariantFailureCode = AdmissionCode | VariantRequestErrorCode | "gues
 export type CreateVariantsResult = Result<CreateVariantsOutput> | AuthoringFailure<VariantFailureCode>;
 
 const fail = (code: VariantFailureCode, error: string) => failure(code, error);
+
+const hasUsage = (u?: TokenUsage): u is TokenUsage => !!u && (u.inputTokens > 0 || u.outputTokens > 0);
 
 type Slot = { slot: number; parent: SourceQuestion };
 type Passed = { slot: number; parent: SourceQuestion; q: AssembledQuestion };
@@ -176,10 +178,10 @@ export async function createVariants(deps: AuthoringDeps, input: CreateVariantsI
   let abort: { code: VariantFailureCode; message: string } | null = null;
   const stop = (code: VariantFailureCode, message: string) => { abort ??= { code, message }; };
 
-  const record = async (usage: { inputTokens: number; outputTokens: number }, step: CostRecordInput["step"], seq: number) => {
+  const record = async (usage: TokenUsage, step: CostRecordInput["step"], seq: number) => {
     const price = step === "generate" ? deps.prices.generate : deps.prices.judge;
     const model = step === "generate" ? deps.models.generate : deps.models.judge;
-    const r = await deps.jobs.recordCost(user.id, jobId, { step, attempt: 1, seq, model, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, unitInputUsdPer1M: price.inputPer1M, unitOutputUsdPer1M: price.outputPer1M });
+    const r = await deps.jobs.recordCost(user.id, jobId, { step, attempt: 1, seq, model, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, unitInputUsdPer1M: ledgerInputPer1M(usage, price), unitOutputUsdPer1M: price.outputPer1M });
     if (!r.ok) stop("ledger_error", r.error);
     else spent += r.data;
   };
@@ -238,7 +240,11 @@ export async function createVariants(deps: AuthoringDeps, input: CreateVariantsI
         model: deps.models.generate,
         timeoutMs: callTimeout(),
       });
-      if (!generated.ok) return { evidence, items: null, error: "generation_error" };
+      // 실패한 호출도 응답을 받아 쓴 토큰이 있으면 원장에 남긴다
+      if (!generated.ok) {
+        if (hasUsage(generated.usage)) await record(generated.usage, "generate", pi);
+        return { evidence, items: null, error: "generation_error" };
+      }
       await record(generated.data.usage, "generate", pi);
       const parsed = parseGenerated(generated.data.raw, { maxItems: mine.length });
       return parsed.ok ? { evidence, items: parsed.data } : { evidence, items: null, error: "generation_invalid" };
@@ -274,7 +280,11 @@ export async function createVariants(deps: AuthoringDeps, input: CreateVariantsI
     await Promise.all(candidates.map(async (c) => {
       if (!canStartCall()) { setFail(c.slot, "not_started"); return; }
       const judged = await deps.judge.judge({ item: c.item, evidence: c.evidence, promptVersion: VARIANT_PROMPT_VERSION, model: deps.models.judge, timeoutMs: callTimeout(), ...(c.passage ? { passage: c.passage } : {}) });
-      if (!judged.ok) { setFail(c.slot, "judge_error"); return; }
+      if (!judged.ok) {
+        if (hasUsage(judged.usage)) await record(judged.usage, "judge", c.slot.slot);
+        setFail(c.slot, "judge_error");
+        return;
+      }
       await record(judged.data.usage, "judge", c.slot.slot);
       const resp = parseJudgeResponse(judged.data.raw);
       if (!resp.ok) { setFail(c.slot, "judge_invalid"); return; }

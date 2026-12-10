@@ -5,10 +5,16 @@
  */
 import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
-import { ok } from "@/shared/result";
-import type { JudgePort } from "../application/ports";
-import { callStructuredJson, type OpenAIAdapterOptions } from "./openai-client";
+import { err, ok } from "@/shared/result";
+
+import type { JudgePort, TokenUsage } from "../application/ports";
+import { callStructuredJson, MIN_RETRY_MS, type OpenAIAdapterOptions } from "./openai-client";
 import { buildExplanationMessages, buildJudgeMessages, hasExplanation } from "./openai-prompts";
+
+const addUsage = (a: TokenUsage, b?: TokenUsage): TokenUsage => {
+  const cached = (a.cachedInputTokens ?? 0) + (b?.cachedInputTokens ?? 0);
+  return { inputTokens: a.inputTokens + (b?.inputTokens ?? 0), outputTokens: a.outputTokens + (b?.outputTokens ?? 0), ...(cached > 0 ? { cachedInputTokens: cached } : {}) };
+};
 
 const wireJudgeSchema = z.object({
   solvedIndex: z.number().int(),
@@ -40,8 +46,11 @@ export function openaiJudge(opts?: OpenAIAdapterOptions): JudgePort {
       if (!msgs.ok) return msgs;
       const t0 = Date.now();
       const total = input.timeoutMs;
+      // 해설 확인(2단계)까지 해야 하면 2단계 몫 = max(40%, 최소 호출 시간). 1단계에 남는 시간도 최소 호출 시간 미만이면(총 16초 미만) 토큰을 쓰기 전에 멈춘다
+      const reserve2 = total === undefined ? 0 : Math.max(Math.floor(total * 0.4), MIN_RETRY_MS);
+      if (total !== undefined && hasExplanation(input.item) && total - reserve2 < MIN_RETRY_MS) return err("해설 확인을 시작할 시간이 부족합니다");
       // 예산이 있으면 해설 확인이 필요한 문항은 1단계에 60%, 나머지는 2단계에 쓴다
-      const stage1 = total === undefined ? undefined : hasExplanation(input.item) ? Math.floor(total * 0.6) : total;
+      const stage1 = total === undefined ? undefined : hasExplanation(input.item) ? total - reserve2 : total;
       // 1단계: 정답·해설을 가린 블라인드 풀이
       const solved = await callStructuredJson({ clientOpts: opts, model: input.model, input: msgs.data, format: JUDGE_FORMAT, normalize: normalizeJudgeWire, budgetMs: stage1 });
       if (!solved.ok) return solved;
@@ -50,15 +59,15 @@ export function openaiJudge(opts?: OpenAIAdapterOptions): JudgePort {
       // 2단계: 풀이가 끝난 뒤 정답 번호·해설을 주고 해설 일치만 확인 (블라인드 풀이에는 영향 없음)
       const emsgs = buildExplanationMessages(input);
       if (!emsgs.ok) return emsgs;
-      const checked = await callStructuredJson({ clientOpts: opts, model: input.model, input: emsgs.data, format: EXPLANATION_FORMAT, budgetMs: total === undefined ? undefined : Math.max(1, total - (Date.now() - t0)) });
-      if (!checked.ok) return checked;
+      // 남은 예산이 최소 호출 시간 미만이면 시작하지 않는다. 1단계에 쓴 사용량은 실패에도 실어 보낸다
+      const remaining = total === undefined ? undefined : total - (Date.now() - t0);
+      if (remaining !== undefined && remaining < MIN_RETRY_MS) return { ok: false as const, error: "해설 확인을 시작할 시간이 부족합니다", usage: solved.data.usage };
+      const checked = await callStructuredJson({ clientOpts: opts, model: input.model, input: emsgs.data, format: EXPLANATION_FORMAT, budgetMs: remaining });
+      if (!checked.ok) return { ok: false as const, error: checked.error, usage: addUsage(solved.data.usage, checked.usage) };
       const consistent = asRecord(checked.data.raw).explanationConsistent;
       return ok({
         raw: { ...asRecord(solved.data.raw), explanationConsistent: consistent },
-        usage: {
-          inputTokens: solved.data.usage.inputTokens + checked.data.usage.inputTokens,
-          outputTokens: solved.data.usage.outputTokens + checked.data.usage.outputTokens,
-        },
+        usage: addUsage(solved.data.usage, checked.data.usage),
       });
     },
   };

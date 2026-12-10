@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { toQuizQuestion, type CatalogQuestionShape } from "./catalog.adapter";
+import { catalogQuestions, toQuizQuestion, type CatalogApiSubset, type CatalogQuestionShape } from "./catalog.adapter";
 
 const base: CatalogQuestionShape = {
   id: "q1", subjectId: "s", unitId: null, setId: null, ord: 1, prompt: "p",
@@ -15,5 +15,16 @@ describe("toQuizQuestion — Catalog 문항 → 풀이 화면 문항", () => {
   });
   it("선지는 ord 순, 해설은 선지에 붙어 간다 (C2)", () => {
     expect(toQuizQuestion(base).choices).toEqual([{ ord: 1, text: "가", explanation: "해설" }, { ord: 2, text: "나", explanation: null }]);
+  });
+});
+
+const api = (listSets: CatalogApiSubset["listSets"]) => catalogQuestions({ listSets } as CatalogApiSubset);
+
+describe("catalogQuestions.listSets", () => {
+  it("ok 는 목록을 그대로", async () => {
+    expect(await api(async () => ({ ok: true, data: [{ id: "s", title: "t" }] })).listSets("S")).toEqual({ ok: true, data: [{ id: "s", title: "t" }] });
+  });
+  it("err 는 빈 목록이 아니라 err Result 로(use case 가 구분해 처리)", async () => {
+    expect(await api(async () => ({ ok: false, error: "db down" })).listSets("S")).toEqual({ ok: false, error: "db down" });
   });
 });

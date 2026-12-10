@@ -1,4 +1,4 @@
-import type { Result } from "@/shared/result";
+import { ok, type Result } from "@/shared/result";
 import type { LearningFilter, NoteItem, QuestionStat, QuizSession, RoundScore, SavedBoxSummary, SubjectActivity, UnfinishedSession, UnitAttemptCount, UnitProgressRow } from "../domain/types";
 import type { ExamSittingRow, LearningDeps } from "./ports";
 import { assembleQuiz, deleteSession, getSession, listUnfinishedSessions, recordAttempt, saveProgress, toggleConfused, type AssembleQuizInput, type RecordAttemptInput, type SaveProgressInput } from "./quiz";
@@ -30,9 +30,9 @@ export type LearningApi = {
   unitAttemptCounts(subjectId: string): Promise<UnitAttemptCount[]>;
   unitProgress(subjectId: string): Promise<UnitProgressRow[]>;
   subjectActivity(): Promise<SubjectActivity[]>;
-  savedBox(subjectId: string, filter: LearningFilter, opts?: SavedBoxOptions): Promise<SavedBoxRow[]>;
+  savedBox(subjectId: string, filter: LearningFilter, opts?: SavedBoxOptions): Promise<Result<SavedBoxRow[]>>;
   /** 본문 없이 id 만 (쪽 나누기용). 많이 틀린 순 */
-  savedBoxIds(subjectId: string, filter: LearningFilter, opts?: SavedBoxOptions): Promise<string[]>;
+  savedBoxIds(subjectId: string, filter: LearningFilter, opts?: SavedBoxOptions): Promise<Result<string[]>>;
   savedBoxSummary(subjectId: string): Promise<SavedBoxSummary | null>;
   exportSavedBox(input: ExportSavedBoxInput): Promise<Result<SavedExportResult>>;
   learningSummary(subjectId: string, unitId?: string | null, top?: number): Promise<Result<string>>;
@@ -73,7 +73,10 @@ export function learningApiFrom(deps: LearningDeps): LearningApi {
     unitProgress: (s) => unitProgress(deps, s),
     subjectActivity: () => subjectActivity(deps),
     savedBox: (s, f, o) => savedBox(deps, s, f, o),
-    savedBoxIds: async (s, f, o) => (await savedBoxIds(deps, s, f, o)).ids,
+    savedBoxIds: async (s, f, o) => {
+      const r = await savedBoxIds(deps, s, f, o);
+      return r.ok ? ok(r.data.ids) : r;
+    },
     savedBoxSummary: (s) => savedBoxSummary(deps, s),
     exportSavedBox: (input) => exportSavedBox(deps, input),
     learningSummary: (s, u, top) => learningSummary(deps, s, u ?? null, top),

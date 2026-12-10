@@ -66,7 +66,27 @@ isOneToOne: false
           }
         },"authoring": {
           Tables: {
-            "cost_ledger": {
+            "concepts": {
+                  Row: {
+                    "chunk_ids": (string)[],"created_at": string,"difficulty_slots": NonNullable<Json>,"excluded": boolean,"heading_paths": NonNullable<Json>,"id": string,"job_id": string,"target_count": number,"title": string,"unit_id": string | null,"weight": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "chunk_ids"?: (string)[],"created_at"?: string,"difficulty_slots"?: NonNullable<Json>,"excluded"?: boolean,"heading_paths"?: NonNullable<Json>,"id"?: string,"job_id": string,"target_count"?: number,"title": string,"unit_id"?: string | null,"weight"?: number
+                  }
+                  Update: {
+                    "chunk_ids"?: (string)[],"created_at"?: string,"difficulty_slots"?: NonNullable<Json>,"excluded"?: boolean,"heading_paths"?: NonNullable<Json>,"id"?: string,"job_id"?: string,"target_count"?: number,"title"?: string,"unit_id"?: string | null,"weight"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "concepts_job_id_fkey"
+      columns: ["job_id"]
+isOneToOne: false
+      referencedRelation: "jobs"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"cost_ledger": {
                   Row: {
                     "amount_usd": number,"attempt": number,"created_at": string,"id": string,"input_tokens": number | null,"job_id": string,"model": string | null,"output_tokens": number | null,"owner_id": string,"seq": number,"state": string,"step": string,"unit_input_usd_per_1m": number | null,"unit_output_usd_per_1m": number | null
                   }
@@ -106,6 +126,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"job_steps": {
+                  Row: {
+                    "attempt": number,"concept_id": string | null,"created_at": string,"error": string | null,"finished_at": string | null,"id": string,"job_id": string,"kind": string,"lease_until": string | null,"leased_by": string | null,"log": Json | null,"not_before": string,"started_at": string | null,"status": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attempt"?: number,"concept_id"?: string | null,"created_at"?: string,"error"?: string | null,"finished_at"?: string | null,"id"?: string,"job_id": string,"kind": string,"lease_until"?: string | null,"leased_by"?: string | null,"log"?: Json | null,"not_before"?: string,"started_at"?: string | null,"status"?: string
+                  }
+                  Update: {
+                    "attempt"?: number,"concept_id"?: string | null,"created_at"?: string,"error"?: string | null,"finished_at"?: string | null,"id"?: string,"job_id"?: string,"kind"?: string,"lease_until"?: string | null,"leased_by"?: string | null,"log"?: Json | null,"not_before"?: string,"started_at"?: string | null,"status"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "job_steps_concept_id_fkey"
+      columns: ["concept_id"]
+isOneToOne: false
+      referencedRelation: "concepts"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "job_steps_job_id_fkey"
+      columns: ["job_id"]
+isOneToOne: false
+      referencedRelation: "jobs"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"jobs": {
                   Row: {
                     "created_at": string,"error_code": string | null,"estimated_usd": number,"final_usd": number | null,"finished_at": string | null,"gen_model": string,"id": string,"idempotency_key": string,"judge_model": string,"kind": string,"owner_id": string,"params": NonNullable<Json>,"parent_job_id": string | null,"prompt_version": string,"reserved_usd": number,"started_at": string | null,"status": string,"subject_id": string | null
@@ -125,6 +171,20 @@ isOneToOne: false
       referencedRelation: "jobs"
       referencedColumns: ["id"]
     }
+                  ]
+                },"publish_requests": {
+                  Row: {
+                    "content_hash": string | null,"id": string,"owner_id": string,"published_set_id": string | null,"question_ids": (string)[] | null,"reason": string | null,"requested_at": string,"reviewed_at": string | null,"reviewed_by": string | null,"set_id": string,"status": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "content_hash"?: string | null,"id"?: string,"owner_id": string,"published_set_id"?: string | null,"question_ids"?: (string)[] | null,"reason"?: string | null,"requested_at"?: string,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"set_id": string,"status"?: string
+                  }
+                  Update: {
+                    "content_hash"?: string | null,"id"?: string,"owner_id"?: string,"published_set_id"?: string | null,"question_ids"?: (string)[] | null,"reason"?: string | null,"requested_at"?: string,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"set_id"?: string,"status"?: string
+                  }
+                  Relationships: [
+                    
                   ]
                 },"settings": {
                   Row: {
@@ -146,17 +206,61 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "admit_job":
+            "acquire_step":
+{ Args: { "p_job": string,"p_lease_sec"?: number,"p_step"?: string }; Returns: Json
+                           },
+"add_concept":
+{ Args: { "p_chunk_ids": (string)[],"p_difficulty_slots": Json,"p_heading_paths": Json,"p_job": string,"p_target_count": number,"p_title": string,"p_unit"?: string,"p_weight": number }; Returns: string
+                           },
+"admit_job":
 { Args: { "p_estimated_usd": number,"p_gen_model": string,"p_idempotency_key": string,"p_judge_model": string,"p_kind": string,"p_max_usd": number,"p_owner": string,"p_params": Json,"p_prompt_version": string,"p_subject"?: string }; Returns: Json
+                           },
+"approve_publish_request":
+{ Args: { "p_content_hash": string,"p_memo"?: string,"p_request_id": string,"p_subject": string,"p_title": string,"p_unit_path": (string)[] }; Returns: Json
+                           },
+"complete_step":
+{ Args: { "p_error"?: string,"p_final"?: boolean,"p_log"?: Json,"p_owner": string,"p_status": string,"p_step": string,"p_token": string }; Returns: undefined
+                           },
+"enqueue_step":
+{ Args: { "p_concept"?: string,"p_job": string,"p_kind": string,"p_not_before"?: string }; Returns: string
                            },
 "finish_job":
 { Args: { "p_error_code"?: string,"p_job": string,"p_owner": string,"p_status": string }; Returns: undefined
                            },
+"month_final_usd":
+{ Args: { "p_from": string }; Returns: number
+                           },
+"owns_personal_set":
+{ Args: { "p_set": string }; Returns: boolean
+                           },
+"pending_request_preview":
+{ Args: { "p_request_id": string }; Returns: {
+              "choices": Json,"content_hash": string,"correct_choice": number,"difficulty": string,"explanation": string,"format": string,"hint": string,"ord": number,"prompt": string,"question_id": string,"source_quote": string,"tags": (string)[]
+            }[]
+                           },
+"reap_my_stale_jobs":
+{ Args: Record<PropertyKey, never>; Returns: number
+                           },
+"reap_stale_jobs":
+{ Args: { "p_grace_sec"?: number,"p_owner"?: string }; Returns: number
+                           },
 "record_cost":
 { Args: { "p_attempt": number,"p_input_tokens": number,"p_job": string,"p_model": string,"p_output_tokens": number,"p_owner": string,"p_seq": number,"p_step": string,"p_unit_in": number,"p_unit_out": number }; Returns: number
                            },
+"requeue_step":
+{ Args: { "p_step": string }; Returns: undefined
+                           },
+"set_content_hash":
+{ Args: { "p_set": string }; Returns: string
+                           },
+"settle_failed_job":
+{ Args: { "p_job": string }; Returns: undefined
+                           },
 "start_job":
 { Args: { "p_job": string,"p_owner": string }; Returns: undefined
+                           },
+"withdraw_publish_request":
+{ Args: { "p_request_id": string }; Returns: boolean
                            }
           }
           Enums: {
@@ -533,6 +637,9 @@ isOneToOne: false
 { Args: { "p_embedding"?: string,"p_limit"?: number,"p_subject": string,"p_tokens"?: (string)[],"p_unit_ids"?: (string)[] }; Returns: {
               "chunk_id": string,"content": string,"heading": string,"kind": string,"kw_rank": number,"ord": number,"page": number,"score": number,"source_id": string,"source_title": string,"source_url": string,"unit_id": string,"unit_no": number,"vec_rank": number
             }[]
+                           },
+"owned_personal_subject_ids":
+{ Args: Record<PropertyKey, never>; Returns: string[]
                            },
 "search_chunks":
 { Args: { "p_limit"?: number,"p_subject": string,"p_tokens": (string)[],"p_unit_ids"?: (string)[] }; Returns: {

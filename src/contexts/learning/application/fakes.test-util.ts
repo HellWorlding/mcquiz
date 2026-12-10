@@ -1,5 +1,6 @@
 /** 테스트용 인메모리 포트 (vitest 전용. 런타임 코드에서 import 하지 않는다) */
 import type { CurrentUser } from "@/contexts/access";
+import { ok } from "@/shared/result";
 import { emptyStat } from "../domain/saved-box";
 import { roundScores } from "../domain/round-scores";
 import { examQuestionView } from "../domain/mock-exam";
@@ -265,7 +266,7 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
         return st.units;
       },
       async listSets() {
-        return st.sets;
+        return ok(st.sets);
       },
       async getSet(setId) {
         const s = st.sets.find((x) => x.id === setId);
