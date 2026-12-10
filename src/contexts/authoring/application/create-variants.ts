@@ -68,6 +68,8 @@ export type CreateVariantsResult = Result<CreateVariantsOutput> | AuthoringFailu
 
 const fail = (code: VariantFailureCode, error: string) => failure(code, error);
 
+const hasUsage = (u?: { inputTokens: number; outputTokens: number }): u is { inputTokens: number; outputTokens: number } => !!u && (u.inputTokens > 0 || u.outputTokens > 0);
+
 type Slot = { slot: number; parent: SourceQuestion };
 type Passed = { slot: number; parent: SourceQuestion; q: AssembledQuestion };
 
@@ -238,7 +240,11 @@ export async function createVariants(deps: AuthoringDeps, input: CreateVariantsI
         model: deps.models.generate,
         timeoutMs: callTimeout(),
       });
-      if (!generated.ok) return { evidence, items: null, error: "generation_error" };
+      // 실패한 호출도 응답을 받아 쓴 토큰이 있으면 원장에 남긴다
+      if (!generated.ok) {
+        if (hasUsage(generated.usage)) await record(generated.usage, "generate", pi);
+        return { evidence, items: null, error: "generation_error" };
+      }
       await record(generated.data.usage, "generate", pi);
       const parsed = parseGenerated(generated.data.raw, { maxItems: mine.length });
       return parsed.ok ? { evidence, items: parsed.data } : { evidence, items: null, error: "generation_invalid" };
@@ -274,7 +280,11 @@ export async function createVariants(deps: AuthoringDeps, input: CreateVariantsI
     await Promise.all(candidates.map(async (c) => {
       if (!canStartCall()) { setFail(c.slot, "not_started"); return; }
       const judged = await deps.judge.judge({ item: c.item, evidence: c.evidence, promptVersion: VARIANT_PROMPT_VERSION, model: deps.models.judge, timeoutMs: callTimeout(), ...(c.passage ? { passage: c.passage } : {}) });
-      if (!judged.ok) { setFail(c.slot, "judge_error"); return; }
+      if (!judged.ok) {
+        if (hasUsage(judged.usage)) await record(judged.usage, "judge", c.slot.slot);
+        setFail(c.slot, "judge_error");
+        return;
+      }
       await record(judged.data.usage, "judge", c.slot.slot);
       const resp = parseJudgeResponse(judged.data.raw);
       if (!resp.ok) { setFail(c.slot, "judge_invalid"); return; }

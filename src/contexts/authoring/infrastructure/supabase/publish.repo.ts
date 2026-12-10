@@ -19,7 +19,7 @@ const toRequest = (r: Row<"authoring", "publish_requests">): PublishRequest => (
   reviewedBy: r.reviewed_by,
   reason: r.reason,
   publishedSetId: r.published_set_id,
-  contentHash: (r as { content_hash?: string | null }).content_hash ?? null, // db:types 갱신 뒤 캐스트 제거
+  contentHash: r.content_hash,
 });
 
 /** DB 오류 → 포트가 약속한 코드 */
@@ -96,7 +96,7 @@ export function publishSetReader(db: Db, user: CurrentUser | null): PublishSetRe
     async pendingPreview(requestId) {
       const { data, error } = await db.schema("authoring").rpc("pending_request_preview", { p_request_id: requestId });
       if (error) return err(error.message);
-      const rows = (data ?? []) as unknown as (PreviewRow)[]; // db:types 갱신 뒤 캐스트 제거
+      const rows = data ?? [];
       return ok({
         contentHash: rows[0]?.content_hash ?? null,
         questions: rows.map((r) => {
@@ -118,11 +118,6 @@ export function publishSetReader(db: Db, user: CurrentUser | null): PublishSetRe
   };
 }
 
-type PreviewRow = {
-  prompt: string; choices: unknown; correct_choice: number | null; explanation: string | null;
-  hint: string | null; difficulty: string | null; tags: string[] | null; source_quote: string | null; content_hash: string | null;
-};
-
 function difficultyOf(name: string | null): 1 | 2 | 3 | 4 | null {
   if (!name) return null;
   const d = difficultyFromDoc(name);
@@ -138,8 +133,7 @@ const APPROVE_CODES = [
 export function publishApproval(db: Db): PublishApprovalPort {
   return {
     async approve(i) {
-      const rpc = db.schema("authoring").rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>; // db:types 갱신 뒤 캐스트 제거
-      const { data, error } = await rpc.call(db.schema("authoring"), "approve_publish_request", {
+      const { data, error } = await db.schema("authoring").rpc("approve_publish_request", {
         p_request_id: i.requestId, p_subject: i.subjectId, p_unit_path: i.unitPath, p_title: i.title, p_content_hash: i.contentHash, ...(i.memo ? { p_memo: i.memo } : {}),
       });
       if (error) return err(APPROVE_CODES.find((c) => error.message.includes(c)) ?? error.message);

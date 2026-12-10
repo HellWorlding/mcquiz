@@ -13,6 +13,11 @@ describe("callOptions", () => {
     expect(callOptions(undefined, 70_000)).toEqual({ timeout: 30_000, maxRetries: 0 });
     expect(callOptions(undefined, 20_000)).toEqual({ timeout: 20_000, maxRetries: 0 });
   });
+  it("재시도를 남겨 두면 첫 시도 시간이 재시도 최소 시간만큼 줄어든다", () => {
+    expect(callOptions(undefined, 20_000, true)).toEqual({ timeout: 12_000, maxRetries: 0 });
+    expect(callOptions(undefined, 70_000, true)).toEqual({ timeout: 30_000, maxRetries: 0 });
+    expect(callOptions(undefined, 12_000, true)).toEqual({ timeout: 12_000, maxRetries: 0 }); // 재시도 자리가 없으면 전부
+  });
   it("옵션 시도 시간을 존중한다", () => expect(callOptions({ timeoutMs: 5_000, maxRetries: 2 }, 15_000)).toEqual({ timeout: 5_000, maxRetries: 0 }));
 });
 
@@ -41,6 +46,27 @@ describe("callStructuredJson 예산 재시도", () => {
     const b = mk("60");
     expect((await callStructuredJson({ clientOpts: { client: b.c }, model: "m", input: [], format, budgetMs: 40_000 })).ok).toBe(false);
     expect(b.count()).toBe(1);
+  });
+  it("첫 시도에는 재시도 최소 시간을 남긴 시도 시간을 주고, 재시도에는 남은 시간을 준다", async () => {
+    const timeouts: (number | undefined)[] = [];
+    let calls = 0;
+    const c: OpenAIResponsesClient = { responses: { create: async (_b, o) => { timeouts.push(o?.timeout); if (calls++ === 0) throw new APIConnectionTimeoutError(); return okRes; } } };
+    const r = await callStructuredJson({ clientOpts: { client: c, timeoutMs: 60_000 }, model: "m", input: [], format, budgetMs: 40_000 });
+    expect(r.ok).toBe(true);
+    expect(timeouts[0]).toBe(32_000);
+    expect(timeouts[1]).toBeGreaterThan(30_000);
+    expect(timeouts[1]).toBeLessThanOrEqual(40_000);
+  });
+  it("응답을 받은 뒤의 실패는 쓴 토큰을 함께 돌려준다", async () => {
+    const c: OpenAIResponsesClient = { responses: { create: async () => ({ status: "incomplete", incomplete_details: { reason: "max_output_tokens" }, usage: { input_tokens: 300, output_tokens: 70 } }) } };
+    const r = await callStructuredJson({ clientOpts: { client: c }, model: "m", input: [], format, budgetMs: 40_000 });
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.usage).toEqual({ inputTokens: 300, outputTokens: 70 });
+  });
+  it("응답을 못 받은 실패에는 사용량이 없다", async () => {
+    const { c } = client(5);
+    const r = await callStructuredJson({ clientOpts: { client: c }, model: "m", input: [], format, budgetMs: 5_000 });
+    expect(!r.ok && r.usage).toBeUndefined();
   });
   it("남은 예산이 적으면 재시도하지 않는다", async () => {
     const { c, count } = client(1);

@@ -18,6 +18,12 @@ export type EvidenceChunk = { chunkId: string; heading?: string; content: string
 export type TokenUsage = { inputTokens: number; outputTokens: number };
 /** 모델 호출 결과. raw 는 검증 전 JSON — use case 가 parseGenerated / parseJudgeResponse 에 넣는다 */
 export type ModelCall = { raw: unknown; usage: TokenUsage };
+/**
+ * 모델 호출 실패. 응답은 받았지만 쓸 수 없었던 경우(거부·중단·빈 응답·JSON 오류, 판정 2단계 실패 등)
+ * 이미 쓴 사용량을 usage 로 알린다(부분 합). 응답을 못 받은 실패(시간 초과·연결 오류)는 usage 가 없다.
+ */
+export type ModelFailure = { ok: false; error: string; usage?: TokenUsage };
+export type ModelResult = { ok: true; data: ModelCall } | ModelFailure;
 
 /** 원 문항 (읽기 포트가 돌려주는 모양). 읽기 가능한 문항만 온다 */
 export type SourceQuestion = {
@@ -57,7 +63,7 @@ export interface GenerationPort {
     model: string;
     /** 이 호출에 쓸 수 있는 최대 시간(ms, 재시도 포함). 어댑터는 이것을 넘기지 않는다 */
     timeoutMs?: number;
-  }): Promise<Result<ModelCall>>;
+  }): Promise<ModelResult>;
 }
 
 /**
@@ -65,7 +71,7 @@ export interface GenerationPort {
  * use case 는 GeneratedItem 전체를 넘기고, 어댑터가 정답을 빼서 프롬프트를 만든다.
  */
 export interface JudgePort {
-  judge(input: { item: GeneratedItem; evidence: EvidenceChunk[]; promptVersion: string; model: string; passage?: string; timeoutMs?: number }): Promise<Result<ModelCall>>;
+  judge(input: { item: GeneratedItem; evidence: EvidenceChunk[]; promptVersion: string; model: string; passage?: string; timeoutMs?: number }): Promise<ModelResult>;
 }
 
 export type AdmitInput = {

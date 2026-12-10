@@ -4,3 +4,4 @@ export { openaiGeneration } from "./infrastructure/openai-generation";
 export { openaiJudge } from "./infrastructure/openai-judge";
 export type { OpenAIAdapterOptions } from "./infrastructure/openai-client";
 export { PROMPT_VERSION } from "./infrastructure/openai-prompts";
+export { uploadHandler } from "./infrastructure/upload-handler";
