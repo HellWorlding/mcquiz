@@ -58,3 +58,41 @@ describe("resolveNext redirect_to 원문", () => {
     expect(resolveNext("magiclink", null, encodeURIComponent(encodeURIComponent(url)), o)).toBe("/");
   });
 });
+
+import { parseAuthHash, recoverDestination } from "./auth-link";
+describe("parseAuthHash", () => {
+  it("세션 해시", () => {
+    expect(parseAuthHash("#access_token=a&refresh_token=r&expires_in=3600&type=recovery")).toEqual({ kind: "session", accessToken: "a", refreshToken: "r", type: "recovery" });
+  });
+  it("오류 해시", () => {
+    expect(parseAuthHash("#error=access_denied&error_code=otp_expired&error_description=x")).toEqual({ kind: "error" });
+  });
+  it("없거나 토큰 하나만 있으면 none", () => {
+    expect(parseAuthHash("")).toEqual({ kind: "none" });
+    expect(parseAuthHash("#access_token=a")).toEqual({ kind: "none" });
+  });
+});
+describe("recoverDestination", () => {
+  it("type 별 기본값과 safeNext", () => {
+    expect(recoverDestination("recovery", null)).toBe("/account?reset=1");
+    expect(recoverDestination("magiclink", null)).toBe("/");
+    expect(recoverDestination("signup", "/saved")).toBe("/saved");
+    expect(recoverDestination("recovery", "//evil.com")).toBe("/account?reset=1");
+  });
+});
+
+describe("safeNext 열린 리다이렉트", () => {
+  it.each(["/\t/evil.com", "/\n/evil.com", "/%09/evil.com", "/%0a/evil.com", "/%0d/evil.com", "/%5cevil.com", "/\\evil.com", "//evil.com", "javascript:alert(1)", "https://evil.com", "/%zz"])("%j 거부", (v) => {
+    expect(safeNext(v)).toBe("/");
+  });
+  it("정상 경로는 통과", () => {
+    expect(safeNext("/saved?a=1&b=2")).toBe("/saved?a=1&b=2");
+  });
+});
+describe("parseAuthHash type 검사", () => {
+  it("모르는 type 은 error", () => {
+    expect(parseAuthHash("#access_token=a&refresh_token=r&type=evil")).toEqual({ kind: "error" });
+    expect(parseAuthHash("#access_token=a&refresh_token=r")).toEqual({ kind: "error" });
+    expect(parseAuthHash("#access_token=a&refresh_token=r&type=invite").kind).toBe("session");
+  });
+});

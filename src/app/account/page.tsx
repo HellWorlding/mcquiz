@@ -16,6 +16,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
     <section className="mx-auto mt-6 flex max-w-sm flex-col gap-4">
       <h1 className="text-2xl font-bold">{t("account.title")}</h1>
       {(await searchParams).reset === "1" && <p className="card text-sm text-accent">{t("account.reset_notice")}</p>}
+      {(await searchParams).reset === "1" && <p className="text-sm text-muted">{user.email} 계정의 비밀번호를 바꿉니다.</p>}
       <PasswordForm email={user.email} />
       <McpConnectCard url={`${proto}://${host}/api/mcp`} />
     </section>

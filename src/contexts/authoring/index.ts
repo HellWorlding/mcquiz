@@ -37,6 +37,10 @@ export { toPersonalQuestionInput } from "./application/personal-input";
 export type { MaskKind, MaskCounts, MaskResult } from "./domain/masking";
 export { maskSensitive, maskNotice, MASK_TOKENS } from "./domain/masking";
 
+// 생성 지침 검증·난이도 분포·개념 배분 (조각 33)
+export type { AuthoringBrief, BriefInput, BriefResult, BriefErrorCode, DifficultyLevel, DifficultyCells, DifficultyMix, ConceptTarget, ConceptAllocation } from "./domain/brief";
+export { validateBrief, normalizeMix, apportion, distributeDifficulty, allocateConcepts, BRIEF_LIMITS, DEFAULT_DIFFICULTY_MIX, DIFFICULTY_LEVEL_LABEL, hasHiddenChars, visibleLength } from "./domain/brief";
+
 // 변형 만들기 use case (조각 15)
 export type { CreateVariantsInput, CreateVariantsOutput, CreateVariantsResult, VariantSlotResult, VariantFailureCode } from "./application/create-variants";
 export { createVariants, estimateVariantCost, VARIANT_BUDGET_MS, VARIANT_PROMPT_VERSION } from "./application/create-variants";
