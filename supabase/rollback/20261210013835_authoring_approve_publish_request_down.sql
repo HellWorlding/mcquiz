@@ -1,6 +1,10 @@
 -- 롤백: 20261210013835_authoring_approve_publish_request — 승인 함수를 지우고 미리보기 함수를 이전 모양(본문 열 7개)으로 되돌린다.
 -- 실행: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/rollback/20261210013835_authoring_approve_publish_request_down.sql
-drop function if exists authoring.approve_publish_request(uuid, uuid, text[], text, text);
+drop function if exists authoring.approve_publish_request(uuid, uuid, text[], text, text, text);
+drop trigger if exists publish_requests_snapshot on authoring.publish_requests;
+drop function if exists authoring.publish_requests_snapshot();
+drop function if exists authoring.set_content_hash(uuid);
+alter table authoring.publish_requests drop column if exists content_hash, drop column if exists question_ids;
 drop function if exists authoring.pending_request_preview(uuid);
 create function authoring.pending_request_preview(p_request_id uuid)
 returns table (question_id uuid, ord int, prompt text, format text, correct_choice int, explanation text, choices jsonb)

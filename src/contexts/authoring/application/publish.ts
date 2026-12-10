@@ -5,11 +5,12 @@
 import { createHash } from "node:crypto";
 import { err, ok, type Result } from "@/shared/result";
 import { checkPublishable } from "../domain/publish-rules";
-import type { PublishDeps, PublishRequest } from "./ports";
+import type { PublishDeps, PublishQuestion, PublishRequest } from "./ports";
 
 export const PUBLISH_TITLE_MAX = 100;
 export const PUBLISH_REASON_MAX = 500;
 export const NOTIFY_TITLE_MAX = 80;
+export const NOTIFY_WAIT_MS = 3500;
 
 const need = (deps: PublishDeps, admin: boolean): Result<{ id: string }> => {
   if (!deps.user) return err("로그인이 필요합니다");
@@ -38,14 +39,21 @@ export async function requestPublish(deps: PublishDeps, input: { setId: string }
   if (!check.ok) return err(check.error);
   const created = await deps.requests.create(input.setId, u.data.id);
   if (!created.ok) return err(CREATE_ERRORS[created.error] ?? created.error);
+  // 알림은 한 번, 느리거나 실패해도 요청은 성공(어댑터 제한 3초에 맞춰 기다림도 자른다)
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await deps.notifier.publishRequested({
-      setId: input.setId,
-      ownerIdHash: hashId(u.data.id),
-      title: Array.from(clean(set.data.title)).slice(0, NOTIFY_TITLE_MAX).join(""),
-    });
+    await Promise.race([
+      deps.notifier.publishRequested({
+        setId: input.setId,
+        ownerIdHash: hashId(u.data.id),
+        title: Array.from(clean(set.data.title)).slice(0, NOTIFY_TITLE_MAX).join(""),
+      }),
+      new Promise<void>((resolve) => { timer = setTimeout(resolve, NOTIFY_WAIT_MS); }),
+    ]);
   } catch {
     /* 알림 실패는 요청에 영향 없음 */
+  } finally {
+    clearTimeout(timer);
   }
   return created;
 }
@@ -58,6 +66,8 @@ export type ApprovePublishInput = {
   unitPath: string[];
   /** 공개본 세트 이름 */
   title: string;
+  /** 미리보기(previewPublish)에서 본 내용 해시. 세트가 그 뒤 바뀌었으면 승인하지 않는다(content_changed) */
+  contentHash: string;
   memo?: string;
 };
 export type ApprovePublishOutput = { publishedSetId: string; inserted: number; held: number };
@@ -79,6 +89,7 @@ const APPROVE_ERRORS: Record<string, string> = {
   invalid_title: "공개 세트 이름이 올바르지 않습니다",
   invalid_unit_path: "단원 경로가 올바르지 않습니다",
   invalid_memo: "메모가 너무 깁니다",
+  content_changed: "요청한 뒤 세트 내용이 바뀌었습니다. 미리보기를 다시 확인하세요",
 };
 
 const isId = (v: unknown): v is string => typeof v === "string" && v.trim() !== "" && v.length <= 64;
@@ -92,6 +103,7 @@ export async function approvePublish(deps: PublishDeps, input: ApprovePublishInp
   if (!a.ok) return a;
   if (typeof input !== "object" || input === null) return err("요청 값이 올바르지 않습니다");
   if (!isId(input.requestId) || !isId(input.subjectId)) return err("요청 또는 과목이 올바르지 않습니다");
+  if (typeof input.contentHash !== "string" || input.contentHash === "" || input.contentHash.length > 64) return err("미리보기를 다시 불러오세요");
   if (typeof input.title !== "string") return err("공개 세트 이름을 입력하세요");
   const title = clean(input.title);
   if (!title) return err("공개 세트 이름을 입력하세요");
@@ -104,7 +116,7 @@ export async function approvePublish(deps: PublishDeps, input: ApprovePublishInp
   if (input.memo !== undefined && typeof input.memo !== "string") return err("메모가 올바르지 않습니다");
   const memo = input.memo ? clean(input.memo).slice(0, PUBLISH_REASON_MAX) : null;
 
-  const r = await deps.approval.approve({ requestId: input.requestId, subjectId: input.subjectId, unitPath, title, memo });
+  const r = await deps.approval.approve({ requestId: input.requestId, subjectId: input.subjectId, unitPath, title, contentHash: input.contentHash, memo });
   if (!r.ok) return err(APPROVE_ERRORS[r.error] ?? r.error);
   return r;
 }
@@ -146,4 +158,15 @@ export async function listPendingPublish(deps: PublishDeps): Promise<Result<Publ
   const a = need(deps, true);
   if (!a.ok) return a;
   return deps.requests.listPending();
+}
+
+/** 승인 전 미리보기(관리자): 문항과 요청 시점 내용 해시. 승인 때 이 해시를 contentHash 로 넘긴다 */
+export async function previewPublish(deps: PublishDeps, input: { requestId: string }): Promise<Result<{ contentHash: string; questions: PublishQuestion[] }>> {
+  const a = need(deps, true);
+  if (!a.ok) return a;
+  if (typeof input !== "object" || input === null || !isId(input.requestId)) return err("요청이 올바르지 않습니다");
+  const p = await deps.sets.pendingPreview(input.requestId);
+  if (!p.ok) return p;
+  if (p.data.questions.length === 0 || !p.data.contentHash) return err("대기 중인 요청이 아니거나 읽을 수 없습니다");
+  return ok({ contentHash: p.data.contentHash, questions: p.data.questions });
 }

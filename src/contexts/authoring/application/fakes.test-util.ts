@@ -1,4 +1,5 @@
 /** application 테스트용 인메모리 가짜 포트 (조각 12) */
+import { createHash } from "node:crypto";
 import type { CurrentUser } from "@/contexts/access";
 import { err, ok, type Result } from "@/shared/result";
 import { checkPublishable } from "../domain/publish-rules";
@@ -164,6 +165,10 @@ export type FakePublishOptions = {
 };
 
 /** 공개 요청 포트의 인메모리 가짜 (조각 21). 세트 본문은 소유자 또는 (대기 요청 + 관리자) 에게만 보인다 */
+const md5 = (t: string) => createHash("md5").update(t).digest("hex");
+/** 내용 해시 흉내: 질문·선지·정답·해설·힌트·난이도·태그를 이어 붙인 문자열(공백 압축·소문자) */
+const hashOf = (qs: PublishQuestion[]) => md5(JSON.stringify(qs.map((q) => [q.prompt, q.choices, q.correct, q.explanation, q.hint, q.difficulty, q.tags])).replace(/\s+/g, " ").toLowerCase());
+
 export function fakePublish(opts: FakePublishOptions = {}) {
   const requests = new Map<string, PublishRequest>();
   const notified: { setId: string; ownerIdHash: string; title: string }[] = [];
@@ -180,7 +185,7 @@ export function fakePublish(opts: FakePublishOptions = {}) {
         const mine = [...requests.values()].filter((r) => r.ownerId === ownerId && r.status === "pending");
         if (mine.some((r) => r.setId === setId)) return err("already_pending");
         if (mine.length >= 5) return err("pending_limit");
-        const r: PublishRequest = { id: `req-${++n}`, setId, ownerId, status: "pending", requestedAt: "2026-12-10T00:00:00Z", reviewedAt: null, reviewedBy: null, reason: null, publishedSetId: null };
+        const r: PublishRequest = { id: `req-${++n}`, setId, ownerId, status: "pending", requestedAt: "2026-12-10T00:00:00Z", reviewedAt: null, reviewedBy: null, reason: null, publishedSetId: null, contentHash: hashOf(opts.sets?.[setId]?.questions ?? []) };
         requests.set(r.id, r);
         return ok(r);
       },
@@ -206,8 +211,8 @@ export function fakePublish(opts: FakePublishOptions = {}) {
       },
       pendingPreview: async (requestId) => {
         const r = requests.get(requestId);
-        if (!r || r.status !== "pending" || !user?.isAdmin) return ok([]);
-        return ok(opts.sets?.[r.setId]?.questions ?? []);
+        if (!r || r.status !== "pending" || !user?.isAdmin) return ok({ contentHash: null, questions: [] });
+        return ok({ contentHash: r.contentHash, questions: opts.sets?.[r.setId]?.questions ?? [] });
       },
     },
     // DB 함수 approve_publish_request 의 동작을 흉내: 한 번에 검사하고 한 번에 반영(실패하면 아무것도 안 바뀐다)
@@ -219,6 +224,8 @@ export function fakePublish(opts: FakePublishOptions = {}) {
         const r = requests.get(i.requestId);
         if (!r) return err("request_not_found");
         if (r.status !== "pending") return err("already_reviewed");
+        const now = opts.sets?.[r.setId]?.questions ?? [];
+        if (!r.contentHash || i.contentHash !== r.contentHash || hashOf(now) !== r.contentHash) return err("content_changed");
         const sub = opts.subjects?.[i.subjectId] ?? "public";
         if (sub === "personal") return err("subject_personal");
         if (sub === "exam_only") return err("subject_exam_only");

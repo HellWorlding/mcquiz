@@ -4,17 +4,49 @@
 --   → catalog.apply_import(새 문항만, source_filename 비움, UG4) → 요청 approved·공개 세트 id 기록. 하나라도 실패하면 전부 롤백.
 -- 같은 과목으로 들어가는 승인은 과목별 advisory lock 으로 직렬화해 동시 승인이 같은 문항을 두 번 넣지 못한다.
 -- pending_request_preview: tags·hint·difficulty·source_quote 열을 더해(재정의) 승인 전 재검사·화면이 같은 값을 본다. 대기 중 관리자만(UG3) 그대로.
+-- 내용 고정(2차 검토): 요청을 만들 때 세트의 문항 id 목록(question_ids)과 내용 해시(content_hash)를 요청 행에 스냅샷으로 남긴다(삽입 트리거).
+--   미리보기가 그 해시를 돌려주고, 승인 함수는 관리자가 넘긴 해시 = 스냅샷 해시 = 현재 세트 해시일 때만 승인한다(아니면 content_changed, 요청 유지).
+--   승인 중에는 세트·문항 행을 잠가 소유자가 끼어들지 못하게 한다.
 -- 되돌리기: supabase/rollback/<이 파일>_down.sql
+
+alter table authoring.publish_requests add column content_hash text, add column question_ids uuid[];
+comment on column authoring.publish_requests.content_hash is '요청 시점 세트 내용 해시(질문·선지·정답·해설 등 정규화 md5). 승인은 이 값과 현재 해시가 같아야 한다';
+
+-- 세트 내용 해시: 문항 순서대로 정규화(공백 압축·소문자)한 질문·선지·정답·해설·힌트·난이도·태그를 이어 md5. 내부 전용(definer 함수에서만 부른다)
+create function authoring.set_content_hash(p_set uuid)
+returns text language sql stable security definer set search_path = '' as $$
+  select md5(coalesce(string_agg(
+    lower(btrim(regexp_replace(
+      q.prompt || E'\x01' || coalesce(q.correct_choice::text, '') || E'\x01' || coalesce(q.explanation, '') || E'\x01' || coalesce(q.hint, '')
+        || E'\x01' || coalesce(q.difficulty, '') || E'\x01' || coalesce(array_to_string(q.tags, ','), '') || E'\x01'
+        || coalesce((select string_agg(c.ord::text || ':' || c.text || ':' || coalesce(c.explanation, ''), E'\x02' order by c.ord)
+                     from catalog.choices c where c.question_id = q.id), ''),
+      '\s+', ' ', 'g'))),
+    E'\x03' order by q.ord, q.id), ''))
+  from catalog.questions q where q.set_id = p_set
+$$;
+revoke all on function authoring.set_content_hash(uuid) from public, anon, authenticated;
+
+create function authoring.publish_requests_snapshot()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  new.content_hash := authoring.set_content_hash(new.set_id);
+  new.question_ids := array(select q.id from catalog.questions q where q.set_id = new.set_id order by q.ord, q.id);
+  return new;
+end $$;
+revoke all on function authoring.publish_requests_snapshot() from public, anon, authenticated;
+create trigger publish_requests_snapshot before insert on authoring.publish_requests
+  for each row execute function authoring.publish_requests_snapshot();
 
 drop function authoring.pending_request_preview(uuid);
 create function authoring.pending_request_preview(p_request_id uuid)
 returns table (question_id uuid, ord int, prompt text, format text, correct_choice int, explanation text, choices jsonb,
-               hint text, difficulty text, tags text[], source_quote text)
+               hint text, difficulty text, tags text[], source_quote text, content_hash text)
 language sql stable security definer set search_path = '' as $$
   select q.id, q.ord, q.prompt, q.format, q.correct_choice, q.explanation,
          coalesce((select jsonb_agg(jsonb_build_object('ord', c.ord, 'text', c.text, 'explanation', c.explanation) order by c.ord)
                    from catalog.choices c where c.question_id = q.id), '[]'::jsonb),
-         q.hint, q.difficulty, q.tags, q.source_quote
+         q.hint, q.difficulty, q.tags, q.source_quote, r.content_hash
   from authoring.publish_requests r
   join catalog.questions q on q.set_id = r.set_id
   where r.id = p_request_id and r.status = 'pending' and (select access.is_admin())
@@ -23,7 +55,7 @@ $$;
 revoke all on function authoring.pending_request_preview(uuid) from public, anon, authenticated;
 grant execute on function authoring.pending_request_preview(uuid) to authenticated;
 
-create function authoring.approve_publish_request(p_request_id uuid, p_subject uuid, p_unit_path text[], p_title text, p_memo text default null)
+create function authoring.approve_publish_request(p_request_id uuid, p_subject uuid, p_unit_path text[], p_title text, p_content_hash text, p_memo text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
   v_uid uuid := (select auth.uid());
@@ -62,6 +94,14 @@ begin
   select * into v_req from authoring.publish_requests where id = p_request_id for update;
   if not found then raise exception 'request_not_found' using errcode = 'P0002'; end if;
   if v_req.status <> 'pending' then raise exception 'already_reviewed' using errcode = 'P0001'; end if;
+
+  -- 내용 고정: 세트·문항 행을 잠근 뒤(소유자의 추가·삭제·수정이 기다린다) 해시를 비교한다
+  perform 1 from catalog.question_sets where id = v_req.set_id for update;
+  perform 1 from catalog.questions where set_id = v_req.set_id for update;
+  if v_req.content_hash is null or p_content_hash is distinct from v_req.content_hash
+     or authoring.set_content_hash(v_req.set_id) is distinct from v_req.content_hash then
+    raise exception 'content_changed' using errcode = 'P0001';
+  end if;
 
   select * into v_subject from catalog.subjects where id = p_subject;
   if not found then raise exception 'subject_not_found' using errcode = 'P0002'; end if;
@@ -133,6 +173,6 @@ begin
   return jsonb_build_object('published_set_id', v_result->>'set_id', 'inserted', (v_result->>'inserted')::int, 'held', v_held);
 end $$;
 
-revoke all on function authoring.approve_publish_request(uuid, uuid, text[], text, text) from public, anon, authenticated;
-grant execute on function authoring.approve_publish_request(uuid, uuid, text[], text, text) to authenticated;
-comment on function authoring.approve_publish_request(uuid, uuid, text[], text, text) is '공개 승인(관리자): 재검사·중복 보류·단원·apply_import·요청 승인 기록을 한 트랜잭션으로. 실패 코드는 예외 메시지(already_reviewed 등)';
+revoke all on function authoring.approve_publish_request(uuid, uuid, text[], text, text, text) from public, anon, authenticated;
+grant execute on function authoring.approve_publish_request(uuid, uuid, text[], text, text, text) to authenticated;
+comment on function authoring.approve_publish_request(uuid, uuid, text[], text, text, text) is '공개 승인(관리자): 재검사·중복 보류·단원·apply_import·요청 승인 기록을 한 트랜잭션으로. 실패 코드는 예외 메시지(already_reviewed 등)';

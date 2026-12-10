@@ -14,8 +14,10 @@ const cleanupReq = () => sql(`delete from authoring.publish_requests where owner
 // 소유자당 대기 5건 상한 때문에 새 요청 전에 이전 테스트의 대기 요청을 치운다(승인된 것은 남긴다)
 const req = (set = setId) => (sql(`delete from authoring.publish_requests where owner_id = '${owner}' and status = 'pending'`), reqInsert(set));
 const reqInsert = (set: string) => sql(`insert into authoring.publish_requests (set_id, owner_id) values ('${set}', '${owner}') returning id`, owner).rows[0];
-const approveSql = (id: string, subject = pubId, path = "array['1장','1절']", title = "공개본") =>
-  `select authoring.approve_publish_request('${id}', '${subject}', ${path}, '${title}')`;
+// 관리자가 미리보기에서 본 해시(요청 시점 스냅샷)를 함께 넘긴다
+const seenHash = (id: string) => sql(`select content_hash from authoring.pending_request_preview('${id}') limit 1`, admin).rows[0] ?? "none";
+const approveSql = (id: string, subject = pubId, path = "array['1장','1절']", title = "공개본", hash = seenHash(id)) =>
+  `select authoring.approve_publish_request('${id}', '${subject}', ${path}, '${title}', '${hash}')`;
 const countPub = (subject = pubId) => sql(`select count(*) from catalog.questions where subject_id = '${subject}'`).rows[0];
 const status = (id: string) => sql(`select status from authoring.publish_requests where id = '${id}'`).rows[0];
 
@@ -135,6 +137,28 @@ describe("승인 함수", () => {
     expect(countPub()).toBe(before);
     expect(units()).toBe(u0);
     expect(sql(`select count(*) from catalog.question_sets where title = '롤백세트'`).rows[0]).toBe("0");
+    expect(status(id)).toBe("pending");
+  });
+  it("대기 중 문항을 지우거나 추가하면 content_changed, 요청은 대기 유지, 해시를 지어내도 거부", async () => {
+    const set = await addSet(["스냅샷 질문 하나", "스냅샷 질문 둘"]);
+    const id = req(set);
+    const snap = sql(`select content_hash || ':' || cardinality(question_ids) from authoring.publish_requests where id = '${id}'`).rows[0];
+    expect(snap).toMatch(/^[0-9a-f]{32}:2$/);
+    const before = countPub();
+    const hash = seenHash(id);
+    expect(hash).toBe(snap.split(":")[0]);
+    // 소유자가 문항 하나를 지운다
+    const del = await svc().from("questions").delete().eq("set_id", set).eq("ord", 2);
+    expect(del.error).toBeNull();
+    expect(sql(approveSql(id, pubId, "array['스냅장']", "스냅본", hash), admin).message).toMatch(/content_changed/);
+    expect(sql(approveSql(id, pubId, "array['스냅장']", "스냅본", "0".repeat(32)), admin).message).toMatch(/content_changed/);
+    expect(countPub()).toBe(before);
+    expect(status(id)).toBe("pending");
+    // 문항을 새로 더해도(개수가 같아져도 내용이 다르다) 승인되지 않는다
+    const q = await svc().from("questions").insert({ subject_id: personalId, set_id: set, prompt: "몰래 추가", ord: 2, correct_choice: 1 }).select("id").single();
+    expect(q.error).toBeNull();
+    await svc().from("choices").insert([1, 2, 3, 4].map((ord) => ({ question_id: q.data!.id, ord, text: `c${ord}` })));
+    expect(sql(approveSql(id, pubId, "array['스냅장']", "스냅본", hash), admin).message).toMatch(/content_changed/);
     expect(status(id)).toBe("pending");
   });
   it("동시 승인 2개 중 1개만 성공한다", async () => {

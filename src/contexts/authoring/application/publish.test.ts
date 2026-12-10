@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approvePublish, listPendingPublish, rejectPublish, requestPublish, withdrawPublish } from "./publish";
+import { approvePublish, previewPublish, listPendingPublish, rejectPublish, requestPublish, withdrawPublish } from "./publish";
 import { admin, fakePublish, owner } from "./fakes.test-util";
 import type { PublishQuestion } from "./ports";
 
@@ -13,6 +13,11 @@ const sets = {
   s4: { owner: owner.id, title: "같은 문항 세트", questions: [q("질문 1"), q("질문 9")] },
 };
 const target = { subjectId: "pub-1", unitPath: ["1장", "1절"], title: "공개 세트" };
+/** 관리자가 미리보기에서 본 해시를 붙여 승인한다 */
+async function approveSeen(f: ReturnType<typeof fakePublish>, requestId: string, extra: Record<string, unknown> = {}) {
+  const p = await previewPublish(f.as(admin), { requestId });
+  return approvePublish(f.as(admin), { requestId, ...target, contentHash: p.ok ? p.data.contentHash : "", ...extra } as never);
+}
 
 describe("requestPublish", () => {
   it("대기 요청을 만들고 알림을 한 번 보낸다 (본문 없음)", async () => {
@@ -62,7 +67,7 @@ describe("approvePublish", () => {
     const f = fakePublish({ sets });
     const req = await requestPublish(f.deps, { setId: "s1" });
     if (!req.ok) throw new Error("x");
-    const r = await approvePublish(f.as(admin), { requestId: req.data.id, ...target });
+    const r = await approveSeen(f, req.data.id);
     expect(r).toEqual({ ok: true, data: { publishedSetId: "pub-1", inserted: 2, held: 0 } });
     expect(f.imports[0]).toMatchObject({ subjectId: "pub-1", unitPath: ["1장", "1절"], title: "공개 세트", sourceFilename: null });
     expect(f.approveCalls).toHaveLength(1);
@@ -72,7 +77,7 @@ describe("approvePublish", () => {
     const f = fakePublish({ sets });
     const req = await requestPublish(f.deps, { setId: "s1" });
     if (!req.ok) throw new Error("x");
-    const r = await approvePublish(f.deps, { requestId: req.data.id, ...target });
+    const r = await approvePublish(f.deps, { requestId: req.data.id, ...target, contentHash: "h" });
     expect(!r.ok && r.error).toMatch(/관리자/);
     expect(f.imports).toHaveLength(0);
     expect(f.requests.get(req.data.id)?.status).toBe("pending");
@@ -82,8 +87,8 @@ describe("approvePublish", () => {
     const a = await requestPublish(f.deps, { setId: "s1" });
     const b = await requestPublish(f.deps, { setId: "s4" });
     if (!a.ok || !b.ok) throw new Error("x");
-    await approvePublish(f.as(admin), { requestId: a.data.id, ...target });
-    const r = await approvePublish(f.as(admin), { requestId: b.data.id, ...target });
+    await approveSeen(f, a.data.id);
+    const r = await approveSeen(f, b.data.id);
     expect(r).toMatchObject({ ok: true, data: { inserted: 1, held: 1 } });
     expect(f.imports[1].questions.map((x) => x.prompt)).toEqual(["질문 9"]);
   });
@@ -91,14 +96,14 @@ describe("approvePublish", () => {
     const f = fakePublish({ sets, existing: { "pub-1": ["질문   1"] } });
     const a = await requestPublish(f.deps, { setId: "s1" });
     if (!a.ok) throw new Error("x");
-    const r = await approvePublish(f.as(admin), { requestId: a.data.id, ...target });
+    const r = await approveSeen(f, a.data.id);
     expect(r).toMatchObject({ ok: true, data: { inserted: 1, held: 1 } });
   });
   it("모든 문항이 중복이면 승인하지 않고 대기로 남긴다", async () => {
     const f = fakePublish({ sets, existing: { "pub-1": ["질문 1", "질문 2"] } });
     const a = await requestPublish(f.deps, { setId: "s1" });
     if (!a.ok) throw new Error("x");
-    const r = await approvePublish(f.as(admin), { requestId: a.data.id, ...target });
+    const r = await approveSeen(f, a.data.id);
     expect(!r.ok && r.error).toMatch(/보류/);
     expect(f.imports).toHaveLength(0);
     expect(f.requests.get(a.data.id)?.status).toBe("pending");
@@ -107,8 +112,8 @@ describe("approvePublish", () => {
     const f = fakePublish({ sets, subjects: { p1: "personal", e1: "exam_only" } });
     const a = await requestPublish(f.deps, { setId: "s1" });
     if (!a.ok) throw new Error("x");
-    expect((await approvePublish(f.as(admin), { requestId: a.data.id, ...target, subjectId: "e1" }))).toMatchObject({ ok: false, error: expect.stringMatching(/모의고사/) });
-    expect((await approvePublish(f.as(admin), { requestId: a.data.id, ...target, subjectId: "p1" })).ok).toBe(false);
+    expect((await approveSeen(f, a.data.id, { subjectId: "e1" }))).toMatchObject({ ok: false, error: expect.stringMatching(/모의고사/) });
+    expect((await approveSeen(f, a.data.id, { subjectId: "p1" })).ok).toBe(false);
     expect(f.imports).toHaveLength(0);
     expect(f.requests.get(a.data.id)?.status).toBe("pending");
   });
@@ -116,7 +121,7 @@ describe("approvePublish", () => {
     const f = fakePublish({ sets, approveFails: "boom" });
     const a = await requestPublish(f.deps, { setId: "s1" });
     if (!a.ok) throw new Error("x");
-    expect((await approvePublish(f.as(admin), { requestId: a.data.id, ...target })).ok).toBe(false);
+    expect((await approveSeen(f, a.data.id)).ok).toBe(false);
     expect(f.imports).toHaveLength(0);
     expect(f.requests.get(a.data.id)?.status).toBe("pending");
   });
@@ -124,19 +129,42 @@ describe("approvePublish", () => {
     const f = fakePublish({ sets });
     const a = await requestPublish(f.deps, { setId: "s1" });
     if (!a.ok) throw new Error("x");
-    const [r1, r2] = [await approvePublish(f.as(admin), { requestId: a.data.id, ...target }), await approvePublish(f.as(admin), { requestId: a.data.id, ...target })];
+    const seen = await previewPublish(f.as(admin), { requestId: a.data.id });
+    if (!seen.ok) throw new Error("x");
+    const again = { requestId: a.data.id, ...target, contentHash: seen.data.contentHash };
+    const [r1, r2] = [await approvePublish(f.as(admin), again), await approvePublish(f.as(admin), again)];
     expect(r1.ok).toBe(true);
     expect(!r2.ok && r2.error).toMatch(/이미 처리/);
     expect(f.imports).toHaveLength(1);
+  });
+  it("대기 중 문항이 지워지거나 추가되면 미리보기 해시와 달라 승인하지 않는다 (content_changed)", async () => {
+    const f = fakePublish({ sets });
+    const a = await requestPublish(f.deps, { setId: "s4" });
+    if (!a.ok) throw new Error("x");
+    const seen = await previewPublish(f.as(admin), { requestId: a.data.id });
+    if (!seen.ok) throw new Error("x");
+    const removed = sets.s4.questions.pop()!;
+    const r1 = await approvePublish(f.as(admin), { requestId: a.data.id, ...target, contentHash: seen.data.contentHash });
+    sets.s4.questions.push(removed, q("몰래 추가"));
+    const r2 = await approvePublish(f.as(admin), { requestId: a.data.id, ...target, contentHash: seen.data.contentHash });
+    sets.s4.questions.pop();
+    expect(!r1.ok && r1.error).toMatch(/내용이 바뀌었/);
+    expect(!r2.ok && r2.error).toMatch(/내용이 바뀌었/);
+    expect(f.imports).toHaveLength(0);
+    expect(f.requests.get(a.data.id)?.status).toBe("pending");
+    // 해시를 지어내도 승인되지 않는다
+    expect((await approvePublish(f.as(admin), { requestId: a.data.id, ...target, contentHash: "forged" })).ok).toBe(false);
+    // 원래대로면 승인된다
+    expect((await approveSeen(f, a.data.id)).ok).toBe(true);
   });
   it("승인 함수가 지문 태그·원문 인용을 재검사해 거부한 결과를 알린다", async () => {
     const f = fakePublish({ sets });
     const a = await requestPublish(f.deps, { setId: "s1" });
     if (!a.ok) throw new Error("x");
     sets.s1.questions.push(q("태그만 지문", { tags: ["지문A"] }));
-    const r = await approvePublish(f.as(admin), { requestId: a.data.id, ...target });
+    const r = await approveSeen(f, a.data.id);
     sets.s1.questions.pop();
-    expect(!r.ok && r.error).toMatch(/지문형/);
+    expect(!r.ok && r.error).toMatch(/내용이 바뀌었|지문형/);
   });
   it("입력 형식 오류는 throw 없이 err", async () => {
     const f = fakePublish({ sets });
@@ -157,15 +185,15 @@ describe("approvePublish", () => {
     const a = await requestPublish(f.deps, { setId: "s1" });
     if (!a.ok) throw new Error("x");
     await withdrawPublish(f.deps, { requestId: a.data.id });
-    expect((await approvePublish(f.as(admin), { requestId: a.data.id, ...target })).ok).toBe(false);
+    expect((await approveSeen(f, a.data.id)).ok).toBe(false);
     expect(f.imports).toHaveLength(0);
   });
   it("대상 과목·단원·이름이 없으면 거부", async () => {
     const f = fakePublish({ sets });
     const a = await requestPublish(f.deps, { setId: "s1" });
     if (!a.ok) throw new Error("x");
-    expect((await approvePublish(f.as(admin), { requestId: a.data.id, ...target, unitPath: [] })).ok).toBe(false);
-    expect((await approvePublish(f.as(admin), { requestId: a.data.id, ...target, title: "  " })).ok).toBe(false);
+    expect((await approveSeen(f, a.data.id, { unitPath: [] })).ok).toBe(false);
+    expect((await approveSeen(f, a.data.id, { title: "  " })).ok).toBe(false);
   });
 });
 

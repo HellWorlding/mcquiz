@@ -46,4 +46,4 @@ export type { PublishCheck, PublishCheckItem, PublishBlock } from "./domain/publ
 export { checkPublishable, isPassageItem, hasSourceQuote } from "./domain/publish-rules";
 export type { PublishDeps, PublishRequest, PublishStatus, PublishQuestion, PublishReview, PublishRequestRepo, PublishSetReader, PublishApprovalPort } from "./application/ports";
 export type { ApprovePublishInput, ApprovePublishOutput } from "./application/publish";
-export { requestPublish, approvePublish, rejectPublish, withdrawPublish, listPendingPublish, PUBLISH_TITLE_MAX, PUBLISH_REASON_MAX } from "./application/publish";
+export { requestPublish, approvePublish, rejectPublish, withdrawPublish, listPendingPublish, previewPublish, PUBLISH_TITLE_MAX, PUBLISH_REASON_MAX } from "./application/publish";

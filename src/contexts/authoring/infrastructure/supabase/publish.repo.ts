@@ -19,6 +19,7 @@ const toRequest = (r: Row<"authoring", "publish_requests">): PublishRequest => (
   reviewedBy: r.reviewed_by,
   reason: r.reason,
   publishedSetId: r.published_set_id,
+  contentHash: (r as { content_hash?: string | null }).content_hash ?? null, // db:types 갱신 뒤 캐스트 제거
 });
 
 /** DB 오류 → 포트가 약속한 코드 */
@@ -72,6 +73,9 @@ export function publishSetReader(db: Db, user: CurrentUser | null): PublishSetRe
       try {
         const set = await catalog.getSet(setId);
         if (!set) return ok(null);
+        // 내 개인 과목의 세트만(공개 세트·남의 세트는 없는 것으로). 최종 소유 확인은 요청 삽입 RLS 가 한 번 더 한다
+        const subject = await catalog.getSubject(set.subjectId);
+        if (!subject || subject.visibility !== "personal" || !user || subject.ownerId !== user.id) return ok(null);
         const ids = await catalog.questionIds({ kind: "set", setId });
         const qs = await catalog.questionsByIds(ids);
         const questions: PublishQuestion[] = qs.map((q) => ({
@@ -92,8 +96,10 @@ export function publishSetReader(db: Db, user: CurrentUser | null): PublishSetRe
     async pendingPreview(requestId) {
       const { data, error } = await db.schema("authoring").rpc("pending_request_preview", { p_request_id: requestId });
       if (error) return err(error.message);
-      return ok(
-        (data ?? []).map((r) => {
+      const rows = (data ?? []) as unknown as (PreviewRow)[]; // db:types 갱신 뒤 캐스트 제거
+      return ok({
+        contentHash: rows[0]?.content_hash ?? null,
+        questions: rows.map((r) => {
           const choices = (Array.isArray(r.choices) ? r.choices : []) as { text?: string; explanation?: string | null }[];
           const diff = difficultyOf(r.difficulty);
           return {
@@ -107,10 +113,15 @@ export function publishSetReader(db: Db, user: CurrentUser | null): PublishSetRe
             sourceQuote: r.source_quote,
           };
         }),
-      );
+      });
     },
   };
 }
+
+type PreviewRow = {
+  prompt: string; choices: unknown; correct_choice: number | null; explanation: string | null;
+  hint: string | null; difficulty: string | null; tags: string[] | null; source_quote: string | null; content_hash: string | null;
+};
 
 function difficultyOf(name: string | null): 1 | 2 | 3 | 4 | null {
   if (!name) return null;
@@ -120,15 +131,16 @@ function difficultyOf(name: string | null): 1 | 2 | 3 | 4 | null {
 
 const APPROVE_CODES = [
   "admin_only", "already_reviewed", "request_not_found", "subject_not_found", "subject_personal", "subject_exam_only",
-  "passage_set", "source_quote_set", "all_held", "empty_set", "invalid_title", "invalid_unit_path", "invalid_memo",
+  "passage_set", "source_quote_set", "all_held", "empty_set", "invalid_title", "invalid_unit_path", "invalid_memo", "content_changed",
 ];
 
 /** 승인: DB 함수 한 번 호출(한 트랜잭션). 예외 메시지의 코드만 돌려준다 */
 export function publishApproval(db: Db): PublishApprovalPort {
   return {
     async approve(i) {
-      const { data, error } = await db.schema("authoring").rpc("approve_publish_request", {
-        p_request_id: i.requestId, p_subject: i.subjectId, p_unit_path: i.unitPath, p_title: i.title, ...(i.memo ? { p_memo: i.memo } : {}),
+      const rpc = db.schema("authoring").rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>; // db:types 갱신 뒤 캐스트 제거
+      const { data, error } = await rpc.call(db.schema("authoring"), "approve_publish_request", {
+        p_request_id: i.requestId, p_subject: i.subjectId, p_unit_path: i.unitPath, p_title: i.title, p_content_hash: i.contentHash, ...(i.memo ? { p_memo: i.memo } : {}),
       });
       if (error) return err(APPROVE_CODES.find((c) => error.message.includes(c)) ?? error.message);
       const o = data as { published_set_id?: unknown; inserted?: unknown; held?: unknown } | null;

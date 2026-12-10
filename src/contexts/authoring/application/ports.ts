@@ -199,6 +199,8 @@ export type PublishRequest = {
   reviewedBy: string | null;
   reason: string | null;
   publishedSetId: string | null;
+  /** 요청 시점 세트 내용 해시(스냅샷) */
+  contentHash: string | null;
 };
 /** 공개 대상 문항 값. correct 는 1부터 */
 export type PublishQuestion = {
@@ -228,17 +230,17 @@ export interface PublishRequestRepo {
 /** 세트 읽기: 소유자는 자기 세트(RLS), 관리자는 대기 요청 미리보기 함수(UG3)로만 본다 */
 export interface PublishSetReader {
   ownSet(setId: string): Promise<Result<{ title: string; questions: PublishQuestion[] } | null>>;
-  /** 대기 요청의 세트 문항. 대기가 아니거나 관리자가 아니면 빈 배열 */
-  pendingPreview(requestId: string): Promise<Result<PublishQuestion[]>>;
+  /** 대기 요청의 세트 문항과 요청 시점 내용 해시. 대기가 아니거나 관리자가 아니면 빈 배열 */
+  pendingPreview(requestId: string): Promise<Result<{ contentHash: string | null; questions: PublishQuestion[] }>>;
 }
 
 /**
  * 승인 (관리자 세션). DB 함수 authoring.approve_publish_request 하나가 재검사·중복 보류(정규화 질문문)·단원·apply_import(새 문항만, sourceFilename 비움, UG4·UG6)·
  * 요청 승인 기록을 한 트랜잭션으로 한다. 실패 코드(err 메시지): admin_only · already_reviewed · request_not_found · subject_not_found · subject_personal ·
- * subject_exam_only · passage_set · source_quote_set · all_held · empty_set · invalid_title · invalid_unit_path · invalid_memo
+ * subject_exam_only · content_changed(미리보기 해시 ≠ 현재 세트) · passage_set · source_quote_set · all_held · empty_set · invalid_title · invalid_unit_path · invalid_memo
  */
 export interface PublishApprovalPort {
-  approve(input: { requestId: string; subjectId: string; unitPath: string[]; title: string; memo: string | null }): Promise<Result<{ publishedSetId: string; inserted: number; held: number }>>;
+  approve(input: { requestId: string; subjectId: string; unitPath: string[]; title: string; contentHash: string; memo: string | null }): Promise<Result<{ publishedSetId: string; inserted: number; held: number }>>;
 }
 
 export type PublishDeps = {
