@@ -419,6 +419,8 @@ const M = {
   "authoring.upload.title": ["자료 올려 문항 만들기", "Make questions from your file"],
   "authoring.upload.intro": ["내 자료(pdf·md·txt·html)를 올리면 그 내용으로 객관식 문항을 만들어 내 문항 세트에 담아 드려요.", "Upload your notes (pdf, md, txt, html) and we will make multiple-choice questions into your own set."],
   "authoring.upload.file": ["파일", "File"],
+  "authoring.upload.choose": ["파일 고르기", "Choose file"],
+  "authoring.upload.no_file": ["고른 파일이 없어요", "No file chosen"],
   "authoring.upload.file_hint": ["pdf · md · txt · html, {mb}MB 이하", "pdf, md, txt, html, up to {mb} MB"],
   "authoring.upload.no_store": ["원본은 저장하지 않아요. 문항을 만드는 동안만 읽고 바로 버려요.", "We do not keep your original file. It is read only while questions are made, then discarded."],
   "authoring.upload.choice_count": ["형식", "Format"],

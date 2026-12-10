@@ -61,9 +61,11 @@ export function UploadForm({ info }: { info: UploadFormInfo }) {
   return (
     <form onSubmit={submit} className="flex flex-col gap-3">
       <section className="card flex flex-col gap-2">
-        <label htmlFor="up-file" className="label">{t("authoring.upload.file")}</label>
-        <input id="up-file" className="input" type="file" accept={info.extensions.map((x) => `.${x}`).join(",")} onChange={onFile} />
-        <p className="break-words text-sm text-muted">{t("authoring.upload.file_hint", { mb: Math.floor(info.maxBytes / 1024 / 1024) })}</p>
+        <span className="label">{t("authoring.upload.file")}</span>
+        <input id="up-file" className="peer sr-only" type="file" accept={info.extensions.map((x) => `.${x}`).join(",")} onChange={onFile} aria-describedby="up-file-hint" aria-invalid={fileError !== null} />
+        <label htmlFor="up-file" className="btn-secondary min-h-11 cursor-pointer peer-focus-visible:ring-2 peer-focus-visible:ring-accent/50">{t("authoring.upload.choose")}</label>
+        <p className="break-all text-sm" aria-live="polite">{file ? file.name : t("authoring.upload.no_file")}</p>
+        <p id="up-file-hint" className="break-words text-sm text-muted">{t("authoring.upload.file_hint", { mb: Math.floor(info.maxBytes / 1024 / 1024) })}</p>
         {fileError && <p role="alert" className="break-words text-sm text-bad">{msg(fileError)}</p>}
         <p className="break-words text-sm font-semibold">{t("authoring.upload.no_store")}</p>
       </section>
