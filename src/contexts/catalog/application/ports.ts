@@ -109,9 +109,8 @@ export type QuestionBodies = Pick<Question, "id" | "subjectId" | "setId" | "ord"
 export type MarkdownProbe = (text: string) => Promise<{ changed: boolean; reasons: string[] }>;
 
 export type SetRepo = {
-  list(subjectId: string): Promise<QuestionSet[]>;
-  /** list 와 같되 조회 오류를 Result 로 알린다(빈 목록과 구분) */
-  listChecked(subjectId: string): Promise<Result<QuestionSet[]>>;
+  /** 조회 오류는 빈 목록이 아니라 err 로 알린다 */
+  list(subjectId: string): Promise<Result<QuestionSet[]>>;
   /** 모든 과목의 세트 (관리자 화면) */
   listAll(): Promise<QuestionSet[]>;
   byId(id: string): Promise<QuestionSet | null>;

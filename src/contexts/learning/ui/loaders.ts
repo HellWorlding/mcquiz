@@ -157,11 +157,15 @@ export async function savedBoxSummary(subjectId: string): Promise<SavedBoxSummar
 }
 
 /** 저장함 페이지에 필요한 것 한 번에: 요약 + 목록 문항 본문 + 단원 + 회독 점수 */
-export async function loadSavedBox(subjectId: string, opts: { examOnly?: boolean } = {}): Promise<{ summary: SavedBoxSummary | null; questions: QuizQuestion[]; units: LearningUnit[]; roundScores: UnitRoundScores }> {
-  const deps = await sessionLearningDeps();
-  const [s, units, roundScores] = await Promise.all([summary(deps, subjectId, { bySet: !!opts.examOnly }), deps.catalog.listUnits(subjectId), unitRoundScoreMap(deps, subjectId)]);
-  const questions = s ? await deps.catalog.questionsByIds(s.items.map((i) => i.questionId)) : [];
-  return { summary: s, questions, units, roundScores };
+export async function loadSavedBox(subjectId: string, opts: { examOnly?: boolean } = {}): Promise<Result<{ summary: SavedBoxSummary | null; questions: QuizQuestion[]; units: LearningUnit[]; roundScores: UnitRoundScores }>> {
+  try {
+    const deps = await sessionLearningDeps();
+    const [s, units, roundScores] = await Promise.all([summary(deps, subjectId, { bySet: !!opts.examOnly }), deps.catalog.listUnits(subjectId), unitRoundScoreMap(deps, subjectId)]);
+    const questions = s ? await deps.catalog.questionsByIds(s.items.map((i) => i.questionId)) : [];
+    return ok({ summary: s, questions, units, roundScores });
+  } catch (e) {
+    return err(e instanceof Error ? e.message : String(e));
+  }
 }
 
 /** 주어진 문항 중 내가 직접 저장한 것 */
@@ -175,11 +179,16 @@ export async function getAttemptCounts(subjectId: string): Promise<Record<string
 }
 
 /** 약점 섞어 풀기 문항 id (D-007 옛 동작: 약한 영역 안 푼 문항 60% + 저장함 40%) */
-export async function buildWeakMix(subjectId: string, n: number): Promise<string[]> {
-  const deps = await sessionLearningDeps();
-  if (!deps.user) return [];
-  const [{ ids }, stats, unsolved] = await Promise.all([savedBoxIds(deps, subjectId, "weak"), deps.stats.questionStats(subjectId), deps.stats.unsolvedQuestions(subjectId)]);
-  return pickWeakMix({ stats, unsolved, savedBoxIds: ids }, n, deps.rng.seed());
+export async function buildWeakMix(subjectId: string, n: number): Promise<Result<string[]>> {
+  try {
+    const deps = await sessionLearningDeps();
+    if (!deps.user) return ok([]);
+    const [saved, stats, unsolved] = await Promise.all([savedBoxIds(deps, subjectId, "weak"), deps.stats.questionStats(subjectId), deps.stats.unsolvedQuestions(subjectId)]);
+    if (!saved.ok) return saved;
+    return ok(pickWeakMix({ stats, unsolved, savedBoxIds: saved.data.ids }, n, deps.rng.seed()));
+  } catch (e) {
+    return err(e instanceof Error ? e.message : String(e));
+  }
 }
 
 /** 주어진 문항들의 내 메모 (question_id → content) */

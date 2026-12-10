@@ -1,5 +1,6 @@
 import "server-only";
 import { cache } from "react";
+import { err, ok, type Result } from "@/shared/result";
 import { sessionDb } from "@/shared/db/server";
 import { getCurrentUser } from "@/contexts/access/server";
 import type { Collection, Question, QuestionScope, QuestionSet, Subject, Unit } from "../domain/types";
@@ -42,7 +43,7 @@ export async function listCollections(subjectId: string): Promise<Collection[]> 
 export async function getCollection(id: string): Promise<Collection | null> {
   return (await catalogApi()).getCollection(id);
 }
-export async function listSets(subjectId: string): Promise<QuestionSet[]> {
+export async function listSets(subjectId: string): Promise<Result<QuestionSet[]>> {
   return (await catalogApi()).listSets(subjectId);
 }
 /** 관리자 화면: 모든 과목의 세트 (문항 수 포함) */
@@ -57,21 +58,33 @@ export async function getSet(id: string): Promise<QuestionSet | null> {
 export async function countQuestionsByUnit(subjectId: string): Promise<Record<string, number>> {
   return Object.fromEntries(await (await catalogApi()).questionCountsByUnit(subjectId));
 }
-export async function countQuestionsByCollection(subjectId: string): Promise<Record<string, number>> {
-  return Object.fromEntries(await (await catalogApi()).questionCountsByCollection(subjectId));
+/** 전체 페이지 조회(allRows)는 오류를 던진다: 페이지 경계에서 Result 로 바꿔 빈 값으로 숨기지 않고 화면이 오류를 안내하게 한다 */
+async function guarded<T>(run: () => Promise<T>): Promise<Result<T>> {
+  try {
+    return ok(await run());
+  } catch (e) {
+    return err(e instanceof Error ? e.message : String(e));
+  }
 }
-export async function listQuestionIds(scope: QuestionScope): Promise<string[]> {
-  return (await catalogApi()).questionIds(scope);
+export async function countQuestionsByCollection(subjectId: string): Promise<Result<Record<string, number>>> {
+  return guarded(async () => Object.fromEntries(await (await catalogApi()).questionCountsByCollection(subjectId)));
+}
+export async function listQuestionIds(scope: QuestionScope): Promise<Result<string[]>> {
+  return guarded(async () => (await catalogApi()).questionIds(scope));
 }
 export async function getQuestionsByIds(ids: string[]): Promise<Question[]> {
   return (await catalogApi()).questionsByIds(ids);
 }
-export async function listSetQuestions(setId: string): Promise<Question[]> {
-  const api = await catalogApi();
-  return api.questionsByIds(await api.questionIds({ kind: "set", setId }));
+export async function listSetQuestions(setId: string): Promise<Result<Question[]>> {
+  return guarded(async () => {
+    const api = await catalogApi();
+    return api.questionsByIds(await api.questionIds({ kind: "set", setId }));
+  });
 }
 /** 묶음에 직접 든 문항 (하위 묶음 제외, 추가 순) */
-export async function listCollectionQuestions(collectionId: string): Promise<Question[]> {
-  const { deps, api } = await sessionCatalog();
-  return api.questionsByIds([...new Set(await deps.collections.itemIds([collectionId]))]);
+export async function listCollectionQuestions(collectionId: string): Promise<Result<Question[]>> {
+  return guarded(async () => {
+    const { deps, api } = await sessionCatalog();
+    return api.questionsByIds([...new Set(await deps.collections.itemIds([collectionId]))]);
+  });
 }

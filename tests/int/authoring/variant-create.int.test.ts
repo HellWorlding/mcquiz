@@ -37,7 +37,8 @@ beforeAll(async () => {
 afterEach(() => {
   calls = 0;
   sql(`delete from authoring.jobs where owner_id = '${user.id}'`);
-  sql(`update authoring.settings set global_month_cap_usd = 15, user_month_cap_usd = 3, admin_month_cap_usd = 30, daily_variant_cap = 20, daily_upload_cap = 3, stop_switch = false`);
+  // 이 파일의 테스트가 바꾸는 키만 기본값으로 되돌린다(단일 행). 다른 키는 건드리지 않는다
+  sql(`update authoring.settings set global_month_cap_usd = 15, user_month_cap_usd = 3, daily_variant_cap = 20, stop_switch = false where singleton`);
 });
 afterAll(async () => {
   for (const c of cleanups.reverse()) await c();

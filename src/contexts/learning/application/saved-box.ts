@@ -71,7 +71,15 @@ export type SavedBoxOptions = { /** 이 단원(하위 포함)만 */ unitId?: str
  * 저장함 문항 id (필터 적용, 많이 틀린 순). all/unsolved 는 과목 전체 색인이 필요하므로 Catalog 에서 받는다.
  * 본문 없이 id 만 돌려주므로 호출자가 쪽을 나눈 뒤 savedBoxQuestions 로 본문을 받는다.
  */
-export async function savedBoxIds(deps: LearningDeps, subjectId: string, filter: LearningFilter, opts: SavedBoxOptions = {}): Promise<{ ids: string[]; statById: Map<string, QuestionStat> }> {
+export async function savedBoxIds(deps: LearningDeps, subjectId: string, filter: LearningFilter, opts: SavedBoxOptions = {}): Promise<Result<{ ids: string[]; statById: Map<string, QuestionStat> }>> {
+  try {
+    return ok(await loadSavedBoxIds(deps, subjectId, filter, opts));
+  } catch (e) {
+    return err(e instanceof Error ? e.message : String(e));
+  }
+}
+
+async function loadSavedBoxIds(deps: LearningDeps, subjectId: string, filter: LearningFilter, opts: SavedBoxOptions): Promise<{ ids: string[]; statById: Map<string, QuestionStat> }> {
   const statById = new Map<string, QuestionStat>();
   if (!deps.user) return { ids: [], statById };
   const stats = await deps.stats.questionStats(subjectId);
@@ -95,10 +103,15 @@ export async function savedBoxIds(deps: LearningDeps, subjectId: string, filter:
 export type SavedBoxRow = { question: QuizQuestion; stat: QuestionStat; note: string | null };
 
 /** 저장함 목록 (본문 + 집계 + 메모). 많이 틀린 순 */
-export async function savedBox(deps: LearningDeps, subjectId: string, filter: LearningFilter, opts: SavedBoxOptions = {}): Promise<SavedBoxRow[]> {
-  if (!deps.user) return [];
-  const { ids, statById } = await savedBoxIds(deps, subjectId, filter, opts);
-  return savedBoxQuestions(deps, ids, statById);
+export async function savedBox(deps: LearningDeps, subjectId: string, filter: LearningFilter, opts: SavedBoxOptions = {}): Promise<Result<SavedBoxRow[]>> {
+  if (!deps.user) return ok([]);
+  const r = await savedBoxIds(deps, subjectId, filter, opts);
+  if (!r.ok) return r;
+  try {
+    return ok(await savedBoxQuestions(deps, r.data.ids, r.data.statById));
+  } catch (e) {
+    return err(e instanceof Error ? e.message : String(e));
+  }
 }
 
 /** id 목록 → 저장함 행 (ids 순서) */
