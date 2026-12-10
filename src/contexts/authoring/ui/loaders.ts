@@ -18,9 +18,12 @@ export async function loadLimitSettings(): Promise<Result<{ settings: LimitSetti
 const FORM_EXTENSIONS = ["pdf", "md", "markdown", "txt", "html", "htm"].filter((e) => extensionKind(e) !== null);
 
 /** 업로드 생성 폼(W5)용 표시 정보. 키가 없으면 enabled=false 로 화면을 숨긴다. 한도·상한 판단은 서버 입구가 한다 */
+// 업로드 API 입구(upload-handler)가 아직 deps 에 null 을 넘겨 503 이다. 연결 조각에서 켬 — 그 전까지 화면은 준비 중(비활성)
+const UPLOAD_WIRED = false;
+
 export async function loadUploadFormInfo(): Promise<UploadFormInfo> {
   return {
-    enabled: hasOpenAI(),
+    enabled: UPLOAD_WIRED && hasOpenAI(),
     maxBytes: UPLOAD_LIMITS.maxBytes,
     extensions: FORM_EXTENSIONS,
     // 모델 단가 설정이 아직 없다(AuthoringDeps.prices 공급 조각 대기) — 생기면 estimateCost 결과로 채운다

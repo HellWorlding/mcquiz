@@ -6,6 +6,8 @@ import { MAX_VARIANTS_PER_REQUEST } from "../../domain/variant-request";
 import { createVariantsAction } from "../actions";
 import { countOptions, failureKey, summarize, type VariantSummary } from "../variant-view";
 
+const FOCUSABLE = 'button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+
 type Done = { kind: "ok"; summary: VariantSummary; reused: boolean } | { kind: "error"; key: ReturnType<typeof failureKey> };
 
 /**
@@ -34,6 +36,7 @@ export function VariantButton({ subjectId, questionIds }: { subjectId: string; q
     setDone(null);
     setOpen(true);
   };
+  // 생성 중에는 배경·Esc 로 닫히지 않는다
   const close = () => {
     if (!pending) setOpen(false);
   };
@@ -45,12 +48,41 @@ export function VariantButton({ subjectId, questionIds }: { subjectId: string; q
     if (!open) return;
     const opener = openerRef.current;
     titleRef.current?.focus();
+    // 배경 스크롤 잠금
+    const body = document.body;
+    const prevOverflow = body.style.overflow;
+    body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeRef.current();
+      if (e.key === "Escape") {
+        closeRef.current();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      // 포커스 트랩: 시트 안 포커스 가능한 요소 사이만 순환. 없으면(생성 중 버튼이 꺼진 때) 시트 자체에 붙잡는다
+      const box = boxRef.current;
+      if (!box) return;
+      const els = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      if (els.length === 0) {
+        e.preventDefault();
+        box.focus();
+        return;
+      }
+      const first = els[0];
+      const last = els[els.length - 1];
+      const at = document.activeElement;
+      const outside = !box.contains(at) || at === box || at === titleRef.current;
+      if (e.shiftKey && (at === first || outside)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (at === last || outside)) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
+      body.style.overflow = prevOverflow;
       opener?.focus();
     };
   }, [open]);
@@ -73,7 +105,7 @@ export function VariantButton({ subjectId, questionIds }: { subjectId: string; q
       </button>
       {open && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" role="dialog" aria-modal="true" aria-label={t("authoring.variant.title")} onClick={close}>
-          <div ref={boxRef} className="card flex max-h-[85vh] w-full max-w-md flex-col gap-3 overflow-y-auto rounded-b-none sm:rounded-b-xl" onClick={(e) => e.stopPropagation()}>
+          <div ref={boxRef} tabIndex={-1} aria-busy={pending} className="card outline-none flex max-h-[85vh] w-full max-w-md flex-col gap-3 overflow-y-auto rounded-b-none sm:rounded-b-xl" onClick={(e) => e.stopPropagation()}>
             <h2 ref={titleRef} tabIndex={-1} className="break-words text-lg font-bold outline-none">{t("authoring.variant.title")}</h2>
             {done?.kind === "ok" ? (
               <Result done={done} onClose={() => setOpen(false)} />

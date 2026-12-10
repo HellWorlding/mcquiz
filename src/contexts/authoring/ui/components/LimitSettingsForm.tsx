@@ -39,7 +39,7 @@ export function LimitSettingsForm({ settings, usage }: { settings: LimitSettings
   const field = (k: Exclude<keyof typeof f, "stopSwitch">, label: string, step: string) => (
     <label className="flex flex-col gap-1">
       <span className="label">{label}</span>
-      <input className="input" type="number" inputMode="decimal" min={0} step={step} value={f[k]} onChange={set(k)} />
+      <input className="input" disabled={pending} type="number" inputMode="decimal" min={0} step={step} value={f[k]} onChange={set(k)} />
     </label>
   );
 
@@ -53,7 +53,7 @@ export function LimitSettingsForm({ settings, usage }: { settings: LimitSettings
       </section>
       <section className="card flex flex-col gap-2">
         <label className="flex items-start gap-2">
-          <input type="checkbox" className="mt-1" checked={f.stopSwitch} onChange={set("stopSwitch")} />
+          <input type="checkbox" className="mt-1" disabled={pending} checked={f.stopSwitch} onChange={set("stopSwitch")} />
           <span>
             <span className="font-semibold">멈춤 스위치</span>
             <span className="block break-words text-sm text-muted">켜면 새 문항 만들기 요청을 받지 않습니다. 이미 접수된 작업에는 영향이 없습니다.</span>
