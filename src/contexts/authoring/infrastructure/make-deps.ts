@@ -1,14 +1,19 @@
 import type { CurrentUser } from "@/contexts/access";
-import { personalCatalog } from "@/contexts/catalog/server";
+import { makeCatalogApi, personalCatalog } from "@/contexts/catalog/server";
+import { makeKnowledgeApi } from "@/contexts/knowledge/server";
+import { makeLearningApi } from "@/contexts/learning/server";
 import { adminDb } from "@/shared/db/admin";
 import type { Db } from "@/shared/db/types";
+import { err, ok, type Result } from "@/shared/result";
 import { env } from "@/shared/env";
 import type { AuthoringDeps, AuthoringModels, GenerationPort, JudgePort, NotifierPort } from "../application/ports";
 import type { OpenAIAdapterOptions } from "./openai-client";
 import { discordNotifier } from "./discord-notifier";
 import { openaiGeneration } from "./openai-generation";
 import { openaiJudge } from "./openai-judge";
+import { resolvePrices } from "./model-prices";
 import { jobRepo } from "./supabase/job.repo";
+import { catalogQuestionReader, knowledgeEvidence, learningRecords, type CatalogReadApi, type KnowledgeEvidenceApi, type LearningRecordApi } from "./variant-adapters";
 
 export type AuthoringExtra = {
   now?: () => Date;
@@ -46,4 +51,33 @@ export function makeAuthoringDeps(
 /** 생성·검증 모델 이름. 따로 정하지 않으면 둘 다 기본 모델(같은 모델이면 AU50 경고 대상) */
 export function authoringModels(): AuthoringModels {
   return { generate: env.openaiModelGenerate, judge: env.openaiModelJudge };
+}
+
+export type VariantExtra = AuthoringExtra & {
+  /** 테스트용 대체. 기본은 세션 클라이언트로 만든 각 컨텍스트 공개 API */
+  catalog?: CatalogReadApi;
+  knowledge?: KnowledgeEvidenceApi;
+  learning?: LearningRecordApi;
+  models?: AuthoringModels;
+};
+
+/**
+ * 변형 만들기(createVariants)에 필요한 deps 전부. 화면(#90)의 sessionVariantDeps 가 이것을 부른다.
+ * 모델 단가를 표에서 못 찾으면 err("price_unknown") — 가격을 모르면 접수 자체를 하지 않는다.
+ */
+export async function makeVariantDeps(db: Db, user: CurrentUser | null, extra: VariantExtra = {}): Promise<Result<AuthoringDeps>> {
+  const models = extra.models ?? authoringModels();
+  const prices = resolvePrices(models);
+  if (!prices.ok) return err(prices.error);
+  const catalog = makeCatalogApi(db, user);
+  const knowledge = extra.knowledge ?? makeKnowledgeApi(db, user, { catalog });
+  const learning = extra.learning ?? makeLearningApi(db, user, { catalog });
+  return ok({
+    ...makeAuthoringDeps(db, user, extra),
+    models,
+    prices: prices.data,
+    questions: catalogQuestionReader(extra.catalog ?? catalog),
+    evidence: knowledgeEvidence(knowledge),
+    records: learningRecords(learning),
+  });
 }

@@ -86,7 +86,6 @@ export function fakeAuthoring(opts: FakeOptions = {}) {
     user: opts.user === undefined ? owner : opts.user,
     models: { generate: "gen-model", judge: "judge-model" },
     prices: { generate: { inputPer1M: 1, outputPer1M: 4 }, judge: { inputPer1M: 0.5, outputPer1M: 2 } },
-    limits: { ...DEFAULT_LIMITS },
     clock: { now: () => new Date(t) },
     generation: { generateVariants: async (input) => gen.next(input) },
     judge: { judge: async (input) => jud.next(input) },
