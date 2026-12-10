@@ -12,12 +12,12 @@ import type { JobItemInput, JobRepo, JobView } from "../../application/ports";
  * admin 은 처음 쓸 때 만든다(서비스 키가 없는 환경에서도 읽기는 동작하게).
  */
 
-type JobRow = Pick<Row<"authoring", "jobs">, "id" | "kind" | "status" | "error_code" | "estimated_usd" | "final_usd" | "created_at">;
+type JobRow = Pick<Row<"authoring", "jobs">, "id" | "kind" | "status" | "error_code" | "estimated_usd" | "final_usd" | "created_at" | "subject_id">;
 type ItemRow = Pick<Row<"authoring", "job_items">, "id" | "slot" | "parent_question_id" | "question_id" | "verdict" | "reason_code" | "attempt">;
 type LedgerRow = Pick<Row<"authoring", "cost_ledger">, "state" | "amount_usd">;
 type JobWithChildren = JobRow & { job_items: ItemRow[] | null; cost_ledger: LedgerRow[] | null };
 
-const JOB_SELECT = "id, kind, status, error_code, estimated_usd, final_usd, created_at, job_items(id, slot, parent_question_id, question_id, verdict, reason_code, attempt), cost_ledger(state, amount_usd)";
+const JOB_SELECT = "id, kind, status, error_code, estimated_usd, final_usd, created_at, subject_id, job_items(id, slot, parent_question_id, question_id, verdict, reason_code, attempt), cost_ledger(state, amount_usd)";
 
 /** 포트의 판정(pass/fail) ↔ DB 의 verdict. 모델 호출 실패 같은 'failed' 도 포트에서는 fail 로 읽힌다 */
 export const toDbVerdict = (v: JobItemInput["verdict"]) => (v === "pass" ? "passed" : "rejected");
@@ -52,6 +52,7 @@ export function toJobView(r: JobWithChildren): JobView {
     estimatedUsd: money(r.estimated_usd),
     spentUsd: Math.round(spent * 1e6) / 1e6,
     createdAt: r.created_at,
+    ...(r.subject_id ? { subjectId: r.subject_id } : {}),
     items,
   };
 }

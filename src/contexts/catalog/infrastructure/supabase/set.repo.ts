@@ -6,7 +6,8 @@ export function setRepo(db: Db): SetRepo {
   const t = () => db.schema("catalog").from("question_sets");
   return {
     async list(subjectId) {
-      const { data } = await t().select("*, questions(count)").eq("subject_id", subjectId).order("created_at", { ascending: false });
+      const { data, error } = await t().select("*, questions(count)").eq("subject_id", subjectId).order("created_at", { ascending: false });
+      if (error) throw new Error(error.message); // 읽기 오류를 빈 목록으로 삼키지 않는다
       return (data ?? []).map(toSet);
     },
     async listAll() {

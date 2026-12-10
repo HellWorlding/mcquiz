@@ -505,6 +505,17 @@ const M = {
   "authoring.upload.err.control_chars": ["쓸 수 없는 문자가 들어 있어요.", "It contains characters that are not allowed."],
   "authoring.upload.err.delimiter": ["쓸 수 없는 기호(< > { } 코드 울타리, 줄바꿈)가 있어요.", "It contains symbols that are not allowed (< > { } code fences, line breaks)."],
   "authoring.upload.accepted": ["접수했어요. 작업 번호 {id}", "Accepted. Job {id}"],
+  // 내 문항 세트 (사용자 생성 W3)
+  "authoring.mySets.title": ["내 문항 세트", "My question sets"],
+  "authoring.mySets.empty": ["아직 만든 세트가 없어요.", "You have no sets yet."],
+  "authoring.mySets.link": ["내 문항 세트", "My question sets"],
+  "authoring.mySets.note": ["내가 만든 문항은 나에게만 보여요. 세트를 지워도 풀이에 쓰인 문항은 남아요.", "Questions you created are visible only to you. Deleting a set keeps questions already used in practice."],
+  "authoring.mySets.status_creating": ["만드는 중", "Creating"],
+  "authoring.mySets.status_done": ["완료", "Done"],
+  "authoring.mySets.confirm_delete": ["'{title}' 세트의 문항을 지울까요? 풀이·표시·메모·퀴즈·시험에 쓰인 문항은 지워지지 않고 남아요.", "Delete the questions in '{title}'? Questions used in practice, marks, notes, quizzes or exams are not deleted."],
+  "authoring.mySets.deleted_all": ["문항 {n}개를 지웠어요.", "Deleted {n} questions."],
+  "authoring.mySets.deleted_partial": ["문항 {n}개를 지웠어요. 풀이에 쓰인 {kept}개는 남겨 뒀어요.", "Deleted {n} questions. {kept} used in practice were kept."],
+  "authoring.mySets.deleted_none": ["풀이에 쓰인 문항 {kept}개라 지우지 않았어요.", "Nothing deleted: all {kept} questions are used in practice."],
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type MsgKey = keyof typeof M;
