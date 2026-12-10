@@ -1,0 +1,49 @@
+/**
+ * 공개 요청 알림: 디스코드 웹훅. 본문·지침·이메일은 보내지 않는다(세트 id·소유자 해시·제목만).
+ * URL 이 없으면 아무것도 하지 않고, 실패·시간 초과는 삼킨다(예외 없음). URL(비밀값)은 로그에 쓰지 않는다.
+ */
+import { env } from "@/shared/env";
+import type { NotifierPort } from "../application/ports";
+
+export const NOTIFIER_TIMEOUT_MS = 3000;
+export const NOTIFIER_TITLE_MAX = 80;
+
+export type DiscordNotifierOptions = {
+  url?: string;
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+};
+
+/** 멘션·링크·서식을 일으키는 문자를 무력화하고 줄바꿈을 없애 80자로 자른다 */
+export function sanitizeAlertText(text: string, max = NOTIFIER_TITLE_MAX): string {
+  const swapped = text
+    .replace(new RegExp("[\\u0000-\\u001f\\u007f\\u2028\\u2029]+", "g"), " ")
+    .replace(/@/g, "＠")
+    .replace(/</g, "‹")
+    .replace(/>/g, "›")
+    .replace(/[`*_~|\\[\]]/g, "'")
+    .trim();
+  return Array.from(swapped).slice(0, max).join("");
+}
+
+export function discordNotifier(opts: DiscordNotifierOptions = {}): NotifierPort {
+  return {
+    async publishRequested(payload) {
+      const url = opts.url ?? env.authoringAlertWebhookUrl;
+      if (!url) return;
+      const doFetch = opts.fetch ?? fetch;
+      const content = `공개 요청: ${sanitizeAlertText(payload.title)} (세트 ${sanitizeAlertText(payload.setId, 64)}, 요청자 ${sanitizeAlertText(payload.ownerIdHash, 16)})`;
+      try {
+        const res = await doFetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
+          signal: AbortSignal.timeout(opts.timeoutMs ?? NOTIFIER_TIMEOUT_MS),
+        });
+        await res.body?.cancel?.().catch(() => {});
+      } catch {
+        // 알림 실패는 본 작업에 영향이 없다
+      }
+    },
+  };
+}
