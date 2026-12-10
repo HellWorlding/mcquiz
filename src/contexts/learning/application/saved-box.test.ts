@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fakeDeps, makeQuestion, stat, user } from "./fakes.test-util";
+import type { SavedBoxRow } from "./saved-box";
 import { dismiss, markSaved, savedBox, savedBoxIds, savedBoxSummary, savedIdsFor, undismiss } from "./saved-box";
 import { listNotes, notesFor, saveNote } from "./notes";
 
@@ -27,31 +28,49 @@ describe("저장함 표시", () => {
   });
 });
 
+type OkIds = { ok: true; data: { ids: string[] } };
 describe("savedBox / savedBoxIds", () => {
+  it("저장소 조회가 던지면 예외 대신 err", async () => {
+    const { deps } = fakeDeps(user, { questions: qs, stats: [] });
+    deps.stats.questionStats = async () => {
+      throw new Error("db down");
+    };
+    expect(await savedBoxIds(deps, "S", "weak")).toEqual({ ok: false, error: "db down" });
+    expect(await savedBox(deps, "S", "weak")).toEqual({ ok: false, error: "db down" });
+  });
   const stats = [stat("q1", { attemptCount: 2, wrongCount: 2, wrongAfter: true }), stat("q2", { attemptCount: 1, lastCorrect: true }), stat("q3", { saved: true })];
   it("weak: 많이 틀린 순, 본문·집계·메모", async () => {
     const { deps } = fakeDeps(user, { questions: qs, stats, notes: [{ userId: "u1", questionId: "q3", content: "메모", updatedAt: "t" }] });
-    const rows = await savedBox(deps, "S", "weak");
+    const rows = (await savedBox(deps, "S", "weak") as { ok: true; data: SavedBoxRow[] }).data;
     expect(rows.map((r) => r.question.id)).toEqual(["q1", "q3"]);
     expect(rows[1].note).toBe("메모");
     expect(rows[0].stat.wrongCount).toBe(2);
   });
   it("all 은 과목 전체(안 푼 문항은 빈 집계), unsolved 는 안 푼 것만", async () => {
     const { deps } = fakeDeps(user, { questions: qs, stats });
-    const all = await savedBox(deps, "S", "all");
+    const all = (await savedBox(deps, "S", "all") as { ok: true; data: SavedBoxRow[] }).data;
     expect(all.map((r) => r.question.id)).toEqual(["q1", "q2", "q3", "q4"]);
     expect(all[3].stat.attemptCount).toBe(0);
-    expect((await savedBoxIds(deps, "S", "unsolved")).ids).toEqual(["q3", "q4"]); // 직접 저장만 한 q3 도 안 푼 문항
+    expect((await savedBoxIds(deps, "S", "unsolved") as OkIds).data.ids).toEqual(["q3", "q4"]); // 직접 저장만 한 q3 도 안 푼 문항
   });
   it("unitId 로 범위를 좁힌다", async () => {
     const { deps } = fakeDeps(user, { questions: qs.map((q) => (q.id === "q1" ? { ...q, unit_id: "unitB" } : q)), stats });
-    expect((await savedBoxIds(deps, "S", "weak", { unitId: "unitA" })).ids).toEqual(["q3"]);
-    expect((await savedBoxIds(deps, "S", "all", { unitId: "unitB" })).ids).toEqual(["q1"]);
+    expect((await savedBoxIds(deps, "S", "weak", { unitId: "unitA" }) as OkIds).data.ids).toEqual(["q3"]);
+    expect((await savedBoxIds(deps, "S", "all", { unitId: "unitB" }) as OkIds).data.ids).toEqual(["q1"]);
   });
   it("게스트는 빈 목록·null 요약", async () => {
     const { deps } = fakeDeps(null, { questions: qs, stats });
-    expect(await savedBox(deps, "S", "weak")).toEqual([]);
+    expect(await savedBox(deps, "S", "weak")).toEqual({ ok: true, data: [] });
     expect(await savedBoxSummary(deps, "S")).toBeNull();
+  });
+  it("세트 목록 조회가 던져도 요약은 뜬다(세트 없이)", async () => {
+    const { deps } = fakeDeps(user, { questions: qs, stats });
+    deps.catalog.listSets = async () => {
+      throw new Error("db down");
+    };
+    const s = await savedBoxSummary(deps, "S", { bySet: true });
+    expect(s?.items.map((i) => i.questionId)).toEqual(["q1", "q3"]);
+    expect(s?.bySet.every((r) => r.label !== "세트 1")).toBe(true); // 세트 이름을 몰라 일반 이름으로
   });
   it("요약", async () => {
     const { deps } = fakeDeps(user, { questions: qs, stats });

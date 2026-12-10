@@ -84,7 +84,7 @@ export function questionRepo(db: Db): QuestionRepo {
       if (prompts.length === 0) return [];
       // 질문문을 URL(?prompt=in.(…))에 싣지 않는다: 긴 본문은 "URI too long", SQL 문장은 WAF 에 막힌다 (D-020).
       // 과목의 (id, 단원, 질문문)을 쪽 단위로 읽어 여기서 정확히 같은 질문문만 고른다 — 예전 in() 과 같은 결과.
-      // 조회 실패를 "기존 문항 없음" 으로 보면 전부 새 문항으로 저장돼 중복이 생긴다 → throw 해 반입을 멈춘다 (allRows 는 오류를 삼키므로 쓰지 않는다)
+      // 조회 실패를 "기존 문항 없음" 으로 보면 전부 새 문항으로 저장돼 중복이 생긴다 → throw 해 반입을 멈춘다
       const wanted = new Set(prompts);
       const out: { id: string; unitId: string | null; prompt: string }[] = [];
       // id 키셋 페이지: OFFSET 방식은 읽는 중 삭제가 일어나면 행을 건너뛸 수 있다 (CodeRabbit)
@@ -135,7 +135,7 @@ export function questionRepo(db: Db): QuestionRepo {
     },
     async listBodies(subjectId) {
       // id 키셋으로 쪽 단위로 끝까지 읽는다 (OFFSET 은 읽는 도중 행이 바뀌면 건너뛰거나 겹친다). 출력 순서는 점검이 정렬한다.
-      // 조회 실패를 "문항 없음" 으로 보면 점검이 깨끗하다고 잘못 보고하므로 throw (allRows 는 오류를 삼킨다)
+      // 조회 실패를 "문항 없음" 으로 보면 점검이 깨끗하다고 잘못 보고하므로 throw
       const out: QuestionBodies[] = [];
       const page = 500;
       let last: string | null = null;

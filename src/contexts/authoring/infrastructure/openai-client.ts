@@ -87,6 +87,8 @@ function formatCaughtError(e: unknown): string {
 
 /** 재시도를 시작하려면 남아 있어야 하는 최소 시간 */
 export const MIN_RETRY_MS = 8_000;
+/** 첫 시도가 timeout 까지 간 뒤에도 재시도 조건을 맞추기 위한 여유 */
+export const RETRY_SLACK_MS = 200;
 
 /**
  * 시도 시간·SDK 재시도 횟수. 예산이 있으면 SDK 재시도(Retry-After 대기가 예산 밖에서 길어질 수 있다)를 끄고
@@ -97,8 +99,9 @@ export function callOptions(opts: OpenAIAdapterOptions | undefined, budgetMs?: n
   if (budgetMs === undefined || !Number.isFinite(budgetMs)) return { timeout, maxRetries: opts?.maxRetries ?? DEFAULT_OPENAI_MAX_RETRIES };
   const budget = Math.max(1, Math.floor(budgetMs));
   // 재시도 1회가 살아 있으려면 첫 시도가 예산을 다 쓰면 안 된다: 재시도 최소 시간을 남겨 둔다
-  // 재시도 자리 = 최소 시도 시간 + 재시도 전 백오프(서버 Retry-After 를 모를 때의 기본 대기)
-  const reserve = MIN_RETRY_MS + backoffMs(attempt);
+  // 재시도 자리 = 최소 시도 시간 + 재시도 전 백오프(서버 Retry-After 를 모를 때의 기본 대기) + 여유
+  // 여유가 없으면 시도가 timeout 까지 간 뒤(경과·오버헤드 몇 ms)의 남은 시간이 최소에 못 미쳐 재시도가 거절된다
+  const reserve = MIN_RETRY_MS + backoffMs(attempt) + RETRY_SLACK_MS;
   const first = reserveRetry && budget >= reserve + MIN_RETRY_MS ? budget - reserve : budget;
   const per = Math.min(timeout, first);
   return { timeout: per, maxRetries: 0 };

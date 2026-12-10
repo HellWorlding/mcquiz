@@ -1,6 +1,7 @@
 import type { CatalogQuestions, CatalogScope } from "../application/ports";
 import type { LearningUnit, QuizQuestion } from "../domain/types";
 import { examQuestionView } from "../domain/mock-exam";
+import type { Result } from "@/shared/result";
 
 /**
  * Catalog 공개 API 중 Learning 이 쓰는 부분 (PRD-04 §4 catalog 의 이름·모양을 구조적으로 선언).
@@ -10,7 +11,7 @@ export type CatalogApiSubset = {
   getSubject(id: string): Promise<{ id: string; name: string; examOnly: boolean } | null>;
   getCollection(id: string): Promise<{ id: string; subjectId: string } | null>;
   listUnits(subjectId: string): Promise<{ id: string; parentId: string | null; no: number | null; title: string; sort: number; priority: number | null }[]>;
-  listSets(subjectId: string): Promise<{ id: string; title: string }[]>;
+  listSets(subjectId: string): Promise<Result<{ id: string; title: string }[]>>;
   getSet(id: string): Promise<{ id: string; title: string; subjectId: string } | null>;
   questionIds(scope: CatalogScope): Promise<string[]>;
   questionsByIds(ids: string[]): Promise<CatalogQuestionShape[]>;
@@ -80,7 +81,12 @@ export function catalogQuestions(catalog: CatalogApiSubset): CatalogQuestions {
     async listUnits(subjectId) {
       return (await catalog.listUnits(subjectId)).map(toLearningUnit);
     },
-    listSets: (subjectId) => catalog.listSets(subjectId),
+    // learning 포트는 예외 기반(use case 가 잡는다): 조회 오류는 던져서 "세트 없음" 과 구분한다
+    async listSets(subjectId) {
+      const r = await catalog.listSets(subjectId);
+      if (!r.ok) throw new Error(`세트를 불러오지 못했습니다: ${r.error}`);
+      return r.data;
+    },
     async getSet(setId) {
       const s = await catalog.getSet(setId);
       return s ? { id: s.id, title: s.title, subjectId: s.subjectId } : null;

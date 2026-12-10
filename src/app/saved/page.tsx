@@ -18,11 +18,14 @@ export default async function SavedPage({ searchParams }: { searchParams: Promis
   const [subjects, variantEnabled] = await Promise.all([listSubjects(), isVariantEnabled()]);
   const current = subjects.find((s) => s.id === subject) ?? subjects[0];
   if (!current) return <p className="card text-muted">{t("saved.no_subject")}</p>;
-  const [{ summary, questions, units, roundScores }, sets] = await Promise.all([
+  const [saved, setsR] = await Promise.all([
     loadSavedBox(current.id, { examOnly: !!current.examOnly }),
-    // 세트 목록을 못 읽어도 저장함은 떠야 한다 → 단원 묶기로 후퇴
-    current.examOnly ? listSets(current.id).catch(() => []) : Promise.resolve([]),
+    // 세트 목록을 못 읽어도 저장함은 떠야 한다(세트는 묶기 방식만 바꾼다) → 단원 묶기로 후퇴
+    current.examOnly ? listSets(current.id) : Promise.resolve({ ok: true as const, data: [] }),
   ]);
+  const sets = setsR.ok ? setsR.data : [];
+  const loadFailed = !saved.ok;
+  const { summary, questions, units, roundScores } = saved.ok ? saved.data : { summary: null, questions: [], units: [], roundScores: {} as Record<string, never> };
   return (
     <section className="flex flex-col gap-4">
       <h1 className="text-2xl font-bold">{t("saved.title")}</h1>
@@ -37,6 +40,7 @@ export default async function SavedPage({ searchParams }: { searchParams: Promis
           </Link>
         ))}
       </div>
+      {loadFailed && <p role="alert" className="card text-bad">저장된 문항을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.</p>}
       {summary && <SavedBoxView key={current.id} subject={current} summary={summary} questions={questions} units={units} roundScores={roundScores} VariantButton={variantEnabled ? VariantButton : undefined} sets={sets.map((x) => ({ id: x.id, title: x.title, createdAt: x.createdAt }))} />}
     </section>
   );

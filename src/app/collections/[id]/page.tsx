@@ -8,6 +8,7 @@ export default async function CollectionPage({ params }: { params: Promise<{ id:
   const { id } = await params;
   const collection = await getCollection(id);
   if (!collection) notFound();
-  const questions = await listCollectionQuestions(id);
-  return <CollectionView collection={collection} questions={questions} canEdit={user.isAdmin || collection.createdBy === user.id} />;
+  const questionsR = await listCollectionQuestions(id);
+  if (!questionsR.ok) return <p role="alert" className="card text-bad">묶음의 문항을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.</p>;
+  return <CollectionView collection={collection} questions={questionsR.data} canEdit={user.isAdmin || collection.createdBy === user.id} />;
 }

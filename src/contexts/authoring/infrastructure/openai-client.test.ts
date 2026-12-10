@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { APIConnectionTimeoutError, APIError } from "openai";
 import { VARIANT_PROMPT_VERSION } from "../application/create-variants";
 import { callOptions, callStructuredJson, type OpenAIResponsesClient } from "./openai-client";
@@ -14,8 +14,8 @@ describe("callOptions", () => {
     expect(callOptions(undefined, 20_000)).toEqual({ timeout: 20_000, maxRetries: 0 });
   });
   it("재시도를 남겨 두면 첫 시도 시간이 재시도 최소 시간만큼 줄어든다", () => {
-    expect(callOptions(undefined, 20_000, true)).toEqual({ timeout: 11_500, maxRetries: 0 }); // 20_000 - (최소 8_000 + 백오프 500)
-    expect(callOptions(undefined, 20_000, true, 1)).toEqual({ timeout: 11_000, maxRetries: 0 }); // 두 번째 재시도는 백오프 1_000
+    expect(callOptions(undefined, 20_000, true)).toEqual({ timeout: 11_300, maxRetries: 0 }); // 20_000 - (최소 8_000 + 백오프 500 + 여유 200)
+    expect(callOptions(undefined, 20_000, true, 1)).toEqual({ timeout: 10_800, maxRetries: 0 }); // 두 번째 재시도는 백오프 1_000
     expect(callOptions(undefined, 70_000, true)).toEqual({ timeout: 30_000, maxRetries: 0 });
     expect(callOptions(undefined, 12_000, true)).toEqual({ timeout: 12_000, maxRetries: 0 }); // 재시도 자리가 없으면 전부
   });
@@ -54,9 +54,35 @@ describe("callStructuredJson 예산 재시도", () => {
     const c: OpenAIResponsesClient = { responses: { create: async (_b, o) => { timeouts.push(o?.timeout); if (calls++ === 0) throw new APIConnectionTimeoutError(); return okRes; } } };
     const r = await callStructuredJson({ clientOpts: { client: c, timeoutMs: 60_000 }, model: "m", input: [], format, budgetMs: 40_000 });
     expect(r.ok).toBe(true);
-    expect(timeouts[0]).toBe(31_500); // 40_000 - (재시도 최소 8_000 + 백오프 500)
+    expect(timeouts[0]).toBe(31_300); // 40_000 - (재시도 최소 8_000 + 백오프 500 + 여유 200)
     expect(timeouts[1]).toBeGreaterThan(30_000);
     expect(timeouts[1]).toBeLessThanOrEqual(40_000);
+  });
+  describe("첫 시도가 실제로 timeout 까지 간 경우", () => {
+    afterEach(() => vi.useRealTimers());
+    it("경과·오버헤드로 남은 시간이 조금 줄어도 재시도한다", async () => {
+      vi.useFakeTimers();
+      const timeouts: (number | undefined)[] = [];
+      let calls = 0;
+      const c: OpenAIResponsesClient = {
+        responses: {
+          create: async (_b, o) => {
+            timeouts.push(o?.timeout);
+            if (calls++ === 0) {
+              await new Promise((r) => setTimeout(r, (o?.timeout ?? 0) + 50)); // timeout 이 다 지난 뒤 오버헤드 50ms 로 실패
+              throw new APIConnectionTimeoutError();
+            }
+            return okRes;
+          },
+        },
+      };
+      const p = callStructuredJson({ clientOpts: { client: c }, model: "m", input: [], format, budgetMs: 40_000 });
+      await vi.advanceTimersByTimeAsync(40_000);
+      const r = await p;
+      expect(r.ok).toBe(true);
+      expect(calls).toBe(2);
+      expect(timeouts[1]).toBeGreaterThanOrEqual(8_000 - 1);
+    });
   });
   it("응답을 받은 뒤의 실패는 쓴 토큰을 함께 돌려준다", async () => {
     const c: OpenAIResponsesClient = { responses: { create: async () => ({ status: "incomplete", incomplete_details: { reason: "max_output_tokens" }, usage: { input_tokens: 300, output_tokens: 70 } }) } };

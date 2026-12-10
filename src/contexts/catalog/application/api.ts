@@ -19,9 +19,8 @@ export type CatalogApi = {
   expandUnitIds(unitIds: string[]): Promise<string[]>;
   /** 단원 없는 문항은 "__none__" 키 */
   questionCountsByUnit(subjectId: string): Promise<Map<string, number>>;
-  listSets(subjectId: string): Promise<QuestionSet[]>;
-  /** listSets 와 같되 조회 오류를 빈 목록으로 삼키지 않고 Result 로 돌려준다 */
-  listSetsChecked(subjectId: string): Promise<Result<QuestionSet[]>>;
+  /** 조회 오류는 빈 목록이 아니라 err */
+  listSets(subjectId: string): Promise<Result<QuestionSet[]>>;
   getSet(id: string): Promise<QuestionSet | null>;
   listCollections(subjectId: string): Promise<Collection[]>;
   getCollection(id: string): Promise<Collection | null>;
@@ -69,7 +68,6 @@ export function makeApi(deps: CatalogDeps): CatalogApi {
     expandUnitIds: (ids) => units.expandUnitIds(deps, ids),
     questionCountsByUnit: (s) => units.questionCountsByUnit(deps, s),
     listSets: (s) => questions.listSets(deps, s),
-    listSetsChecked: (s) => questions.listSetsChecked(deps, s),
     getSet: (id) => questions.getSet(deps, id),
     listCollections: (s) => collections.listCollections(deps, s),
     getCollection: (id) => collections.getCollection(deps, id),
