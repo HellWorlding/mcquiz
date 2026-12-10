@@ -219,7 +219,7 @@ isOneToOne: false
 { Args: { "p_content_hash": string,"p_memo"?: string,"p_request_id": string,"p_subject": string,"p_title": string,"p_unit_path": (string)[] }; Returns: Json
                            },
 "complete_step":
-{ Args: { "p_error"?: string,"p_log"?: Json,"p_owner": string,"p_status": string,"p_step": string,"p_token": string }; Returns: undefined
+{ Args: { "p_error"?: string,"p_final"?: boolean,"p_log"?: Json,"p_owner": string,"p_status": string,"p_step": string,"p_token": string }; Returns: undefined
                            },
 "enqueue_step":
 { Args: { "p_concept"?: string,"p_job": string,"p_kind": string,"p_not_before"?: string }; Returns: string

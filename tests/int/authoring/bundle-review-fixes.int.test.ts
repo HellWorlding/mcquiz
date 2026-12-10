@@ -57,7 +57,18 @@ describe("내용 해시", () => {
 });
 
 describe("complete_step", () => {
-  it("앞서 소진된 실패가 있고 마지막 단계가 done 이어도 작업이 failed 로 마감된다", () => {
+  it("앞서 소진된 실패가 있어도 마지막이 아닌 done(p_final 없음)은 진행 중 작업을 닫지 않는다", () => {
+    const job = newJob();
+    run(`insert into authoring.job_steps (job_id, kind, status, attempt) values ('${job}', 'map', 'failed', 3)`);
+    run(`insert into authoring.job_steps (job_id, kind, status, attempt, leased_by, lease_until) values ('${job}', 'concepts', 'running', 1, gen_random_uuid(), now() + interval '1 minute')`);
+    const [step, token] = run(`select id || '|' || leased_by from authoring.job_steps where job_id = '${job}' and status = 'running'`).rows[0].split("|");
+    expect(run(`select authoring.complete_step('${owner}', '${step}', '${token}', 'done')`).ok).toBe(true);
+    expect(run(`select status from authoring.jobs where id = '${job}'`).rows[0]).not.toBe("failed");
+    // 이어서 다음 단계를 넣을 수 있다
+    expect(sql(`select authoring.enqueue_step('${job}', 'save', null)`, owner).ok).toBe(true);
+    clean();
+  });
+  it("앞서 소진된 실패가 있고 마지막 단계가 done(p_final) 이면 작업이 failed 로 마감된다", () => {
     const job = newJob();
     const mk = (kind: string) => run(`insert into authoring.job_steps (job_id, kind, status, attempt) values ('${job}', '${kind}', 'failed', 3)`);
     expect(mk("map").ok).toBe(true);
@@ -66,8 +77,9 @@ describe("complete_step", () => {
       const r = run(`select id || '|' || leased_by from authoring.job_steps where job_id = '${job}' and status = 'running'`).rows[0].split("|");
       return { step: r[0], token: r[1] };
     })();
-    expect(run(`select authoring.complete_step('${owner}', '${step}', '${token}', 'done')`).ok).toBe(true);
+    expect(run(`select authoring.complete_step('${owner}', '${step}', '${token}', 'done', null, null, true)`).ok).toBe(true);
     expect(run(`select status, error_code from authoring.jobs where id = '${job}'`).rows[0]).toBe("failed|all_steps_failed");
+    clean();
   });
 });
 
@@ -98,6 +110,27 @@ describe("공개 요청 지문 트리거", () => {
     expect(ins(blk.set).message).toBe("passage_set");
     expect(ins(tagged.set).message).toBe("passage_set");
     expect(ins(ok.set).ok).toBe(true);
+    clean();
+  });
+  it("남의 지문 세트를 넣어도 지문 여부가 드러나지 않는다(평범한 세트와 같은 거부)", async () => {
+    const blk = await addSet("> **[지문 9]** 본문");
+    const ok = await addSet("평범한 질문 2");
+    const ins = (s: string) => sql(`insert into authoring.publish_requests (set_id, owner_id) values ('${s}', '${admin}')`, admin);
+    const a = ins(blk.set);
+    const b = ins(ok.set);
+    expect(a.ok).toBe(false);
+    expect(a.message).not.toBe("passage_set");
+    expect(a.message).toBe(b.message);
+  });
+});
+
+describe("대기 요청 처리", () => {
+  it("마이그레이션의 대기 요청 닫기 구문은 반려 제약(사유·검토 시각)을 만족한다", async () => {
+    const { set } = await addSet("대기 요청");
+    expect(sql(`insert into authoring.publish_requests (set_id, owner_id) values ('${set}', '${owner}')`, owner).ok).toBe(true);
+    const r = run(`update authoring.publish_requests set status = 'rejected', reviewed_at = now(), reviewed_by = null, reason = '다시 요청해 주세요' where owner_id = '${owner}' and status = 'pending'`);
+    expect(r.ok).toBe(true);
+    expect(run(`select status from authoring.publish_requests where owner_id = '${owner}'`).rows[0]).toBe("rejected");
     clean();
   });
 });
