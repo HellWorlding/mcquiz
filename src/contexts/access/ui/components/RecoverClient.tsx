@@ -12,8 +12,13 @@ export function RecoverClient() {
   const started = useRef(false);
 
   async function apply(p: { accessToken: string; refreshToken: string; dest: string }) {
-    const { error } = await browserDb().auth.setSession({ access_token: p.accessToken, refresh_token: p.refreshToken });
-    window.location.replace(error ? "/login?error=link" : p.dest);
+    try {
+      const { error } = await browserDb().auth.setSession({ access_token: p.accessToken, refresh_token: p.refreshToken });
+      window.location.replace(error ? "/login?error=link" : p.dest);
+    } catch {
+      // 깨진 토큰은 SDK 가 예외를 던진다
+      window.location.replace("/login?error=link");
+    }
   }
 
   useEffect(() => {
