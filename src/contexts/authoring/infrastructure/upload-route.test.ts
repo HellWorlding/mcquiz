@@ -168,4 +168,64 @@ describe("업로드 입구", () => {
     expect(seen).not.toBeNull();
     expect([...(seen as unknown as Uint8Array)].every((b) => b === 0)).toBe(true);
   });
+
+  it("다른 사이트에서 온 요청은 403, 본문·접수·추출 0", async () => {
+    for (const h of <Record<string, string>[]>[{ origin: "https://evil.example", host: "app.example" }, { "sec-fetch-site": "cross-site" }, { "sec-fetch-site": "same-site" }, { origin: "not a url", host: "app.example" }]) {
+      const t = makeDeps();
+      let pulled = false;
+      const body = new ReadableStream<Uint8Array>({ pull(c) { pulled = true; c.close(); } }, { highWaterMark: 0 });
+      const res = await handleUploadRequest(req(body, { "content-type": "multipart/form-data; boundary=a", ...h }), t.deps);
+      expect(res.status).toBe(403);
+      expect(pulled).toBe(false);
+      expect(t.admit).not.toHaveBeenCalled();
+    }
+  });
+
+  it("같은 사이트(Origin=Host, same-origin)는 통과", async () => {
+    const t = makeDeps();
+    const { buf, headers } = await post(multipart(new Uint8Array([1])));
+    const res = await handleUploadRequest(req(buf, { ...headers, origin: "https://app.example", host: "app.example", "sec-fetch-site": "same-origin" }), t.deps);
+    expect(res.status).toBe(200);
+  });
+
+  it("같은 사용자의 업로드가 진행 중이면 두 번째는 본문을 읽기 전에 429 busy, 끝나면 다시 가능", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => { release = r; });
+    const extract = vi.fn(async () => { await gate; return ok({ text: "t" }); });
+    const t = makeDeps({ extract });
+    const first = await post(multipart(new Uint8Array([1])));
+    const p1 = handleUploadRequest(req(first.buf, first.headers), t.deps);
+    await vi.waitFor(() => expect(extract).toHaveBeenCalled());
+    let pulled = false;
+    const body = new ReadableStream<Uint8Array>({ pull(c) { pulled = true; c.close(); } }, { highWaterMark: 0 });
+    const r2 = await handleUploadRequest(req(body, { "content-type": "multipart/form-data; boundary=a" }), t.deps);
+    expect(r2.status).toBe(429);
+    expect((await r2.json()).error).toBe("busy");
+    expect(pulled).toBe(false);
+    release();
+    expect((await p1).status).toBe(200);
+    const again = await post(multipart(new Uint8Array([1])));
+    expect((await handleUploadRequest(req(again.buf, again.headers), t.deps)).status).toBe(200);
+  });
+
+  it("추출기가 준 임의 문자열(파일 이름 등)은 응답에 나가지 않고 고정 문구로 바뀐다", async () => {
+    const extract = vi.fn(async () => err("비밀-파일.pdf 를 읽다 실패: /tmp/x"));
+    const t = makeDeps({ extract });
+    const { buf, headers } = await post(multipart(new Uint8Array([1])));
+    const res = await handleUploadRequest(req(buf, headers), t.deps);
+    const text = JSON.stringify(await res.json());
+    expect(res.status).toBe(422);
+    expect(text).not.toContain("비밀-파일");
+    expect(text).not.toContain("/tmp");
+    expect(text).toContain("extract_failed");
+  });
+
+  it("인계(sink) 오류 문장도 응답에 나가지 않는다", async () => {
+    const t = makeDeps();
+    (t.deps.sink as { accept: unknown }).accept = async () => err("DB 비밀번호 abc 오류");
+    const { buf, headers } = await post(multipart(new Uint8Array([1])));
+    const res = await handleUploadRequest(req(buf, headers), t.deps);
+    expect(res.status).toBe(500);
+    expect(JSON.stringify(await res.json())).not.toContain("비밀번호");
+  });
 });

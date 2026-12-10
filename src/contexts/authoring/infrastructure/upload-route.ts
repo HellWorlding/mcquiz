@@ -41,9 +41,39 @@ async function readLimited(body: ReadableStream<Uint8Array>, limit: number): Pro
   return out;
 }
 
+/** 같은 사이트에서 온 요청인가: Origin 이 있으면 Host 와 같아야 하고, Sec-Fetch-Site 가 있으면 same-origin 이어야 한다 */
+function sameSite(req: Request): boolean {
+  const fetchSite = req.headers.get("sec-fetch-site");
+  if (fetchSite !== null && fetchSite !== "same-origin") return false;
+  const origin = req.headers.get("origin");
+  if (origin !== null) {
+    const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
+    try { if (!host || new URL(origin).host !== host) return false; } catch { return false; }
+  }
+  return true;
+}
+
+/** 이 인스턴스에서 본문을 읽고 있는 사용자. 본문(최대 ~20MB)을 겹쳐 읽지 않게 하는 1차 가드다. 계정 전체의 동시 1개는 admit 의 concurrent 가 맡는다 */
+const active = new Set<string>();
+
+const EXTRACT_FAILED_MESSAGE = "파일에서 글을 읽지 못했어요. 다른 파일로 시도해 주세요";
+const INTERNAL_MESSAGE = "파일을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요";
+
 export async function handleUploadRequest(req: Request, deps: UploadIntakeDeps | null): Promise<Response> {
   if (!deps) return bad(503, "unavailable", "파일로 만들기는 아직 준비 중이에요");
-  if (!deps.user) return bad(401, "guest", "로그인이 필요해요");
+  const userId = deps.user?.id;
+  if (!userId) return bad(401, "guest", "로그인이 필요해요");
+  if (!sameSite(req)) return bad(403, "forbidden", "요청을 확인할 수 없어요");
+  if (active.has(userId)) return bad(429, "busy", "이미 파일을 올리는 중이에요. 끝난 뒤에 다시 시도해 주세요");
+  active.add(userId);
+  try {
+    return await process(req, deps);
+  } finally {
+    active.delete(userId);
+  }
+}
+
+async function process(req: Request, deps: UploadIntakeDeps): Promise<Response> {
 
   const contentType = req.headers.get("content-type") ?? "";
   if (!/^multipart\/form-data\s*;/i.test(contentType)) return bad(415, "bad_request", "파일을 양식으로 올려 주세요");
@@ -81,13 +111,17 @@ export async function handleUploadRequest(req: Request, deps: UploadIntakeDeps |
     // 3. 한도 선확인 → 4. 메모리 처리
     const res = await intakeUpload(deps, { requestId, filename: part.name, bytes: file, brief: brief.data });
     if (!res.ok) {
-      const code = res.rejectCode ?? res.code;
-      const msg = (UPLOAD_REJECT_MESSAGE as Record<string, string>)[code] ?? res.error;
-      return bad(STATUS[res.code] ?? 500, code, msg);
+      // 응답에는 코드→고정 문구만 내보낸다. 추출기·내부 오류 문장은 그대로 쓰지 않는다
+      if (res.code === "extract_failed") {
+        const known = res.rejectCode !== undefined && Object.hasOwn(UPLOAD_REJECT_MESSAGE, res.rejectCode);
+        return bad(422, known ? res.rejectCode! : "extract_failed", known ? UPLOAD_REJECT_MESSAGE[res.rejectCode as keyof typeof UPLOAD_REJECT_MESSAGE] : EXTRACT_FAILED_MESSAGE);
+      }
+      if (res.code === "internal") return bad(500, "internal", INTERNAL_MESSAGE);
+      return bad(STATUS[res.code] ?? 500, res.code, res.error);
     }
     return json(200, { ok: true, data: { jobId: res.data.jobId } });
   } catch {
-    return bad(500, "internal", "파일을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요");
+    return bad(500, "internal", INTERNAL_MESSAGE);
   } finally {
     // 5. 즉시 해제: 원본 바이트를 지우고 참조를 놓는다
     bytes.fill(0);

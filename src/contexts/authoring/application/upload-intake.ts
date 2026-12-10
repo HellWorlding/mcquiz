@@ -81,7 +81,7 @@ export async function intakeUpload(
     if (!extracted.ok) { await giveUp("extract_failed"); return { ...fail("extract_failed", extracted.error), rejectCode: extracted.error }; }
 
     const handed = await deps.sink.accept({ jobId, owner: user.id, extracted: extracted.data });
-    if (!handed.ok) { await giveUp("internal"); return fail("internal", handed.error); }
+    if (!handed.ok) { await giveUp("internal"); return fail("internal", "파일을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요"); }
     return { ok: true, data: { jobId, pages: extracted.data.pages, chars: extracted.data.text.length } };
   } catch {
     await giveUp("internal");
