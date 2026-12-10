@@ -168,6 +168,12 @@ describe("maskSensitive (UG14)", () => {
     expect(maskSensitive("-----BEGIN PRIVATE KEY-----\nabcdefgh\nijklmnop\n-----END PRIVATE KEY-----\n끝").text).toBe(`${MASK_TOKENS.secret}\n끝`);
   });
 
+  it("개인 키: 본문이 300자 넘는 한 줄이어도 꼬리말까지 가린다", () => {
+    const body = "A".repeat(320);
+    expect(maskSensitive(`-----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY-----\n끝`).text).toBe(`${MASK_TOKENS.secret}\n끝`);
+    expect(maskSensitive(`-----BEGIN PRIVATE KEY-----\n${body}\n끝`).text).toBe(`${MASK_TOKENS.secret}\n끝`);
+  });
+
   it("개인 키: 긴 본문·꼬리말 없는 본문은 가리고, 머리말만 언급한 설명 뒤 글은 남긴다", () => {
     const body = ("A".repeat(64) + "\n").repeat(300) + "abcd==";
     expect(maskSensitive(`x -----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY----- y`).text).toBe(`x ${MASK_TOKENS.secret} y`);

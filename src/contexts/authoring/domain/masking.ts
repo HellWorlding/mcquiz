@@ -163,6 +163,20 @@ function maskEmails(w: Work): void {
   coverMany(w, found, "email");
 }
 
+const B64_RUN = /[A-Za-z0-9+/=]{301,}/y;
+const LINE_REST = /[ \t\r]*(?:\n|$)/y;
+
+/** pos 에서 시작하는 300자 넘는 base64 한 줄이면 그 줄의 (본문 끝, 다음 줄 시작), 아니면 null. 길어도 한 번만 읽고 소비한다. */
+function longBase64Line(text: string, pos: number): { bodyEnd: number; next: number } | null {
+  B64_RUN.lastIndex = pos;
+  const m = B64_RUN.exec(text);
+  if (!m) return null;
+  const bodyEnd = pos + m[0].length;
+  LINE_REST.lastIndex = bodyEnd;
+  const r = LINE_REST.exec(text);
+  return r ? { bodyEnd, next: bodyEnd + r[0].length } : null;
+}
+
 /**
  * 머리말 뒤 본문 끝 위치. Proc-Type·DEK-Info 헤더 줄과 base64 꼴 줄(연속)만 소비하고, 바로 이어진 꼬리말이 있으면 포함한다.
  * 본문 꼴이 없으면 머리말만 가린다(설명 문장 뒤의 학습 내용을 지우지 않는다). 줄을 한 번씩만 읽으므로 선형.
@@ -172,6 +186,13 @@ function pemBodyEnd(text: string, from: number): number {
   let pos = from;
   let big = false;
   while (pos < text.length) {
+    const long = longBase64Line(text, pos);
+    if (long) {
+      big = true;
+      end = long.bodyEnd;
+      pos = long.next;
+      continue;
+    }
     // 줄은 300자 창 안에서만 찾는다(개행 없는 긴 글에서 머리말마다 끝까지 훑지 않게)
     const win = text.slice(pos, pos + 301);
     let rel = win.indexOf("\n");
@@ -210,6 +231,11 @@ function pemBodyEnd(text: string, from: number): number {
 function tailAfter(text: string, from: number): number {
   let pos = from;
   while (pos < text.length) {
+    const long = longBase64Line(text, pos);
+    if (long) {
+      pos = long.next;
+      continue;
+    }
     const win = text.slice(pos, pos + 301);
     let rel = win.indexOf("\n");
     if (rel < 0) {
