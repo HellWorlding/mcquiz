@@ -16,6 +16,7 @@ const adminSees = () => [
   asAdmin(`select count(*) from catalog.questions where set_id = '${setId}'`).rows[0],
   asAdmin(`select count(*) from catalog.choices where question_id = '${qId}'`).rows[0],
 ];
+const preview = (id: string, as = admin) => sql(`select count(*) from authoring.pending_request_preview('${id}')`, as).rows[0];
 const req = (as: string, who = as, set = setId) =>
   sql(`insert into authoring.publish_requests (set_id, owner_id) values ('${set}', '${who}') returning id`, as);
 
@@ -73,28 +74,61 @@ describe("읽기", () => {
   });
 });
 
-describe("UG3 대기 세트 본문", () => {
-  it("요청 전·승인·반려 뒤에는 관리자도 본문 0행, 대기 중에만 열린다", () => {
+describe("UG3 대기 세트 미리보기(함수)", () => {
+  it("관리자 일반 select 는 대기 중에도 본문 0행, 미리보기 함수만 대기 중 열린다. 승인·반려 뒤 0행", () => {
     expect(adminSees()).toEqual(["0", "0", "0"]);
     const id = req(owner).rows[0];
-    expect(adminSees()).toEqual(["1", "1", "4"]);
-    // 다른 회원·개인 과목 자체는 여전히 닫혀 있다
-    expect(sql(`select count(*) from catalog.questions where set_id = '${setId}'`, other).rows[0]).toBe("0");
+    expect(adminSees()).toEqual(["0", "0", "0"]);
+    expect(preview(id)).toBe("1");
+    expect(sql(`select jsonb_array_length(choices) from authoring.pending_request_preview('${id}')`, admin).rows[0]).toBe("4");
     expect(asAdmin(`select count(*) from catalog.subjects where id = '${subjectId}'`).rows[0]).toBe("0");
-    const ok = asAdmin(`update authoring.publish_requests set status = 'approved', reviewed_at = now(), reviewed_by = '${admin}' where id = '${id}'`);
-    expect(ok.ok).toBe(true);
-    expect(adminSees()).toEqual(["0", "0", "0"]);
+    expect(asAdmin(`update authoring.publish_requests set status = 'approved', reviewed_at = now(), reviewed_by = '${admin}' where id = '${id}'`).ok).toBe(true);
+    expect(preview(id)).toBe("0");
     cleanupReq();
-
     const id2 = req(owner).rows[0];
-    expect(adminSees()).toEqual(["1", "1", "4"]);
+    expect(preview(id2)).toBe("1");
     expect(asAdmin(`update authoring.publish_requests set status = 'rejected', reviewed_at = now(), reviewed_by = '${admin}', reason = '중복' where id = '${id2}'`).ok).toBe(true);
-    expect(adminSees()).toEqual(["0", "0", "0"]);
+    expect(preview(id2)).toBe("0");
     cleanupReq();
   });
-  it("비관리자는 대기 중에도 남의 본문을 못 본다", () => {
-    expect(req(owner).ok).toBe(true);
+  it("비관리자(소유자 포함)는 대기 요청에도 미리보기 0행", () => {
+    const id = req(owner).rows[0];
+    expect(preview(id, owner)).toBe("0");
+    expect(preview(id, other)).toBe("0");
     expect(sql(`select count(*) from catalog.question_sets where id = '${setId}'`, other).rows[0]).toBe("0");
+    cleanupReq();
+  });
+});
+
+describe("철회·상한", () => {
+  it("소유자만 대기 요청을 철회하고, 철회 뒤 관리자 미리보기는 0행", () => {
+    const id = req(owner).rows[0];
+    expect(sql(`select authoring.withdraw_publish_request('${id}')`, other).rows[0]).toBe("f");
+    expect(sql(`select authoring.withdraw_publish_request('${id}')`, admin).rows[0]).toBe("f");
+    expect(preview(id)).toBe("1");
+    expect(sql(`select authoring.withdraw_publish_request('${id}')`, owner).rows[0]).toBe("t");
+    expect(sql(`select status from authoring.publish_requests where id = '${id}'`, owner).rows[0]).toBe("withdrawn");
+    expect(preview(id)).toBe("0");
+    expect(sql(`select authoring.withdraw_publish_request('${id}')`, owner).rows[0]).toBe("f"); // 다시 못 바꿈
+    // 소유자가 직접 update 로 다른 열을 고칠 수는 없다
+    expect(req(owner).ok).toBe(true); // 철회 뒤 새 요청 가능
+    expect(sql(`update authoring.publish_requests set reason = 'x' where owner_id = '${owner}' returning id`, owner).rows).toEqual([]);
+    cleanupReq();
+  });
+  it("소유자당 동시 대기 5건 초과 거부, 철회하면 다시 가능", async () => {
+    const svc = serviceDb().schema("catalog");
+    const sets: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const r = await svc.from("question_sets").insert({ subject_id: subjectId, title: `${tag}-${i}` }).select("id").single();
+      if (r.error) throw r.error;
+      sets.push(r.data.id);
+    }
+    const ids = sets.slice(0, 5).map((sid) => req(owner, owner, sid).rows[0]);
+    const over = req(owner, owner, sets[5]);
+    expect(over.ok).toBe(false);
+    expect(over.message).toBe("pending_limit");
+    expect(sql(`select authoring.withdraw_publish_request('${ids[0]}')`, owner).rows[0]).toBe("t");
+    expect(req(owner, owner, sets[5]).ok).toBe(true);
     cleanupReq();
   });
 });

@@ -169,14 +169,19 @@ isOneToOne: false
 "owns_personal_set":
 { Args: { "p_set": string }; Returns: boolean
                            },
-"pending_publish_set_ids":
-{ Args: Record<PropertyKey, never>; Returns: string[]
+"pending_request_preview":
+{ Args: { "p_request_id": string }; Returns: {
+              "choices": Json,"correct_choice": number,"explanation": string,"format": string,"ord": number,"prompt": string,"question_id": string
+            }[]
                            },
 "record_cost":
 { Args: { "p_attempt": number,"p_input_tokens": number,"p_job": string,"p_model": string,"p_output_tokens": number,"p_owner": string,"p_seq": number,"p_step": string,"p_unit_in": number,"p_unit_out": number }; Returns: number
                            },
 "start_job":
 { Args: { "p_job": string,"p_owner": string }; Returns: undefined
+                           },
+"withdraw_publish_request":
+{ Args: { "p_request_id": string }; Returns: boolean
                            }
           }
           Enums: {
