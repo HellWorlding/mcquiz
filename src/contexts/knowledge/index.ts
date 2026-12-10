@@ -38,3 +38,8 @@ export { knowledgeApi } from "./application/api";
 // 사용자 업로드 파일 판별·정제 (사용자 생성 27)
 export { UPLOAD_LIMITS, UPLOAD_REJECT_MESSAGE, extensionKind, exceedsByteLimit, judgeUpload, sanitizeText } from "./domain/upload-file";
 export type { UploadKind, UploadRejectCode, DetectedContent, UploadProbe, UploadStage, UploadVerdict } from "./domain/upload-file";
+
+// 사용자 업로드 안전 추출 (사용자 생성 29). 관리자 등록 경로(textExtractor)와 별개
+export { classifyTextBytes } from "./domain/upload-file";
+export { safeExtract } from "./application/safe-extract";
+export type { SafeExtractDeps, SafeExtractInput, SafeExtracted, SafeExtractResult, FileSniffer, PdfReader, PdfDocument, PdfOpenResult } from "./application/safe-extract";
