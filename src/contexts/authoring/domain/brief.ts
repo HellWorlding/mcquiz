@@ -166,25 +166,51 @@ export function allocateConcepts(concepts: ConceptTarget[], count: number, mix: 
     const extra = apportion(concepts.map((c) => c.weight), total - n);
     targets = extra.map((e) => e + 1);
   }
-  const pool = distributeDifficulty(total, mix);
-  const colTotal = LEVELS.map((d) => pool[d]);
-  const given = [0, 0, 0, 0];
-  let prefix = 0;
-  return concepts.map((c, i) => {
-    const t = Math.min(targets[i], LEVELS.reduce((s, d) => s + pool[d], 0));
-    prefix += targets[i];
-    // 처음 전체 비율(열 합 / 문항 수) 기준 이상값에서 ±1 안으로: 내림 값에서 시작해, 누적 이상값에 가장 못 미친 열부터 1씩 더한다
-    const ideal = colTotal.map((x) => (total > 0 ? (targets[i] * x) / total : 0));
-    const x = ideal.map((v, k) => Math.min(Math.floor(v + 1e-9), pool[LEVELS[k]]));
-    let left = t - x.reduce((a, b) => a + b, 0);
-    for (let guard = 0; left > 0 && guard < 8; guard++) {
-      const cand = LEVELS.map((_, k) => k)
-        .filter((k) => x[k] < pool[LEVELS[k]] && (guard === 0 ? x[k] < Math.ceil(ideal[k] - 1e-9) : true))
-        .sort((a, b) => (((prefix * colTotal[b]) / total - given[b] - x[b]) - ((prefix * colTotal[a]) / total - given[a] - x[a])) || a - b);
-      for (const k of cand) { if (left === 0) break; x[k] += 1; left -= 1; if (guard > 0) break; }
+  const colTotal = LEVELS.map((d) => distributeDifficulty(total, mix)[d]);
+  const cells = roundMatrix(targets, colTotal, total);
+  return concepts.map((c, i) => ({
+    conceptId: c.conceptId, target: targets[i],
+    difficulty: { 1: cells[i][0], 2: cells[i][1], 3: cells[i][2], 4: cells[i][3] } as DifficultyCells,
+  }));
+}
+
+/**
+ * 행 합 rows · 열 합 cols(둘의 총합 = total)인 정수 행렬을, 각 칸이 이상값 rows[i]*cols[l]/total 의 내림~올림 안에 들도록 만든다
+ * (행렬 반올림 정리: 항상 존재). 내림 값을 먼저 깔고 남은 행·열 몫을 최대 유량(증가 경로)으로 채운다 — 후속 행의 오차가 쌓이지 않는다.
+ */
+function roundMatrix(rows: number[], cols: number[], total: number): number[][] {
+  const m = rows.map(() => cols.map(() => 0));
+  if (total <= 0) return m;
+  const room = rows.map(() => cols.map(() => 0)); // 올림 여지 0/1
+  const needRow = rows.slice();
+  const needCol = cols.slice();
+  rows.forEach((r, i) => cols.forEach((c, l) => {
+    const f = Math.floor((r * c) / total);
+    m[i][l] = f; needRow[i] -= f; needCol[l] -= f;
+    room[i][l] = (r * c) % total > 0 ? 1 : 0;
+  }));
+  for (let i = 0; i < rows.length; i++) {
+    while (needRow[i] > 0) {
+      // 행 i → 열 → (이미 올림한 다른 행을 되돌려) 남은 열 몫에 닿는 증가 경로
+      const seenCol = new Set<number>();
+      const seenRow = new Set<number>([i]);
+      const augment = (row: number): boolean => {
+        for (let l = 0; l < cols.length; l++) {
+          if (room[row][l] === 0 || seenCol.has(l)) continue;
+          seenCol.add(l);
+          const take = () => { m[row][l] += 1; room[row][l] = 0; };
+          if (needCol[l] > 0) { needCol[l] -= 1; take(); return true; }
+          for (let j = 0; j < rows.length; j++) {
+            if (seenRow.has(j) || room[j][l] !== 0 || m[j][l] === 0 || (rows[j] * cols[l]) % total === 0) continue;
+            seenRow.add(j);
+            if (augment(j)) { m[j][l] -= 1; room[j][l] = 1; take(); return true; }
+          }
+        }
+        return false;
+      };
+      if (!augment(i)) break;
+      needRow[i] -= 1;
     }
-    const cell: DifficultyCells = { 1: x[0], 2: x[1], 3: x[2], 4: x[3] };
-    LEVELS.forEach((d, k) => { pool[d] -= x[k]; given[k] += x[k]; });
-    return { conceptId: c.conceptId, target: targets[i], difficulty: cell };
-  });
+  }
+  return m;
 }

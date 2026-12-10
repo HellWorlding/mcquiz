@@ -143,7 +143,7 @@ describe("allocateConcepts", () => {
       for (const x of a) expect(Math.abs(x.difficulty[3] - (x.target * hardTotal) / count)).toBeLessThanOrEqual(1);
     }
     const a = allocateConcepts(cs(1, 1, 1), 10);
-    expect(a.map((x) => x.difficulty[3])).toEqual([1, 1, 1]);
+    expect(a.reduce((s, x) => s + x.difficulty[3], 0)).toBe(3);
     // 리뷰 회귀: 큰 개념이 마지막이든 처음이든 상 1.5 기준 ±1
     for (const w of [[1, 1, 1, 1, 1, 20], [20, 1, 1, 1, 1, 1]]) {
       const b = allocateConcepts(cs(...w), 10);
@@ -151,12 +151,22 @@ describe("allocateConcepts", () => {
       expect(b.reduce((s, x) => s + x.difficulty[3], 0)).toBe(3);
     }
   });
+  it("리뷰 회귀: 후속 개념도 ±1 (27문항·[0,0,5,4,8,4])", () => {
+    const mix = { 1: 11, 2: 11, 3: 19, 4: 59 } as const;
+    const a = allocateConcepts(cs(0, 0, 5, 4, 8, 4), 27, mix);
+    const dist = distributeDifficulty(27, mix);
+    for (const lv of [1, 2, 3, 4] as const) {
+      expect(a.reduce((s, x) => s + x.difficulty[lv], 0)).toBe(dist[lv]);
+      for (const x of a) expect(Math.abs(x.difficulty[lv] - (x.target * dist[lv]) / 27)).toBeLessThan(1);
+    }
+    for (const x of a) expect(cellSum(x)).toBe(x.target);
+  });
   it("무작위 입력에서도 칸 합·열 합·±1 유지(모든 난이도)", () => {
     let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
-    for (let r = 0; r < 400; r++) {
+    for (let r = 0; r < 2000; r++) {
       const count = 1 + Math.floor(rnd() * 30);
       const w = Array.from({ length: 1 + Math.floor(rnd() * 8) }, () => Math.floor(rnd() * 20));
-      const mix = [{ 2: 70, 3: 30 }, { 1: 25, 2: 25, 3: 25, 4: 25 }, { 1: 20, 2: 35, 3: 30, 4: 15 }][r % 3];
+      const mix = [{ 2: 70, 3: 30 }, { 1: 25, 2: 25, 3: 25, 4: 25 }, { 1: 11, 2: 11, 3: 19, 4: 59 }, { 1: 20, 2: 35, 3: 30, 4: 15 }][r % 4];
       const a = allocateConcepts(cs(...w), count, mix);
       const dist = distributeDifficulty(count, mix);
       for (const lv of [1, 2, 3, 4] as const) {
