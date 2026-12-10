@@ -132,7 +132,8 @@ export async function savedBoxSummary(deps: LearningDeps, subjectId: string, opt
   const loadSets = async () => {
     try {
       return await deps.catalog.listSets(subjectId);
-    } catch {
+    } catch (e) {
+      console.error("[savedBoxSummary] 세트 목록 조회 실패 — 단원 묶기로 후퇴", e);
       return [];
     }
   };
