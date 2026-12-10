@@ -13,6 +13,7 @@ import { Markdown, formatOf } from "@/shared/ui/Markdown";
 import { isKoreanTitle, qNoLabel } from "@/shared/labels";
 import { ReportButton } from "./ReportModal";
 import { groupByExamRound, type RoundSet } from "../../domain/saved-rounds";
+import type { VariantSlot } from "../variant-slot";
 
 type Subject = { id: string; name: string; examOnly?: boolean };
 
@@ -71,6 +72,7 @@ export function SavedBoxView({
   units,
   roundScores,
   sets = [],
+  VariantButton,
 }: {
   subject: Subject;
   summary: WeakSummary;
@@ -80,6 +82,8 @@ export function SavedBoxView({
   roundScores: UnitRoundScores;
   /** 모의고사 전용 과목의 회차(세트) 목록. 있으면 단원 대신 회차로 묶는다 */
   sets?: RoundSet[];
+  /** 고른 문항으로 변형 문항을 만드는 버튼 (src/app 이 꽂는다. 없으면 숨김) */
+  VariantButton?: VariantSlot;
 }) {
   const t = useT();
   const [tab, setTab] = useState<"list" | "stats">("list");
@@ -328,7 +332,7 @@ export function SavedBoxView({
               ))}
             </div>
           )}
-          <SavedList subjectId={subject.id} examOnly={!!subject.examOnly} items={items} groups={visibleGroups} byId={byId} units={units} />
+          <SavedList subjectId={subject.id} examOnly={!!subject.examOnly} items={items} groups={visibleGroups} byId={byId} units={units} VariantButton={VariantButton} />
         </>
       )}
       {tab === "stats" && (
@@ -414,6 +418,7 @@ function SavedList({
   groups,
   byId,
   units,
+  VariantButton,
 }: {
   subjectId: string;
   examOnly: boolean;
@@ -421,6 +426,7 @@ function SavedList({
   groups: { key: string; label: string; items: SavedItem[] }[];
   byId: Map<string, QuestionWithChoices>;
   units: Unit[];
+  VariantButton?: VariantSlot;
 }) {
   const router = useRouter();
   const t = useT();
@@ -485,6 +491,7 @@ function SavedList({
               >
                 {exp.busy === "json" ? t("saved.exporting") : t("saved.export_picked_json")}
               </button>
+              {VariantButton && <VariantButton subjectId={subjectId} questionIds={pickedVisible} />}
               <button className="btn-sm rounded-xl bg-bad px-3 py-1.5 font-semibold text-white disabled:opacity-40" disabled={pending || pickedVisible.length === 0} onClick={removePicked}>
                 {pending ? t("saved.removing") : t("saved.remove_picked", { n: pickedVisible.length })}
               </button>

@@ -41,6 +41,13 @@ export { validateBrief, normalizeMix, apportion, distributeDifficulty, allocateC
 export type { CreateVariantsInput, CreateVariantsOutput, CreateVariantsResult, VariantSlotResult, VariantFailureCode } from "./application/create-variants";
 export { createVariants, estimateVariantCost, VARIANT_BUDGET_MS, VARIANT_PROMPT_VERSION } from "./application/create-variants";
 
+// 공개 요청·승인 (조각 21)
+export type { PublishCheck, PublishCheckItem, PublishBlock } from "./domain/publish-rules";
+export { checkPublishable, isPassageItem, hasSourceQuote } from "./domain/publish-rules";
+export type { PublishDeps, PublishRequest, PublishStatus, PublishQuestion, PublishReview, PublishRequestRepo, PublishSetReader, PublishApprovalPort } from "./application/ports";
+export type { ApprovePublishInput, ApprovePublishOutput } from "./application/publish";
+export { requestPublish, approvePublish, rejectPublish, withdrawPublish, listPendingPublish, previewPublish, PUBLISH_TITLE_MAX, PUBLISH_REASON_MAX } from "./application/publish";
+
 // 업로드 입구 (조각 31)
 export type { SafeExtractPort, ExtractedText, ExtractedTextSink, UploadIntakeDeps, UploadIntakeCode, UploadIntakeResult } from "./application/upload-intake";
 export { intakeUpload } from "./application/upload-intake";

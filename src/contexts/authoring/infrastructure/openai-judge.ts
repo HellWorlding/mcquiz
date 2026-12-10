@@ -11,7 +11,10 @@ import type { JudgePort, TokenUsage } from "../application/ports";
 import { callStructuredJson, MIN_RETRY_MS, type OpenAIAdapterOptions } from "./openai-client";
 import { buildExplanationMessages, buildJudgeMessages, hasExplanation } from "./openai-prompts";
 
-const addUsage = (a: TokenUsage, b?: TokenUsage): TokenUsage => ({ inputTokens: a.inputTokens + (b?.inputTokens ?? 0), outputTokens: a.outputTokens + (b?.outputTokens ?? 0) });
+const addUsage = (a: TokenUsage, b?: TokenUsage): TokenUsage => {
+  const cached = (a.cachedInputTokens ?? 0) + (b?.cachedInputTokens ?? 0);
+  return { inputTokens: a.inputTokens + (b?.inputTokens ?? 0), outputTokens: a.outputTokens + (b?.outputTokens ?? 0), ...(cached > 0 ? { cachedInputTokens: cached } : {}) };
+};
 
 const wireJudgeSchema = z.object({
   solvedIndex: z.number().int(),

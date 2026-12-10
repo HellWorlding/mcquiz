@@ -15,7 +15,8 @@ export type UserJobInput = { kind: UserJobKind };
 
 /** 모델에 넘기는 근거 조각 (knowledge 근거를 어댑터가 이 모양으로 줄인다) */
 export type EvidenceChunk = { chunkId: string; heading?: string; content: string };
-export type TokenUsage = { inputTokens: number; outputTokens: number };
+/** inputTokens 는 캐시된 토큰을 포함한 전체 입력. cachedInputTokens 는 그중 캐시 적중분(모르면 없음) */
+export type TokenUsage = { inputTokens: number; outputTokens: number; cachedInputTokens?: number };
 /** 모델 호출 결과. raw 는 검증 전 JSON — use case 가 parseGenerated / parseJudgeResponse 에 넣는다 */
 export type ModelCall = { raw: unknown; usage: TokenUsage };
 /**
@@ -195,6 +196,71 @@ export interface NotifierPort {
   publishRequested(payload: { setId: string; ownerIdHash: string; title: string }): Promise<void>;
 }
 
+/** ---- 공개 요청 (조각 21) ---- */
+export type PublishStatus = "pending" | "approved" | "rejected" | "withdrawn";
+export type PublishRequest = {
+  id: string;
+  setId: string;
+  ownerId: string;
+  status: PublishStatus;
+  requestedAt: string;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  reason: string | null;
+  publishedSetId: string | null;
+  /** 요청 시점 세트 내용 해시(스냅샷) */
+  contentHash: string | null;
+};
+/** 공개 대상 문항 값. correct 는 1부터 */
+export type PublishQuestion = {
+  prompt: string;
+  choices: { text: string; explanation?: string }[];
+  correct: number | null;
+  explanation?: string;
+  hint?: string;
+  difficulty?: 1 | 2 | 3 | 4;
+  tags: string[];
+  sourceQuote?: string | null;
+};
+export type PublishReview = { status: "approved" | "rejected"; reviewerId: string; reviewedAt: string; reason: string | null; publishedSetId: string | null };
+
+/** 공개 요청 저장소 (authoring.publish_requests, 세션 클라이언트 + RLS). create 실패 사유 코드: pending_limit(대기 5건 초과) · already_pending(같은 세트 대기 중) · not_owner */
+export interface PublishRequestRepo {
+  create(setId: string, ownerId: string): Promise<Result<PublishRequest>>;
+  get(id: string): Promise<Result<PublishRequest | null>>;
+  /** 관리자: 대기 요청 목록 */
+  listPending(): Promise<Result<PublishRequest[]>>;
+  /** 소유자 철회. 바뀐 행이 있으면 true */
+  withdraw(id: string, ownerId: string): Promise<Result<boolean>>;
+  /** 관리자 검토(대기 → 승인/반려 한 번). 바뀐 행이 없으면 false */
+  review(id: string, review: PublishReview): Promise<Result<boolean>>;
+}
+
+/** 세트 읽기: 소유자는 자기 세트(RLS), 관리자는 대기 요청 미리보기 함수(UG3)로만 본다 */
+export interface PublishSetReader {
+  ownSet(setId: string): Promise<Result<{ title: string; questions: PublishQuestion[] } | null>>;
+  /** 대기 요청의 세트 문항과 요청 시점 내용 해시. 대기가 아니거나 관리자가 아니면 빈 배열 */
+  pendingPreview(requestId: string): Promise<Result<{ contentHash: string | null; questions: PublishQuestion[] }>>;
+}
+
+/**
+ * 승인 (관리자 세션). DB 함수 authoring.approve_publish_request 하나가 재검사·중복 보류(정규화 질문문)·단원·apply_import(새 문항만, sourceFilename 비움, UG4·UG6)·
+ * 요청 승인 기록을 한 트랜잭션으로 한다. 실패 코드(err 메시지): admin_only · already_reviewed · request_not_found · subject_not_found · subject_personal ·
+ * subject_exam_only · content_changed(미리보기 해시 ≠ 현재 세트) · passage_set · source_quote_set · all_held · empty_set · invalid_title · invalid_unit_path · invalid_memo
+ */
+export interface PublishApprovalPort {
+  approve(input: { requestId: string; subjectId: string; unitPath: string[]; title: string; contentHash: string; memo: string | null }): Promise<Result<{ publishedSetId: string; inserted: number; held: number }>>;
+}
+
+export type PublishDeps = {
+  user: CurrentUser | null;
+  clock: Clock;
+  requests: PublishRequestRepo;
+  sets: PublishSetReader;
+  approval: PublishApprovalPort;
+  notifier: NotifierPort;
+};
+
 export interface Clock {
   now(): Date;
 }
@@ -205,7 +271,6 @@ export type AuthoringDeps = {
   user: CurrentUser | null;
   models: AuthoringModels;
   prices: { generate: ModelPrice; judge: ModelPrice };
-  limits: AuthoringLimits;
   clock: Clock;
   generation: GenerationPort;
   judge: JudgePort;

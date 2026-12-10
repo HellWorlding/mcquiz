@@ -63,6 +63,13 @@ describe("callStructuredJson 예산 재시도", () => {
     expect(r.ok).toBe(false);
     expect(!r.ok && r.usage).toEqual({ inputTokens: 300, outputTokens: 70 });
   });
+  it("캐시된 입력 토큰(input_tokens_details.cached_tokens)을 사용량에 싣는다(입력을 넘지 않게)", async () => {
+    const mk = (cached: number): OpenAIResponsesClient => ({ responses: { create: async () => ({ status: "incomplete", incomplete_details: { reason: "max_output_tokens" }, usage: { input_tokens: 300, output_tokens: 70, input_tokens_details: { cached_tokens: cached } } }) } });
+    const a = await callStructuredJson({ clientOpts: { client: mk(200) }, model: "m", input: [], format, budgetMs: 40_000 });
+    expect(!a.ok && a.usage).toEqual({ inputTokens: 300, outputTokens: 70, cachedInputTokens: 200 });
+    const b = await callStructuredJson({ clientOpts: { client: mk(9999) }, model: "m", input: [], format, budgetMs: 40_000 });
+    expect(!b.ok && b.usage).toEqual({ inputTokens: 300, outputTokens: 70, cachedInputTokens: 300 });
+  });
   it("응답을 못 받은 실패에는 사용량이 없다", async () => {
     const { c } = client(5);
     const r = await callStructuredJson({ clientOpts: { client: c }, model: "m", input: [], format, budgetMs: 5_000 });

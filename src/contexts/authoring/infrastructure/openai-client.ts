@@ -20,7 +20,7 @@ export type OpenAIResponseLike = {
   output?: ReadonlyArray<unknown>;
   error?: { code?: string; message?: string } | null;
   incomplete_details?: { reason?: string } | null;
-  usage?: { input_tokens?: number; output_tokens?: number } | null;
+  usage?: { input_tokens?: number; output_tokens?: number; input_tokens_details?: { cached_tokens?: number } | null } | null;
 };
 
 /** 실 OpenAI 인스턴스와 단위 테스트 목이 공통으로 만족하는 최소 클라이언트 인터페이스 */
@@ -134,7 +134,9 @@ export async function callStructuredJson(params: {
   }
 
   // 응답을 받은 뒤의 실패는 이미 쓴 토큰을 함께 알린다
-  const spent: TokenUsage = { inputTokens: safeTokens(res.usage?.input_tokens), outputTokens: safeTokens(res.usage?.output_tokens) };
+  const inputTokens = safeTokens(res.usage?.input_tokens);
+  const cachedInputTokens = Math.min(inputTokens, safeTokens(res.usage?.input_tokens_details?.cached_tokens));
+  const spent: TokenUsage = { inputTokens, outputTokens: safeTokens(res.usage?.output_tokens), ...(cachedInputTokens > 0 ? { cachedInputTokens } : {}) };
   const fail = (message: string): ModelResult => ({ ok: false, error: message, usage: spent });
 
   if (res.status === "failed") return fail(res.error?.message ? `모델 응답이 실패했습니다: ${res.error.message}` : "모델 응답이 실패했습니다");
