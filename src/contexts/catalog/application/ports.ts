@@ -1,3 +1,4 @@
+import type { Result } from "@/shared/result";
 import type { OptionalField } from "../domain/import/types";
 import type { CurrentUser } from "@/contexts/access";
 import type { Choice, Collection, CollectionScope, Question, QuestionFormat, QuestionSet, Subject, Unit, Visibility } from "../domain/types";
@@ -109,6 +110,8 @@ export type MarkdownProbe = (text: string) => Promise<{ changed: boolean; reason
 
 export type SetRepo = {
   list(subjectId: string): Promise<QuestionSet[]>;
+  /** list 와 같되 조회 오류를 Result 로 알린다(빈 목록과 구분) */
+  listChecked(subjectId: string): Promise<Result<QuestionSet[]>>;
   /** 모든 과목의 세트 (관리자 화면) */
   listAll(): Promise<QuestionSet[]>;
   byId(id: string): Promise<QuestionSet | null>;

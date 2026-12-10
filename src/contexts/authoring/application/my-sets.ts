@@ -10,7 +10,7 @@ export type MySetsDeps = {
   /** catalog 공개 API 의 읽기: 읽을 수 있는 과목 / 과목의 세트(문항 수 포함) / 세트의 문항 id */
   catalog: {
     listSubjects(): Promise<Subject[]>;
-    listSets(subjectId: string): Promise<QuestionSet[]>;
+    listSets(subjectId: string): Promise<Result<QuestionSet[]>>;
     setQuestionIds(setId: string): Promise<string[]>;
   };
   /** 내 작업 읽기(authoring JobRepo.listMine). 진행 중(queued·running)인 작업의 개인 과목 표시에 쓴다 */
@@ -39,7 +39,9 @@ export async function listMySets(deps: MySetsDeps): Promise<Result<MySubject[]>>
     const creatingIds = new Set(jobs.data.filter((j) => (j.status === "queued" || j.status === "running") && j.subjectId).map((j) => j.subjectId));
     const out: MySubject[] = [];
     for (const s of mine) {
-      const sets = (await deps.catalog.listSets(s.id))
+      const listed = await deps.catalog.listSets(s.id);
+      if (!listed.ok) return err(`내 세트를 불러오지 못했습니다: ${listed.error}`);
+      const sets = listed.data
         .filter((x) => (x.questionCount ?? 0) > 0)
         .map((x): MySet => ({ id: x.id, title: x.title, questionCount: x.questionCount ?? 0, createdAt: x.createdAt, status: "done" }));
       out.push({ id: s.id, name: s.name, creating: creatingIds.has(s.id), sets });

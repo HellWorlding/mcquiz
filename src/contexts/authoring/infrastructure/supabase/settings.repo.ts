@@ -41,23 +41,10 @@ export function settingsRepo(db: Db): LimitSettingsRepo {
       return data ? ok(toSettings(data)) : err("저장할 수 없습니다");
     },
     async monthUsage(from) {
-      // PostgREST max_rows(1000) 에 잘리지 않도록 페이지 단위로 끝까지 더한다. 마이크로달러 정수로 합산해 부동소수 오차를 막는다
-      const PAGE = 1000;
-      let micro = 0;
-      for (let start = 0; ; start += PAGE) {
-        const { data, error } = await a()
-          .from("cost_ledger")
-          .select("amount_usd")
-          .eq("state", "final")
-          .gte("created_at", from.toISOString())
-          .order("id")
-          .range(start, start + PAGE - 1);
-        if (error) return err(error.message);
-        const rows = data ?? [];
-        for (const r of rows) micro += Math.round(Number(r.amount_usd) * 1e6);
-        if (rows.length < PAGE) break;
-      }
-      return ok({ totalUsd: micro / 1e6 });
+      // SQL 집계(호출자 RLS 그대로: 관리자는 전체). numeric 합계를 마이크로달러로 반올림해 부동소수 오차를 줄인다
+      const { data, error } = await a().rpc("month_final_usd", { p_from: from.toISOString() });
+      if (error) return err(error.message);
+      return ok({ totalUsd: Math.round(Number(data ?? 0) * 1e6) / 1e6 });
     },
   };
 }

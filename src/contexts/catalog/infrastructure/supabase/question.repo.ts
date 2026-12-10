@@ -60,9 +60,9 @@ export function questionRepo(db: Db): QuestionRepo {
     },
     async idsBySet(setId) {
       // 같은 ord 는 id 순으로 고정 — 응시 시험지 번호(ME9)가 이 순서를 따른다. 오류를 "빈 세트" 로 보지 않는다
-      const { data, error } = await t().select("id").eq("set_id", setId).order("ord").order("id");
-      if (error) throw new Error(error.message);
-      return (data ?? []).map((r) => r.id);
+      // 1000행 상한을 넘는 세트도 끝까지(오류는 allRows 가 throw)
+      const rows = await allRows<{ id: string }>((f, to) => t().select("id").eq("set_id", setId).order("ord").order("id").range(f, to));
+      return rows.map((r) => r.id);
     },
     async idsInUnits(subjectId, unitIds) {
       const rows = await allRows<{ id: string; unit_id: string | null }>((f, to) =>
