@@ -18,9 +18,9 @@ export type DiscordNotifierOptions = {
 export function sanitizeAlertText(text: string, max = NOTIFIER_TITLE_MAX): string {
   const swapped = text
     .replace(/\p{Cc}|\p{Cf}|[\u2028\u2029]/gu, " ")
-    .replace(/(?:https?|ftp):\/\/\S*/gi, "[링크]")
+    .replace(/[a-z][a-z0-9+.-]*:\/\/\S*/gi, "[링크]")
+    .replace(/(?<![\w.-])www\.\S+/gi, "[링크]")
     .replace(/\b(?:discord\.gg|discord\.com|discordapp\.com)\S*/gi, "[링크]")
-    .replace(/\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|gg|io|kr|me|co|app|dev|xyz)\b\S*/gi, "[링크]")
     .replace(/@/g, "＠")
     .replace(/</g, "‹")
     .replace(/>/g, "›")

@@ -50,10 +50,19 @@ describe("discordNotifier", () => {
 
   it("링크·bidi·제로폭 무력화, 429 는 조용히 무시", async () => {
     expect(sanitizeAlertText("보세요 https://evil.example/x?a=1 끝")).not.toContain("://");
+    expect(sanitizeAlertText("파일 ftp://files.example/a.zip 받기")).not.toContain("://");
+    expect(sanitizeAlertText("방문 www.evil.example/path 끝")).not.toContain("www.");
     expect(sanitizeAlertText("join discord.gg/abc123")).not.toContain("discord.gg");
+    expect(sanitizeAlertText("초대 discord.com/invite/abc123")).not.toContain("discord.com");
     expect(sanitizeAlertText("[click](https://evil.example)")).not.toMatch(/\]\(|:\/\//);
     expect(sanitizeAlertText("a\u202Eb\u200Bc\u0085d")).toBe("a b c d");
     const f = vi.fn(async () => new Response("rate", { status: 429 }));
     await expect(discordNotifier({ url: "https://x.test/h", fetch: f as unknown as typeof fetch }).publishRequested(payload)).resolves.toBeUndefined();
+  });
+
+  it("점이 들어간 기술 과목명은 링크로 오인해 바꾸지 않는다", () => {
+    expect(sanitizeAlertText("ASP.NET 입문")).toBe("ASP.NET 입문");
+    expect(sanitizeAlertText("Vue.js")).toBe("Vue.js");
+    expect(sanitizeAlertText("Node.io")).toBe("Node.io");
   });
 });
