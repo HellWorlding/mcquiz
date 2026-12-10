@@ -41,8 +41,14 @@ export async function startExam(deps: LearningDeps, input: StartExamInput): Prom
   if (!deps.user) return err(LOGIN);
   if (!isValidDurationSec(input.durationSec)) return err("시험 시간은 5~180분, 5분 단위로 고릅니다.");
   try {
-    const setsR = await deps.catalog.listSets(input.subjectId);
-    if (!setsR.ok) return err("세트를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
+    const LOAD_FAIL = "세트를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.";
+    let setsR: Awaited<ReturnType<typeof deps.catalog.listSets>>;
+    try {
+      setsR = await deps.catalog.listSets(input.subjectId);
+    } catch {
+      return err(LOAD_FAIL); // 포트가 reject 해도 같은 문구
+    }
+    if (!setsR.ok) return err(LOAD_FAIL);
     const set = setsR.data.find((s) => s.id === input.setId);
     if (!set) return err("세트를 찾을 수 없습니다");
     const questionIds = await deps.catalog.questionIds({ kind: "set", setId: input.setId });

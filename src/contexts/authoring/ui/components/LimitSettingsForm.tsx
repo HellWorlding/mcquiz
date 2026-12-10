@@ -1,4 +1,5 @@
 "use client";
+import { shouldRestoreFocus } from "./focus-restore";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { LimitSettings, MonthUsage } from "../../application/limit-settings";
@@ -27,10 +28,7 @@ export function LimitSettingsForm({ settings, usage }: { settings: LimitSettings
   const wasPending = useRef(false);
   useEffect(() => {
     // 사용자가 저장 중 직접 옮긴 포커스는 건드리지 않는다: body(또는 없음)로 떨어졌을 때만 되돌린다
-    if (wasPending.current && !pending) {
-      const cur = document.activeElement;
-      if (!cur || cur === document.body) lastFocus.current?.focus();
-    }
+    if (wasPending.current && !pending && shouldRestoreFocus(document.activeElement, document.body, lastFocus.current)) lastFocus.current?.focus();
     wasPending.current = pending;
   }, [pending]);
   const save = () => {

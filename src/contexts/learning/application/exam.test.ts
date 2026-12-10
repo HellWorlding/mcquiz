@@ -38,6 +38,12 @@ describe("모의고사 use case", () => {
     const r = await startExam(deps, { subjectId: "S", setId: "set1", durationSec: 600 });
     expect(r).toEqual({ ok: false, error: "세트를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요." });
   });
+  it("startExam: 세트 목록 조회가 reject 해도 같은 불러오기 실패 문구", async () => {
+    const { deps } = fake(user);
+    deps.catalog.listSets = () => Promise.reject(new Error("net"));
+    const r = await startExam(deps, { subjectId: "S", setId: "set1", durationSec: 600 });
+    expect(r).toEqual({ ok: false, error: "세트를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요." });
+  });
   it("startExam: 5~180분·5분 단위 밖이면 거부", async () => {
     const { deps, st } = fake();
     for (const d of [0, 240, 301, 10_800 + 300]) expect((await startExam(deps, { subjectId: "S", setId: "set1", durationSec: d })).ok).toBe(false);

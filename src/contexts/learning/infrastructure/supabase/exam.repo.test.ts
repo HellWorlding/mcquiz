@@ -4,13 +4,14 @@ import { examRepo } from "./exam.repo";
 
 /** exam_answers 조회만 흉내 내는 가짜: range 로 잘라 주고, 호출된 정렬·범위를 기록한다 */
 function fakeDb(total: number) {
-  const calls: { order?: string; ranges: [number, number][] } = { ranges: [] };
+  const calls: { order?: string; orderOpts?: unknown; ranges: [number, number][] } = { ranges: [] };
   const rows = Array.from({ length: total }, (_, i) => ({ question_id: `q${String(i).padStart(5, "0")}`, selected_ord: 1, confused: false, answered_at: "t", is_correct: true }));
   const q = {
     select: () => q,
     eq: () => q,
-    order: (col: string) => {
+    order: (col: string, opts?: unknown) => {
       calls.order = col;
+      calls.orderOpts = opts;
       return q;
     },
     range: async (from: number, to: number) => {
@@ -28,6 +29,7 @@ describe("examRepo.answers — 1000행 넘는 시험도 전부", () => {
     const a = await examRepo(db).answers("S");
     expect(a).toHaveLength(1001);
     expect(calls.order).toBe("question_id");
+    expect(calls.orderOpts).toEqual({ ascending: true });
     expect(calls.ranges).toEqual([[0, 999], [1000, 1999]]);
   });
   it("1000행 이하는 한 번만", async () => {
