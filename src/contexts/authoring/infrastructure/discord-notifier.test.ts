@@ -60,9 +60,13 @@ describe("discordNotifier", () => {
     await expect(discordNotifier({ url: "https://x.test/h", fetch: f as unknown as typeof fetch }).publishRequested(payload)).resolves.toBeUndefined();
   });
 
-  it("점이 들어간 기술 과목명은 링크로 오인해 바꾸지 않는다", () => {
-    expect(sanitizeAlertText("ASP.NET 입문")).toBe("ASP.NET 입문");
-    expect(sanitizeAlertText("Vue.js")).toBe("Vue.js");
-    expect(sanitizeAlertText("Node.io")).toBe("Node.io");
+  it("스킴 없는 도메인은 점을 U+2024 로 바꿔 링크가 되지 않게 하되 과목명은 읽힌다", () => {
+    expect(sanitizeAlertText("ASP.NET 입문")).toBe("ASP\u2024NET 입문");
+    expect(sanitizeAlertText("Vue.js")).toBe("Vue\u2024js");
+    expect(sanitizeAlertText("Node.io")).toBe("Node\u2024io");
+    for (const t of ["evil.com", "evil.com/login 점검", "bit.ly/x", "t.me/x", "evil.xyz"]) {
+      expect(sanitizeAlertText(t)).not.toMatch(/\p{L}\.\p{L}/u);
+    }
+    expect(sanitizeAlertText("버전 3.14")).toBe("버전 3.14");
   });
 });

@@ -14,13 +14,15 @@ export type DiscordNotifierOptions = {
   timeoutMs?: number;
 };
 
-/** 멘션·링크·서식을 일으키는 문자를 무력화하고 줄바꿈을 없애 80자로 자른다 */
+/** 스킴 없는 도메인은 글자 사이의 점을 U+2024 로 바꿔 링크화를 끊는다(ASP․NET 처럼 읽힘).
+ * 멘션·링크·서식을 일으키는 문자를 무력화하고 줄바꿈을 없애 80자로 자른다 */
 export function sanitizeAlertText(text: string, max = NOTIFIER_TITLE_MAX): string {
   const swapped = text
     .replace(/\p{Cc}|\p{Cf}|[\u2028\u2029]/gu, " ")
     .replace(/[a-z][a-z0-9+.-]*:\/\/\S*/gi, "[링크]")
     .replace(/(?<![\w.-])www\.\S+/gi, "[링크]")
     .replace(/\b(?:discord\.gg|discord\.com|discordapp\.com)\S*/gi, "[링크]")
+    .replace(/(?<=[\p{L}\p{N}-])\.(?=\p{L})/gu, "\u2024")
     .replace(/@/g, "＠")
     .replace(/</g, "‹")
     .replace(/>/g, "›")
