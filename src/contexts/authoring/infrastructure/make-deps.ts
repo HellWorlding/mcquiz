@@ -6,15 +6,13 @@ import { adminDb } from "@/shared/db/admin";
 import type { Db } from "@/shared/db/types";
 import { err, ok, type Result } from "@/shared/result";
 import { env } from "@/shared/env";
-import { DEFAULT_LIMITS } from "../domain/limits";
-import type { AuthoringDeps, AuthoringLimits, AuthoringModels, GenerationPort, JudgePort, NotifierPort } from "../application/ports";
+import type { AuthoringDeps, AuthoringModels, GenerationPort, JudgePort, NotifierPort } from "../application/ports";
 import type { OpenAIAdapterOptions } from "./openai-client";
 import { discordNotifier } from "./discord-notifier";
 import { openaiGeneration } from "./openai-generation";
 import { openaiJudge } from "./openai-judge";
 import { resolvePrices } from "./model-prices";
 import { jobRepo } from "./supabase/job.repo";
-import { settingsRepo } from "./supabase/settings.repo";
 import { catalogQuestionReader, knowledgeEvidence, learningRecords, type CatalogReadApi, type KnowledgeEvidenceApi, type LearningRecordApi } from "./variant-adapters";
 
 export type AuthoringExtra = {
@@ -63,13 +61,6 @@ export type VariantExtra = AuthoringExtra & {
   models?: AuthoringModels;
 };
 
-/** 한도 설정을 읽는다. 읽을 수 없으면(비관리자는 RLS 로 0행) 기본 한도. 접수 한도는 DB(admit_job)가 따로 강제한다 */
-async function readLimits(db: Db): Promise<AuthoringLimits> {
-  const r = await settingsRepo(db).read();
-  if (!r.ok) return { ...DEFAULT_LIMITS };
-  return { userMonthCapUsd: r.data.userMonthCapUsd, adminMonthCapUsd: r.data.adminMonthCapUsd, globalMonthCapUsd: r.data.globalMonthCapUsd, dailyVariantCap: r.data.dailyVariantCap, dailyUploadCap: r.data.dailyUploadCap };
-}
-
 /**
  * 변형 만들기(createVariants)에 필요한 deps 전부. 화면(#90)의 sessionVariantDeps 가 이것을 부른다.
  * 모델 단가를 표에서 못 찾으면 err("price_unknown") — 가격을 모르면 접수 자체를 하지 않는다.
@@ -85,7 +76,6 @@ export async function makeVariantDeps(db: Db, user: CurrentUser | null, extra: V
     ...makeAuthoringDeps(db, user, extra),
     models,
     prices: prices.data,
-    limits: await readLimits(db),
     questions: catalogQuestionReader(extra.catalog ?? catalog),
     evidence: knowledgeEvidence(knowledge),
     records: learningRecords(learning),

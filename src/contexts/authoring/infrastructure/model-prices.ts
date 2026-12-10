@@ -30,5 +30,5 @@ export function resolvePrices(models: AuthoringModels, table: Readonly<Record<st
   const g = priceOf(models.generate, table);
   const j = priceOf(models.judge, table);
   if (!g.ok || !j.ok) return err("price_unknown");
-  return ok({ generate: { inputPer1M: g.data.inputPer1M, outputPer1M: g.data.outputPer1M }, judge: { inputPer1M: j.data.inputPer1M, outputPer1M: j.data.outputPer1M } });
+  return ok({ generate: { ...g.data }, judge: { ...j.data } });
 }

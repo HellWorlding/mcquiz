@@ -15,7 +15,8 @@ export type UserJobInput = { kind: UserJobKind };
 
 /** 모델에 넘기는 근거 조각 (knowledge 근거를 어댑터가 이 모양으로 줄인다) */
 export type EvidenceChunk = { chunkId: string; heading?: string; content: string };
-export type TokenUsage = { inputTokens: number; outputTokens: number };
+/** inputTokens 는 캐시된 토큰을 포함한 전체 입력. cachedInputTokens 는 그중 캐시 적중분(모르면 없음) */
+export type TokenUsage = { inputTokens: number; outputTokens: number; cachedInputTokens?: number };
 /** 모델 호출 결과. raw 는 검증 전 JSON — use case 가 parseGenerated / parseJudgeResponse 에 넣는다 */
 export type ModelCall = { raw: unknown; usage: TokenUsage };
 /**
@@ -203,7 +204,6 @@ export type AuthoringDeps = {
   user: CurrentUser | null;
   models: AuthoringModels;
   prices: { generate: ModelPrice; judge: ModelPrice };
-  limits: AuthoringLimits;
   clock: Clock;
   generation: GenerationPort;
   judge: JudgePort;
