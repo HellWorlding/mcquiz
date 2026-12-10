@@ -1,5 +1,6 @@
 import { difficultyLabel, trapLabel } from "@/shared/labels";
-import type { GroupStat, LearningFilter, LearningUnit, QuestionStat, SavedBoxSummary, SavedItem } from "./types";
+import { UNASSIGNED_ROUND } from "./saved-rounds";
+import type { GroupStat, LearningFilter, LearningUnit, QuestionStat, SavedBoxSummary, SavedItem, StatTables } from "./types";
 
 /** 통계가 없는(안 푼) 문항의 빈 집계 */
 export function emptyStat(questionId: string, meta: Partial<Pick<QuestionStat, "unitId" | "setId" | "tags" | "topic" | "difficulty" | "trapTypes">> = {}): QuestionStat {
@@ -79,8 +80,39 @@ export function savedBoxItems(stats: readonly QuestionStat[]): SavedItem[] {
 }
 
 /** 저장함 화면 요약: 목록 + 단원·주제·난이도·함정·세트·태그별 정답률 */
-export function summarizeSavedBox(stats: readonly QuestionStat[], units: readonly LearningUnit[], sets: readonly { id: string; title: string }[]): SavedBoxSummary {
+export function summarizeSavedBox(
+  stats: readonly QuestionStat[],
+  units: readonly LearningUnit[],
+  sets: readonly { id: string; title: string }[],
+  opts: { bySet?: boolean } = {},
+): SavedBoxSummary {
   const items = savedBoxItems(stats);
+  const all = statTables(stats, units, sets);
+  let statsBySet: SavedBoxSummary["statsBySet"];
+  if (opts.bySet) {
+    // 회차 = 세트. 세트 없는(또는 목록에 없는) 문항은 "__none__" (SavedBoxView 의 미지정 묶음과 같은 키)
+    const known = new Set(sets.map((x) => x.id));
+    const buckets = new Map<string, QuestionStat[]>();
+    for (const s of stats) {
+      const key = s.setId && known.has(s.setId) ? s.setId : UNASSIGNED_ROUND;
+      const b = buckets.get(key);
+      if (b) b.push(s);
+      else buckets.set(key, [s]);
+    }
+    statsBySet = Object.fromEntries([...buckets].map(([k, v]) => [k, statTables(v, units, sets)]));
+  }
+  return {
+    items,
+    wrongIds: items.filter((i) => i.reasons.includes("wrong")).map((i) => i.questionId),
+    confusedIds: items.filter((i) => i.reasons.includes("confused")).map((i) => i.questionId),
+    ...all,
+    attemptCounts: Object.fromEntries(stats.map((s) => [s.questionId, s.attemptCount])),
+    statsBySet,
+  };
+}
+
+/** 문항 집계 목록 → 통계 탭 표들 (전체든 한 회차든 같은 계산) */
+export function statTables(stats: readonly QuestionStat[], units: readonly LearningUnit[], sets: readonly { id: string; title: string }[]): StatTables {
   const unitById = new Map(units.map((u) => [u.id, u]));
   const topOf = (unitId: string | null): string | null => {
     let cur = unitId ? unitById.get(unitId) : undefined;
@@ -115,12 +147,7 @@ export function summarizeSavedBox(stats: readonly QuestionStat[], units: readonl
       .sort((a, b) => b.weak - a.weak || a.accuracy - b.accuracy || b.total - a.total);
   };
   const graded = stats.filter((s) => s.attemptCount > 0);
-  const attemptCounts: Record<string, number> = {};
-  for (const s of stats) attemptCounts[s.questionId] = s.attemptCount;
   return {
-    items,
-    wrongIds: items.filter((i) => i.reasons.includes("wrong")).map((i) => i.questionId),
-    confusedIds: items.filter((i) => i.reasons.includes("confused")).map((i) => i.questionId),
     byGroup: agg((s) => [topOf(s.unitId) ?? "__none__"], (k) => unitById.get(k)?.title ?? "단원 미지정"),
     byUnit: agg((s) => [s.unitId ?? "__none__"], (k) => (k === "__none__" ? "단원 미지정" : unitLabel(k))),
     byTopic: agg((s) => (s.topic ? [s.topic] : []), (k) => k),
@@ -130,6 +157,5 @@ export function summarizeSavedBox(stats: readonly QuestionStat[], units: readonl
     byTag: agg((s) => s.tags ?? [], (k) => `#${k}`),
     totalAttempts: graded.length,
     accuracy: graded.length ? graded.filter((s) => s.lastCorrect).length / graded.length : 0,
-    attemptCounts,
   };
 }

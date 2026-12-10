@@ -139,11 +139,8 @@ export type SavedItem = {
 
 export type GroupStat = { key: string; label: string; total: number; correct: number; accuracy: number; /** 오답·헷갈림 횟수 */ weak: number };
 
-/** 저장함 화면 요약 (옛 WeakSummary) */
-export type SavedBoxSummary = {
-  items: SavedItem[];
-  wrongIds: QuestionId[];
-  confusedIds: QuestionId[];
+/** 통계 탭의 표들 (과목 전체 또는 한 회차) */
+export type StatTables = {
   /** 최상위 묶음별 (예: 콜로케이션 / 어휘). key = 최상위 단원 id */
   byGroup: GroupStat[];
   byUnit: GroupStat[];
@@ -154,7 +151,16 @@ export type SavedBoxSummary = {
   byTag: GroupStat[];
   totalAttempts: number;
   accuracy: number;
+};
+
+/** 저장함 화면 요약 (옛 WeakSummary) */
+export type SavedBoxSummary = StatTables & {
+  items: SavedItem[];
+  wrongIds: QuestionId[];
+  confusedIds: QuestionId[];
   attemptCounts: Record<QuestionId, number>;
+  /** 모의고사 전용 과목만: 세트(회차) id, 세트 없음은 "__none__")별 통계 탭 표 */
+  statsBySet?: Record<string, StatTables>;
 };
 
 /** 메모 화면의 한 항목 */
