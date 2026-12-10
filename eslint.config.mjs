@@ -10,6 +10,11 @@ import boundaries from "eslint-plugin-boundaries";
  *  app/scripts → ctx 의 index 또는 ui, shared · shared → shared 만
  */
 const CTX = "src/contexts/([^/]+)";
+const el = (type, ctx) => ({ to: { element: ctx ? { type, captured: { ctx } } : { type } } });
+const fl = (categories, ctx) => ({ to: { file: ctx ? { categories, captured: { ctx } } : { categories } } });
+const OWN_EL = "{{ from.element.captured.ctx }}";
+const OWN_FL = "{{ from.file.captured.ctx }}";
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -20,42 +25,44 @@ const eslintConfig = defineConfig([
     settings: {
       "boundaries/include": ["src/**/*", "scripts/**/*"],
       "boundaries/elements": [
-        { type: "shared", pattern: "src/shared/**/*", mode: "full" },
-        { type: "ctx-index", pattern: `${CTX}/index.ts`, mode: "full", capture: ["ctx"] },
-        { type: "ctx-server", pattern: `${CTX}/server.ts`, mode: "full", capture: ["ctx"] },
-        { type: "ctx-ui", pattern: `${CTX}/ui/index.ts`, mode: "full", capture: ["ctx"] },
-        { type: "ui-components", pattern: `${CTX}/ui/components/**/*`, mode: "full", capture: ["ctx"] },
-        { type: "domain", pattern: `${CTX}/domain/**/*`, mode: "full", capture: ["ctx"] },
-        { type: "application", pattern: `${CTX}/application/**/*`, mode: "full", capture: ["ctx"] },
-        { type: "infrastructure", pattern: `${CTX}/infrastructure/**/*`, mode: "full", capture: ["ctx"] },
-        { type: "ui", pattern: `${CTX}/ui/**/*`, mode: "full", capture: ["ctx"] },
-        { type: "app", pattern: "src/app/**/*", mode: "full" },
-        { type: "proxy", pattern: "src/proxy.ts", mode: "full" },
-        { type: "scripts", pattern: "scripts/**/*", mode: "full" },
+        { type: "shared", pattern: "src/shared", partialMatch: false },
+        { type: "ui-components", pattern: `${CTX}/ui/components`, partialMatch: false, capture: ["ctx"] },
+        { type: "domain", pattern: `${CTX}/domain`, partialMatch: false, capture: ["ctx"] },
+        { type: "application", pattern: `${CTX}/application`, partialMatch: false, capture: ["ctx"] },
+        { type: "infrastructure", pattern: `${CTX}/infrastructure`, partialMatch: false, capture: ["ctx"] },
+        { type: "ui", pattern: `${CTX}/ui`, partialMatch: false, capture: ["ctx"] },
+        { type: "app", pattern: "src/app", partialMatch: false },
+        { type: "scripts", pattern: "scripts", partialMatch: false },
+      ],
+      "boundaries/files": [
+        { category: "ctx-index", pattern: `${CTX}/index.ts`, capture: ["ctx"] },
+        { category: "ctx-server", pattern: `${CTX}/server.ts`, capture: ["ctx"] },
+        { category: "ctx-ui", pattern: `${CTX}/ui/index.ts`, capture: ["ctx"] },
+        { category: "proxy", pattern: "src/proxy.ts" },
       ],
     },
     rules: {
-      "boundaries/element-types": [
+      "boundaries/dependencies": [
         "error",
         {
           default: "disallow",
-          rules: [
-            { from: "shared", allow: ["shared"] },
-            { from: "domain", allow: ["shared", ["domain", { ctx: "${from.ctx}" }]] },
-            { from: "application", allow: ["shared", ["domain", { ctx: "${from.ctx}" }], ["application", { ctx: "${from.ctx}" }], "ctx-index"] },
-            { from: "infrastructure", allow: ["shared", ["domain", { ctx: "${from.ctx}" }], ["application", { ctx: "${from.ctx}" }], ["infrastructure", { ctx: "${from.ctx}" }], "ctx-index", "ctx-server"] },
+          policies: [
+            { from: { element: { type: "shared" } }, allow: [el("shared")] },
+            { from: { element: { type: "domain" } }, allow: [el("shared"), el("domain", OWN_EL)] },
+            { from: { element: { type: "application" } }, allow: [el("shared"), el("domain", OWN_EL), el("application", OWN_EL), fl("ctx-index")] },
+            { from: { element: { type: "infrastructure" } }, allow: [el("shared"), el("domain", OWN_EL), el("application", OWN_EL), el("infrastructure", OWN_EL), fl("ctx-index"), fl("ctx-server")] },
             // 클라이언트 컴포넌트: 서버 조립(server.ts)·인프라 금지. 다른 ctx 는 index 와 ui/index 만
-            { from: "ui-components", allow: ["shared", ["domain", { ctx: "${from.ctx}" }], ["application", { ctx: "${from.ctx}" }], ["ui", { ctx: "${from.ctx}" }], ["ui-components", { ctx: "${from.ctx}" }], "ctx-index", "ctx-ui"] },
-            { from: "ui", allow: ["shared", ["domain", { ctx: "${from.ctx}" }], ["application", { ctx: "${from.ctx}" }], ["infrastructure", { ctx: "${from.ctx}" }], ["ui", { ctx: "${from.ctx}" }], ["ui-components", { ctx: "${from.ctx}" }], "ctx-index", "ctx-server", "ctx-ui"] },
-            { from: "ctx-index", allow: ["shared", ["domain", { ctx: "${from.ctx}" }], ["application", { ctx: "${from.ctx}" }]] },
-            { from: "ctx-server", allow: ["shared", ["domain", { ctx: "${from.ctx}" }], ["application", { ctx: "${from.ctx}" }], ["infrastructure", { ctx: "${from.ctx}" }]] },
-            { from: "ctx-ui", allow: ["shared", ["ui", { ctx: "${from.ctx}" }], ["ui-components", { ctx: "${from.ctx}" }]] },
-            { from: ["app", "proxy"], allow: ["shared", "ctx-index", "ctx-server", "ctx-ui", "ui", "ui-components", "app"] },
-            { from: "scripts", allow: ["shared", "ctx-index", "ctx-server", "scripts"] },
+            { from: { element: { type: "ui-components" } }, allow: [el("shared"), el("domain", OWN_EL), el("application", OWN_EL), el("ui", OWN_EL), el("ui-components", OWN_EL), fl("ctx-index"), fl("ctx-ui")] },
+            { from: { element: { type: "ui" }, file: { isUnknown: true } }, allow: [el("shared"), el("domain", OWN_EL), el("application", OWN_EL), el("infrastructure", OWN_EL), el("ui", OWN_EL), el("ui-components", OWN_EL), fl("ctx-index"), fl("ctx-server"), fl("ctx-ui")] },
+            { from: { file: { categories: "ctx-index" } }, allow: [el("shared"), el("domain", OWN_FL), el("application", OWN_FL)] },
+            { from: { file: { categories: "ctx-server" } }, allow: [el("shared"), el("domain", OWN_FL), el("application", OWN_FL), el("infrastructure", OWN_FL)] },
+            { from: { file: { categories: "ctx-ui" } }, allow: [el("shared"), el("ui", OWN_FL), el("ui-components", OWN_FL)] },
+            { from: [{ element: { type: "app" } }, { file: { categories: "proxy" } }], allow: [el("shared"), fl("ctx-index"), fl("ctx-server"), fl("ctx-ui"), el("ui"), el("ui-components"), el("app")] },
+            { from: { element: { type: "scripts" } }, allow: [el("shared"), fl("ctx-index"), fl("ctx-server"), el("scripts")] },
           ],
         },
       ],
-      // 컨텍스트 폴더 밖에서 다른 컨텍스트 내부 파일을 직접 import 하는 것은 element-types 가 막는다
+      // 컨텍스트 폴더 밖에서 다른 컨텍스트 내부 파일을 직접 import 하는 것은 dependencies 가 막는다
     },
   },
 ]);

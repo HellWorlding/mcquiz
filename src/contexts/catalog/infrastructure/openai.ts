@@ -34,6 +34,7 @@ export function openAiParser(opts: { excerpts?: UnitExcerptProvider } = {}): AiP
     async parseQuestions(text) {
       const res = await client().responses.parse({
         model: env.openaiModel,
+        store: false, // 문제지 원문·스크립트를 OpenAI 쪽에 남기지 않는다
         input: [
           {
             role: "system",
@@ -72,6 +73,7 @@ export function openAiParser(opts: { excerpts?: UnitExcerptProvider } = {}): AiP
       }
       const res = await client().responses.parse({
         model: env.openaiModel,
+        store: false, // 문제지 원문·스크립트를 OpenAI 쪽에 남기지 않는다
         input: [
           {
             role: "system",

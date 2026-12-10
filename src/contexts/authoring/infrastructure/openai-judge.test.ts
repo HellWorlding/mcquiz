@@ -80,7 +80,7 @@ describe("openaiJudge", () => {
     for (const s of ["SECRET_OVERALL_EXPLANATION", "SECRET_CHOICE_EXP_0", "SECRET_CHOICE_EXP_1", "SECRET_CHOICE_EXP_2", "SECRET_CHOICE_EXP_3", "SECRET_HINT_VALUE", "SECRET_CONCEPT_KEY", "22222222-2222-4222-8222-222222222222"]) {
       expect(sent).not.toContain(s);
     }
-    const positions = secretItem.choices.map((c, i) => sent.indexOf(c.text));
+    const positions = secretItem.choices.map((c) => sent.indexOf(c.text));
     expect(positions.every((p) => p >= 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
   });

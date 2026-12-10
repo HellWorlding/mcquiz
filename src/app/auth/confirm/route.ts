@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { isOtpType, resolveNext } from "@/contexts/access";
+import { isOtpType, resolveNext, safeNext } from "@/contexts/access";
 import { sessionDb } from "@/shared/db/server";
 
 /** 메일 링크(token_hash) 확인 → 세션. 요청한 브라우저가 아니어도 된다(PKCE verifier 불필요). */
@@ -12,6 +12,13 @@ export async function GET(request: Request) {
     const db = await sessionDb();
     const { error } = await db.auth.verifyOtp({ type, token_hash: tokenHash });
     if (!error) return NextResponse.redirect(`${origin}${next}`);
+  }
+  // PKCE code (같은 브라우저에서 요청했을 때만 성공. verifier 쿠키 필요)
+  const code = searchParams.get("code");
+  if (code) {
+    const db = await sessionDb();
+    const { error } = await db.auth.exchangeCodeForSession(code);
+    if (!error) return NextResponse.redirect(`${origin}${safeNext(searchParams.get("next"), "/")}`);
   }
   // 실패: 로그인돼 있으면 /login 은 proxy 가 / 로 돌리며 쿼리를 지우므로 홈에서 안내한다
   const db = await sessionDb();
