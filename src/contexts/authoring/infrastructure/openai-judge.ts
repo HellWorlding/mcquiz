@@ -38,15 +38,19 @@ export function openaiJudge(opts?: OpenAIAdapterOptions): JudgePort {
     async judge(input) {
       const msgs = buildJudgeMessages(input);
       if (!msgs.ok) return msgs;
+      const t0 = Date.now();
+      const total = input.timeoutMs;
+      // 예산이 있으면 해설 확인이 필요한 문항은 1단계에 60%, 나머지는 2단계에 쓴다
+      const stage1 = total === undefined ? undefined : hasExplanation(input.item) ? Math.floor(total * 0.6) : total;
       // 1단계: 정답·해설을 가린 블라인드 풀이
-      const solved = await callStructuredJson({ clientOpts: opts, model: input.model, input: msgs.data, format: JUDGE_FORMAT, normalize: normalizeJudgeWire });
+      const solved = await callStructuredJson({ clientOpts: opts, model: input.model, input: msgs.data, format: JUDGE_FORMAT, normalize: normalizeJudgeWire, budgetMs: stage1 });
       if (!solved.ok) return solved;
       if (!hasExplanation(input.item)) return ok({ raw: { ...asRecord(solved.data.raw), explanationConsistent: true }, usage: solved.data.usage });
 
       // 2단계: 풀이가 끝난 뒤 정답 번호·해설을 주고 해설 일치만 확인 (블라인드 풀이에는 영향 없음)
       const emsgs = buildExplanationMessages(input);
       if (!emsgs.ok) return emsgs;
-      const checked = await callStructuredJson({ clientOpts: opts, model: input.model, input: emsgs.data, format: EXPLANATION_FORMAT });
+      const checked = await callStructuredJson({ clientOpts: opts, model: input.model, input: emsgs.data, format: EXPLANATION_FORMAT, budgetMs: total === undefined ? undefined : Math.max(1, total - (Date.now() - t0)) });
       if (!checked.ok) return checked;
       const consistent = asRecord(checked.data.raw).explanationConsistent;
       return ok({

@@ -34,3 +34,7 @@ export { knowledgeApi } from "./application/api";
 // 조립
 
 // 다른 컨텍스트의 화면(Learning 의 풀이 화면)이 쓰는 컴포넌트
+
+// 사용자 업로드 파일 판별·정제 (사용자 생성 27)
+export { UPLOAD_LIMITS, UPLOAD_REJECT_MESSAGE, extensionKind, exceedsByteLimit, judgeUpload, sanitizeText } from "./domain/upload-file";
+export type { UploadKind, UploadRejectCode, DetectedContent, UploadProbe, UploadStage, UploadVerdict } from "./domain/upload-file";

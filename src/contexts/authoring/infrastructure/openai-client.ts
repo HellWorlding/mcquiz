@@ -60,11 +60,39 @@ function findRefusal(output: ReadonlyArray<unknown> | undefined): string | null 
 
 const safeTokens = (n: unknown): number => (typeof n === "number" && Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0);
 
+/** 서버의 Retry-After(초)를 따르고, 없으면 짧은 백오프. 호출자가 남은 예산과 비교한다 */
+function retryWaitMs(e: unknown, attempt: number): number {
+  const h = e instanceof APIError ? (e.headers as { get?: (k: string) => string | null } | undefined) : undefined;
+  const sec = Number.parseFloat(h?.get?.("retry-after") ?? "");
+  return Number.isFinite(sec) && sec >= 0 ? Math.round(sec * 1000) : 500 * (attempt + 1);
+}
+
+function isRetriable(e: unknown): boolean {
+  if (e instanceof APIConnectionTimeoutError) return true;
+  if (e instanceof APIError) return typeof e.status !== "number" || e.status === 408 || e.status === 429 || e.status >= 500;
+  return false;
+}
+
 function formatCaughtError(e: unknown): string {
   if (e instanceof APIConnectionTimeoutError || (e instanceof Error && e.name === "AbortError")) return "OpenAI 응답 시간이 초과되었습니다";
   if (e instanceof APIError) return e.status ? `OpenAI API 오류 (${e.status}): ${e.message}` : `OpenAI API 오류: ${e.message}`;
   if (e instanceof Error) return `OpenAI 호출 실패: ${e.message}`;
   return "OpenAI 호출 중 알 수 없는 오류가 발생했습니다";
+}
+
+/** 재시도를 시작하려면 남아 있어야 하는 최소 시간 */
+export const MIN_RETRY_MS = 8_000;
+
+/**
+ * 시도 시간·SDK 재시도 횟수. 예산이 있으면 SDK 재시도(Retry-After 대기가 예산 밖에서 길어질 수 있다)를 끄고
+ * 시도 시간을 남은 예산 안으로 줄인다. 재시도는 callStructuredJson 이 남은 시간을 보고 직접 한다.
+ */
+export function callOptions(opts: OpenAIAdapterOptions | undefined, budgetMs?: number): { timeout: number; maxRetries: number } {
+  const timeout = opts?.timeoutMs ?? DEFAULT_OPENAI_TIMEOUT_MS;
+  if (budgetMs === undefined || !Number.isFinite(budgetMs)) return { timeout, maxRetries: opts?.maxRetries ?? DEFAULT_OPENAI_MAX_RETRIES };
+  const budget = Math.max(1, Math.floor(budgetMs));
+  const per = Math.min(timeout, budget);
+  return { timeout: per, maxRetries: 0 };
 }
 
 export async function callStructuredJson(params: {
@@ -73,18 +101,34 @@ export async function callStructuredJson(params: {
   input: StructuredMessage[];
   format: ResponseFormatTextConfig;
   normalize?: (parsed: unknown) => unknown;
+  /** 이 호출 전체에 쓸 수 있는 시간(재시도 포함). 한 번의 시도 시간을 넘으면 재시도 없이 그 안에서 끝낸다 */
+  budgetMs?: number;
 }): Promise<Result<ModelCall>> {
   const resolved = resolveClient(params.clientOpts);
   if (!resolved.ok) return resolved;
 
   let res: OpenAIResponseLike;
-  try {
-    res = await resolved.data.responses.create(
-      { model: params.model, input: params.input, text: { format: params.format }, store: false },
-      { timeout: params.clientOpts?.timeoutMs ?? DEFAULT_OPENAI_TIMEOUT_MS, maxRetries: params.clientOpts?.maxRetries ?? DEFAULT_OPENAI_MAX_RETRIES },
-    );
-  } catch (e) {
-    return err(formatCaughtError(e));
+  const hasBudget = params.budgetMs !== undefined && Number.isFinite(params.budgetMs);
+  const deadline = Date.now() + (params.budgetMs ?? 0);
+  const maxRetries = params.clientOpts?.maxRetries ?? DEFAULT_OPENAI_MAX_RETRIES;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      res = await resolved.data.responses.create(
+        { model: params.model, input: params.input, text: { format: params.format }, store: false },
+        callOptions(params.clientOpts, hasBudget ? deadline - Date.now() : undefined),
+      );
+      break;
+    } catch (e) {
+      // 예산이 있을 때만 직접 재시도한다: 일시 오류이고 남은 시간이 충분할 때 한 번씩
+      if (hasBudget && attempt < maxRetries && isRetriable(e)) {
+        const wait = retryWaitMs(e, attempt);
+        if (deadline - Date.now() - wait >= MIN_RETRY_MS) {
+          if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+          continue;
+        }
+      }
+      return err(formatCaughtError(e));
+    }
   }
 
   if (res.status === "failed") return err(res.error?.message ? `모델 응답이 실패했습니다: ${res.error.message}` : "모델 응답이 실패했습니다");

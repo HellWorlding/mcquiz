@@ -51,7 +51,7 @@ export function openaiGeneration(opts?: OpenAIAdapterOptions): GenerationPort {
     async generateVariants(input) {
       const msgs = buildGenerationMessages(input);
       if (!msgs.ok) return msgs;
-      return callStructuredJson({ clientOpts: opts, model: input.model, input: msgs.data, format: GENERATION_FORMAT, normalize: normalizeGeneratedWire });
+      return callStructuredJson({ clientOpts: opts, model: input.model, input: msgs.data, format: GENERATION_FORMAT, normalize: normalizeGeneratedWire, budgetMs: input.timeoutMs });
     },
   };
 }

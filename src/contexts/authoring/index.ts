@@ -36,3 +36,7 @@ export { toPersonalQuestionInput } from "./application/personal-input";
 // 민감정보 마스킹 (조각 28)
 export type { MaskKind, MaskCounts, MaskResult } from "./domain/masking";
 export { maskSensitive, maskNotice, MASK_TOKENS } from "./domain/masking";
+
+// 변형 만들기 use case (조각 15)
+export type { CreateVariantsInput, CreateVariantsOutput, CreateVariantsResult, VariantSlotResult, VariantFailureCode } from "./application/create-variants";
+export { createVariants, estimateVariantCost, VARIANT_BUDGET_MS, VARIANT_PROMPT_VERSION } from "./application/create-variants";
