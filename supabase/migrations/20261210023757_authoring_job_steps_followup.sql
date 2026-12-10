@@ -2,7 +2,7 @@
 -- 1) 단계 완료(complete_step)는 service_role 만 부른다 — 소유자 id 는 서버가 세션에서 확인해 p_owner 로 넘긴다(D-042). 사용자가 PostgREST 로 직접 'done' 을 찍을 수 없다.
 --    (임대 획득 acquire_step 은 소유자 세션 그대로: 토큰만 받을 뿐 완료는 서버만 한다.)
 -- 2) add_concept 가 chunk_ids(knowledge.chunks)·unit_id(catalog.units)가 그 작업의 과목 소속인지 읽어서 재확인한다. 과목이 없는 작업은 chunk_ids·unit_id 를 못 쓴다.
--- 3) 모든 단계가 실패로 끝나(실패 단계가 모두 재시도 상한 3회를 씀) 되살릴 단계가 없으면 작업을 failed('all_steps_failed') 로 마감한다(finish_job 재사용).
+-- 3) queued·running 단계가 없고 되살릴 failed 단계(시도 남음)도 없으며 소진된 failed 가 하나 이상이면(done 유무 무관) 작업을 failed('all_steps_failed') 로 마감한다(finish_job 재사용).
 -- 4) kind 목록 확정: map·concepts·register·passage·generate·validate·save(PRD 조각 34~36 의 단계와 같다. 임베딩·추출은 register 안의 일, embed 는 원장 purpose). target_count ≤ 1000, weight ≤ 1000.
 -- 정리 함수 reap_stale_jobs(p_owner) 는 바뀌지 않았고, job.repo.admit 이 admit_job 앞에서 adminDb 로 부른다.
 
@@ -10,13 +10,14 @@ alter table authoring.concepts
   add constraint concepts_target_count_max check (target_count <= 1000),
   add constraint concepts_weight_max check (weight <= 1000);
 
+-- done 단계가 있어도 닫는다(이미 만든 결과·초안은 남는다)
 -- 호출하는 쪽이 작업 행을 for update 로 잠근 상태에서 부른다. 되살릴 단계가 없고 실패가 하나라도 있으면 작업을 failed 로 마감
 create function authoring.settle_failed_job(p_job uuid) returns void
 language plpgsql volatile security definer set search_path = '' as $$
 declare
   oid uuid;
 begin
-  if exists (select 1 from authoring.job_steps s where s.job_id = p_job and (s.status in ('queued', 'running', 'done') or (s.status = 'failed' and s.attempt < 3))) then
+  if exists (select 1 from authoring.job_steps s where s.job_id = p_job and (s.status in ('queued', 'running') or (s.status = 'failed' and s.attempt < 3))) then
     return;
   end if;
   if not exists (select 1 from authoring.job_steps s where s.job_id = p_job and s.status = 'failed') then return; end if;

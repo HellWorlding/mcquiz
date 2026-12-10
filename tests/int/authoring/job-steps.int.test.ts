@@ -292,6 +292,24 @@ describe("후속(32b): 완료 위조 방지·소속 재확인·전 단계 실패
     void b;
   });
 
+  it("앞 단계 done·뒤 단계 3회 소진이면 작업 failed(초안은 남고) 곧바로 재접수된다", () => {
+    const job = newJob();
+    enqueue(job, "map");
+    enqueue(job, "save");
+    const a = got(acquire(job));
+    complete(a.step_id, a.token, "done");
+    sql(`insert into authoring.job_items (job_id, slot) values ('${job}', 1)`, u1, "service_role");
+    for (let i = 1; i <= 3; i++) {
+      const x = got(acquire(job));
+      expect(x).toMatchObject({ acquired: true, attempt: i });
+      complete(x.step_id, x.token, "failed");
+      if (i < 3) sql(`select authoring.requeue_step('${x.step_id}')`, u1);
+    }
+    expect(svc(`select status, error_code from authoring.jobs where id = '${job}'`).rows[0]).toBe("failed|all_steps_failed");
+    expect(svc(`select count(*) from authoring.job_items where job_id = '${job}'`).rows[0]).toBe("1");
+    expect(sql(`select authoring.admit_job('${u1}', 'upload', 'again', '{}', 'g', 'j', 'v1', 0.5, 1)`, u1, "service_role").ok).toBe(true);
+  });
+
   it("만료로 max_attempts 가 된 단계만 남아도 acquire 가 작업을 failed 로 마감한다", () => {
     const job = newJob();
     enqueue(job);
