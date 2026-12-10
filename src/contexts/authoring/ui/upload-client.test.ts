@@ -25,9 +25,9 @@ describe("submitUpload", () => {
     stub(async () => new Response("Payload Too Large", { status: 413 }));
     expect(await submitUpload(file, brief, "r")).toEqual({ ok: false, code: "too_large" });
   });
-  it("JSON 아닌 응답은 too_large", async () => {
+  it("JSON 아닌 응답(413 아님)은 generic", async () => {
     stub(async () => new Response("<html>", { status: 500 }));
-    expect(await submitUpload(file, brief, "r")).toEqual({ ok: false, code: "too_large" });
+    expect(await submitUpload(file, brief, "r")).toEqual({ ok: false, code: "generic" });
   });
   it("모양이 다른 JSON·코드 없음은 generic", async () => {
     stub(async () => Response.json({ ok: false }, { status: 500 }));
