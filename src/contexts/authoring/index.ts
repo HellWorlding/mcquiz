@@ -32,3 +32,7 @@ export type {
   EvidenceChunk, TokenUsage, ModelCall, SourceQuestion, AdmitInput, AdmitResult, CostRecordInput, JobItemInput, JobView, PersonalQuestionInput, PersonalQuestionsInput, PersonalQuestionsResult,
 } from "./application/ports";
 export { toPersonalQuestionInput } from "./application/personal-input";
+
+// 변형 만들기 use case (조각 15)
+export type { CreateVariantsInput, CreateVariantsOutput, CreateVariantsResult, VariantSlotResult, VariantFailureCode } from "./application/create-variants";
+export { createVariants, estimateVariantCost, VARIANT_BUDGET_MS, VARIANT_PROMPT_VERSION } from "./application/create-variants";

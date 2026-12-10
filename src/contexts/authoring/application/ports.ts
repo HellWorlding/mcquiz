@@ -32,6 +32,8 @@ export type SourceQuestion = {
   unitPath?: string[];
   /** 지문형 여부와 저장된 지문 본문 */
   passage: boolean;
+  /** 이미 개인 과목의 문항이면 true (개인 문항은 변형 원본이 될 수 없다: catalog base_is_personal) */
+  isPersonal?: boolean;
   passageText?: string | null;
 };
 
@@ -46,11 +48,15 @@ export interface GenerationPort {
       difficulty?: number;
       unitPath?: string[];
       subjectName: string;
+      /** 지문형 원 문항의 지문 본문 (모델이 지문을 보고 만든다) */
+      passageText?: string | null;
     };
     count: number;
     evidence: EvidenceChunk[];
     promptVersion: string;
     model: string;
+    /** 이 호출에 쓸 수 있는 최대 시간(ms, 재시도 포함). 어댑터는 이것을 넘기지 않는다 */
+    timeoutMs?: number;
   }): Promise<Result<ModelCall>>;
 }
 
@@ -59,7 +65,7 @@ export interface GenerationPort {
  * use case 는 GeneratedItem 전체를 넘기고, 어댑터가 정답을 빼서 프롬프트를 만든다.
  */
 export interface JudgePort {
-  judge(input: { item: GeneratedItem; evidence: EvidenceChunk[]; promptVersion: string; model: string }): Promise<Result<ModelCall>>;
+  judge(input: { item: GeneratedItem; evidence: EvidenceChunk[]; promptVersion: string; model: string; passage?: string; timeoutMs?: number }): Promise<Result<ModelCall>>;
 }
 
 export type AdmitInput = {
