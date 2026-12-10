@@ -89,7 +89,7 @@ const APPROVE_ERRORS: Record<string, string> = {
   invalid_title: "공개 세트 이름이 올바르지 않습니다",
   invalid_unit_path: "단원 경로가 올바르지 않습니다",
   invalid_memo: "메모가 너무 깁니다",
-  content_changed: "요청한 뒤 세트 내용이 바뀌었습니다. 미리보기를 다시 확인하세요",
+  content_changed: "요청한 뒤 세트 내용이 바뀌었습니다. 요청을 철회한 뒤 다시 공개 요청하세요",
 };
 
 const isId = (v: unknown): v is string => typeof v === "string" && v.trim() !== "" && v.length <= 64;

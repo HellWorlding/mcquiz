@@ -64,7 +64,12 @@ const safeTokens = (n: unknown): number => (typeof n === "number" && Number.isFi
 function retryWaitMs(e: unknown, attempt: number): number {
   const h = e instanceof APIError ? (e.headers as { get?: (k: string) => string | null } | undefined) : undefined;
   const sec = Number.parseFloat(h?.get?.("retry-after") ?? "");
-  return Number.isFinite(sec) && sec >= 0 ? Math.round(sec * 1000) : 500 * (attempt + 1);
+  return Number.isFinite(sec) && sec >= 0 ? Math.round(sec * 1000) : backoffMs(attempt);
+}
+
+/** Retry-After 가 없을 때의 기본 백오프 */
+function backoffMs(attempt: number): number {
+  return 500 * (attempt + 1);
 }
 
 function isRetriable(e: unknown): boolean {
@@ -87,12 +92,14 @@ export const MIN_RETRY_MS = 8_000;
  * 시도 시간·SDK 재시도 횟수. 예산이 있으면 SDK 재시도(Retry-After 대기가 예산 밖에서 길어질 수 있다)를 끄고
  * 시도 시간을 남은 예산 안으로 줄인다(reserveRetry 면 재시도 최소 시간을 남긴다). 재시도는 callStructuredJson 이 남은 시간을 보고 직접 한다.
  */
-export function callOptions(opts: OpenAIAdapterOptions | undefined, budgetMs?: number, reserveRetry = false): { timeout: number; maxRetries: number } {
+export function callOptions(opts: OpenAIAdapterOptions | undefined, budgetMs?: number, reserveRetry = false, attempt = 0): { timeout: number; maxRetries: number } {
   const timeout = opts?.timeoutMs ?? DEFAULT_OPENAI_TIMEOUT_MS;
   if (budgetMs === undefined || !Number.isFinite(budgetMs)) return { timeout, maxRetries: opts?.maxRetries ?? DEFAULT_OPENAI_MAX_RETRIES };
   const budget = Math.max(1, Math.floor(budgetMs));
   // 재시도 1회가 살아 있으려면 첫 시도가 예산을 다 쓰면 안 된다: 재시도 최소 시간을 남겨 둔다
-  const first = reserveRetry && budget >= MIN_RETRY_MS * 2 ? budget - MIN_RETRY_MS : budget;
+  // 재시도 자리 = 최소 시도 시간 + 재시도 전 백오프(서버 Retry-After 를 모를 때의 기본 대기)
+  const reserve = MIN_RETRY_MS + backoffMs(attempt);
+  const first = reserveRetry && budget >= reserve + MIN_RETRY_MS ? budget - reserve : budget;
   const per = Math.min(timeout, first);
   return { timeout: per, maxRetries: 0 };
 }
@@ -117,7 +124,7 @@ export async function callStructuredJson(params: {
     try {
       res = await resolved.data.responses.create(
         { model: params.model, input: params.input, text: { format: params.format }, store: false },
-        callOptions(params.clientOpts, hasBudget ? deadline - Date.now() : undefined, hasBudget && attempt < maxRetries),
+        callOptions(params.clientOpts, hasBudget ? deadline - Date.now() : undefined, hasBudget && attempt < maxRetries, attempt),
       );
       break;
     } catch (e) {

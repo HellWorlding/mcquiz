@@ -98,9 +98,10 @@ describe("변형 만들기 경로 (실제 DB, 가짜 모델)", () => {
     const first = calls;
     expect(jobCount()).toBe("1");
     const again = await createVariants(await deps(), input("same"));
+    expect(again.ok).toBe(true);
     expect(jobCount()).toBe("1");
     // 두 번째는 모델을 부르지 않는다
     expect(calls).toBe(first);
-    expect(again.ok ? again.data.reused : true).toBe(true);
+    expect(again.ok && again.data.reused).toBe(true);
   });
 });

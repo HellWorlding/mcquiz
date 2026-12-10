@@ -14,7 +14,8 @@ describe("callOptions", () => {
     expect(callOptions(undefined, 20_000)).toEqual({ timeout: 20_000, maxRetries: 0 });
   });
   it("재시도를 남겨 두면 첫 시도 시간이 재시도 최소 시간만큼 줄어든다", () => {
-    expect(callOptions(undefined, 20_000, true)).toEqual({ timeout: 12_000, maxRetries: 0 });
+    expect(callOptions(undefined, 20_000, true)).toEqual({ timeout: 11_500, maxRetries: 0 }); // 20_000 - (최소 8_000 + 백오프 500)
+    expect(callOptions(undefined, 20_000, true, 1)).toEqual({ timeout: 11_000, maxRetries: 0 }); // 두 번째 재시도는 백오프 1_000
     expect(callOptions(undefined, 70_000, true)).toEqual({ timeout: 30_000, maxRetries: 0 });
     expect(callOptions(undefined, 12_000, true)).toEqual({ timeout: 12_000, maxRetries: 0 }); // 재시도 자리가 없으면 전부
   });
@@ -53,7 +54,7 @@ describe("callStructuredJson 예산 재시도", () => {
     const c: OpenAIResponsesClient = { responses: { create: async (_b, o) => { timeouts.push(o?.timeout); if (calls++ === 0) throw new APIConnectionTimeoutError(); return okRes; } } };
     const r = await callStructuredJson({ clientOpts: { client: c, timeoutMs: 60_000 }, model: "m", input: [], format, budgetMs: 40_000 });
     expect(r.ok).toBe(true);
-    expect(timeouts[0]).toBe(32_000);
+    expect(timeouts[0]).toBe(31_500); // 40_000 - (재시도 최소 8_000 + 백오프 500)
     expect(timeouts[1]).toBeGreaterThan(30_000);
     expect(timeouts[1]).toBeLessThanOrEqual(40_000);
   });
