@@ -126,6 +126,20 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"publish_requests": {
+                  Row: {
+                    "id": string,"owner_id": string,"published_set_id": string | null,"reason": string | null,"requested_at": string,"reviewed_at": string | null,"reviewed_by": string | null,"set_id": string,"status": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "id"?: string,"owner_id": string,"published_set_id"?: string | null,"reason"?: string | null,"requested_at"?: string,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"set_id": string,"status"?: string
+                  }
+                  Update: {
+                    "id"?: string,"owner_id"?: string,"published_set_id"?: string | null,"reason"?: string | null,"requested_at"?: string,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"set_id"?: string,"status"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"settings": {
                   Row: {
                     "admin_month_cap_usd": number,"daily_upload_cap": number,"daily_variant_cap": number,"global_month_cap_usd": number,"singleton": boolean,"step_budget_sec": number,"stop_switch": boolean,"updated_at": string,"updated_by": string | null,"user_month_cap_usd": number
@@ -152,11 +166,22 @@ isOneToOne: false
 "finish_job":
 { Args: { "p_error_code"?: string,"p_job": string,"p_owner": string,"p_status": string }; Returns: undefined
                            },
+"owns_personal_set":
+{ Args: { "p_set": string }; Returns: boolean
+                           },
+"pending_request_preview":
+{ Args: { "p_request_id": string }; Returns: {
+              "choices": Json,"correct_choice": number,"explanation": string,"format": string,"ord": number,"prompt": string,"question_id": string
+            }[]
+                           },
 "record_cost":
 { Args: { "p_attempt": number,"p_input_tokens": number,"p_job": string,"p_model": string,"p_output_tokens": number,"p_owner": string,"p_seq": number,"p_step": string,"p_unit_in": number,"p_unit_out": number }; Returns: number
                            },
 "start_job":
 { Args: { "p_job": string,"p_owner": string }; Returns: undefined
+                           },
+"withdraw_publish_request":
+{ Args: { "p_request_id": string }; Returns: boolean
                            }
           }
           Enums: {
