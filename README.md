@@ -150,7 +150,7 @@ npx supabase db push --remote --yes
 
 ### 호스팅 프로젝트의 메일 템플릿
 
-DB 마이그레이션은 메일 템플릿을 바꾸지 않습니다. 호스팅 Supabase 대시보드의 Authentication 메일 템플릿 세 종류(recovery, magic_link, confirmation)에 `supabase/templates/` 의 같은 이름 파일 내용을 붙여 넣어 적용합니다. 링크는 `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=...` 형식을 유지해야 앱의 `/auth/confirm` 경로를 거칩니다. 로컬은 `supabase/config.toml` 이 같은 파일을 읽습니다.
+호스팅 Supabase 는 커스텀 SMTP 없이 기본 메일 템플릿(`{{ .ConfirmationURL }}`)을 그대로 쓴다. 재설정·매직링크·가입 메일은 implicit 방식으로 요청해 `/auth/recover` 가 링크의 토큰으로 세션을 만들므로, 다른 브라우저·기기에서 열어도 동작한다(#74). 템플릿을 바꿀 필요는 없다. 로컬 `supabase/templates/` 도 같은 기본 형태다.
 
 ### 첫 설정 순서
 
