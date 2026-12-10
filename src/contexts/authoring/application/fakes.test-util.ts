@@ -1,10 +1,10 @@
 /** application 테스트용 인메모리 가짜 포트 (조각 12) */
 import type { CurrentUser } from "@/contexts/access";
-import { err, ok, type Result } from "@/shared/result";
+import { err, ok } from "@/shared/result";
 import { decideAdmission, DEFAULT_LIMITS } from "../domain/limits";
 import type { UserJobStatus } from "../domain/job";
 import type {
-  AdmitInput, AuthoringDeps, EvidenceChunk, JobItemInput, JobView, ModelCall, PersonalQuestionsInput, SourceQuestion,
+  AdmitInput, AuthoringDeps, EvidenceChunk, JobItemInput, JobView, ModelResult, PersonalQuestionsInput, SourceQuestion,
 } from "./ports";
 
 export const owner: CurrentUser = { id: "u1", email: "u@x", displayName: null, isAdmin: false, aiLimit: null };
@@ -12,12 +12,12 @@ export const owner: CurrentUser = { id: "u1", email: "u@x", displayName: null, i
 const FINAL = new Set<UserJobStatus>(["done", "failed", "cancelled"]);
 
 /** 주입한 응답을 순서대로 돌려준다. 다 쓰면 err */
-function sequence<T>(responses: Result<T>[]) {
+function sequence<T>(responses: T[]) {
   const calls: unknown[] = [];
   let i = 0;
-  const next = (input: unknown): Result<T> => {
+  const next = (input: unknown): T | { ok: false; error: string } => {
     calls.push(input);
-    return responses[i++] ?? err("가짜 응답이 모자랍니다");
+    return responses[i++] ?? { ok: false, error: "가짜 응답이 모자랍니다" };
   };
   return { calls, next };
 }
@@ -25,8 +25,8 @@ function sequence<T>(responses: Result<T>[]) {
 export type FakeOptions = {
   now?: Date;
   user?: CurrentUser | null;
-  generate?: Result<ModelCall>[];
-  judge?: Result<ModelCall>[];
+  generate?: ModelResult[];
+  judge?: ModelResult[];
   questions?: SourceQuestion[];
   prompts?: Record<string, string[]>; // 과목 id → 질문문
   evidence?: EvidenceChunk[];
