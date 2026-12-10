@@ -1,12 +1,12 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import { useT } from "@/shared/i18n/client";
 import { MAX_VARIANTS_PER_REQUEST } from "../../domain/variant-request";
 import { createVariantsAction } from "../actions";
+import { FOCUSABLE, inertOthers, lockScroll, nextTabTarget } from "../modal-rules";
 import { countOptions, failureKey, summarize, type VariantSummary } from "../variant-view";
-
-const FOCUSABLE = 'button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 type Done = { kind: "ok"; summary: VariantSummary; reused: boolean } | { kind: "error"; key: ReturnType<typeof failureKey> };
 
@@ -25,6 +25,7 @@ export function VariantButton({ subjectId, questionIds }: { subjectId: string; q
   const boxRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
+  const portalRef = useRef<HTMLDivElement | null>(null);
   const closeRef = useRef<() => void>(() => {});
 
   const options = countOptions(questionIds.length);
@@ -49,9 +50,10 @@ export function VariantButton({ subjectId, questionIds }: { subjectId: string; q
     const opener = openerRef.current;
     titleRef.current?.focus();
     // 배경 스크롤 잠금
-    const body = document.body;
-    const prevOverflow = body.style.overflow;
-    body.style.overflow = "hidden";
+    const unlock = lockScroll(document.body.style);
+    // 배경은 inert(포커스·스크린리더 차단). 시트는 body 로 포털돼 있어 시트 바깥 형제만 막는다
+    const root = portalRef.current;
+    const unInert = root ? inertOthers(document.body.children as unknown as Iterable<HTMLElement>, root) : () => {};
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         closeRef.current();
@@ -62,27 +64,19 @@ export function VariantButton({ subjectId, questionIds }: { subjectId: string; q
       const box = boxRef.current;
       if (!box) return;
       const els = [...box.querySelectorAll<HTMLElement>(FOCUSABLE)];
-      if (els.length === 0) {
-        e.preventDefault();
-        box.focus();
-        return;
-      }
-      const first = els[0];
-      const last = els[els.length - 1];
-      const at = document.activeElement;
-      const outside = !box.contains(at) || at === box || at === titleRef.current;
-      if (e.shiftKey && (at === first || outside)) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && (at === last || outside)) {
-        e.preventDefault();
-        first.focus();
-      }
+      const at = box.contains(document.activeElement) ? els.indexOf(document.activeElement as HTMLElement) : -1;
+      const move = nextTabTarget({ count: els.length, at, shift: e.shiftKey });
+      if (!move) return;
+      e.preventDefault();
+      if (move === "box") box.focus();
+      else if (move === "first") els[0].focus();
+      else els[els.length - 1].focus();
     };
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
-      body.style.overflow = prevOverflow;
+      unlock();
+      unInert();
       opener?.focus();
     };
   }, [open]);
@@ -103,8 +97,8 @@ export function VariantButton({ subjectId, questionIds }: { subjectId: string; q
       <button ref={openerRef} type="button" className="btn-secondary btn-sm min-h-11 disabled:opacity-40" disabled={questionIds.length === 0} onClick={openSheet}>
         {t("authoring.variant.button")}
       </button>
-      {open && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" role="dialog" aria-modal="true" aria-label={t("authoring.variant.title")} onClick={close}>
+      {open && createPortal(
+        <div ref={portalRef} className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" role="dialog" aria-modal="true" aria-label={t("authoring.variant.title")} onClick={close}>
           <div ref={boxRef} tabIndex={-1} aria-busy={pending} className="card outline-none flex max-h-[85vh] w-full max-w-md flex-col gap-3 overflow-y-auto rounded-b-none sm:rounded-b-xl" onClick={(e) => e.stopPropagation()}>
             <h2 ref={titleRef} tabIndex={-1} className="break-words text-lg font-bold outline-none">{t("authoring.variant.title")}</h2>
             {done?.kind === "ok" ? (
@@ -151,7 +145,8 @@ export function VariantButton({ subjectId, questionIds }: { subjectId: string; q
               </>
             )}
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );
