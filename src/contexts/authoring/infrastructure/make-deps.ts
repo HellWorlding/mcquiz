@@ -3,8 +3,9 @@ import { personalCatalog } from "@/contexts/catalog/server";
 import { adminDb } from "@/shared/db/admin";
 import type { Db } from "@/shared/db/types";
 import { env } from "@/shared/env";
-import type { AuthoringDeps, AuthoringModels, GenerationPort, JudgePort } from "../application/ports";
+import type { AuthoringDeps, AuthoringModels, GenerationPort, JudgePort, NotifierPort } from "../application/ports";
 import type { OpenAIAdapterOptions } from "./openai-client";
+import { discordNotifier } from "./discord-notifier";
 import { openaiGeneration } from "./openai-generation";
 import { openaiJudge } from "./openai-judge";
 import { jobRepo } from "./supabase/job.repo";
@@ -16,6 +17,7 @@ export type AuthoringExtra = {
   generation?: GenerationPort;
   judge?: JudgePort;
   openai?: OpenAIAdapterOptions;
+  notifier?: NotifierPort;
 };
 
 /**
@@ -26,7 +28,7 @@ export function makeAuthoringDeps(
   db: Db,
   user: CurrentUser | null,
   extra: AuthoringExtra = {},
-): Pick<AuthoringDeps, "user" | "clock" | "models" | "generation" | "judge" | "jobs" | "personal"> {
+): Pick<AuthoringDeps, "user" | "clock" | "models" | "generation" | "judge" | "jobs" | "personal" | "notifier"> {
   let admin: Db | null = null;
   const lazyAdmin = extra.admin ?? (() => (admin ??= adminDb()));
   return {
@@ -37,6 +39,7 @@ export function makeAuthoringDeps(
     judge: extra.judge ?? openaiJudge(extra.openai),
     jobs: jobRepo(db, lazyAdmin, user?.id ?? null),
     personal: personalCatalog(db),
+    notifier: extra.notifier ?? discordNotifier(),
   };
 }
 
