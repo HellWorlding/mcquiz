@@ -50,10 +50,23 @@ describe("discordNotifier", () => {
 
   it("링크·bidi·제로폭 무력화, 429 는 조용히 무시", async () => {
     expect(sanitizeAlertText("보세요 https://evil.example/x?a=1 끝")).not.toContain("://");
+    expect(sanitizeAlertText("파일 ftp://files.example/a.zip 받기")).not.toContain("://");
+    expect(sanitizeAlertText("방문 www.evil.example/path 끝")).not.toContain("www.");
     expect(sanitizeAlertText("join discord.gg/abc123")).not.toContain("discord.gg");
+    expect(sanitizeAlertText("초대 discord.com/invite/abc123")).not.toContain("discord.com");
     expect(sanitizeAlertText("[click](https://evil.example)")).not.toMatch(/\]\(|:\/\//);
     expect(sanitizeAlertText("a\u202Eb\u200Bc\u0085d")).toBe("a b c d");
     const f = vi.fn(async () => new Response("rate", { status: 429 }));
     await expect(discordNotifier({ url: "https://x.test/h", fetch: f as unknown as typeof fetch }).publishRequested(payload)).resolves.toBeUndefined();
+  });
+
+  it("스킴 없는 도메인은 점을 U+2024 로 바꿔 링크가 되지 않게 하되 과목명은 읽힌다", () => {
+    expect(sanitizeAlertText("ASP.NET 입문")).toBe("ASP\u2024NET 입문");
+    expect(sanitizeAlertText("Vue.js")).toBe("Vue\u2024js");
+    expect(sanitizeAlertText("Node.io")).toBe("Node\u2024io");
+    for (const t of ["evil.com", "evil.com/login 점검", "bit.ly/x", "t.me/x", "evil.xyz"]) {
+      expect(sanitizeAlertText(t)).not.toMatch(/\p{L}\.\p{L}/u);
+    }
+    expect(sanitizeAlertText("버전 3.14")).toBe("버전 3.14");
   });
 });
