@@ -23,9 +23,9 @@ function makeDeps(over: { user?: { id: string } | null; admit?: unknown; extract
   return { deps, extract: (over.extract as typeof extract) ?? extract, accept, admit: (over.admit as typeof admit) ?? admit, finish };
 }
 
-function multipart(file: Uint8Array, name = "비밀-파일.pdf", requestId = "r1") {
+function multipart(file: Uint8Array, name = "비밀-파일.pdf", brief: unknown = {}) {
   const fd = new FormData();
-  fd.set("requestId", requestId);
+  fd.set("brief", typeof brief === "string" ? brief : JSON.stringify(brief));
   fd.set("file", new File([file as BlobPart], name, { type: "application/pdf" }));
   return fd;
 }
@@ -46,7 +46,7 @@ describe("업로드 입구", () => {
     const { buf, headers } = await post(multipart(new Uint8Array([1, 2, 3])));
     const res = await handleUploadRequest(req(buf, { ...headers, "content-length": String(buf.length) }), t.deps);
     expect(res.status).toBe(200);
-    expect((await res.json()).data).toMatchObject({ jobId: "j1", chars: 6, pages: 2 });
+    expect(await res.json()).toEqual({ ok: true, data: { jobId: "j1" } });
     expect(t.extract).toHaveBeenCalledTimes(1);
     expect(t.accept).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(t.admit.mock.calls)).not.toContain("비밀-파일");
@@ -57,10 +57,11 @@ describe("업로드 입구", () => {
     expect(res.status).toBe(503);
   });
 
-  it("비로그인은 401, 추출·접수 호출 0", async () => {
+  it("비로그인은 401 + error guest", async () => {
     const t = makeDeps({ user: null });
     const res = await handleUploadRequest(req("x", { "content-type": "multipart/form-data; boundary=a" }), t.deps);
     expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({ ok: false, error: "guest" });
     expect(t.extract).not.toHaveBeenCalled();
     expect(t.admit).not.toHaveBeenCalled();
   });
@@ -91,6 +92,18 @@ describe("업로드 입구", () => {
     }
   });
 
+  it("brief 가 없거나 검증에 실패하면 400, 접수·추출 호출 0", async () => {
+    const t = makeDeps();
+    const bad = await post(multipart(new Uint8Array([1]), "a.pdf", { count: 9999 }));
+    const r1 = await handleUploadRequest(req(bad.buf, bad.headers), t.deps);
+    expect(r1.status).toBe(400);
+    expect((await r1.json()).error).toBe("count");
+    const junk = await post(multipart(new Uint8Array([1]), "a.pdf", "{깨짐"));
+    expect((await handleUploadRequest(req(junk.buf, junk.headers), t.deps)).status).toBe(400);
+    expect(t.admit).not.toHaveBeenCalled();
+    expect(t.extract).not.toHaveBeenCalled();
+  });
+
   it("깨진 content-length 는 400", async () => {
     const t = makeDeps();
     const res = await handleUploadRequest(req("x", { "content-type": "multipart/form-data; boundary=a", "content-length": "abc" }), t.deps);
@@ -110,17 +123,17 @@ describe("업로드 입구", () => {
     const { buf, headers } = await post(multipart(new Uint8Array([1])));
     const res = await handleUploadRequest(req(buf, headers), t.deps);
     expect(res.status).toBe(429);
-    expect((await res.json()).error).toContain("횟수");
+    expect((await res.json()).error).toBe("daily_cap");
     expect(t.extract).not.toHaveBeenCalled();
   });
 
   it("추출 실패는 작업을 failed 로 마감하고 사용자 문구를 돌려준다", async () => {
-    const extract = vi.fn(async () => err("글자를 읽을 수 없는 파일이에요"));
+    const extract = vi.fn(async () => err("too_many_pages"));
     const t = makeDeps({ extract });
     const { buf, headers } = await post(multipart(new Uint8Array([1])));
     const res = await handleUploadRequest(req(buf, headers), t.deps);
     expect(res.status).toBe(422);
-    expect((await res.json()).error).toBe("글자를 읽을 수 없는 파일이에요");
+    expect(await res.json()).toMatchObject({ ok: false, error: "too_many_pages" });
     expect(t.finish).toHaveBeenCalledWith("u1", "j1", "failed", "extract_failed");
   });
 

@@ -1,3 +1,5 @@
+import { UPLOAD_REJECT_MESSAGE } from "@/contexts/knowledge";
+import { validateBrief, type BriefInput } from "../domain/brief";
 import { bodyCeiling, parseContentLength, UPLOAD_MAX_BYTES } from "../domain/upload-limits";
 import { intakeUpload, type UploadIntakeDeps } from "../application/upload-intake";
 
@@ -8,8 +10,9 @@ import { intakeUpload, type UploadIntakeDeps } from "../application/upload-intak
  */
 
 const json = (status: number, body: unknown) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
-const bad = (status: number, code: string, error: string) => json(status, { ok: false, code, error });
-const TOO_BIG = `파일이 너무 커요. ${UPLOAD_MAX_BYTES / 1024 / 1024}MB 이하로 올려 주세요`;
+/** 응답: {ok:false, error:<코드>, message:<사용자 문구>}. 코드는 knowledge UPLOAD_REJECT_MESSAGE·한도 코드와 같은 문자열 */
+const bad = (status: number, code: string, message: string) => json(status, { ok: false, error: code, message });
+const TOO_BIG = UPLOAD_REJECT_MESSAGE.too_large;
 
 const STATUS: Record<string, number> = {
   guest: 401, bad_request: 400, in_progress: 409, extract_failed: 422, internal: 500,
@@ -62,16 +65,27 @@ export async function handleUploadRequest(req: Request, deps: UploadIntakeDeps |
     // 멀티파트를 메모리에서 푼다 (파일 시스템 사용 없음)
     const form = await new Response(bytes as BlobPart, { headers: { "content-type": contentType } }).formData().catch(() => null);
     const part = form?.get("file");
-    const requestId = form?.get("requestId");
-    if (!form || !(part instanceof File) || typeof requestId !== "string") return bad(400, "bad_request", "파일을 확인할 수 없어요");
+    const rawBrief = form?.get("brief");
+    if (!form || !(part instanceof File) || typeof rawBrief !== "string") return bad(400, "invalid_input", UPLOAD_REJECT_MESSAGE.invalid_input);
+    const given = form.get("requestId");
+    const requestId = typeof given === "string" && given.trim() ? given : crypto.randomUUID();
+    let briefInput: BriefInput;
+    try { briefInput = JSON.parse(rawBrief) as BriefInput; } catch { return bad(400, "bad_request", "만들 방식을 확인할 수 없어요"); }
+    if (briefInput === null || typeof briefInput !== "object" || Array.isArray(briefInput)) return bad(400, "bad_request", "만들 방식을 확인할 수 없어요");
+    const brief = validateBrief(briefInput);
+    if (!brief.ok) return bad(400, brief.code, brief.error);
     if (part.size > UPLOAD_MAX_BYTES) return bad(413, "too_large", TOO_BIG);
-    if (part.size === 0) return bad(400, "empty", "빈 파일이에요");
+    if (part.size === 0) return bad(400, "empty", UPLOAD_REJECT_MESSAGE.empty);
     file = new Uint8Array(await part.arrayBuffer());
 
     // 3. 한도 선확인 → 4. 메모리 처리
-    const res = await intakeUpload(deps, { requestId, filename: part.name, bytes: file });
-    if (!res.ok) return bad(STATUS[res.code] ?? 500, res.code, res.error);
-    return json(200, { ok: true, data: res.data });
+    const res = await intakeUpload(deps, { requestId, filename: part.name, bytes: file, brief: brief.data });
+    if (!res.ok) {
+      const code = res.rejectCode ?? res.code;
+      const msg = (UPLOAD_REJECT_MESSAGE as Record<string, string>)[code] ?? res.error;
+      return bad(STATUS[res.code] ?? 500, code, msg);
+    }
+    return json(200, { ok: true, data: { jobId: res.data.jobId } });
   } catch {
     return bad(500, "internal", "파일을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요");
   } finally {
