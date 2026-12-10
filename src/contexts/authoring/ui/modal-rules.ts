@@ -33,9 +33,6 @@ export function inertOthers(all: Iterable<InertLike>, keep: InertLike): () => vo
   };
 }
 
-/** 저장 중에는 설정 입력을 잠근다 */
-export const isFormLocked = (pending: boolean): boolean => pending;
-
 /** 배경 스크롤 잠금. 되돌리는 함수를 돌려준다 */
 export function lockScroll(style: { overflow: string }): () => void {
   const prev = style.overflow;

@@ -51,6 +51,7 @@ export function VariantButton({ subjectId, questionIds }: { subjectId: string; q
     titleRef.current?.focus();
     // 배경 스크롤 잠금
     const unlock = lockScroll(document.body.style);
+    // 한계: 열 때 이미 있던 body 자식에만 inert 를 건다(열린 동안 새로 붙는 노드는 대상 아님 — 현재 그런 노드 없음)
     // 배경은 inert(포커스·스크린리더 차단). 시트는 body 로 포털돼 있어 시트 바깥 형제만 막는다
     const root = portalRef.current;
     const unInert = root ? inertOthers(document.body.children as unknown as Iterable<HTMLElement>, root) : () => {};

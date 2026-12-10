@@ -1,9 +1,8 @@
 "use client";
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { LimitSettings, MonthUsage } from "../../application/limit-settings";
 import { updateLimitSettingsAction } from "../actions";
-import { isFormLocked } from "../modal-rules";
 
 // i18n 이전은 팀장: 아래 한국어 문자열은 키로 옮길 예정
 const usd = (n: number) => `$${n.toFixed(2)}`;
@@ -24,7 +23,12 @@ export function LimitSettingsForm({ settings, usage }: { settings: LimitSettings
   const num = (s: string) => (s.trim() === "" ? NaN : Number(s));
 
   const lastFocus = useRef<HTMLElement | null>(null);
-  const locked = isFormLocked(pending);
+  // pending true→false 로 입력이 다시 enabled 가 된 렌더 뒤에 복원한다(disabled 요소는 focus() 가 무시된다)
+  const wasPending = useRef(false);
+  useEffect(() => {
+    if (wasPending.current && !pending) lastFocus.current?.focus();
+    wasPending.current = pending;
+  }, [pending]);
   const save = () => {
     // 저장 중 입력이 disabled 가 되면 포커스가 body 로 떨어진다 — 끝난 뒤 되돌린다
     lastFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -39,14 +43,13 @@ export function LimitSettingsForm({ settings, usage }: { settings: LimitSettings
       });
       setMsg(r.ok ? { ok: true, text: "저장했습니다" } : { ok: false, text: r.error });
       if (r.ok) router.refresh();
-      setTimeout(() => lastFocus.current?.focus(), 0);
     });
   };
 
   const field = (k: Exclude<keyof typeof f, "stopSwitch">, label: string, step: string) => (
     <label className="flex flex-col gap-1">
       <span className="label">{label}</span>
-      <input className="input" disabled={locked} type="number" inputMode="decimal" min={0} step={step} value={f[k]} onChange={set(k)} />
+      <input className="input" disabled={pending} type="number" inputMode="decimal" min={0} step={step} value={f[k]} onChange={set(k)} />
     </label>
   );
 
@@ -60,7 +63,7 @@ export function LimitSettingsForm({ settings, usage }: { settings: LimitSettings
       </section>
       <section className="card flex flex-col gap-2">
         <label className="flex items-start gap-2">
-          <input type="checkbox" className="mt-1" disabled={locked} checked={f.stopSwitch} onChange={set("stopSwitch")} />
+          <input type="checkbox" className="mt-1" disabled={pending} checked={f.stopSwitch} onChange={set("stopSwitch")} />
           <span>
             <span className="font-semibold">멈춤 스위치</span>
             <span className="block break-words text-sm text-muted">켜면 새 문항 만들기 요청을 받지 않습니다. 이미 접수된 작업에는 영향이 없습니다.</span>
@@ -75,7 +78,7 @@ export function LimitSettingsForm({ settings, usage }: { settings: LimitSettings
         {field("dailyUploadCap", "일일 업로드 횟수", "1")}
       </section>
       <div className="flex items-center gap-3">
-        <button className="btn-primary" disabled={locked} onClick={save}>
+        <button className="btn-primary" disabled={pending} onClick={save}>
           {pending ? "저장 중…" : "저장"}
         </button>
         {msg && <span className={`text-sm ${msg.ok ? "text-ok" : "text-warn"}`}>{msg.text}</span>}

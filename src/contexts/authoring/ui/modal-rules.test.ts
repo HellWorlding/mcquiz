@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FOCUSABLE, inertOthers, isFormLocked, lockScroll, nextTabTarget } from "./modal-rules";
+import { FOCUSABLE, inertOthers, lockScroll, nextTabTarget } from "./modal-rules";
 
 describe("nextTabTarget (포커스 트랩)", () => {
   it("포커스 가능한 요소가 없으면 시트 자체에 붙잡는다", () => {
@@ -43,12 +43,5 @@ describe("lockScroll", () => {
     expect(s.overflow).toBe("hidden");
     undo();
     expect(s.overflow).toBe("auto");
-  });
-});
-
-describe("isFormLocked", () => {
-  it("저장 중에만 잠긴다", () => {
-    expect(isFormLocked(true)).toBe(true);
-    expect(isFormLocked(false)).toBe(false);
   });
 });
