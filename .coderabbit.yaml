@@ -11,6 +11,9 @@ reviews:
   auto_review:
     enabled: true
     drafts: false
+    # 푸시마다 다시 검토하지 않는다(새 지적 → 수정 → 새 지적 반복 방지, 2026-12-10 캡틴).
+    # 병합 전에는 팀장이 `@coderabbitai review` 로 최신 커밋 검토를 요청하고, pr-gate 가 최신 커밋 검토 여부를 확인한다.
+    auto_incremental_review: false
   path_filters:
     - "!content/**"
     - "!**/.env*"
