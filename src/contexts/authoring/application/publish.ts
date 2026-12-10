@@ -25,6 +25,7 @@ const CREATE_ERRORS: Record<string, string> = {
   pending_limit: "대기 중인 공개 요청은 5건까지입니다. 검토가 끝난 뒤 다시 요청하세요",
   already_pending: "이미 공개 요청 중인 세트입니다",
   not_owner: "내 개인 세트만 공개 요청할 수 있습니다",
+  passage_set: "지문형 문항이 든 세트는 공개할 수 없습니다",
 };
 
 /** 요청(소유자). 지문형·원문 인용 세트는 거부(UG5, 서버 판정). 알림은 한 번, 실패해도 요청은 성공 */
