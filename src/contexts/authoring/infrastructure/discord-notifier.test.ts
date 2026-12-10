@@ -16,7 +16,8 @@ describe("discordNotifier", () => {
     await discordNotifier({ url: "https://x.test/h", fetch: f as unknown as typeof fetch }).publishRequested(payload);
     const [, init] = f.mock.calls[0] as unknown as [string, RequestInit];
     const body = JSON.parse(init.body as string);
-    expect(Object.keys(body).sort()).toEqual(["allowed_mentions", "content"]);
+    expect(Object.keys(body).sort()).toEqual(["allowed_mentions", "content", "flags"])
+    expect(body.flags).toBe(4);
     expect(body.allowed_mentions).toEqual({ parse: [] });
     expect(body.content).toContain("기본 세트");
     expect(body.content).not.toMatch(/@\w+\.\w+/);
@@ -45,5 +46,14 @@ describe("discordNotifier", () => {
     const s = sanitizeAlertText("가".repeat(200) + "\n끝");
     expect(Array.from(s)).toHaveLength(80);
     expect(sanitizeAlertText("a\nb")).toBe("a b");
+  });
+
+  it("링크·bidi·제로폭 무력화, 429 는 조용히 무시", async () => {
+    expect(sanitizeAlertText("보세요 https://evil.example/x?a=1 끝")).not.toContain("://");
+    expect(sanitizeAlertText("join discord.gg/abc123")).not.toContain("discord.gg");
+    expect(sanitizeAlertText("[click](https://evil.example)")).not.toMatch(/\]\(|:\/\//);
+    expect(sanitizeAlertText("a\u202Eb\u200Bc\u0085d")).toBe("a b c d");
+    const f = vi.fn(async () => new Response("rate", { status: 429 }));
+    await expect(discordNotifier({ url: "https://x.test/h", fetch: f as unknown as typeof fetch }).publishRequested(payload)).resolves.toBeUndefined();
   });
 });

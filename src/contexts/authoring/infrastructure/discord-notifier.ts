@@ -17,11 +17,14 @@ export type DiscordNotifierOptions = {
 /** 멘션·링크·서식을 일으키는 문자를 무력화하고 줄바꿈을 없애 80자로 자른다 */
 export function sanitizeAlertText(text: string, max = NOTIFIER_TITLE_MAX): string {
   const swapped = text
-    .replace(new RegExp("[\\u0000-\\u001f\\u007f\\u2028\\u2029]+", "g"), " ")
+    .replace(/\p{Cc}|\p{Cf}|[\u2028\u2029]/gu, " ")
+    .replace(/(?:https?|ftp):\/\/\S*/gi, "[링크]")
+    .replace(/\b(?:discord\.gg|discord\.com|discordapp\.com)\S*/gi, "[링크]")
+    .replace(/\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|gg|io|kr|me|co|app|dev|xyz)\b\S*/gi, "[링크]")
     .replace(/@/g, "＠")
     .replace(/</g, "‹")
     .replace(/>/g, "›")
-    .replace(/[`*_~|\\[\]]/g, "'")
+    .replace(/[`*_~|\\[\]()]/g, "'")
     .trim();
   return Array.from(swapped).slice(0, max).join("");
 }
@@ -37,7 +40,7 @@ export function discordNotifier(opts: DiscordNotifierOptions = {}): NotifierPort
         const res = await doFetch(url, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
+          body: JSON.stringify({ content, allowed_mentions: { parse: [] }, flags: 4 }),
           signal: AbortSignal.timeout(opts.timeoutMs ?? NOTIFIER_TIMEOUT_MS),
         });
         await res.body?.cancel?.().catch(() => {});
