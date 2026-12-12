@@ -22,6 +22,7 @@ const probes: Probe[] = [
   { name: "curriculum.lessons 표", run: (db) => db.schema("curriculum").from("lessons").select("*") },
   { name: "curriculum.lessons 메타 조회", run: (db) => db.schema("curriculum").from("lessons").select(LESSON_META_COLUMNS) },
   { name: "curriculum.summaries 표", run: (db) => db.schema("curriculum").from("summaries").select("*") },
+  { name: "curriculum.editable_subject_ids()", run: (db) => db.schema("curriculum").rpc("editable_subject_ids") },
 ];
 
 const anon = () => createClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false } });

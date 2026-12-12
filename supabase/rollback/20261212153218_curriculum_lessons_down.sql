@@ -56,5 +56,7 @@ drop table if exists curriculum.summaries;
 drop table if exists curriculum.lessons;
 drop table if exists curriculum.tracks;
 drop function if exists curriculum.guard_content_row();
+drop function if exists curriculum.guard_lesson_author();
+drop function if exists curriculum.enforce_track_limit();
 drop function if exists curriculum.editable_subject_ids();
 drop schema if exists curriculum;

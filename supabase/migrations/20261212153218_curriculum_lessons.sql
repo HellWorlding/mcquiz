@@ -63,6 +63,7 @@ create table curriculum.summaries (
   unit_id uuid references catalog.units(id) on delete cascade, -- null 이면 과목 전체 결론
   track_id uuid,
   body jsonb not null default '{}' check (jsonb_typeof(body) = 'object'),
+  constraint summaries_body_size_check check (octet_length(body::text) <= 204800), -- 레슨 본문과 같은 200KB
   status text not null default 'draft' check (status in ('draft', 'published')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -90,6 +91,36 @@ create trigger lessons_guard before insert or update on curriculum.lessons
   for each row execute function curriculum.guard_content_row();
 create trigger summaries_guard before insert or update on curriculum.summaries
   for each row execute function curriculum.guard_content_row();
+
+-- 작성자: 로그인 사용자가 넣으면 본인 id 로 고정한다(위조 방지). auth.uid() 가 null(service_role·스크립트)이면 준 값을 둔다. 고칠 때는 바꿀 수 없다
+create function curriculum.guard_lesson_author()
+returns trigger language plpgsql security invoker set search_path = '' as $$
+begin
+  if tg_op = 'INSERT' then
+    new.created_by := coalesce((select auth.uid()), new.created_by);
+  else
+    new.created_by := old.created_by;
+  end if;
+  return new;
+end $$;
+revoke all on function curriculum.guard_lesson_author() from public, anon, authenticated;
+create trigger lessons_author before insert or update on curriculum.lessons
+  for each row execute function curriculum.guard_lesson_author();
+
+-- 과목당 트랙 20개까지(모든 과목). 레슨·요약은 단원×트랙 고유 제약으로 묶이므로 트랙 수가 곧 상한이 된다.
+-- 과목별 잠금으로 동시 삽입을 한 줄로 세운다. definer 라 호출자 RLS 와 무관하게 센다(쓰기 권한은 RLS 가 따로 본다)
+create function curriculum.enforce_track_limit()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  perform pg_advisory_xact_lock(hashtextextended('curriculum_tracks:' || new.subject_id::text, 0));
+  if (select count(*) from curriculum.tracks t where t.subject_id = new.subject_id and t.id <> new.id) >= 20 then
+    raise exception 'track_limit' using errcode = 'P0001';
+  end if;
+  return new;
+end $$;
+revoke all on function curriculum.enforce_track_limit() from public, anon, authenticated;
+create trigger tracks_limit before insert or update of subject_id on curriculum.tracks
+  for each row execute function curriculum.enforce_track_limit();
 
 -- 4. 권한
 alter table curriculum.tracks enable row level security;
