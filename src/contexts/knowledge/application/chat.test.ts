@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHAT_DEADLINE_MESSAGE, CHAT_LOG_FAILED_MESSAGE, chat, chatContext, chatStream, parseChatRequest, type ChatStreamEvent, CHAT_CLOSED_EARLY_ANSWER } from "./chat";
+import { CHAT_DEADLINE_MESSAGE, CHAT_LOG_FAILED_MESSAGE, LESSON_DIALOGUE_DENIED, chat, chatContext, chatStream, parseChatRequest, type ChatStreamEvent, CHAT_CLOSED_EARLY_ANSWER } from "./chat";
 import { admin, makeFakeDeps, member, rawHit } from "./fakes.test-util";
 
 describe("chatContext", () => {
@@ -520,6 +520,71 @@ describe("chatStream", () => {
   });
 });
 
+describe("레슨 문답 (dialogue)", () => {
+  const ask = (text: string) => [{ role: "user" as const, content: text }];
+  const lessonRef = { id: "L1", subjectId: "S", unitId: "u7", title: "지어낸 레슨", bodyMd: "지어낸 레슨 본문 XYZ" };
+  const setup = (opts: { grounded?: boolean } = {}) => {
+    const prompts: { system: string; ctx: string }[] = [];
+    const f = makeFakeDeps(member, { chat: (system, ctx) => { prompts.push({ system, ctx }); return "질문 하나"; } });
+    f.st.lessons.set("L1", lessonRef);
+    if (opts.grounded) void f.deps.sources.insert({ subjectId: "S", unitId: "u7", kind: "script", title: "t", content: "", pageRange: null, url: null });
+    return { ...f, prompts };
+  };
+
+  it("레슨 본문과 그 단원의 자료를 맥락으로, 출처를 돌려주고 기록·사용량은 일반 채팅과 같다", async () => {
+    const { deps, st, prompts } = setup({ grounded: true });
+    const unitIdsSeen: (string[] | null)[] = [];
+    st.hitsFor = (u) => { unitIdsSeen.push(u); return [rawHit("c1")]; };
+    const r = await chat(deps, { subjectId: "S", questionId: null, lessonId: "L1", messages: ask("문답 시작") });
+    expect(r.ok && r.data.sources).toHaveLength(1);
+    expect(unitIdsSeen[0]).toEqual(["u7"]); // 단원 먼저 (적으면 과목 전체로 넓히는 것은 기존 검색 규칙)
+    expect(prompts[0].system).toContain("한 번에 질문 하나만");
+    expect(prompts[0].ctx).toContain("[레슨]\n제목: 지어낸 레슨\n지어낸 레슨 본문 XYZ");
+    expect(prompts[0].ctx).toContain("[자료]");
+    expect(st.callOrder).toEqual(["consume", "model"]);
+    expect(st.logs).toMatchObject([{ subjectId: "S", questionId: null, question: "문답 시작", answer: "질문 하나" }]);
+  });
+
+  it("open 과목은 검색하지 않고 레슨만 맥락으로 (스트림도 같다)", async () => {
+    const { deps, st, prompts } = setup();
+    const events: ChatStreamEvent[] = [];
+    for await (const e of chatStream(deps, { subjectId: "S", questionId: null, lessonId: "L1", messages: ask("답: 셋") })) events.push(e);
+    expect(events.at(-1)).toMatchObject({ type: "done", mode: "open" });
+    expect(st.keywordCalls + st.hybridCalls).toBe(0);
+    expect(prompts[0].ctx).toBe("[레슨]\n제목: 지어낸 레슨\n지어낸 레슨 본문 XYZ");
+  });
+
+  it("레슨을 읽을 수 없으면(권한 없는 과목·학습자의 초안 → 포트가 null) 거부: 모델·기록·차감 없음", async () => {
+    const { deps, st } = setup({ grounded: true });
+    for (const lessonId of ["hidden-draft", "restricted-lesson"]) {
+      expect(await chat(deps, { subjectId: "S", questionId: null, lessonId, messages: ask("q") })).toEqual({ ok: false, error: LESSON_DIALOGUE_DENIED });
+      const events: ChatStreamEvent[] = [];
+      for await (const e of chatStream(deps, { subjectId: "S", questionId: null, lessonId, messages: ask("q") })) events.push(e);
+      expect(events).toEqual([{ type: "error", message: LESSON_DIALOGUE_DENIED }]);
+    }
+    expect(await chatContext(deps, "S", null, "hidden-draft")).toEqual({ ok: false, error: LESSON_DIALOGUE_DENIED });
+    expect(st.callOrder).toEqual([]);
+    expect(st.logs).toHaveLength(0);
+    expect(st.usage).toHaveLength(0);
+  });
+
+  it("다른 과목의 레슨으로 요청하거나 문항과 함께 보내면 거부. 포트 오류도 실패로", async () => {
+    const { deps, st } = setup();
+    expect(await chat(deps, { subjectId: "OTHER", questionId: null, lessonId: "L1", messages: ask("q") })).toEqual({ ok: false, error: LESSON_DIALOGUE_DENIED });
+    expect((await chat(deps, { subjectId: "S", questionId: "q", lessonId: "L1", messages: ask("q") })).ok).toBe(false);
+    expect((await chatContext(deps, "S", "q", "L1")).ok).toBe(false);
+    deps.curriculum.lessonForDialogue = async () => { throw new Error("레슨 확인 실패"); };
+    expect(await chat(deps, { subjectId: "S", questionId: null, lessonId: "L1", messages: ask("q") })).toEqual({ ok: false, error: "레슨 확인 실패" });
+    expect(st.usage).toHaveLength(0);
+  });
+
+  it("chatContext: 읽히는 레슨이면 한도·모드를, 지난 대화는 비운다", async () => {
+    const { deps } = setup();
+    const r = await chatContext(deps, "S", null, "L1");
+    expect(r.ok && r.data).toMatchObject({ mode: "open", aiEnabled: true, history: [] });
+  });
+});
+
 describe("parseChatRequest", () => {
   it("정상 본문은 필요한 키만 남긴다", () => {
     expect(parseChatRequest({ subjectId: "S", questionId: "q", revealAnswer: false, choiceOrder: [2, 1], messages: [{ role: "user", content: "왜?", x: 1 }], lang: "en" })).toEqual({
@@ -527,9 +592,10 @@ describe("parseChatRequest", () => {
       data: { subjectId: "S", questionId: "q", revealAnswer: false, choiceOrder: [2, 1], messages: [{ role: "user", content: "왜?" }] },
     });
     expect(parseChatRequest({ subjectId: "S", messages: [] })).toEqual({ ok: true, data: { subjectId: "S", questionId: null, messages: [] } });
+    expect(parseChatRequest({ subjectId: "S", lessonId: "L", messages: [] })).toEqual({ ok: true, data: { subjectId: "S", questionId: null, lessonId: "L", messages: [] } });
   });
   it("잘못된 본문은 오류", () => {
-    for (const b of [null, "x", [], { messages: [] }, { subjectId: "S" }, { subjectId: "S", messages: [{ role: "system", content: "x" }] }, { subjectId: "S", messages: [], choiceOrder: ["1"] }, { subjectId: "S", messages: [], revealAnswer: "no" }, { subjectId: "S", questionId: 3, messages: [] }]) {
+    for (const b of [null, "x", [], { messages: [] }, { subjectId: "S" }, { subjectId: "S", messages: [{ role: "system", content: "x" }] }, { subjectId: "S", messages: [], choiceOrder: ["1"] }, { subjectId: "S", messages: [], revealAnswer: "no" }, { subjectId: "S", questionId: 3, messages: [] }, { subjectId: "S", lessonId: 3, messages: [] }]) {
       expect(parseChatRequest(b).ok).toBe(false);
     }
   });

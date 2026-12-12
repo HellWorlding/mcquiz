@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerDisclosure, buildChatPrompt, historyToMessages, lastUserMessage, orderChoices, questionContextText } from "./chat";
+import { answerDisclosure, buildChatPrompt, buildDialoguePrompt, historyToMessages, lastUserMessage, lessonContextText, orderChoices, questionContextText } from "./chat";
 import { plainText } from "./plain";
 
 describe("챗봇 프롬프트 (순수)", () => {
@@ -38,5 +38,30 @@ describe("챗봇 프롬프트 (순수)", () => {
       { role: "assistant", content: "'a1'" },
       { role: "user", content: "q2" },
     ]);
+  });
+});
+
+describe("레슨 문답 프롬프트 (순수)", () => {
+  it("레슨 맥락은 제목과 본문, 길면 앞부분만 남기고 생략 표시", () => {
+    expect(lessonContextText({ title: "지어낸 레슨", bodyMd: "  ## 본문\n내용  " })).toBe("제목: 지어낸 레슨\n## 본문\n내용");
+    const long = lessonContextText({ title: "t", bodyMd: "가".repeat(30) }, 10);
+    expect(long).toBe(`제목: t\n${"가".repeat(10)}\n…(레슨 뒷부분 생략)`);
+  });
+
+  it("grounded: 레슨과 자료를 근거로, 질문 하나씩, 출처 번호 규칙", () => {
+    const p = buildDialoguePrompt({ mode: "grounded", lang: "ko", lesson: "제목: L\n본문", passages: "[1] (31강) 조각" });
+    expect(p.system).toContain("한 번에 질문 하나만");
+    expect(p.system).toContain("맞은 점과 틀린 점");
+    expect(p.system).toContain("[레슨] 과 [자료]");
+    expect(p.system).toContain("출처: [1]");
+    expect(p.userContext).toBe("[레슨]\n제목: L\n본문\n\n[자료]\n[1] (31강) 조각");
+    expect(buildDialoguePrompt({ mode: "grounded", lang: "ko", lesson: "L", passages: "" }).userContext).toContain("(관련 자료를 찾지 못함)");
+  });
+
+  it("open: 레슨만 근거로, 자료 칸 없음. 영어 지시", () => {
+    const p = buildDialoguePrompt({ mode: "open", lang: "en", lesson: "L", passages: "무시됨" });
+    expect(p.system).toContain("Answer in English");
+    expect(p.system).not.toContain("[자료]");
+    expect(p.userContext).toBe("[레슨]\nL");
   });
 });

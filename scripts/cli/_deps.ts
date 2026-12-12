@@ -9,6 +9,7 @@ import type { AccessDeps, CurrentUser } from "@/contexts/access";
 import type { CatalogApi, Subject } from "@/contexts/catalog";
 import { makeCatalogApi } from "@/contexts/catalog/server";
 import type { LearningApi } from "@/contexts/learning";
+import { makeCurriculumApi } from "@/contexts/curriculum/server";
 import { makeLearningApi } from "@/contexts/learning/server";
 import { knowledgeApi, type KnowledgeApi, type KnowledgeDeps } from "@/contexts/knowledge";
 import { makeKnowledgeDeps } from "@/contexts/knowledge/server";
@@ -58,7 +59,7 @@ export async function cliDeps(opts: CliOptions = {}): Promise<Cli> {
   else user = { id: "service", email: env.adminEmail || "service@local", displayName: "CLI", isAdmin: true, aiLimit: null };
 
   const catalog = makeCatalogApi(db, user, opts.ai === false ? { ai: null } : {});
-  const knowledge = makeKnowledgeDeps(db, user, { catalog, learning: makeLearningApi(db, user, { catalog }) });
+  const knowledge = makeKnowledgeDeps(db, user, { catalog, learning: makeLearningApi(db, user, { catalog }), curriculum: makeCurriculumApi(db, user) });
   return {
     db,
     user,

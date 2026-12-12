@@ -3,6 +3,7 @@ import type { CurrentUser } from "@/contexts/access";
 import { makeCatalogApi } from "@/contexts/catalog/server";
 import { makeAccessDeps } from "@/contexts/access/server";
 import { grantMember } from "@/contexts/access";
+import { makeCurriculumApi } from "@/contexts/curriculum/server";
 import { makeLearningApi } from "@/contexts/learning/server";
 import { makeKnowledgeApi } from "@/contexts/knowledge/server";
 import type { Db } from "@/shared/db/types";
@@ -23,7 +24,7 @@ export function toolContext(db: Db, user: CurrentUser): ToolContext {
     access: { grantMember: (subjectId, email) => grantMember(access, subjectId, email) },
     catalog,
     learning,
-    knowledge: makeKnowledgeApi(db, user, { catalog, learning }),
+    knowledge: makeKnowledgeApi(db, user, { catalog, learning, curriculum: makeCurriculumApi(db, user) }),
     appHost: APP_HOST,
   };
 }

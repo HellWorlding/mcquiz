@@ -1,6 +1,7 @@
 import "server-only";
 import { getCurrentUser } from "@/contexts/access/server";
 import { makeCatalogApi } from "@/contexts/catalog/server";
+import { makeCurriculumApi } from "@/contexts/curriculum/server";
 import { makeLearningApi } from "@/contexts/learning/server";
 import { sessionDb } from "@/shared/db/server";
 import type { KnowledgeDeps } from "../application/ports";
@@ -15,5 +16,5 @@ export async function sessionKnowledgeDeps(): Promise<KnowledgeDeps> {
 export async function sessionKnowledgeWithCatalog(): Promise<{ deps: KnowledgeDeps; catalog: ReturnType<typeof makeCatalogApi> }> {
   const [db, user] = await Promise.all([sessionDb(), getCurrentUser()]);
   const catalog = makeCatalogApi(db, user);
-  return { deps: makeKnowledgeDeps(db, user, { catalog, learning: makeLearningApi(db, user, { catalog }) }), catalog };
+  return { deps: makeKnowledgeDeps(db, user, { catalog, learning: makeLearningApi(db, user, { catalog }), curriculum: makeCurriculumApi(db, user) }), catalog };
 }
