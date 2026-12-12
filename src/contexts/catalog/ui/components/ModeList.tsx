@@ -36,7 +36,7 @@ export async function ModeList({ mode, step }: { mode: LearningMode; step: Step 
     <section className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
         <Link href={back.href} className="self-start text-sm text-muted hover:text-accent">
-          ‹ {back.label}
+          <span aria-hidden="true">‹</span> {back.label}
         </Link>
         <h1 className="min-w-0 break-keep break-anywhere text-2xl font-bold">
           {t(MODE_TITLE[mode])}
