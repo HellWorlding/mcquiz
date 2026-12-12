@@ -11,7 +11,8 @@ import { serviceDb, tempSubject, userDb } from "./helpers";
  * 표·함수·도구를 더하는 조각은 아래 probes 에 한 줄씩 더한다. 이름은 전부 지어낸 것이다.
  */
 type Client = SupabaseClient<Database>;
-type Probe = { name: string; run: (db: Client) => PromiseLike<{ data: unknown; error: unknown }> };
+/** hiddenSubjectId: 제한 과목 id (과목을 인자로 받는 함수용) */
+type Probe = { name: string; run: (db: Client, hiddenSubjectId: string) => PromiseLike<{ data: unknown; error: unknown }> };
 
 const probes: Probe[] = [
   { name: "catalog.categories 표", run: (db) => db.schema("catalog").from("categories").select("*") },
@@ -23,6 +24,11 @@ const probes: Probe[] = [
   { name: "curriculum.lessons 메타 조회", run: (db) => db.schema("curriculum").from("lessons").select(LESSON_META_COLUMNS) },
   { name: "curriculum.summaries 표", run: (db) => db.schema("curriculum").from("summaries").select("*") },
   { name: "curriculum.editable_subject_ids()", run: (db) => db.schema("curriculum").rpc("editable_subject_ids") },
+  { name: "catalog.questions 표 (kind·lesson_id 포함)", run: (db) => db.schema("catalog").from("questions").select("*") },
+  { name: "catalog.questions 개념 확인 문항만", run: (db) => db.schema("catalog").from("questions").select("*, choices(*)").eq("kind", "check") },
+  { name: "catalog.question_counts_by_unit(제한 과목)", run: (db, s) => db.schema("catalog").rpc("question_counts_by_unit", { p_subject: s }) },
+  { name: "learning.question_stats(제한 과목)", run: (db, s) => db.schema("learning").rpc("question_stats", { p_subject: s }) },
+  { name: "learning.unsolved_questions(제한 과목)", run: (db, s) => db.schema("learning").rpc("unsolved_questions", { p_subject: s }) },
 ];
 
 const anon = () => createClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
@@ -32,8 +38,9 @@ describe("제한 과목 누출 검사", () => {
   const cleanups: (() => Promise<void>)[] = [];
   const tag = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   let secrets: string[] = [];
-  let hidden: { subjectId: string; categoryId: string; draftLessonId: string; draftSecret: string };
+  let hidden: { subjectId: string; categoryId: string; draftLessonId: string; draftSecret: string; draftCheckId: string; publishedCheckId: string };
   let open: { subjectId: string; subjectName: string; categoryId: string; categoryName: string };
+  let openDraftCheck: { id: string; secret: string; publishedId: string };
   let outsider: Client;
   let member: Client;
 
@@ -58,7 +65,17 @@ describe("제한 과목 누출 검사", () => {
     if (error) throw error;
     const { error: sErr } = await c.from("summaries").insert({ subject_id: subjectId, body: { conclusion: `${label} 요약 결론 ${tag}` }, status: "published" });
     if (sErr) throw sErr;
-    return { trackName: `${label} 트랙 ${tag}`, draftLessonId: rows.find((r) => r.status === "draft")!.id, draftSecret, texts: [`${label} 레슨 ${tag}`, `${label} 레슨 본문 ${tag}`, `${label} 요약 결론 ${tag}`] };
+    // 개념 확인 문항: 게시 레슨에 하나, 초안 레슨에 하나 (세트 없음)
+    const draftLessonId = rows.find((r) => r.status === "draft")!.id;
+    const draftCheckSecret = `${label} 초안 확인 문항 ${tag}`;
+    const { data: checks, error: cErr } = await admin.schema("catalog").from("questions").insert([
+      { subject_id: subjectId, kind: "check", lesson_id: rows.find((r) => r.status === "published")!.id, unit_id: unit[0].id, ord: 1, prompt: `${label} 확인 문항 ${tag}`, correct_choice: 1 },
+      { subject_id: subjectId, kind: "check", lesson_id: draftLessonId, unit_id: unit[1].id, ord: 1, prompt: draftCheckSecret, correct_choice: 1 },
+    ]).select("id, lesson_id");
+    if (cErr) throw cErr;
+    const draftCheckId = checks.find((c) => c.lesson_id === draftLessonId)!.id;
+    const publishedCheckId = checks.find((c) => c.lesson_id !== draftLessonId)!.id;
+    return { trackName: `${label} 트랙 ${tag}`, draftLessonId, draftSecret, draftCheckSecret, draftCheckId, publishedCheckId, texts: [`${label} 레슨 ${tag}`, `${label} 레슨 본문 ${tag}`, `${label} 요약 결론 ${tag}`, `${label} 확인 문항 ${tag}`, draftCheckId, publishedCheckId] };
   };
   const fill = async (subjectId: string, categoryId: string, shortName: string) => {
     const { error } = await admin.schema("catalog").from("subjects").update({ category_id: categoryId, short_name: shortName }).eq("id", subjectId);
@@ -75,12 +92,13 @@ describe("제한 과목 누출 검사", () => {
     const hiddenShortName = `숨은 짧은 이름 ${tag}`;
     const openCategoryName = `열린 갈래 ${tag}`;
     const hiddenLessons = await lessons(res.id, "숨은");
-    await lessons(pub.id, "열린");
-    hidden = { subjectId: res.id, categoryId: await category(hiddenCategoryName), draftLessonId: hiddenLessons.draftLessonId, draftSecret: hiddenLessons.draftSecret };
+    const openLessons = await lessons(pub.id, "열린");
+    openDraftCheck = { id: openLessons.draftCheckId, secret: openLessons.draftCheckSecret, publishedId: openLessons.publishedCheckId };
+    hidden = { subjectId: res.id, categoryId: await category(hiddenCategoryName), draftLessonId: hiddenLessons.draftLessonId, draftSecret: hiddenLessons.draftSecret, draftCheckId: hiddenLessons.draftCheckId, publishedCheckId: hiddenLessons.publishedCheckId };
     open = { subjectId: pub.id, subjectName: pub.name, categoryId: await category(openCategoryName), categoryName: openCategoryName };
     await fill(res.id, hidden.categoryId, hiddenShortName);
     await fill(pub.id, open.categoryId, `열린 짧은 이름 ${tag}`);
-    secrets = [res.id, res.name, hidden.categoryId, hiddenCategoryName, hiddenShortName, hiddenLessons.trackName, hidden.draftSecret, ...hiddenLessons.texts];
+    secrets = [res.id, res.name, hidden.categoryId, hiddenCategoryName, hiddenShortName, hiddenLessons.trackName, hidden.draftSecret, hiddenLessons.draftCheckSecret, ...hiddenLessons.texts];
 
     outsider = (await userDb(`leak-outsider-${tag}@example.com`)).db;
     const m = await userDb(`leak-member-${tag}@example.com`);
@@ -92,7 +110,7 @@ describe("제한 과목 누출 검사", () => {
 
   const expectNoLeak = async (db: Client, opts: { mayFail: boolean }) => {
     for (const p of probes) {
-      const { data, error } = await p.run(db);
+      const { data, error } = await p.run(db, hidden.subjectId);
       if (!opts.mayFail) expect(error, p.name).toBeNull();
       const text = JSON.stringify({ data, error });
       for (const s of secrets) expect(text.includes(s), `${p.name} 에 제한 과목 정보(${s})가 보임`).toBe(false);
@@ -154,6 +172,19 @@ describe("제한 과목 누출 검사", () => {
     expect(data!.map((r) => r.status)).toEqual(["published"]);
     expect(JSON.stringify(data).includes(hidden.draftSecret)).toBe(false);
     expect((await member.schema("curriculum").from("lessons").select("id").eq("id", hidden.draftLessonId)).data).toEqual([]);
+  });
+
+  it("초안 레슨의 개념 확인 문항은 멤버에게도 보이지 않고, 게시 레슨의 것은 보인다", async () => {
+    const { data, error } = await member.schema("catalog").from("questions").select("id").in("id", [hidden.draftCheckId, hidden.publishedCheckId]);
+    expect(error).toBeNull();
+    expect(data).toEqual([{ id: hidden.publishedCheckId }]);
+    // 공개 과목: 로그인 사용자는 게시 레슨의 확인 문항만, anon 은 확인 문항을 하나도 못 본다
+    const seen = await outsider.schema("catalog").from("questions").select("id").in("id", [openDraftCheck.id, openDraftCheck.publishedId]);
+    expect(seen.data).toEqual([{ id: openDraftCheck.publishedId }]);
+    const guest = await anon().schema("catalog").from("questions").select("id, prompt").eq("subject_id", open.subjectId);
+    expect(guest.error).toBeNull();
+    expect(guest.data).toHaveLength(1);
+    expect(JSON.stringify(guest.data).includes(openDraftCheck.secret)).toBe(false);
   });
 
   it("멤버에서 빠지면 그 대분류도 바로 사라진다", async () => {

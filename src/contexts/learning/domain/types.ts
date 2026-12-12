@@ -59,6 +59,8 @@ export type QuestionStat = {
   questionId: QuestionId;
   unitId: UnitId | null;
   setId: string | null;
+  /** 개념 확인 문항이면 check (저장함·통계의 배지용). 회독·단원 진행에는 들어가지 않는다 */
+  kind: "normal" | "check";
   tags: string[];
   topic: string | null;
   difficulty: string | null;

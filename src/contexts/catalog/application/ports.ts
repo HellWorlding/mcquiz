@@ -100,14 +100,15 @@ export type QuestionRepo = {
   byIds(ids: string[]): Promise<Question[]>;
   idsBySet(setId: string): Promise<string[]>;
   /** 세트 순서 → 번호 순서로 정렬된 문항 (단원 범위) */
-  idsInUnits(subjectId: string, unitIds: string[]): Promise<{ id: string; unitId: string | null }[]>;
-  idsInSubject(subjectId: string): Promise<string[]>;
-  search(subjectId: string, text: string, limit: number): Promise<Pick<Question, "id" | "unitId" | "ord" | "prompt" | "topic">[]>;
-  /** 과목의 문항 중 질문문이 목록에 있는 것 */
+  /** includeCheck 가 아니면 개념 확인 문항(kind = check)은 뺀다 — idsInSubject·search 도 같다 */
+  idsInUnits(subjectId: string, unitIds: string[], includeCheck?: boolean): Promise<{ id: string; unitId: string | null }[]>;
+  idsInSubject(subjectId: string, includeCheck?: boolean): Promise<string[]>;
+  search(subjectId: string, text: string, limit: number, includeCheck?: boolean): Promise<Pick<Question, "id" | "unitId" | "ord" | "prompt" | "topic">[]>;
+  /** 과목의 보통 문항 중 질문문이 목록에 있는 것 (개념 확인 문항은 문항 반입의 중복·덮어쓰기 대상이 아니다) */
   findByPrompts(subjectId: string, prompts: string[]): Promise<{ id: string; unitId: string | null; prompt: string }[]>;
   /** 세트들에 든 문항의 (단원, 번호) */
   findBySets(setIds: string[]): Promise<{ id: string; unitId: string | null; ord: number }[]>;
-  /** 과목의 첫 문항 (출제 안내 예시용) */
+  /** 과목의 첫 보통 문항 (출제 안내 예시용) */
   sampleOf(subjectId: string): Promise<Question | null>;
   update(id: string, patch: QuestionPatch): Promise<void>;
   updateChoice(questionId: string, ord: number, patch: ChoicePatch): Promise<void>;
@@ -142,8 +143,8 @@ export type CollectionRepo = {
   byId(id: string): Promise<Collection | null>;
   /** 하위 묶음 계산용 — 읽을 수 있는 모든 묶음의 (id, parentId) */
   allRefs(): Promise<Pick<Collection, "id" | "parentId">[]>;
-  /** 묶음들의 문항 id (added_at 순, 중복 포함) */
-  itemIds(collectionIds: string[]): Promise<string[]>;
+  /** 묶음들의 문항 id (added_at 순, 중복 포함). includeCheck 가 아니면 개념 확인 문항은 뺀다 */
+  itemIds(collectionIds: string[], includeCheck?: boolean): Promise<string[]>;
   itemCounts(subjectId: string): Promise<Map<string, number>>;
   create(row: { subjectId: string; parentId: string | null; title: string; scope: CollectionScope; createdBy: string }): Promise<Collection>;
   rename(id: string, title: string): Promise<void>;

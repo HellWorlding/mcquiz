@@ -5,7 +5,10 @@ import { collectionSubtreeIds } from "../domain/collection";
 import { attempt, requireAdmin } from "./guards";
 import type { CatalogDeps, ChoicePatch } from "./ports";
 
-/** 범위에 해당하는 문항 id 목록 (세트 순서 / 단원 순서대로). "units" 는 하위 단원 포함 */
+/**
+ * 범위에 해당하는 문항 id 목록 (세트 순서 / 단원 순서대로). "units" 는 하위 단원 포함.
+ * 개념 확인 문항은 scope.includeCheck 일 때만 들어간다 ("ids" 는 받은 그대로)
+ */
 export async function questionIds(deps: CatalogDeps, scope: QuestionScope): Promise<string[]> {
   switch (scope.kind) {
     case "set":
@@ -14,17 +17,17 @@ export async function questionIds(deps: CatalogDeps, scope: QuestionScope): Prom
       if (scope.unitIds.length === 0) return [];
       const all = await deps.units.subtree(scope.unitIds);
       if (all.length === 0) return [];
-      const rows = await deps.questions.idsInUnits(scope.subjectId, all);
+      const rows = await deps.questions.idsInUnits(scope.subjectId, all, scope.includeCheck ?? false);
       // 단원 순서(선택 순서 → 하위 순서)대로 정렬. 같은 단원 안에서는 리포지토리의 세트·번호 순서 유지
       const unitOrder = new Map(all.map((id, i) => [id, i]));
       return rows.sort((a, b) => (unitOrder.get(a.unitId ?? "") ?? 0) - (unitOrder.get(b.unitId ?? "") ?? 0)).map((r) => r.id);
     }
     case "collection": {
       const ids = collectionSubtreeIds(await deps.collections.allRefs(), scope.collectionId);
-      return [...new Set(await deps.collections.itemIds(ids))];
+      return [...new Set(await deps.collections.itemIds(ids, scope.includeCheck ?? false))];
     }
     case "subject":
-      return deps.questions.idsInSubject(scope.subjectId);
+      return deps.questions.idsInSubject(scope.subjectId, scope.includeCheck ?? false);
     case "ids":
       return scope.ids;
   }

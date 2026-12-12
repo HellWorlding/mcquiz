@@ -24,6 +24,8 @@ export function catalogQuestionReader(catalog: CatalogReadApi): QuestionReadPort
           if (!subjects.has(q.subjectId)) subjects.set(q.subjectId, await catalog.getSubject(q.subjectId));
           const subject = subjects.get(q.subjectId);
           if (!subject) continue;
+          // 개념 확인 문항은 변형 원본이 될 수 없다 → 읽을 수 없는 문항으로 다룬다
+          if (q.kind === "check") continue;
           const choices = [...q.choices].sort((a, b) => a.ord - b.ord);
           const correctIndex = choices.findIndex((c) => c.ord === q.correctChoice);
           if (correctIndex < 0) continue;

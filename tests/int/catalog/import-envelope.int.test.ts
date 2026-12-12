@@ -66,7 +66,7 @@ describe("catalog.apply_import — 반입 봉투", () => {
     const c1 = [...rows![0].choices].sort((a, b) => a.ord - b.ord)[0];
     expect(c1).toEqual({ ord: 1, text: "1행 — SELECT COUNT(*) FROM emp; 1", explanation: "DELETE ... OR 1=1 은 모든 행을 지운다" });
     expect(new Set(rows!.map((q) => q.set_id)).size).toBe(1);
-    const { data: set } = await db.schema("catalog").from("question_sets").select("title, created_by").eq("id", rows![0].set_id).single();
+    const { data: set } = await db.schema("catalog").from("question_sets").select("title, created_by").eq("id", rows![0].set_id!).single();
     expect(set).toEqual({ title: "봉투 시험", created_by: adminId });
   });
 

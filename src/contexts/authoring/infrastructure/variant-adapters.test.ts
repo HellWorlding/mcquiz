@@ -38,6 +38,11 @@ describe("원 문항 읽기 어댑터", () => {
     const r = await catalogQuestionReader(c).getQuestions(["a", "b", "c", "d"]);
     expect(r.ok && r.data.map((x) => x.id)).toEqual(["d"]);
   });
+  it("개념 확인 문항은 변형 원본으로 읽히지 않는다", async () => {
+    const c = catalog({ questionsByIds: async () => [q({ id: "a", kind: "check" }), q({ id: "b", kind: "normal" })] });
+    const r = await catalogQuestionReader(c).getQuestions(["a", "b"]);
+    expect(r.ok && r.data.map((x) => x.id)).toEqual(["b"]);
+  });
   it("같은 id 는 한 번만 묻고 예외는 err 로", async () => {
     const byIds = vi.fn(async (ids: string[]) => ids.map((id) => q({ id })));
     await catalogQuestionReader(catalog({ questionsByIds: byIds })).getQuestions(["q1", "q1"]);

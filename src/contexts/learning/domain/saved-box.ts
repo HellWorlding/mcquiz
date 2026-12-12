@@ -3,11 +3,12 @@ import { UNASSIGNED_ROUND } from "./saved-rounds";
 import type { GroupStat, LearningFilter, LearningUnit, QuestionStat, SavedBoxSummary, SavedItem, StatTables } from "./types";
 
 /** 통계가 없는(안 푼) 문항의 빈 집계 */
-export function emptyStat(questionId: string, meta: Partial<Pick<QuestionStat, "unitId" | "setId" | "tags" | "topic" | "difficulty" | "trapTypes">> = {}): QuestionStat {
+export function emptyStat(questionId: string, meta: Partial<Pick<QuestionStat, "unitId" | "setId" | "kind" | "tags" | "topic" | "difficulty" | "trapTypes">> = {}): QuestionStat {
   return {
     questionId,
     unitId: meta.unitId ?? null,
     setId: meta.setId ?? null,
+    kind: meta.kind ?? "normal",
     tags: meta.tags ?? [],
     topic: meta.topic ?? null,
     difficulty: meta.difficulty ?? null,
