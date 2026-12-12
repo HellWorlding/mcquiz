@@ -6,7 +6,10 @@ import { sessionDb } from "@/shared/db/server";
 import { getCurrentUser } from "@/contexts/access/server";
 import type { Collection, Question, QuestionSet, Subject, Unit } from "../domain/types";
 import type { TreeNode } from "../domain/tree";
+import type { LearningMode } from "../domain/category";
+import { resolveModeStep, type ModeStep } from "../domain/mode-step";
 import { makeApi } from "../application/api";
+import { modeOverview } from "../application/categories";
 import { makeCatalogDeps } from "../infrastructure/make-deps";
 
 /**
@@ -76,5 +79,14 @@ export async function listCollectionQuestions(collectionId: string): Promise<Res
   return guarded(async () => {
     const { deps, api } = await sessionCatalog();
     return api.questionsByIds([...new Set(await deps.collections.itemIds([collectionId]))]);
+  });
+}
+
+/** 모드 목록(/learn/[mode]) 단계. 읽기 모델을 한 번만 묻고(로그인은 RLS, 게스트는 공개 과목만 주는 SQL 함수) 단계만 고른다 */
+export async function loadModeStep(mode: LearningMode, cat?: string | null): Promise<Result<ModeStep>> {
+  return guarded(async () => {
+    const { deps } = await sessionCatalog();
+    // 내용 0 과목은 관리자에게만 (화면 규칙. 권한은 SQL·RLS 가 이미 걸렀다)
+    return resolveModeStep((await modeOverview(deps))[mode], cat, { showEmpty: !!deps.user?.isAdmin });
   });
 }

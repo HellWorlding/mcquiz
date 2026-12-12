@@ -516,6 +516,26 @@ const M = {
   "authoring.mySets.deleted_all": ["문항 {n}개를 지웠어요.", "Deleted {n} questions."],
   "authoring.mySets.deleted_partial": ["문항 {n}개를 지웠어요. 풀이에 쓰인 {kept}개는 남겨 뒀어요.", "Deleted {n} questions. {kept} used in practice were kept."],
   "authoring.mySets.deleted_none": ["풀이에 쓰인 문항 {kept}개라 지우지 않았어요.", "Nothing deleted: all {kept} questions are used in practice."],
+  // 모드별 목록 (/learn/[mode], 학습 모드 5)
+  "learn.mode.roadmap": ["학습 로드맵", "Roadmap"],
+  "learn.mode.summary": ["키워드 요약", "Keyword summary"],
+  "learn.mode.practice": ["문제 풀기", "Practice"],
+  "learn.mode.exam": ["모의고사", "Mock exam"],
+  "learn.pick_category": ["대분류를 고르세요.", "Choose a category."],
+  "learn.pick_subject": ["과목을 고르세요.", "Choose a subject."],
+  "learn.other": ["기타", "Other"],
+  "learn.subject_count": ["과목 {n}개", "{n} subjects"],
+  "learn.count.roadmap": ["레슨 {n}편", "{n} lessons"],
+  "learn.count.summary": ["요약 {n}개", "{n} summaries"],
+  "learn.count.practice": ["{n}문항", "{n} questions"],
+  "learn.count.exam": ["세트 {n}개", "{n} sets"],
+  "learn.coming_soon": ["준비 중", "Coming soon"],
+  "learn.coming_soon_desc": ["아직 이 모드에서 볼 수 있는 과목이 없습니다.", "There are no subjects for this mode yet."],
+  "learn.back_categories": ["대분류", "Categories"],
+  "learn.back_home": ["처음으로", "Home"],
+  "learn.personal": ["내 과목", "Mine"],
+  "learn.restricted": ["제한", "Restricted"],
+  "learn.load_failed": ["목록을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.", "Couldn't load the list. Please try again shortly."],
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type MsgKey = keyof typeof M;
