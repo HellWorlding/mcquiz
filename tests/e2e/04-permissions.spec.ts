@@ -18,6 +18,12 @@ test.describe("4. 권한", () => {
     await expect(page.getByRole("heading", { name: "404" })).toBeVisible();
     await expect(page.getByText(s.restrictedSubject.name)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "시작", exact: true })).toHaveCount(0);
+    // 새 주소(문제 풀기·모의고사)도 같다
+    for (const mode of ["practice", "exam"]) {
+      await page.goto(`/learn/${mode}/${s.restrictedSubject.id}`);
+      await expect(page.getByRole("heading", { name: "404" })).toBeVisible();
+      await expect(page.getByText(s.restrictedSubject.name)).toHaveCount(0);
+    }
   });
 
   test("관리자: /admin/upload 접근 가능, 제한 과목도 보임", async ({ page }) => {

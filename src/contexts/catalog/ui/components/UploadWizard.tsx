@@ -82,7 +82,7 @@ export function UploadWizard({ subjects, currentSubjectId, unitTree }: Props) {
               세트 보기
             </Link>
           )}
-          <Link href={`/subjects/${currentSubjectId}`} className="btn-secondary">
+          <Link href={`/learn/practice/${currentSubjectId}`} className="btn-secondary">
             풀러 가기
           </Link>
           <button

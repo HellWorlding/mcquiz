@@ -62,7 +62,7 @@ test.describe("7. 덜 풀고 제출 → 이어서 풀기", () => {
     await settle();
 
     // 시작 화면 "이어서 풀기" 목록에 남는다 (위치 = 첫 미응답 2번)
-    await page.goto(`/subjects/${s.publicSubject.id}`);
+    await page.goto(`/learn/practice/${s.publicSubject.id}`);
     const link = page.locator(`a[href="/quiz?session=${sessionId}"]`);
     await expect(link).toBeVisible();
     await expect(link).toContainText(`2/${QUESTION_COUNT}`);

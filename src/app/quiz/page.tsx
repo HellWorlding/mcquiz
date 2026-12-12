@@ -10,7 +10,7 @@ export const maxDuration = 60;
 
 export default async function QuizPage({ searchParams }: { searchParams: Promise<QuizSearchParams> }) {
   const [user, quiz, variantEnabled] = await Promise.all([getCurrentUser(), loadQuiz(await searchParams), isVariantEnabled()]);
-  const backHref = quiz.subjectId ? `/subjects/${quiz.subjectId}` : "/";
+  const backHref = quiz.subjectId ? `/learn/practice/${quiz.subjectId}` : "/";
   return (
     <QuizRunner
       // 같은 문항 목록이면 같은 key: 첫 답을 저장하며 주소가 ?ids= → ?session= 으로 바뀌거나,

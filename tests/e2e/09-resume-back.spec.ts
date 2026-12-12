@@ -57,7 +57,7 @@ test.describe("9. 뒤로가기·새로고침에서 풀이 이어가기 (D-021)",
 
     // 앱 안 이동(나가기 링크 → 과목 화면) 뒤 뒤로가기
     await page.getByRole("link", { name: "← 나가기", exact: true }).click();
-    await page.waitForURL(/\/subjects\//);
+    await page.waitForURL(/\/learn\/practice\//);
     await page.goBack();
     await expect(page).toHaveURL(quizUrl);
     await expectAt(page, 3, QUESTION_COUNT, 2);
@@ -93,7 +93,7 @@ test.describe("9. 뒤로가기·새로고침에서 풀이 이어가기 (D-021)",
 
     // 앱 안 이동(나가기 링크 → 과목 화면) 뒤 뒤로가기: 화면이 새로 조립돼도 탭 스냅샷으로 이어진다
     await page.getByRole("link", { name: "← 나가기", exact: true }).click();
-    await page.waitForURL(/\/subjects\//);
+    await page.waitForURL(/\/learn\/practice\//);
     await page.goBack();
     await expectAt(page, 2, 5, 2);
     await expect(page.getByText("정답!", { exact: true })).toBeVisible();
