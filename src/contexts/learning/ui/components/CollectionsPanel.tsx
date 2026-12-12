@@ -6,6 +6,7 @@ import type { TreeNode } from "@/shared/tree";
 import type { Collection, Subject } from "@/contexts/catalog";
 import { createCollectionAction, deleteCollectionAction } from "../actions";
 import { useT } from "@/shared/i18n/client";
+import { checkQuery } from "../check-question";
 
 /** 문제 풀기 시작 화면의 묶음 탭: 묶음 목록(보기·풀기·삭제)과 새 묶음 만들기 */
 export function CollectionsPanel({
@@ -13,11 +14,14 @@ export function CollectionsPanel({
   collections,
   counts,
   user,
+  includeCheck = false,
 }: {
   subject: Subject;
   collections: TreeNode<Collection>[];
   counts: Record<string, number>;
   user: { id: string; isAdmin: boolean } | null;
+  /** "개념 확인 포함" 거름망 (시작 화면이 갖는다) */
+  includeCheck?: boolean;
 }) {
   const router = useRouter();
   const t = useT();
@@ -69,7 +73,7 @@ export function CollectionsPanel({
             <Link href={`/collections/${c.id}`} className="btn-secondary btn-sm">
               {t("start.view")}
             </Link>
-            <Link href={`/quiz?collection=${c.id}&count=all&order=random`} className="btn-primary btn-sm">
+            <Link href={`/quiz?collection=${c.id}&count=all&order=random${checkQuery(includeCheck)}`} className="btn-primary btn-sm">
               {t("common.solve")}
             </Link>
             {user && (user.isAdmin || c.createdBy === user.id) && (

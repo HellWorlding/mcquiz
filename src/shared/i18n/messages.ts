@@ -559,6 +559,12 @@ const M = {
   "home.continue": ["이어서", "Continue"],
   "home.continue_empty": ["아직 기록이 없습니다. 위에서 모드를 골라 시작하세요.", "No activity yet. Pick a mode above to start."],
   "home.guest_hint": ["로그인하면 하던 곳에서 이어서 할 수 있습니다.", "Log in to pick up where you left off."],
+  // 개념 확인 문항 (D-049, 학습 모드 16)
+  "check.badge": ["개념 확인", "Concept check"],
+  "check.include": ["개념 확인 포함", "Include concept checks"],
+  "check.include_desc": ["켜면 레슨의 개념 확인 문항도 섞입니다. 단원 옆 문항 수에는 들어가지 않습니다.", "Mixes in lesson concept-check questions. They aren't in the unit counts."],
+  "check.stats_note": ["개념 확인 문항 {n}개의 풀이도 이 통계에 들어 있습니다. 회독 점수에는 들어가지 않습니다.", "These tables include attempts on {n} concept-check questions. Round scores don't."],
+  "check.export_include": ["개념 확인 {n}문항 포함", "Include {n} concept checks"],
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type MsgKey = keyof typeof M;

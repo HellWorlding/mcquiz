@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { requireUser } from "@/contexts/access/server";
 import { listSubjectsByActivity as listSubjects } from "@/contexts/learning/ui/loaders";
-import { listMyNotes } from "@/contexts/learning/ui/loaders";
+import { checkIdsAmong, listMyNotes } from "@/contexts/learning/ui/loaders";
+import { CheckBadge } from "@/contexts/learning/ui/components/CheckBadge";
 import { FontSizeControl, NoteBox } from "@/contexts/learning/ui/components/NoteBox";
 import { cleanExplanation } from "@/shared/labels";
 import { Markdown, formatOf } from "@/shared/ui/Markdown";
@@ -16,6 +17,7 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
   const subjects = await listSubjects();
   const current = subjects.find((s) => s.id === subject) ?? subjects[0] ?? null;
   const allNotes = await listMyNotes(current?.id ?? null);
+  const checkIds = new Set(await checkIdsAmong(allNotes.map((n) => n.questionId)));
 
   // 대단원(최상위) 목록 + 선택
   const groupOptions: { key: string; label: string; count: number }[] = [];
@@ -118,6 +120,11 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1 text-sm font-semibold">
                     <span className="mr-1 text-accent">{n.noLabel}</span>
+                    {checkIds.has(n.questionId) && (
+                      <span className="mr-1">
+                        <CheckBadge />
+                      </span>
+                    )}
                     {n.topic && <span className="badge mr-1 bg-background text-muted">{n.topic}</span>}
                     <Markdown text={n.prompt} format={formatOf(n)} inline />
                   </div>

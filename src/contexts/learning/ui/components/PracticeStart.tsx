@@ -12,6 +12,7 @@ import { unitRoundInfo } from "../../domain/unit-round-info";
 import { CollectionsPanel } from "./CollectionsPanel";
 import { StartHeader } from "./StartHeader";
 import { UnitRow } from "./UnitRow";
+import { CHECK_PARAM } from "../check-question";
 
 type UnitProgress = UnitProgressRow[];
 
@@ -48,6 +49,8 @@ export function PracticeStart({ subject, units, sets, collections, unitCounts, u
   const [offset, setOffset] = useState(0);
   const [difficulty, setDifficulty] = useState<string>("");
   const [under, setUnder] = useState<string>(""); // 풀이 횟수 N회 미만만
+  // "개념 확인 포함" 거름망: 기본 끔 (단원·묶음 조립에만, 세트에는 개념 확인 문항이 없다)
+  const [includeCheck, setIncludeCheck] = useState(false);
   // 처음에는 첫 대단원만 펼친다 (스크롤 줄이기)
   const [expanded, setExpanded] = useState<Set<string>>(new Set(units.length ? [units[0].id] : []));
 
@@ -129,6 +132,7 @@ export function PracticeStart({ subject, units, sets, collections, unitCounts, u
     }
     if (difficulty) p.set("difficulty", difficulty);
     if (under && Number(under) > 0) p.set("under", under);
+    if (includeCheck) p.set(CHECK_PARAM, "1");
     // 상위가 선택된 하위는 빼고 보낸다 (서버가 하위를 다시 펼친다)
     const roots = allUnits.filter((u) => selected.has(u.id) && !(u.parentId && selected.has(u.parentId)));
     if (roots.length) p.set("units", roots.map((u) => u.id).join(","));
@@ -191,6 +195,16 @@ export function PracticeStart({ subject, units, sets, collections, unitCounts, u
         ))}
       </div>
 
+      {tab !== "sets" && (
+        <label className="card flex min-h-11 cursor-pointer items-start gap-3">
+          <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-accent" checked={includeCheck} onChange={(e) => setIncludeCheck(e.target.checked)} />
+          <span className="min-w-0">
+            <span className="block font-semibold">{t("check.include")}</span>
+            <span className="block text-xs text-muted">{t("check.include_desc")}</span>
+          </span>
+        </label>
+      )}
+
       {tab === "units" && (
         <div className="card">
           {units.length === 0 ? (
@@ -250,7 +264,7 @@ export function PracticeStart({ subject, units, sets, collections, unitCounts, u
       )}
 
       {tab === "collections" && (
-        <CollectionsPanel subject={subject} collections={collections} counts={collectionCounts} user={user} />
+        <CollectionsPanel subject={subject} collections={collections} counts={collectionCounts} user={user} includeCheck={includeCheck} />
       )}
 
       {tab === "units" && (
