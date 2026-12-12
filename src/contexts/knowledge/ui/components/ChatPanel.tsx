@@ -40,6 +40,8 @@ export type ChatThreadProps = {
   subjectId: string;
   subjectName: string;
   questionId: string | null;
+  /** 레슨 문답(dialogue) 모드의 레슨. 주면 questionId·question 은 null */
+  lessonId?: string | null;
   question: ChatQuestion | null;
   aiEnabled: boolean;
   initialQuota: AiQuota;
@@ -55,7 +57,7 @@ export type ChatThreadProps = {
 };
 
 /** 채팅 본체: 문항 맥락 카드 + 대화 + 꼬리 질문 + 입력창 */
-export function ChatThread({ subjectId, subjectName, questionId, question, aiEnabled, initialQuota, mode, revealed = true, initialTurns = [], embedded = false, choiceOrder }: ChatThreadProps) {
+export function ChatThread({ subjectId, subjectName, questionId, lessonId = null, question, aiEnabled, initialQuota, mode, revealed = true, initialTurns = [], embedded = false, choiceOrder }: ChatThreadProps) {
   const t = useT();
   const [quota, setQuota] = useState<AiQuota>(initialQuota);
   const [turns, setTurns] = useState<Turn[]>(initialTurns);
@@ -84,7 +86,7 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
   const firstRun = useRef(true);
 
   // 문항이 바뀌거나 화면을 떠나면 받던 답을 끊는다 (서버는 받은 데까지 기록)
-  useEffect(() => () => abortRef.current?.abort(), [questionId]);
+  useEffect(() => () => abortRef.current?.abort(), [questionId, lessonId]);
 
   // 턴이 늘거나 줄 때만: 답 턴이 생기면 그 첫 줄이 보이게, 아니면 맨 아래(오류)로.
   // 글자가 이어 붙는 동안에는 따라 내리지 않는다 (읽는 위치를 빼앗지 않게)
@@ -148,7 +150,7 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
       queued += text;
       if (!frame) frame = requestAnimationFrame(flush);
     };
-    const body: ChatRequest = { subjectId, questionId, revealAnswer: revealed, choiceOrder, messages: next.slice(-CHAT_HISTORY_TURNS).map(({ role, content }) => ({ role, content })) }; // 서버가 쓰는 최근 턴만 보낸다 (본문 상한 안)
+    const body: ChatRequest = { subjectId, questionId, ...(lessonId ? { lessonId } : {}), revealAnswer: revealed, choiceOrder, messages: next.slice(-CHAT_HISTORY_TURNS).map(({ role, content }) => ({ role, content })) }; // 서버가 쓰는 최근 턴만 보낸다 (본문 상한 안)
     void (async () => {
       try {
         const opened = await openStream(body, ctrl.signal);
@@ -242,6 +244,14 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
 
       <div className="flex flex-col gap-3">
         {hasHistory && <div className="text-center text-xs text-muted">{t("chat.history")}</div>}
+        {lessonId && turns.length === 0 && (
+          <div className="card flex flex-col items-start gap-2 text-sm">
+            <p className="text-muted">{t("chat.dialogue_intro")}</p>
+            <button type="button" className="btn-primary btn-sm" disabled={!canAsk} onClick={() => send(t("chat.dialogue_start_message"))}>
+              {t("chat.dialogue_start")}
+            </button>
+          </div>
+        )}
         {turns.map((turn, i) => {
           const streaming = pending && i === turns.length - 1 && turn.role === "assistant";
           return (
@@ -306,7 +316,7 @@ export function ChatThread({ subjectId, subjectName, questionId, question, aiEna
             ref={areaRef}
             rows={1}
             className="input resize-none leading-relaxed"
-            placeholder={questionId ? t("chat.placeholder_q") : t(mode === "grounded" ? "chat.placeholder" : "chat.placeholder_open")}
+            placeholder={lessonId ? t("chat.dialogue_placeholder") : questionId ? t("chat.placeholder_q") : t(mode === "grounded" ? "chat.placeholder" : "chat.placeholder_open")}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
