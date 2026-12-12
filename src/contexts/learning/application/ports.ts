@@ -15,6 +15,7 @@ import type {
   UnitProgressRow,
 } from "../domain/types";
 import type { ExamQuestionView } from "../domain/mock-exam";
+import type { LessonProgress } from "../domain/lesson-progress";
 
 export type NewAttempt = { userId: string; questionId: string; selectedOrd: number | null; isCorrect: boolean | null; confused: boolean; elapsedSec: number | null };
 
@@ -25,6 +26,13 @@ export type AttemptRepo = {
   /** 내 풀이 (내보내기용). created_at 순 */
   /** created_at 오름차순, 동률은 id 오름차순 (question_stats 의 created_at desc, id desc 와 같은 기준) */
   listForQuestions(userId: string, questionIds: string[]): Promise<Attempt[]>;
+};
+
+/** 레슨 진도. 쓰기는 DB 함수가 풀이 기록으로 검증·판정한다(클라이언트가 횟수·완료를 쓰지 못한다). 실패는 throw(메시지 = DB 오류 코드) */
+export type LessonProgressRepo = {
+  recordPage(lessonId: string, page: number, pageCount: number): Promise<LessonProgress>;
+  finishCheckRound(lessonId: string): Promise<LessonProgress>;
+  listBySubject(userId: string, subjectId: string): Promise<LessonProgress[]>;
 };
 
 export type SessionRow = { subjectId: string | null; title: string; questionIds: string[]; position: number; answers: Record<string, unknown>; finished: boolean; updatedAt: string };
@@ -135,6 +143,7 @@ export type LearningDeps = {
   marks: MarkRepo;
   notes: NoteRepo;
   exams: ExamRepo;
+  lessonProgress: LessonProgressRepo;
   stats: StatsReadModel;
   catalog: CatalogQuestions;
   clock: Clock;

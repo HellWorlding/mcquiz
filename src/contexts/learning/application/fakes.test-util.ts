@@ -4,6 +4,7 @@ import { ok } from "@/shared/result";
 import { emptyStat } from "../domain/saved-box";
 import { roundScores } from "../domain/round-scores";
 import { examQuestionView } from "../domain/mock-exam";
+import type { LessonProgress } from "../domain/lesson-progress";
 import type { Attempt, LearningUnit, MarkKind, QuestionStat, QuizQuestion, QuizSession } from "../domain/types";
 import type { ExamAnswerRow, ExamSittingRow, LearningDeps, SessionRow } from "./ports";
 
@@ -46,6 +47,8 @@ export type FakeState = {
   sessions: QuizSession[];
   /** question_stats 를 흉내 내는 집계 (SQL 대신 테스트가 직접 지정) */
   stats: QuestionStat[];
+  /** 레슨 진도 (판정은 DB 몫이라 가짜는 저장만 한다. finishResult 로 판정 결과를 지정) */
+  lessonProgress: LessonProgress[];
   /** 모의고사 응시·답안. examKey 는 채점용 정답표(문항 id → 정답 ord, 없으면 오답) */
   exams: ExamSittingRow[];
   examAnswers: (ExamAnswerRow & { sittingId: string })[];
@@ -71,6 +74,7 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
     notes: init.notes ?? [],
     sessions: init.sessions ?? [],
     stats: init.stats ?? [],
+    lessonProgress: init.lessonProgress ?? [],
     exams: init.exams ?? [],
     examAnswers: init.examAnswers ?? [],
     examKey: init.examKey ?? {},
@@ -162,6 +166,26 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
       },
       async listAll(userId) {
         return st.notes.filter((n) => n.userId === userId).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      },
+    },
+    lessonProgress: {
+      async recordPage(lessonId, page, pageCount) {
+        let p = st.lessonProgress.find((x) => x.lessonId === lessonId);
+        if (!p) {
+          p = { lessonId, subjectId: "S", lastPage: page, maxPage: page, pageCount, checkRounds: 0, completedAt: null, completedReason: null };
+          st.lessonProgress.push(p);
+        }
+        Object.assign(p, { lastPage: page, maxPage: Math.max(p.maxPage, page), pageCount });
+        return { ...p };
+      },
+      async finishCheckRound(lessonId) {
+        const p = st.lessonProgress.find((x) => x.lessonId === lessonId);
+        if (!p) throw new Error("lesson_not_found");
+        p.checkRounds += 1;
+        return { ...p };
+      },
+      async listBySubject(_userId, subjectId) {
+        return st.lessonProgress.filter((x) => x.subjectId === subjectId);
       },
     },
     exams: {

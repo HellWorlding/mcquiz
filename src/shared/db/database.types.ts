@@ -805,6 +805,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"lesson_progress": {
+                  Row: {
+                    "check_rounds": number,"completed_at": string | null,"completed_reason": string | null,"created_at": string,"last_page": number,"last_round_at": string | null,"lesson_id": string,"max_page": number,"page_count": number,"subject_id": string,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "check_rounds"?: number,"completed_at"?: string | null,"completed_reason"?: string | null,"created_at"?: string,"last_page"?: number,"last_round_at"?: string | null,"lesson_id": string,"max_page"?: number,"page_count"?: number,"subject_id": string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Update: {
+                    "check_rounds"?: number,"completed_at"?: string | null,"completed_reason"?: string | null,"created_at"?: string,"last_page"?: number,"last_round_at"?: string | null,"lesson_id"?: string,"max_page"?: number,"page_count"?: number,"subject_id"?: string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"marks": {
                   Row: {
                     "at": string,"kind": string,"question_id": string,"user_id": string
@@ -908,11 +922,56 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"finish_check_round":
+{ Args: { "p_lesson": string }; Returns: {
+              "check_rounds": number,
+"completed_at": string | null,
+"completed_reason": string | null,
+"created_at": string,
+"last_page": number,
+"last_round_at": string | null,
+"lesson_id": string,
+"max_page": number,
+"page_count": number,
+"subject_id": string,
+"updated_at": string,
+"user_id": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "lesson_progress"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"lesson_subject_for_caller":
+{ Args: { "p_lesson": string }; Returns: string
+                           },
 "question_stats":
 { Args: { "p_subject": string,"p_user"?: string }; Returns: {
               "attempt_count": number,"confused_after": boolean,"difficulty": string,"kind": string,"last_correct": boolean,"last_graded_at": string,"last_weak_at": string,"question_id": string,"saved": boolean,"set_id": string,"tags": (string)[],"topic": string,"trap_types": (string)[],"unit_id": string,"wrong_after": boolean,"wrong_count": number
             }[]
                            },
+"record_lesson_page":
+{ Args: { "p_lesson": string,"p_page": number,"p_page_count": number }; Returns: {
+              "check_rounds": number,
+"completed_at": string | null,
+"completed_reason": string | null,
+"created_at": string,
+"last_page": number,
+"last_round_at": string | null,
+"lesson_id": string,
+"max_page": number,
+"page_count": number,
+"subject_id": string,
+"updated_at": string,
+"user_id": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "lesson_progress"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "subject_activity":
 { Args: { "p_user"?: string }; Returns: {
               "attempt_count": number,"last_at": string,"subject_id": string,"weak_count": number
