@@ -70,6 +70,15 @@ describe("savedBox / savedBoxIds", () => {
       expect([...ids].sort()).toEqual(["c1", "q1", "q2", "q3", "q4"]);
     }
   });
+  it("includeCheck=false 면 개념 확인 기록을 어느 필터에서도 뺀다 (MCP 기본)", async () => {
+    const all = [...qs, makeQuestion("c1")];
+    const withCheck = [...stats, stat("c1", { kind: "check", setId: null, attemptCount: 1, wrongCount: 1, wrongAfter: true })];
+    const { deps } = fakeDeps(user, { questions: all, stats: withCheck, checkIds: ["c1"] });
+    for (const f of ["all", "weak", "wrong"] as const) {
+      expect((await savedBoxIds(deps, "S", f, { includeCheck: false }) as OkIds).data.ids).not.toContain("c1");
+    }
+    expect((await savedBoxIds(deps, "S", "weak", { includeCheck: true }) as OkIds).data.ids).toContain("c1");
+  });
   it("게스트는 빈 목록·null 요약", async () => {
     const { deps } = fakeDeps(null, { questions: qs, stats });
     expect(await savedBox(deps, "S", "weak")).toEqual({ ok: true, data: [] });
