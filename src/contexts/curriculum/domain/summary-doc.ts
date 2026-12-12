@@ -108,7 +108,7 @@ export function parseSummaryMd(raw: string): Result<SummaryDoc> {
         }
         if (level === 3 && title === "마무리" && cur) { mode = "unitWrap"; continue; }
         warnings.push(`${at}: 알 수 없는 제목 "${line.trim()}" 은(는) 무시했습니다.`);
-        mode = level === 1 ? "none" : mode === "unit" || mode === "unitWrap" ? "none" : mode;
+        mode = "none"; // 알 수 없는 제목 아래 줄은 어느 절에도 속하지 않는다
         continue;
       }
     }

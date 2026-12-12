@@ -1,5 +1,7 @@
 import type { CurrentUser } from "@/contexts/access";
-import type { Lesson, LessonMeta, KeywordSummary, Track, TrackId } from "../domain/lesson";
+import type { Result } from "@/shared/result";
+import type { ContentStatus, Lesson, LessonMeta, KeywordSummary, Track, TrackId } from "../domain/lesson";
+import type { SummaryUnitRef } from "../domain/summary";
 
 /** 트랙 목록. RLS 가 읽을 수 있는 과목만 돌려준다 */
 export type TrackRepo = {
@@ -15,6 +17,63 @@ export type LessonRepo = {
 
 export type KeywordSummaryRepo = {
   list(subjectId: string): Promise<KeywordSummary[]>;
+  /** 게스트(anon)용: 공개 과목의 게시 요약만. 거름은 DB 함수가 한다 */
+  listGuest(subjectId: string): Promise<KeywordSummary[]>;
+};
+
+/** 개념 확인 문항 한 개 (반입 함수 입력). 선지 ord 는 1..n */
+export type CheckQuestionInput = {
+  prompt: string;
+  choices: { ord: number; text: string; explanation: string | null }[];
+  correct_choice: number;
+  explanation: string | null;
+  hint: string | null;
+  topic: string | null;
+  difficulty: string | null;
+  tags: string[];
+  format: string;
+};
+
+export type LessonImportInput = {
+  subjectId: string;
+  unitId: string;
+  trackId: TrackId;
+  title: string;
+  bodyMd: string;
+  status: ContentStatus;
+  pageCount: number;
+  questions: CheckQuestionInput[];
+  /** true 면 아무것도 쓰지 않고 같은 모양의 보고만 (check 모드) */
+  dryRun: boolean;
+};
+export type LessonImportOutcome = {
+  lessonId: string | null;
+  action: "create" | "update";
+  /** 반입 뒤의 version (check 모드면 반입하면 될 값) */
+  version: number;
+  checks: { add: number; keep: number; detach: number; delete: number };
+  /** 새 쪽 수에 맞춰 잘린(될) 진도 행 수 */
+  progressTrimmed: number;
+};
+export type ExportedCheck = { lessonId: string; ord: number; question: Record<string, unknown> };
+
+/** 반입·내보내기 쓰기 포트. 권한은 DB 가 정한다 (canEdit 은 안내용 사전 확인, 쓰기는 함수·RLS 가 다시 막는다) */
+export type ContentRepo = {
+  /** 이 과목에 레슨·요약을 쓸 수 있는가 (관리자의 관리 과목 또는 개인 과목 주인). 없는 과목도 false */
+  canEdit(subjectId: string): Promise<boolean>;
+  /** DB 오류는 사용자에게 보여도 되는 문구로 바꿔 err 로 돌려준다 */
+  importLesson(input: LessonImportInput): Promise<Result<LessonImportOutcome>>;
+  /** 요약 한 문서(과목·트랙당 unit_id null 한 행)를 만들거나 덮어쓴다 */
+  upsertSummary(input: { subjectId: string; trackId: TrackId; status: ContentStatus; body: Record<string, unknown> }): Promise<Result<{ action: "create" | "update"; id: string }>>;
+  /** 내보내기: 본문 포함 레슨 전부 (초안 포함, 편집자만 부른다) */
+  listLessons(subjectId: string): Promise<Lesson[]>;
+  listChecks(subjectId: string): Promise<ExportedCheck[]>;
+};
+
+/** 반입·내보내기 deps: 읽기 deps + 단원 목록(catalog 공개 API 가 채운다) + 쓰기 포트 */
+export type ContentDeps = CurriculumDeps & {
+  units: { list(subjectId: string): Promise<SummaryUnitRef[]> };
+  content: ContentRepo;
 };
 
 export type CurriculumDeps = {
