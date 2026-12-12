@@ -1,15 +1,18 @@
 import type { CurrentUser } from "@/contexts/access";
 import type { Collection, Question, QuestionSet, Subject, Unit } from "../domain/types";
+import type { Category, ModeOverviewRow } from "../domain/category";
 import type { CatalogDeps, QuestionInsert } from "./ports";
 
 export const admin: CurrentUser = { id: "admin", email: "a@x", displayName: null, isAdmin: true, aiLimit: null };
 export const user: CurrentUser = { id: "user", email: "u@x", displayName: null, isAdmin: false, aiLimit: null };
 
 /** 인메모리 가짜 포트. 리포지토리 동작을 단순화한 것으로, use case 흐름만 검증한다 */
-export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject[]; units?: Unit[]; questions?: Question[]; sets?: QuestionSet[]; collections?: Collection[] } = {}) {
+export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject[]; units?: Unit[]; questions?: Question[]; sets?: QuestionSet[]; collections?: Collection[]; categories?: Category[] } = {}) {
   let seq = 0;
   const id = (p: string) => `${p}${++seq}`;
   const subjects = [...(seed.subjects ?? [])];
+  const categories = [...(seed.categories ?? [])];
+  const overviewCalls: { publicOnly: boolean }[] = [];
   const units = [...(seed.units ?? [])];
   const questions = [...(seed.questions ?? [])];
   const sets = [...(seed.sets ?? [])];
@@ -56,6 +59,35 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
       },
       setVisibility: async (sid, v) => void (subjects.find((s) => s.id === sid)!.visibility = v),
       setExamOnly: async (sid, on) => void (subjects.find((s) => s.id === sid)!.examOnly = on),
+      setCategory: async (sid, cid) => void (subjects.find((s) => s.id === sid)!.categoryId = cid),
+      setShortName: async (sid, name) => void (subjects.find((s) => s.id === sid)!.shortName = name),
+    },
+    categories: {
+      list: async () => [...categories].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, "ko")),
+      create: async (name, sort) => {
+        const c: Category = { id: id("c"), name, sort, createdAt: "" };
+        categories.push(c);
+        return c;
+      },
+      update: async (cid, patch) => void Object.assign(categories.find((c) => c.id === cid)!, patch),
+      delete: async (cid) => {
+        categories.splice(categories.findIndex((c) => c.id === cid), 1);
+        for (const s of subjects) if (s.categoryId === cid) s.categoryId = null;
+      },
+      // 진짜 읽기 모델(SQL)을 흉내 낸다: practice 는 모의고사 전용이 아닌 과목, exam 은 세트가 있는 과목. 게스트는 공개 과목만
+      overview: async (opts) => {
+        overviewCalls.push(opts);
+        const rows: ModeOverviewRow[] = [];
+        for (const s of subjects) {
+          if (opts.publicOnly && s.visibility !== "public") continue;
+          const cat = categories.find((c) => c.id === s.categoryId) ?? null;
+          const base = { categoryId: cat?.id ?? null, categoryName: cat?.name ?? null, categorySort: cat?.sort ?? null, subjectId: s.id, subjectName: s.name, shortName: s.shortName ?? null, visibility: s.visibility, examOnly: s.examOnly };
+          const setCount = sets.filter((x) => x.subjectId === s.id).length;
+          if (!s.examOnly) rows.push({ ...base, mode: "practice", contentCount: questions.filter((q) => q.subjectId === s.id).length });
+          if (setCount > 0) rows.push({ ...base, mode: "exam", contentCount: setCount });
+        }
+        return rows;
+      },
     },
     units: {
       list: async (sid) => units.filter((u) => u.subjectId === sid),
@@ -174,7 +206,7 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
       removeItem: async (cid, qid) => void items.splice(items.findIndex((i) => i.collectionId === cid && i.questionId === qid), 1),
     },
   };
-  return { deps, subjects, units, questions, sets, collections, items, classifyScores };
+  return { deps, subjects, categories, overviewCalls, units, questions, sets, collections, items, classifyScores };
 }
 
 export const unit = (id: string, subjectId: string, parentId: string | null, no: number | null, title: string, sort = no ?? 1): Unit => ({ id, subjectId, parentId, no, title, sort, priority: null });

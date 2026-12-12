@@ -32,5 +32,11 @@ export function subjectRepo(db: Db): SubjectRepo {
     async setExamOnly(id, on) {
       check(await t().update({ exam_only: on }).eq("id", id));
     },
+    async setCategory(id, categoryId) {
+      check(await t().update({ category_id: categoryId }).eq("id", id));
+    },
+    async setShortName(id, shortName) {
+      check(await t().update({ short_name: shortName }).eq("id", id));
+    },
   };
 }
