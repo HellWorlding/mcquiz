@@ -5,6 +5,7 @@ import { guarded } from "./guarded";
 import { sessionDb } from "@/shared/db/server";
 import { getCurrentUser } from "@/contexts/access/server";
 import type { Collection, Question, QuestionSet, Subject, Unit } from "../domain/types";
+import type { Category } from "../domain/category";
 import type { TreeNode } from "../domain/tree";
 import type { LearningMode, ModeOverview } from "../domain/category";
 import { resolveModeStep, type ModeStep } from "../domain/mode-step";
@@ -32,6 +33,10 @@ export async function listSubjects(): Promise<Subject[]> {
 }
 export async function getSubject(id: string): Promise<Subject | null> {
   return (await catalogApi()).getSubject(id);
+}
+/** 볼 수 있는 대분류 (관리자는 전부). sort·이름 순 */
+export async function listCategories(): Promise<Category[]> {
+  return (await catalogApi()).listCategories();
 }
 export async function listUnits(subjectId: string): Promise<Unit[]> {
   return (await catalogApi()).listUnits(subjectId);

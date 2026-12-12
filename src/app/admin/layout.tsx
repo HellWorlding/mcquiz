@@ -5,6 +5,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   await requireAdmin();
   const links = [
     ["/admin", "과목·권한"],
+    ["/admin/categories", "대분류"],
     ["/admin/units", "단원"],
     ["/admin/sources", "스크립트"],
     ["/admin/upload", "문제 업로드"],

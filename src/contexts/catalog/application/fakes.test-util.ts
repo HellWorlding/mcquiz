@@ -59,19 +59,36 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
       },
       setVisibility: async (sid, v) => void (subjects.find((s) => s.id === sid)!.visibility = v),
       setExamOnly: async (sid, on) => void (subjects.find((s) => s.id === sid)!.examOnly = on),
-      setCategory: async (sid, cid) => void (subjects.find((s) => s.id === sid)!.categoryId = cid),
-      setShortName: async (sid, name) => void (subjects.find((s) => s.id === sid)!.shortName = name),
+      // 실제 리포지토리처럼 바뀐 행이 없으면 실패한다
+      setCategory: async (sid, cid) => {
+        const s = subjects.find((x) => x.id === sid);
+        if (!s) throw new Error("과목을 찾을 수 없습니다.");
+        s.categoryId = cid;
+      },
+      setShortName: async (sid, name) => {
+        const s = subjects.find((x) => x.id === sid);
+        if (!s) throw new Error("과목을 찾을 수 없습니다.");
+        s.shortName = name;
+      },
     },
     categories: {
       list: async () => [...categories].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, "ko")),
       create: async (name, sort) => {
+        // 실제 DB 처럼 이름 유일 제약 위반이면 실패한다
+        if (categories.some((c) => c.name === name)) throw new Error('duplicate key value violates unique constraint "categories_name_key"');
         const c: Category = { id: id("c"), name, sort, createdAt: "" };
         categories.push(c);
         return c;
       },
-      update: async (cid, patch) => void Object.assign(categories.find((c) => c.id === cid)!, patch),
+      update: async (cid, patch) => {
+        const c = categories.find((x) => x.id === cid);
+        if (!c) throw new Error("대분류를 찾을 수 없습니다.");
+        Object.assign(c, patch);
+      },
       delete: async (cid) => {
-        categories.splice(categories.findIndex((c) => c.id === cid), 1);
+        const i = categories.findIndex((c) => c.id === cid);
+        if (i < 0) throw new Error("대분류를 찾을 수 없습니다.");
+        categories.splice(i, 1);
         for (const s of subjects) if (s.categoryId === cid) s.categoryId = null;
       },
       // 진짜 읽기 모델(SQL)을 흉내 낸다: practice 는 모의고사 전용이 아닌 과목, exam 은 세트가 있는 과목. 게스트는 공개 과목만
