@@ -9,7 +9,7 @@ import type { Category } from "../domain/category";
 import type { TreeNode } from "../domain/tree";
 import type { LearningMode, ModeOverview } from "../domain/category";
 import { resolveModeStep, type ModeStep } from "../domain/mode-step";
-import { visibleOverview } from "./visible-overview";
+import { visibleOverview } from "../domain/visible-overview";
 import { makeApi } from "../application/api";
 import { modeOverview } from "../application/categories";
 import { makeCatalogDeps } from "../infrastructure/make-deps";

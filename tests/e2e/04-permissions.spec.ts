@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { ADMIN_EMAIL, E2E_BASE_URL, USER_EMAIL } from "./env";
 import { seed, serviceDb } from "./seed";
-import { login } from "./helpers";
+import { login, openPracticeSubjectFromHome } from "./helpers";
 
 test.describe("4. 권한", () => {
   test("일반 사용자: /admin 은 홈으로 튕기고, 제한 과목은 보이지 않음", async ({ page }) => {
@@ -59,8 +59,9 @@ test.describe("4. 권한", () => {
   test("관리자: /admin/upload 접근 가능, 제한 과목도 보임", async ({ page }) => {
     const s = seed();
     await login(page, ADMIN_EMAIL);
-    await page.goto(`/learn/practice/${s.restrictedSubject.id}`);
-    await expect(page.getByRole("heading", { name: s.restrictedSubject.name })).toBeVisible();
+    // 관리자는 목록에서 제한 과목을 보고 눌러 들어간다
+    const lists = await openPracticeSubjectFromHome(page, s.restrictedSubject.name);
+    expect(lists.some((text) => text.includes(s.restrictedSubject.name))).toBe(true);
 
     const res = await page.goto("/admin/upload");
     expect(res?.status()).toBe(200);

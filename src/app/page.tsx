@@ -29,7 +29,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     );
   }
   const overview = await loadModeOverview();
-  const lines = overview.ok && user ? await loadContinueLines(overview.data) : [];
+  // 읽기 모델·이어서 조회가 실패하면 이어서 칸을 그리지 않는다 ("기록 없음" 으로 보이지 않게)
+  const lines = !overview.ok ? null : user ? await loadContinueLines(overview.data) : [];
   return (
     <section className="flex flex-col gap-6">
       {error === "forbidden" && <p className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">{t("home.forbidden")}</p>}
@@ -42,10 +43,10 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         </>
       ) : (
         <p role="alert" className="card text-bad">
-          {overview.error}
+          {t("learn.load_failed")}
         </p>
       )}
-      <ContinueLines lines={lines} loggedIn={!!user} />
+      {lines && <ContinueLines lines={lines} loggedIn={!!user} />}
     </section>
   );
 }

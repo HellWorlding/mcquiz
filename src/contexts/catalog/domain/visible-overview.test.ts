@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { modeHasContent, type ModeOverview, type ModeSubject } from "../domain/category";
-import { resolveModeStep } from "../domain/mode-step";
+import { modeHasContent, type ModeOverview, type ModeSubject } from "./category";
+import { resolveModeStep } from "./mode-step";
 import { visibleOverview } from "./visible-overview";
 
 const subj = (id: string, contentCount: number): ModeSubject => ({ id, name: `과목 ${id}`, shortName: null, label: `과목 ${id}`, visibility: "public", examOnly: false, contentCount });

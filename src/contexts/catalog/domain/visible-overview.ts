@@ -1,5 +1,5 @@
-import { LEARNING_MODES, type ModeOverview } from "../domain/category";
-import { visibleModeCategories } from "../domain/mode-step";
+import { LEARNING_MODES, type ModeOverview } from "./category";
+import { visibleModeCategories } from "./mode-step";
 
 /**
  * 화면에 보일 읽기 모델: 모드마다 내용 0 과목을 관리자에게만 남기고, 과목이 남지 않는 대분류는 뺀다.

@@ -37,11 +37,8 @@ const M = {
 
   // 홈
   "home.tagline": ["문제 파일을 올리면 바로 풀 수 있는 객관식 퀴즈 앱", "Multiple-choice quiz app: upload questions, start practicing"],
-  "home.title": ["과목", "Subjects"],
   "home.empty": ["아직 볼 수 있는 과목이 없습니다. 관리자에게 권한을 요청하세요.", "No subjects available yet. Ask the admin for access."],
   "home.forbidden": ["접근 권한이 없습니다.", "You don't have access to that page."],
-  "home.restricted": ["제한", "Restricted"],
-  "home.public": ["공개", "Public"],
 
   // 로그인/가입
   "auth.login": ["로그인", "Log in"],

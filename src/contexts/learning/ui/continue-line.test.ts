@@ -56,6 +56,11 @@ describe("continueLine", () => {
     expect(l).toEqual({ subjectId: "b", mode: "exam", label: "라마바", href: "/exam/e1" });
   });
 
+  it("진행 중 응시가 있으면 그 뒤에 문항을 풀었어도 모의고사로 그 응시에 잇는다", () => {
+    const l = continueLine({ subject: both, lastAt, session: { id: "s1", updatedAt: lastAt }, sitting: { id: "e1", startedAt: "2026-12-10T09:30:00Z", submittedAt: null } });
+    expect(l).toEqual({ subjectId: "b", mode: "exam", label: "라마바", href: "/exam/e1" });
+  });
+
   it("제출한 응시가 마지막이면 모의고사 과목 화면으로", () => {
     const l = continueLine({ subject: both, lastAt, session: null, sitting: { id: "e1", startedAt: "2026-12-10T09:00:00Z", submittedAt: "2026-12-10T09:59:58Z" } });
     expect(l?.href).toBe("/learn/exam/b");

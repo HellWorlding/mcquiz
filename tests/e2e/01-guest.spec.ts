@@ -1,30 +1,26 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { correctText, seed } from "./seed";
-import { choice, currentQuestionNo } from "./helpers";
+import { choice, currentQuestionNo, openPracticeSubjectFromHome } from "./helpers";
 
 const hasTrialCookie = async (context: BrowserContext) => (await context.cookies()).some((c) => c.name === "mcquiz_guest_trial");
 
-/** 홈(학습 모드) → 공개 과목의 문제 풀기 화면 → 단원 고르고 전체 시작. 모드별 과목 목록(/learn/practice)은 조각 5 가 만든다 */
-async function startFromHome(page: Page) {
+/** 홈 "문제 풀기" → /learn/practice 목록 → 공개 과목 → 단원 고르고 전체 시작. 지나온 목록 화면 글자를 돌려준다 */
+async function startFromHome(page: Page): Promise<string[]> {
   const s = seed();
-  await page.goto("/");
-  await expect(page.getByRole("link", { name: /문제 풀기/ })).toHaveAttribute("href", "/learn/practice");
-  await page.goto(`/learn/practice/${s.publicSubject.id}`);
-  await expect(page.getByRole("heading", { name: s.publicSubject.name })).toBeVisible();
+  const lists = await openPracticeSubjectFromHome(page, s.publicSubject.name);
   await page.getByRole("checkbox").first().check();
   await page.getByRole("button", { name: "시작", exact: true }).click();
   await page.waitForURL(/\/quiz\?/);
+  return lists;
 }
 
 test.describe("1. 게스트 체험", () => {
   test("공개 과목만 보이고, 5문항만 나오며, 첫 답에 쿠키가 생기고, 다시 열면 잠김", async ({ page, context }) => {
     const s = seed();
-    await page.goto("/");
-    // 첫 화면은 학습 모드 2x2 (과목 카드 없음). 제한 과목 이름은 어디에도 없다
-    await expect(page.getByRole("link", { name: /문제 풀기/ })).toBeVisible();
-    await expect(page.getByText(s.restrictedSubject.name)).toHaveCount(0);
-
-    await startFromHome(page);
+    // 목록(대분류·과목 카드)을 거쳐 공개 과목에 닿고, 지나온 목록 어디에도 제한 과목 이름이 없다
+    const lists = await startFromHome(page);
+    expect(lists.length).toBeGreaterThan(0);
+    for (const text of lists) expect(text).not.toContain(s.restrictedSubject.name);
     const url = new URL(page.url());
     expect(url.searchParams.get("subject")).toBe(s.publicSubject.id);
     expect(url.searchParams.get("count")).toBe("all");
