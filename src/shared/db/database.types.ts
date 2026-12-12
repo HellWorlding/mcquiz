@@ -271,7 +271,21 @@ isOneToOne: false
           }
         },"catalog": {
           Tables: {
-            "choices": {
+            "categories": {
+                  Row: {
+                    "created_at": string,"id": string,"name": string,"sort": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: string,"name": string,"sort"?: number
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"name"?: string,"sort"?: number
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"choices": {
                   Row: {
                     "explanation": string | null,"id": string,"ord": number,"question_id": string,"text": string
                   }
@@ -403,14 +417,14 @@ isOneToOne: false
                   ]
                 },"subjects": {
                   Row: {
-                    "base_subject_id": string | null,"created_at": string,"exam_only": boolean,"id": string,"name": string,"owner_id": string | null,"visibility": string
+                    "base_subject_id": string | null,"category_id": string | null,"created_at": string,"exam_only": boolean,"id": string,"name": string,"owner_id": string | null,"short_name": string | null,"visibility": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "base_subject_id"?: string | null,"created_at"?: string,"exam_only"?: boolean,"id"?: string,"name": string,"owner_id"?: string | null,"visibility"?: string
+                    "base_subject_id"?: string | null,"category_id"?: string | null,"created_at"?: string,"exam_only"?: boolean,"id"?: string,"name": string,"owner_id"?: string | null,"short_name"?: string | null,"visibility"?: string
                   }
                   Update: {
-                    "base_subject_id"?: string | null,"created_at"?: string,"exam_only"?: boolean,"id"?: string,"name"?: string,"owner_id"?: string | null,"visibility"?: string
+                    "base_subject_id"?: string | null,"category_id"?: string | null,"created_at"?: string,"exam_only"?: boolean,"id"?: string,"name"?: string,"owner_id"?: string | null,"short_name"?: string | null,"visibility"?: string
                   }
                   Relationships: [
                     {
@@ -418,6 +432,12 @@ isOneToOne: false
       columns: ["base_subject_id"]
 isOneToOne: false
       referencedRelation: "subjects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "subjects_category_id_fkey"
+      columns: ["category_id"]
+isOneToOne: false
+      referencedRelation: "categories"
       referencedColumns: ["id"]
     }
                   ]
@@ -475,6 +495,16 @@ isOneToOne: false
                            },
 "ensure_personal_subject":
 { Args: { "p_base": string }; Returns: string
+                           },
+"guest_mode_overview":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "category_id": string,"category_name": string,"category_sort": number,"content_count": number,"exam_only": boolean,"mode": string,"short_name": string,"subject_id": string,"subject_name": string,"visibility": string
+            }[]
+                           },
+"mode_overview":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "category_id": string,"category_name": string,"category_sort": number,"content_count": number,"exam_only": boolean,"mode": string,"short_name": string,"subject_id": string,"subject_name": string,"visibility": string
+            }[]
                            },
 "personal_item_problem":
 { Args: { "v": Json }; Returns: string

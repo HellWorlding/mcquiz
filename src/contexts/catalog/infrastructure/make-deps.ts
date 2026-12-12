@@ -3,6 +3,7 @@ import type { CurrentUser } from "@/contexts/access";
 import type { AiParser, CatalogDeps, MarkdownProbe, TextExtractor } from "../application/ports";
 import { makeApi, type CatalogApi } from "../application/api";
 import { subjectRepo } from "./supabase/subject.repo";
+import { categoryRepo } from "./supabase/category.repo";
 import { unitRepo } from "./supabase/unit.repo";
 import { questionRepo } from "./supabase/question.repo";
 import { setRepo } from "./supabase/set.repo";
@@ -29,6 +30,7 @@ export function makeCatalogDeps(db: Db, user: CurrentUser | null, extra: Catalog
   return {
     user,
     subjects: subjectRepo(db),
+    categories: categoryRepo(db),
     units: unitRepo(db),
     questions: questionRepo(db),
     sets: setRepo(db),

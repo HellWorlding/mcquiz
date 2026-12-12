@@ -2,6 +2,7 @@ import type { Result } from "@/shared/result";
 import type { OptionalField } from "../domain/import/types";
 import type { CurrentUser } from "@/contexts/access";
 import type { Choice, Collection, CollectionScope, Question, QuestionFormat, QuestionSet, Subject, Unit, Visibility } from "../domain/types";
+import type { Category, ModeOverviewRow } from "../domain/category";
 import type { ParsedQuestion, ParseResult } from "../domain/import/types";
 import type { UnitCandidate } from "../domain/import/classify";
 
@@ -13,6 +14,24 @@ export type SubjectRepo = {
   create(name: string, visibility: Visibility): Promise<Subject>;
   setVisibility(id: string, visibility: Visibility): Promise<void>;
   setExamOnly(id: string, on: boolean): Promise<void>;
+  /** 대분류 배정 (null 이면 떼기). 관리자만 — RLS 가 거른다 */
+  setCategory(id: string, categoryId: string | null): Promise<void>;
+  /** 짧은 이름 (null 이면 지우기) */
+  setShortName(id: string, shortName: string | null): Promise<void>;
+};
+
+export type CategoryRepo = {
+  /** 읽을 수 있는 과목이 든 대분류만 (관리자는 전부). sort·이름 순 */
+  list(): Promise<Category[]>;
+  create(name: string, sort: number): Promise<Category>;
+  update(id: string, patch: Partial<Pick<Category, "name" | "sort">>): Promise<void>;
+  /** 지우면 그 대분류의 과목은 대분류 없음이 된다 */
+  delete(id: string): Promise<void>;
+  /**
+   * 홈·모드 목록 읽기 모델 한 번 (catalog.mode_overview). publicOnly(게스트)면 공개 과목만 돌려주는
+   * catalog.guest_mode_overview 를 부른다 — 거르는 일은 SQL 이 한다.
+   */
+  overview(opts: { publicOnly: boolean }): Promise<ModeOverviewRow[]>;
 };
 
 export type UnitInsert = { subjectId: string; parentId: string | null; title: string; no: number | null; sort: number };
@@ -145,6 +164,7 @@ export type TextExtractor = (filename: string, bytes: Uint8Array) => Promise<str
 export type CatalogDeps = {
   user: CurrentUser | null;
   subjects: SubjectRepo;
+  categories: CategoryRepo;
   units: UnitRepo;
   questions: QuestionRepo;
   sets: SetRepo;

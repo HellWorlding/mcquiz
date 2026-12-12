@@ -50,6 +50,12 @@
 | 근거 인용 | SourceQuote / SourcePage | 문항이 가리키는 자료 문장·쪽 | source_quote, source_page | Knowledge 와의 연결고리. 이름 유지 |
 | 순위 | Priority | 시작 화면 단원 배지 1~5 | priority | |
 | 문항 수 | QuestionCount | 단원·묶음별 개수 | question_counts_by_unit | |
+| 학습 모드 | LearningMode (`roadmap` `summary` `practice` `exam`) | 첫 화면 2x2 에서 고르는 네 가지: 학습 로드맵·키워드 요약·문제 풀기·모의고사 | LEARNING_MODES | D-049. 로드맵·요약은 내용이 생기기 전까지 "준비 중" |
+| 대분류 | Category | 과목을 묶는 갈래. 권한 칸이 없고, 읽을 수 있는 과목이 든 대분류만 보인다 | catalog.categories, subjects.category_id | D-049. 배정은 관리자 화면·CLI 로만(시드에 넣지 않는다). 대분류 없는 과목은 화면에서 "기타" |
+| 중분류 | = 과목 Subject | 대분류 아래의 과목. 새 이름을 만들지 않는다 | subjects | 화면에는 짧은 이름을 쓴다 |
+| 소분류 | = 단원 Unit | 과목 아래의 단원 트리 그대로 | units | |
+| 짧은 이름 | ShortName | 화면(카드·이어서 줄)에 쓰는 과목의 짧은 이름. 없으면 과목 이름 | subjects.short_name, subjectLabel | 40자까지 |
+| 모드 읽기 모델 | ModeOverview | 모드별로 보이는 대분류·과목·내용 수를 한 번에 주는 조회. 문제 풀기는 모의고사 전용이 아닌 과목(문항 수), 모의고사는 세트가 있는 과목(세트 수) | catalog.mode_overview, guest_mode_overview(게스트: 공개 과목만) | 개인 과목은 원 과목의 대분류를 따른다 |
 
 ## 3. Learning (학습) — 풀이·회독·저장함·메모
 
