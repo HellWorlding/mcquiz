@@ -65,6 +65,8 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
     categories: {
       list: async () => [...categories].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, "ko")),
       create: async (name, sort) => {
+        // 실제 DB 처럼 이름 유일 제약 위반이면 실패한다
+        if (categories.some((c) => c.name === name)) throw new Error('duplicate key value violates unique constraint "categories_name_key"');
         const c: Category = { id: id("c"), name, sort, createdAt: "" };
         categories.push(c);
         return c;

@@ -7,6 +7,7 @@ import type { Collection, Visibility } from "../domain/types";
 import type { PreviewQuestion } from "../domain/import/types";
 import { makeCatalogDeps } from "../infrastructure/make-deps";
 import * as subjects from "../application/subjects";
+import * as categories from "../application/categories";
 import * as units from "../application/units";
 import * as questions from "../application/questions";
 import * as collections from "../application/collections";
@@ -40,6 +41,50 @@ export async function createSubjectAction(formData: FormData): Promise<Result<vo
 export async function setSubjectVisibilityAction(subjectId: string, visibility: Visibility): Promise<Result<void>> {
   const r = await subjects.setSubjectVisibility(await deps(), subjectId, visibility);
   revalidatePath("/admin");
+  return r;
+}
+
+// ---------------- 대분류 (관리자) ----------------
+
+/** 대분류·배정·짧은 이름이 바뀌면 관리 화면과 홈·모드 목록을 다시 그린다 */
+function revalidateCategories() {
+  revalidatePath("/admin/categories");
+  revalidatePath("/", "layout");
+}
+
+export async function createCategoryAction(input: { name: string }): Promise<Result<void>> {
+  const r = await categories.createCategory(await deps(), input);
+  revalidateCategories();
+  return done(r);
+}
+
+export async function renameCategoryAction(input: { id: string; name: string }): Promise<Result<void>> {
+  const r = await categories.renameCategory(await deps(), input);
+  revalidateCategories();
+  return r;
+}
+
+export async function moveCategoryAction(input: { id: string; direction: "up" | "down" }): Promise<Result<void>> {
+  const r = await categories.moveCategory(await deps(), input);
+  revalidateCategories();
+  return r;
+}
+
+export async function deleteCategoryAction(input: { id: string }): Promise<Result<void>> {
+  const r = await categories.deleteCategory(await deps(), input);
+  revalidateCategories();
+  return r;
+}
+
+export async function setSubjectCategoryAction(input: { subjectId: string; categoryId: string | null }): Promise<Result<void>> {
+  const r = await categories.setSubjectCategory(await deps(), input);
+  revalidateCategories();
+  return r;
+}
+
+export async function setSubjectShortNameAction(input: { subjectId: string; shortName: string | null }): Promise<Result<void>> {
+  const r = await categories.setSubjectShortName(await deps(), input);
+  revalidateCategories();
   return r;
 }
 
