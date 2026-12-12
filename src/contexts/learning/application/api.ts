@@ -6,6 +6,8 @@ import { dismiss, markSaved, savedBox, savedBoxIds, savedBoxSummary, savedIdsFor
 import { listNotes, notesFor, saveNote } from "./notes";
 import { questionStats, subjectActivity, unitAttemptCounts, unitProgress, unitRoundScores } from "./stats";
 import { questionInOpenExam, examDefaults, getExamPaper, getExamResult, getExamSitting, listExamSittings, saveExamAnswer, startExam, startExamForSet, submitExam, type ExamDefaults, type ExamDefaultsInput, type ExamPaperView, type ExamResultView, type ExamSittingView, type SaveExamAnswerInput, type StartExamForSetInput, type StartExamInput } from "./exam";
+import { finishCheckRound, listLessonProgress, recordLessonPage } from "./lesson-progress";
+import type { LessonProgress } from "../domain/lesson-progress";
 import { hasRecords } from "./records";
 import { exportSavedBox, learningSummary, type ExportSavedBoxInput, type SavedExportResult } from "./export";
 
@@ -51,6 +53,12 @@ export type LearningApi = {
   questionInOpenExam(questionId: string): Promise<Result<boolean>>;
   /** 문항 id → 내 풀이·표시·메모·모의고사 답안이 있는지. 읽기 전용 (재생성이 기록 있는 문항을 건드리지 않게 하는 판단용) */
   hasRecords(questionIds: string[]): Promise<Result<Record<string, boolean>>>;
+  /** 읽은 쪽 기록. 확인 문항 없는 레슨은 마지막 쪽에서 수료. 게스트는 ok(null) */
+  recordLessonPage(input: { lessonId: string; page: number; pageCount: number }): Promise<Result<LessonProgress | null>>;
+  /** 개념 확인 한 바퀴 마침 알림 → 바퀴 수·수료를 DB 가 판정해 돌려준다 */
+  finishCheckRound(input: { lessonId: string }): Promise<Result<LessonProgress>>;
+  /** 과목의 내 레슨 진도 (로드맵용) */
+  listLessonProgress(subjectId: string): Promise<LessonProgress[]>;
 };
 
 export function learningApiFrom(deps: LearningDeps): LearningApi {
@@ -93,5 +101,8 @@ export function learningApiFrom(deps: LearningDeps): LearningApi {
     listExamSittings: (input) => listExamSittings(deps, input),
     questionInOpenExam: (questionId) => questionInOpenExam(deps, { questionId }),
     hasRecords: (ids) => hasRecords(deps, ids),
+    recordLessonPage: (input) => recordLessonPage(deps, input),
+    finishCheckRound: (input) => finishCheckRound(deps, input),
+    listLessonProgress: (s) => listLessonProgress(deps, s),
   };
 }
