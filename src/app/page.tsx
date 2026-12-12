@@ -36,7 +36,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <ul className="grid gap-3">
           {subjects.map((s) => (
             <li key={s.id}>
-              <Link href={`/subjects/${s.id}`} className="card flex items-center justify-between hover:border-accent">
+              <Link href={`/learn/practice/${s.id}`} className="card flex items-center justify-between hover:border-accent">
                 <span className="text-lg font-semibold">{s.name}</span>
                 <span className={`badge ${s.visibility === "restricted" ? "bg-warn-soft text-warn" : "bg-accent-soft text-accent"}`}>
                   {s.visibility === "restricted" ? t("home.restricted") : t("home.public")}

@@ -182,7 +182,7 @@ test.describe.serial("14. 모의고사 — 한 응시를 시작부터 결과까�
     });
     await page.waitForURL(new RegExp(`/exam/${sittingId}/result$`));
 
-    await page.goto(`/subjects/${s.publicSubject.id}`);
+    await page.goto(`/learn/exam/${s.publicSubject.id}`);
     const history = page.locator(".card").filter({ has: page.getByRole("heading", { name: "지난 모의고사", exact: true }) });
     await expect(history.locator("li")).toHaveCount(1);
     await expect(history.locator("li")).toContainText(`6 / ${N}`);
@@ -367,12 +367,12 @@ test.describe("14. 모의고사 — 독립 케이스", () => {
   test("9. 지난 모의고사: 응시 0건 과목·게스트에게는 없음", async ({ page, browser }) => {
     const s = seed();
     await login(page, USER_EMAIL);
-    await page.goto(`/subjects/${s.markdown.subjectId}`);
+    await page.goto(`/learn/exam/${s.markdown.subjectId}`);
     await expect(page.getByRole("heading").first()).toBeVisible();
     await expect(page.getByText("지난 모의고사", { exact: true })).toHaveCount(0);
 
     const guest = await browser.newPage();
-    await guest.goto(`/subjects/${s.publicSubject.id}`);
+    await guest.goto(`/learn/exam/${s.publicSubject.id}`);
     await expect(guest.getByText(s.publicSubject.name).first()).toBeVisible();
     await expect(guest.getByText("지난 모의고사", { exact: true })).toHaveCount(0);
     await guest.close();

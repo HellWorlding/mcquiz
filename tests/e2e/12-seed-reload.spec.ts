@@ -57,9 +57,9 @@ test.describe("12. 첫 답 전 새로고침에도 같은 세트 (D-026)", () => 
 
     // 다른 페이지에서는 당겨서 새로고침이 그대로 (클래스가 떨어진다)
     await page.getByRole("link", { name: "← 나가기", exact: true }).click();
-    await page.waitForURL(/\/subjects\//);
+    await page.waitForURL(/\/learn\/practice\//);
     await expect.poll(() => overscrollY(page)).not.toBe("none");
-    await page.goto(`/subjects/${s.publicSubject.id}`);
+    await page.goto(`/learn/practice/${s.publicSubject.id}`);
     expect(await overscrollY(page)).not.toBe("none");
   });
 

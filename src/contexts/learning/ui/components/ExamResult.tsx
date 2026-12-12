@@ -88,7 +88,7 @@ export function ExamResult({ view, units }: Props) {
             {t("exam.result.retake")}
           </Link>
         )}
-        <Link href={`/subjects/${sitting.subjectId}`} className="btn-secondary">
+        <Link href={`/learn/exam/${sitting.subjectId}`} className="btn-secondary">
           {t("exam.result.back")}
         </Link>
       </div>
