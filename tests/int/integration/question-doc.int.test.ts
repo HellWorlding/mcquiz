@@ -92,7 +92,7 @@ describe("D-023 문항 마크다운 문서 왕복 (MCP)", () => {
     const a = await userDb("doc-admin@test.local", undefined, { admin: true });
     const user: CurrentUser = { id: a.id, email: "doc-admin@test.local", displayName: null, isAdmin: true, aiLimit: null };
     const catalog = makeCatalogApi(a.db, user, { ai: null });
-    c = { user, access: {} as ToolContext["access"], catalog, learning: makeLearningApi(a.db, user, { catalog }), knowledge: {} as ToolContext["knowledge"], appHost: "example.test" };
+    c = { user, access: {} as ToolContext["access"], catalog, learning: makeLearningApi(a.db, user, { catalog }), knowledge: {} as ToolContext["knowledge"], curriculum: {} as ToolContext["curriculum"], appHost: "example.test" };
   });
   afterAll(async () => {
     await subject?.cleanup();

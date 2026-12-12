@@ -49,10 +49,10 @@ export async function questionsByIds(deps: CatalogDeps, ids: string[]): Promise<
 }
 
 /** 질문문·해설 글자 검색 (중복 확인용) */
-export async function searchQuestions(deps: CatalogDeps, subjectId: string, text: string, limit = 20) {
+export async function searchQuestions(deps: CatalogDeps, subjectId: string, text: string, limit = 20, includeCheck = false) {
   const q = text.trim();
   if (!q) return [];
-  return deps.questions.search(subjectId, q, limit);
+  return deps.questions.search(subjectId, q, limit, includeCheck);
 }
 
 export async function listSets(deps: CatalogDeps, subjectId: string): Promise<Result<QuestionSet[]>> {

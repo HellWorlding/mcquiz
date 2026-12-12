@@ -31,7 +31,7 @@ export type CatalogApi = {
   questionsByIds(ids: string[]): Promise<Question[]>;
   /** 레슨의 개념 확인 문항 id (번호순) */
   lessonCheckIds(lessonId: string): Promise<string[]>;
-  searchQuestions(subjectId: string, text: string, limit?: number): Promise<Pick<Question, "id" | "unitId" | "ord" | "prompt" | "topic">[]>;
+  searchQuestions(subjectId: string, text: string, limit?: number, includeCheck?: boolean): Promise<Pick<Question, "id" | "unitId" | "ord" | "prompt" | "topic">[]>;
   // admin
   createSubject(name: string, visibility: Visibility): Promise<Result<Subject>>;
   setSubjectVisibility(id: string, visibility: Visibility): Promise<Result<void>>;
@@ -87,7 +87,7 @@ export function makeApi(deps: CatalogDeps): CatalogApi {
     questionIds: (scope) => questions.questionIds(deps, scope),
     questionsByIds: (ids) => questions.questionsByIds(deps, ids),
     lessonCheckIds: (id) => questions.lessonCheckIds(deps, id),
-    searchQuestions: (s, text, limit) => questions.searchQuestions(deps, s, text, limit),
+    searchQuestions: (s, text, limit, ic) => questions.searchQuestions(deps, s, text, limit, ic),
     createSubject: (name, v) => subjects.createSubject(deps, name, v),
     setSubjectVisibility: (id, v) => subjects.setSubjectVisibility(deps, id, v),
     setSubjectExamOnly: (input) => subjects.setSubjectExamOnly(deps, input),

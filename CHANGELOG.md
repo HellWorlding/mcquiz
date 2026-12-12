@@ -7,6 +7,16 @@
 - **관리자** — 문항 반입·과목 관리·MCP 커넥터를 쓰는 사람
 - **운영** — 배포·CI·DB 마이그레이션을 맡는 사람
 
+## 다음 배포 — MCP 레슨·요약 반입·내보내기 (학습 모드 17/19)
+
+### Added
+- **관리자** MCP 도구 `import_content`(레슨·키워드 요약 문서 넣기, `mode=check` 먼저)·`export_content`(본문만 꺼내기). 한 번 호출 본문 합계 3MB. 관리자 또는 자기 개인 과목의 주인만 쓸 수 있고 권한은 DB 가 판정한다. `get_authoring_guide` 끝에 `mcquiz-lesson v1`·`mcquiz-summary v1` 형식 설명이 붙는다.
+- **관리자** `list_questions`·`search_questions`·`get_learning_summary` 에 `include_check`(기본 false) 인자. 개념 확인 문항은 기본으로 빠진다.
+
+### Changed
+- **관리자** MCP 서버 버전 2.5.0, 도구 15개. 도구가 늘고 입력이 바뀌었으므로 **Claude 커넥터를 제거하고 다시 추가해야 새 도구가 보인다.** (`list_subjects` 의 `tool_count` 가 15 가 아니면 낡은 목록이다)
+- **관리자** 이전에는 `list_questions` 의 기본 결과(저장함 기준)에 풀이 기록이 있는 개념 확인 문항이 섞였다. 이제 기본으로 빠진다.
+
 ## 2026-12-10 — 인증 링크 · AI 요청 저장 안 함
 
 ### Fixed

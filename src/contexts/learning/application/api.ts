@@ -37,7 +37,7 @@ export type LearningApi = {
   savedBoxIds(subjectId: string, filter: LearningFilter, opts?: SavedBoxOptions): Promise<Result<string[]>>;
   savedBoxSummary(subjectId: string): Promise<SavedBoxSummary | null>;
   exportSavedBox(input: ExportSavedBoxInput): Promise<Result<SavedExportResult>>;
-  learningSummary(subjectId: string, unitId?: string | null, top?: number): Promise<Result<string>>;
+  learningSummary(subjectId: string, unitId?: string | null, top?: number, includeCheck?: boolean): Promise<Result<string>>;
   startExam(input: StartExamInput): Promise<Result<{ sittingId: string }>>;
   startExamForSet(input: StartExamForSetInput): Promise<Result<{ sittingId: string }>>;
   examDefaults(input: ExamDefaultsInput): Promise<Result<ExamDefaults>>;
@@ -89,7 +89,7 @@ export function learningApiFrom(deps: LearningDeps): LearningApi {
     },
     savedBoxSummary: (s) => savedBoxSummary(deps, s),
     exportSavedBox: (input) => exportSavedBox(deps, input),
-    learningSummary: (s, u, top) => learningSummary(deps, s, u ?? null, top),
+    learningSummary: (s, u, top, ic) => learningSummary(deps, s, u ?? null, top, ic),
     startExam: (input) => startExam(deps, input),
     startExamForSet: (input) => startExamForSet(deps, input),
     examDefaults: (input) => examDefaults(deps, input),
