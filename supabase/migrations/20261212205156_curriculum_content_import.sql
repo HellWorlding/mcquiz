@@ -51,6 +51,23 @@ create policy "questions: read" on catalog.questions for select to authenticated
     )
   );
 
+-- 진도 자르기 (learning 소유 표는 learning 함수로만 쓴다). 재반입 함수(소유자 권한)와 service_role 만 부른다
+create function learning.trim_lesson_progress(p_lesson uuid, p_page_count int) returns int
+language plpgsql volatile security definer set search_path = '' as $$
+declare n int;
+begin
+  if p_page_count is null or p_page_count not between 1 and 500 then
+    raise exception '쪽 수가 1~500 이 아닙니다' using errcode = '22023';
+  end if;
+  update learning.lesson_progress lp set
+    page_count = p_page_count, last_page = least(lp.last_page, p_page_count), max_page = least(lp.max_page, p_page_count), updated_at = now()
+  where lp.lesson_id = p_lesson and (lp.page_count <> p_page_count or lp.last_page > p_page_count or lp.max_page > p_page_count);
+  get diagnostics n = row_count;
+  return n;
+end $$;
+revoke all on function learning.trim_lesson_progress(uuid, int) from public, anon, authenticated;
+grant execute on function learning.trim_lesson_progress(uuid, int) to service_role;
+
 -- 4. 반입 함수 ---------------------------------------------------------------
 -- 내부: 확인 문항 한 개의 비교 열쇠. 질문(공백·대소문자 무시) + 정답 번호 + 선지 글(순서대로)
 create function curriculum.check_signature(p_prompt text, p_correct int, p_texts text[])
@@ -60,7 +77,19 @@ returns text language sql immutable set search_path = '' as $$
 $$;
 revoke all on function curriculum.check_signature(text, int, text[]) from public, anon, authenticated;
 
--- 내부: 재반입 계획. 새 문항(p_questions 의 순서가 idx, 1부터)과 레슨의 지금 확인 문항을 짝지어
+-- 내부: 이 문항에 사용자 기록이 하나라도 있는가 (풀이·저장함 담기·메모·신고·퀴즈 진행 목록). 있으면 지우지 않는다
+create function curriculum.check_question_used(p_question uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from learning.attempts a where a.question_id = p_question)
+      or exists (select 1 from learning.marks m where m.question_id = p_question)
+      or exists (select 1 from learning.notes n where n.question_id = p_question)
+      or exists (select 1 from catalog.collection_items ci where ci.question_id = p_question)
+      or exists (select 1 from community.reports r where r.question_id = p_question)
+      or exists (select 1 from learning.quiz_sessions qs where p_question = any(qs.question_ids))
+$$;
+revoke all on function curriculum.check_question_used(uuid) from public, anon, authenticated;
+
+-- 내부: 이 문항에 사용자 기록이 하나라도 있는가 — 위 함수. 재반입 계획. 새 문항(p_questions 의 순서가 idx, 1부터)과 레슨의 지금 확인 문항을 짝지어
 --   keep(그대로, question_id) · add(추가, idx) · detach(기록이 있어 레슨에서만 뗌) · delete(기록 없음, 지움)
 create function curriculum.plan_check_import(p_lesson uuid, p_questions jsonb)
 returns table (action text, idx int, question_id uuid)
@@ -75,11 +104,7 @@ language sql stable security definer set search_path = '' as $$
   ), old as (
     select q.id, q.ord,
            curriculum.check_signature(q.prompt, q.correct_choice, array(select ch.text from catalog.choices ch where ch.question_id = q.id order by ch.ord)) as sig,
-           (exists (select 1 from learning.attempts a where a.question_id = q.id)
-            or exists (select 1 from learning.marks m where m.question_id = q.id)
-            or exists (select 1 from learning.notes n where n.question_id = q.id)
-            or exists (select 1 from catalog.collection_items ci where ci.question_id = q.id)
-            or exists (select 1 from community.reports r where r.question_id = q.id)) as used
+           curriculum.check_question_used(q.id) as used
     from catalog.questions q
     where p_lesson is not null and q.lesson_id = p_lesson and q.kind = 'check'
   ), old2 as (
@@ -194,7 +219,13 @@ begin
     for r in select * from curriculum.plan_check_import(v_id, p_questions) loop
       v_q := case when r.idx is null then null else p_questions->(r.idx - 1) end;
       if r.action = 'delete' then
-        delete from catalog.questions where id = r.question_id;
+        -- 행을 잠가(풀이 기록의 FK 확인이 기다린다) 기록 없음을 다시 확인한다. 계획 뒤에 기록이 생겼으면 지우지 않고 뗀다
+        perform 1 from catalog.questions where id = r.question_id for update;
+        if curriculum.check_question_used(r.question_id) then
+          update catalog.questions set lesson_id = null where id = r.question_id;
+        else
+          delete from catalog.questions where id = r.question_id;
+        end if;
       elsif r.action = 'detach' then
         update catalog.questions set lesson_id = null where id = r.question_id;
       elsif r.action = 'keep' then
@@ -224,9 +255,7 @@ begin
     end loop;
 
     if v_action = 'update' then
-      update learning.lesson_progress lp set
-        page_count = p_page_count, last_page = least(lp.last_page, p_page_count), max_page = least(lp.max_page, p_page_count), updated_at = now()
-      where lp.lesson_id = v_id and (lp.page_count <> p_page_count or lp.last_page > p_page_count or lp.max_page > p_page_count);
+      perform learning.trim_lesson_progress(v_id, p_page_count);
     end if;
   end if;
 

@@ -148,6 +148,22 @@ describe("레슨 반입 (curriculum.import_lesson)", () => {
     expect(again.data).toMatchObject({ version: 3, checks: { add: 0, keep: 3, detach: 0, delete: 0 } });
   });
 
+  it("퀴즈 진행 목록에만 들어 있는 문항도 재반입에서 지워지지 않고 떼기만 한다, 진도 자르기 함수는 로그인 사용자가 못 부른다", async () => {
+    const u = await mkUnit(restricted, `세션 단원 ${tag}`);
+    const first = await imp(boss.db, { unit: u, questions: [q("세션에만 있는 문항")] });
+    const id = (first.data as { lesson_id: string }).lesson_id;
+    const [only] = await checksOf(id);
+    await admin.schema("learning").from("quiz_sessions").insert({ user_id: member.id, subject_id: restricted, question_ids: [only.id] });
+    const again = await imp(boss.db, { unit: u, questions: [q("다른 문항")] });
+    expect(again.data).toMatchObject({ checks: { add: 1, detach: 1, delete: 0 } });
+    expect((await admin.schema("catalog").from("questions").select("lesson_id").eq("id", only.id).single()).data?.lesson_id).toBeNull();
+    for (const who of [boss, member]) {
+      expect((await who.db.schema("learning").rpc("trim_lesson_progress", { p_lesson: id, p_page_count: 1 })).error).not.toBeNull();
+    }
+    expect((await anon().schema("learning").rpc("trim_lesson_progress", { p_lesson: id, p_page_count: 1 })).error).not.toBeNull();
+    expect((await admin.schema("learning").rpc("trim_lesson_progress", { p_lesson: id, p_page_count: 1 })).error).toBeNull();
+  });
+
   it("개인 과목 주인은 자기 과목에 넣을 수 있고 초안 상태로도 넣는다", async () => {
     const r = await imp(owner.db, { subject: personal, unit: personalUnit, status: "draft", questions: [q("내 확인")] });
     expect(r.error).toBeNull();

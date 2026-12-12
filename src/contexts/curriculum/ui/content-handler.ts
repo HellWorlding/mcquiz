@@ -1,4 +1,4 @@
-import { exportContent, FORBIDDEN_MARK, importContent, type ContentFormat, type ContentKind, type ImportMode } from "../application/content";
+import { exportContent, importContent, type ContentFormat, type ContentKind, type ImportMode } from "../application/content";
 import type { ContentDeps } from "../application/ports";
 import { CONTENT_DOC_MAX_BYTES } from "../domain/content-doc";
 
@@ -12,7 +12,7 @@ export type ContentHandlerOptions = { getDeps: () => Promise<ContentDeps> };
 const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 
-const fail = (error: string): Response => json(error.includes(FORBIDDEN_MARK) ? 403 : 400, { ok: false, error });
+const fail = (r: { error: string; code?: "forbidden" }): Response => json(r.code === "forbidden" ? 403 : 400, { ok: false, error: r.error });
 
 /** 요청 본문 상한: 문서 200KB + JSON 이스케이프 여유 */
 export const IMPORT_BODY_MAX_BYTES = CONTENT_DOC_MAX_BYTES * 3;
@@ -40,7 +40,7 @@ export function makeContentHandlers(opts: ContentHandlerOptions) {
       ...(typeof content === "string" ? { text: content } : { content }),
       subjectId: typeof body.subject_id === "string" ? body.subject_id : null,
     });
-    return r.ok ? json(200, { ok: true, report: r.data }) : fail(r.error);
+    return r.ok ? json(200, { ok: true, report: r.data }) : fail(r);
   }
 
   async function exportHandler(req: Request): Promise<Response> {
@@ -52,7 +52,7 @@ export function makeContentHandlers(opts: ContentHandlerOptions) {
       subjectId: q.get("subject_id") ?? "",
       format: (q.get("format") ?? "md") as ContentFormat,
     });
-    return r.ok ? json(200, { ok: true, ...r.data }) : fail(r.error);
+    return r.ok ? json(200, { ok: true, ...r.data }) : fail(r);
   }
 
   return { importHandler, exportHandler };

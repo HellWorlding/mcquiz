@@ -5,8 +5,8 @@ import {
 } from "../domain/content-doc";
 import type { ContentStatus, Track } from "../domain/lesson";
 import { orderUnits, assembleSummaryView, type SummaryUnitRef } from "../domain/summary";
-import { parseSummaryDoc, summaryBodyOf, toSummaryJson, toSummaryMd, type SummaryDoc } from "../domain/summary-doc";
-import type { CheckQuestionInput, ContentDeps, LessonImportOutcome } from "./ports";
+import { parseSummaryDoc, parseSummaryJson, summaryBodyOf, toSummaryJson, toSummaryMd, type SummaryDoc } from "../domain/summary-doc";
+import type { CheckQuestionInput, ContentDeps, ContentResult, LessonImportOutcome } from "./ports";
 
 export type ContentKind = "lesson" | "summary";
 export type ImportMode = "check" | "commit";
@@ -17,9 +17,8 @@ export const CHECK_RECOMMENDED = { min: 3, max: 5 } as const;
 export const CHECK_MAX = 30;
 
 const LOGIN = "로그인이 필요합니다.";
-/** 권한 거부 오류 문구에 들어 있는 표지 (API 가 403 으로 바꾼다) */
-export const FORBIDDEN_MARK = "권한이 없습니다";
-const FORBIDDEN = `이 과목에 레슨·요약을 넣을 ${FORBIDDEN_MARK}. 관리자이거나 자기 개인 과목이어야 합니다.`;
+const forbidden = (error: string): ContentResult<never> => ({ ok: false, error, code: "forbidden" });
+const FORBIDDEN = "이 과목에 레슨·요약을 넣을 권한이 없습니다. 관리자이거나 자기 개인 과목이어야 합니다.";
 
 export type ImportContentInput = {
   kind: ContentKind;
@@ -62,7 +61,7 @@ export type SummaryImportReport = {
 };
 export type ContentImportReport = LessonImportReport | SummaryImportReport;
 
-async function attempt<T>(run: () => Promise<Result<T>>): Promise<Result<T>> {
+async function attempt<T>(run: () => Promise<ContentResult<T>>): Promise<ContentResult<T>> {
   try {
     return await run();
   } catch {
@@ -74,7 +73,13 @@ async function attempt<T>(run: () => Promise<Result<T>>): Promise<Result<T>> {
 function readInput(input: ImportContentInput): Result<{ json: unknown } | { md: string }> {
   if (input.content !== undefined && input.content !== null) {
     if (typeof input.content === "string") return readInput({ ...input, content: undefined, text: input.content });
-    const size = checkDocSize(JSON.stringify(input.content));
+    let text: string;
+    try {
+      text = JSON.stringify(input.content);
+    } catch {
+      return err("문서를 JSON 으로 읽을 수 없습니다 (너무 깊게 겹쳐 있거나 순환합니다).");
+    }
+    const size = checkDocSize(text);
     return size.ok ? ok({ json: input.content }) : size;
   }
   if (typeof input.text !== "string" || !input.text.trim()) return err("문서가 비어 있습니다 (text 또는 content).");
@@ -156,10 +161,10 @@ function readChecks(doc: LessonDoc): Result<{ questions: CheckQuestionInput[]; w
 
 // ---- 반입 ----
 
-async function importLesson(deps: ContentDeps, doc: LessonDoc, input: ImportContentInput): Promise<Result<LessonImportReport>> {
+async function importLesson(deps: ContentDeps, doc: LessonDoc, input: ImportContentInput): Promise<ContentResult<LessonImportReport>> {
   const subject = pickSubject(doc.subjectId, input.subjectId);
   if (!subject.ok) return subject;
-  if (!(await deps.content.canEdit(subject.data))) return err(FORBIDDEN);
+  if (!(await deps.content.canEdit(subject.data))) return forbidden(FORBIDDEN);
   const [units, tracks] = await Promise.all([deps.units.list(subject.data), deps.tracks.list(subject.data)]);
   const unit = resolveUnitPath(units, doc.unitPath);
   if (!unit.ok) return unit;
@@ -179,10 +184,10 @@ async function importLesson(deps: ContentDeps, doc: LessonDoc, input: ImportCont
   });
 }
 
-async function importSummary(deps: ContentDeps, doc: SummaryDoc, input: ImportContentInput): Promise<Result<SummaryImportReport>> {
+async function importSummary(deps: ContentDeps, doc: SummaryDoc, input: ImportContentInput): Promise<ContentResult<SummaryImportReport>> {
   const subject = pickSubject(doc.subjectId, input.subjectId);
   if (!subject.ok) return subject;
-  if (!(await deps.content.canEdit(subject.data))) return err(FORBIDDEN);
+  if (!(await deps.content.canEdit(subject.data))) return forbidden(FORBIDDEN);
   const [units, tracks, rows] = await Promise.all([deps.units.list(subject.data), deps.tracks.list(subject.data), deps.summaries.list(subject.data)]);
   const track = resolveTrack(tracks, doc.track);
   if (!track.ok) return track;
@@ -211,7 +216,7 @@ async function importSummary(deps: ContentDeps, doc: SummaryDoc, input: ImportCo
  * 레슨·요약 문서 반입 (check: 검사만, commit: 저장). 문서는 MD 또는 JSON.
  * 로그인 필요, 쓰기 권한(관리자의 관리 과목·개인 과목 주인)이 없으면 문서를 읽기 전에 거부한다. 단원 경로가 없으면 새 단원을 만들지 않고 실패한다.
  */
-export async function importContent(deps: ContentDeps, input: ImportContentInput): Promise<Result<ContentImportReport>> {
+export async function importContent(deps: ContentDeps, input: ImportContentInput): Promise<ContentResult<ContentImportReport>> {
   if (!deps.user) return err(LOGIN);
   if (input.kind !== "lesson" && input.kind !== "summary") return err("kind 는 lesson 또는 summary 여야 합니다.");
   if (input.mode !== "check" && input.mode !== "commit") return err("mode 는 check 또는 commit 이어야 합니다.");
@@ -219,7 +224,7 @@ export async function importContent(deps: ContentDeps, input: ImportContentInput
   if (input.subjectId) {
     if (!isUuid(input.subjectId.trim())) return err("subject_id 는 과목 id(uuid)여야 합니다.");
     const allowed = await attempt(async () => ok(await deps.content.canEdit(input.subjectId!.trim().toLowerCase())));
-    if (allowed.ok && !allowed.data) return err(FORBIDDEN);
+    if (allowed.ok && !allowed.data) return forbidden(FORBIDDEN);
   }
   const raw = readInput(input);
   if (!raw.ok) return raw;
@@ -228,7 +233,7 @@ export async function importContent(deps: ContentDeps, input: ImportContentInput
       const doc = "json" in raw.data ? parseLessonJson(raw.data.json) : parseLessonMd(raw.data.md);
       return doc.ok ? importLesson(deps, doc.data, input) : doc;
     }
-    const doc = parseSummaryDoc("json" in raw.data ? JSON.stringify(raw.data.json) : raw.data.md);
+    const doc = "json" in raw.data ? parseSummaryJson(raw.data.json) : parseSummaryDoc(raw.data.md);
     return doc.ok ? importSummary(deps, doc.data, input) : doc;
   });
 }
@@ -271,14 +276,14 @@ function checkDocItems(questions: Record<string, unknown>[]): QuestionDocItem[] 
 }
 
 /** 레슨·요약 내보내기 (편집 권한자만). 본문만 — 그림·풀이 기록은 없다. 반입 문서 형식과 같아 그대로 다시 반입할 수 있다 */
-export async function exportContent(deps: ContentDeps, input: { kind: ContentKind; subjectId: string; format: ContentFormat }): Promise<Result<ContentExport>> {
+export async function exportContent(deps: ContentDeps, input: { kind: ContentKind; subjectId: string; format: ContentFormat }): Promise<ContentResult<ContentExport>> {
   if (!deps.user) return err(LOGIN);
   if (input.kind !== "lesson" && input.kind !== "summary") return err("kind 는 lesson 또는 summary 여야 합니다.");
   if (input.format !== "md" && input.format !== "json") return err("format 은 md 또는 json 이어야 합니다.");
   const subjectId = input.subjectId.trim().toLowerCase();
   if (!isUuid(subjectId)) return err("subject_id 는 과목 id(uuid)여야 합니다.");
   return attempt(async () => {
-    if (!(await deps.content.canEdit(subjectId))) return err(`이 과목의 레슨·요약을 내보낼 ${FORBIDDEN_MARK}. 관리자이거나 자기 개인 과목이어야 합니다.`);
+    if (!(await deps.content.canEdit(subjectId))) return forbidden("이 과목의 레슨·요약을 내보낼 권한이 없습니다. 관리자이거나 자기 개인 과목이어야 합니다.");
     const [units, tracks] = await Promise.all([deps.units.list(subjectId), deps.tracks.list(subjectId)]);
     const trackName = (id: string | null) => (id === null ? null : (tracks.find((t) => t.id === id)?.name ?? null));
     const order = new Map(orderUnits(units).map((u, i) => [u.id, { i, path: u.path }]));

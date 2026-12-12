@@ -1,5 +1,4 @@
 import type { CurrentUser } from "@/contexts/access";
-import type { Result } from "@/shared/result";
 import type { ContentStatus, Lesson, LessonMeta, KeywordSummary, Track, TrackId } from "../domain/lesson";
 import type { SummaryUnitRef } from "../domain/summary";
 
@@ -20,6 +19,9 @@ export type KeywordSummaryRepo = {
   /** 게스트(anon)용: 공개 과목의 게시 요약만. 거름은 DB 함수가 한다 */
   listGuest(subjectId: string): Promise<KeywordSummary[]>;
 };
+
+/** 반입·내보내기 결과: Result 와 같되 실패에 종류(code)를 달 수 있다. forbidden = 쓰기·읽기 권한 없음 (API 가 403 으로 바꾼다) */
+export type ContentResult<T> = { ok: true; data: T } | { ok: false; error: string; code?: "forbidden" };
 
 /** 개념 확인 문항 한 개 (반입 함수 입력). 선지 ord 는 1..n */
 export type CheckQuestionInput = {
@@ -62,9 +64,9 @@ export type ContentRepo = {
   /** 이 과목에 레슨·요약을 쓸 수 있는가 (관리자의 관리 과목 또는 개인 과목 주인). 없는 과목도 false */
   canEdit(subjectId: string): Promise<boolean>;
   /** DB 오류는 사용자에게 보여도 되는 문구로 바꿔 err 로 돌려준다 */
-  importLesson(input: LessonImportInput): Promise<Result<LessonImportOutcome>>;
+  importLesson(input: LessonImportInput): Promise<ContentResult<LessonImportOutcome>>;
   /** 요약 한 문서(과목·트랙당 unit_id null 한 행)를 만들거나 덮어쓴다 */
-  upsertSummary(input: { subjectId: string; trackId: TrackId; status: ContentStatus; body: Record<string, unknown> }): Promise<Result<{ action: "create" | "update"; id: string }>>;
+  upsertSummary(input: { subjectId: string; trackId: TrackId; status: ContentStatus; body: Record<string, unknown> }): Promise<ContentResult<{ action: "create" | "update"; id: string }>>;
   /** 내보내기: 본문 포함 레슨 전부 (초안 포함, 편집자만 부른다) */
   listLessons(subjectId: string): Promise<Lesson[]>;
   listChecks(subjectId: string): Promise<ExportedCheck[]>;

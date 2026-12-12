@@ -98,6 +98,22 @@ describe("레슨 반입 use case", () => {
     expect((await importContent(deps, { kind: "lesson", mode: "x" as never, text: "a" })).ok).toBe(false);
   });
 
+  it("순환하거나 너무 깊은 JSON 문서는 예외가 아니라 Result 실패", async () => {
+    const { deps } = fakeContentDeps(learner);
+    const loop: Record<string, unknown> = { subject_id: SUBJECT };
+    loop.self = loop;
+    expect((await importContent(deps, { kind: "summary", mode: "check", content: loop })).ok).toBe(false);
+    expect((await importContent(deps, { kind: "lesson", mode: "check", content: loop })).ok).toBe(false);
+  });
+
+  it("권한 거부는 오류 종류(code)가 forbidden, 문서 오류는 아님", async () => {
+    const { deps } = fakeContentDeps(learner, { editable: [] });
+    expect(await importContent(deps, { kind: "lesson", mode: "check", text: LESSON_MD() })).toMatchObject({ ok: false, code: "forbidden" });
+    expect(await exportContent(deps, { kind: "lesson", subjectId: SUBJECT, format: "md" })).toMatchObject({ ok: false, code: "forbidden" });
+    const ok = fakeContentDeps(learner).deps;
+    expect(await importContent(ok, { kind: "lesson", mode: "check", text: "깨짐" })).not.toHaveProperty("code");
+  });
+
   it("저장소가 던져도 예외 없이 Result 실패", async () => {
     const { deps } = fakeContentDeps(learner);
     deps.content.canEdit = async () => {

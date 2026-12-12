@@ -638,7 +638,10 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "check_signature":
+            "check_question_used":
+{ Args: { "p_question": string }; Returns: boolean
+                           },
+"check_signature":
 { Args: { "p_correct": number,"p_prompt": string,"p_texts": (string)[] }; Returns: string
                            },
 "editable_subject_ids":
@@ -997,6 +1000,9 @@ isOneToOne: false
 { Args: { "p_user"?: string }; Returns: {
               "attempt_count": number,"last_at": string,"subject_id": string,"weak_count": number
             }[]
+                           },
+"trim_lesson_progress":
+{ Args: { "p_lesson": string,"p_page_count": number }; Returns: number
                            },
 "unit_attempt_counts":
 { Args: { "p_subject": string,"p_user"?: string }; Returns: {

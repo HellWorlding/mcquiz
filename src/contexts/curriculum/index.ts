@@ -12,9 +12,9 @@ export { readSummaryBody, readUnitPath, orderUnits, pickSummaryTrack, assembleSu
 export type { RoadmapStop, RoadmapNode, RoadmapLayout } from "./domain/roadmap";
 export { buildRoadmap, roadmapLayout } from "./domain/roadmap";
 export { getSummaryView, getGuestSummaryView } from "./application/summaries";
-export type { ContentDeps, ContentRepo, LessonImportInput, LessonImportOutcome, CheckQuestionInput } from "./application/ports";
+export type { ContentDeps, ContentRepo, ContentResult, LessonImportInput, LessonImportOutcome, CheckQuestionInput } from "./application/ports";
 export type { ContentKind, ImportMode, ContentFormat, ImportContentInput, ContentImportReport, LessonImportReport, SummaryImportReport, ContentExport, ExportedItem } from "./application/content";
-export { importContent, exportContent, CHECK_RECOMMENDED, CHECK_MAX, FORBIDDEN_MARK } from "./application/content";
+export { importContent, exportContent, CHECK_RECOMMENDED, CHECK_MAX } from "./application/content";
 export { LESSON_FORMAT, SUMMARY_FORMAT, CONTENT_DOC_MAX_BYTES, resolveUnitPath, parseLessonMd, parseLessonJson } from "./domain/content-doc";
 export { parseSummaryDoc } from "./domain/summary-doc";
 export { lessonPages, lessonPageCount, LESSON_MAX_PAGES, PAGE_BREAK } from "./domain/lesson-pages";

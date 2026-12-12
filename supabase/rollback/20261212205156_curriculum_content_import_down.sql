@@ -7,6 +7,8 @@ revoke usage on schema curriculum from anon;
 drop function if exists curriculum.lesson_checks(uuid);
 drop function if exists curriculum.import_lesson(uuid, uuid, uuid, text, text, text, int, jsonb, boolean);
 drop function if exists curriculum.plan_check_import(uuid, jsonb);
+drop function if exists curriculum.check_question_used(uuid);
+drop function if exists learning.trim_lesson_progress(uuid, int);
 drop function if exists curriculum.check_signature(text, int, text[]);
 
 drop policy "questions: read" on catalog.questions;

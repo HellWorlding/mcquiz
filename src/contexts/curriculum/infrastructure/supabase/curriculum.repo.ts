@@ -1,7 +1,7 @@
 import type { Db, Row } from "@/shared/db/types";
 import type { Json } from "@/shared/db/database.types";
-import { err, ok } from "@/shared/result";
-import type { ContentRepo, LessonRepo, KeywordSummaryRepo, TrackRepo } from "../../application/ports";
+import { ok } from "@/shared/result";
+import type { ContentRepo, ContentResult, LessonRepo, KeywordSummaryRepo, TrackRepo } from "../../application/ports";
 import type { ContentStatus, LessonMeta, KeywordSummary, Track } from "../../domain/lesson";
 
 /** 메타 열만. 본문(body_md)은 목록·지도에서 읽지 않는다 */
@@ -66,6 +66,12 @@ export function summaryRepo(db: Db): KeywordSummaryRepo {
   };
 }
 
+const failure = (e: { code?: string; message: string }, what: string): ContentResult<never> => ({
+  ok: false,
+  error: importErrorMessage(e, what),
+  ...(e.code === "42501" ? { code: "forbidden" as const } : {}),
+});
+
 /** DB 오류를 사용자에게 보여도 되는 문구로. 반입 함수가 직접 올린 오류(42501·22023)만 메시지를 그대로 쓴다 (한국어 문구, 이름·정책 없음) */
 export function importErrorMessage(e: { code?: string; message: string }, what: string): string {
   if (e.code === "42501" || e.code === "22023") return e.message;
@@ -90,22 +96,22 @@ export function contentRepo(db: Db): ContentRepo {
         p_subject: i.subjectId, p_unit: i.unitId, p_track: i.trackId as string, p_title: i.title, p_body_md: i.bodyMd, p_status: i.status,
         p_page_count: i.pageCount, p_questions: i.questions as unknown as Json, p_dry_run: i.dryRun,
       });
-      if (res.error) return err(importErrorMessage(res.error, "레슨"));
+      if (res.error) return failure(res.error, "레슨");
       const r = res.data as unknown as ImportReply;
       return ok({ lessonId: r.lesson_id, action: r.action, version: r.version, checks: r.checks, progressTrimmed: r.progress_trimmed });
     },
     async upsertSummary({ subjectId, trackId, status, body }) {
       const q = cur().from("summaries").select("id").eq("subject_id", subjectId).is("unit_id", null);
       const found = await (trackId === null ? q.is("track_id", null) : q.eq("track_id", trackId)).maybeSingle();
-      if (found.error) return err(importErrorMessage(found.error, "요약"));
+      if (found.error) return failure(found.error, "요약");
       if (found.data) {
         const upd = await cur().from("summaries").update({ body: body as NonNullable<Json>, status }).eq("id", found.data.id).select("id").maybeSingle();
-        if (upd.error) return err(importErrorMessage(upd.error, "요약"));
+        if (upd.error) return failure(upd.error, "요약");
         // RLS 가 쓰기를 막으면 오류 없이 0행이다
-        return upd.data ? ok({ action: "update" as const, id: upd.data.id }) : err("이 과목에 요약을 넣을 권한이 없습니다.");
+        return upd.data ? ok({ action: "update" as const, id: upd.data.id }) : ({ ok: false as const, error: "이 과목에 요약을 넣을 권한이 없습니다.", code: "forbidden" as const });
       }
       const ins = await cur().from("summaries").insert({ subject_id: subjectId, track_id: trackId, unit_id: null, body: body as NonNullable<Json>, status }).select("id").single();
-      if (ins.error) return err(importErrorMessage(ins.error, "요약"));
+      if (ins.error) return failure(ins.error, "요약");
       return ok({ action: "create" as const, id: ins.data.id });
     },
     async listLessons(subjectId) {
