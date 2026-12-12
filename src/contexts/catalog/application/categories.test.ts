@@ -75,7 +75,28 @@ describe("대분류 관리 use case", () => {
     expect(await renameCategory(f.deps, { id: "none", name: "없음" })).toEqual({ ok: false, error: "대분류를 찾을 수 없습니다." });
   });
 
-  it("순서: 한 칸 옮기고 sort 를 1..n 으로 다시 매긴다. 끝에서는 그대로", async () => {
+  it("순서: sort 가 서로 다르면 두 행만 맞바꾼다 (나머지는 쓰지 않는다)", async () => {
+    const f = fakeDeps(admin, { categories: [{ id: "a", name: "가", sort: 2, createdAt: "" }, { id: "b", name: "나", sort: 5, createdAt: "" }, { id: "c", name: "다", sort: 9, createdAt: "" }] });
+    const written: string[] = [];
+    const update = f.deps.categories.update;
+    f.deps.categories.update = async (id, patch) => { written.push(id); await update(id, patch); };
+    expect((await moveCategory(f.deps, { id: "c", direction: "up" })).ok).toBe(true);
+    expect((await listCategories(f.deps)).map((c) => `${c.id}${c.sort}`)).toEqual(["a2", "c5", "b9"]);
+    expect(written.sort()).toEqual(["b", "c"]);
+    expect((await moveCategory(f.deps, { id: "a", direction: "up" })).ok).toBe(true);
+    expect(written).toHaveLength(2);
+  });
+
+  it("그 사이 지워진 대분류(바뀐 행 0)는 성공으로 답하지 않는다", async () => {
+    const f = fakeDeps(admin, seed());
+    const list = f.deps.categories.list;
+    f.deps.categories.list = async () => [...(await list()), { id: "gone", name: "사라진 갈래", sort: 9, createdAt: "" }];
+    expect(await renameCategory(f.deps, { id: "gone", name: "새 이름" })).toEqual({ ok: false, error: "대분류를 찾을 수 없습니다." });
+    expect(await deleteCategory(f.deps, { id: "gone" })).toEqual({ ok: false, error: "대분류를 찾을 수 없습니다." });
+    expect((await moveCategory(f.deps, { id: "gone", direction: "up" })).ok).toBe(false);
+  });
+
+  it("순서: 같은 sort 가 섞여 있으면 옮기고 1..n 으로 다시 매긴다. 끝에서는 그대로", async () => {
     const f = fakeDeps(admin, { categories: [{ id: "a", name: "가", sort: 0, createdAt: "" }, { id: "b", name: "나", sort: 0, createdAt: "" }, { id: "c", name: "다", sort: 5, createdAt: "" }] });
     const order = async () => (await listCategories(f.deps)).map((c) => `${c.id}${c.sort}`);
     expect((await moveCategory(f.deps, { id: "c", direction: "up" })).ok).toBe(true);
@@ -117,6 +138,8 @@ describe("대분류 관리 use case", () => {
     expect(f.subjects[1].shortName).toBeNull();
     expect((await setSubjectShortName(f.deps, { subjectId: "s2", shortName: "가".repeat(41) })).ok).toBe(false);
     expect(await setSubjectShortName(f.deps, { subjectId: "none", shortName: "x" })).toEqual({ ok: false, error: "과목을 찾을 수 없습니다." });
+    expect(await setSubjectShortName(f.deps, { subjectId: "p1", shortName: "x" })).toEqual({ ok: false, error: "개인 과목에는 짧은 이름을 붙일 수 없습니다." });
+    expect(f.subjects.find((s) => s.id === "p1")?.shortName).toBeUndefined();
   });
 
   it("관리자가 아니면 모든 쓰기를 거부하고 아무것도 바뀌지 않는다 (비로그인은 로그인 요구)", async () => {

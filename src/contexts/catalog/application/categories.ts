@@ -18,7 +18,7 @@ export async function listCategories(deps: CatalogDeps): Promise<Category[]> {
 }
 
 // ---------------- 대분류 관리 (관리자) ----------------
-// 리포지토리 쓰기는 관리자가 아니면 RLS 가 0행으로 막고 오류를 내지 않으므로, 여기서 먼저 관리자를 확인한다.
+// 먼저 관리자를 확인한다. 그래도 RLS 에 막히거나 그 사이 지워져 0행이 바뀌면 리포지토리가 "찾을 수 없습니다" 로 실패한다.
 
 const NOT_FOUND = "대분류를 찾을 수 없습니다.";
 const duplicate = (name: string) => `이미 있는 대분류 이름입니다: ${name}`;
@@ -58,7 +58,10 @@ export async function renameCategory(deps: CatalogDeps, input: { id: string; nam
   });
 }
 
-/** 순서 한 칸 옮기기. 옮긴 뒤 sort 를 1..n 으로 다시 매긴다 (같은 sort 가 섞여 있어도 화면 순서대로 굳는다) */
+/**
+ * 순서 한 칸 옮기기. sort 가 서로 다르면 두 행의 sort 만 맞바꾸고, 같은 값이 섞여 있을 때만 화면 순서대로 1..n 으로 다시 매긴다.
+ * 행마다 따로 쓰므로 원자적이지 않다 (한 번에 처리하는 SQL 함수는 다음 DB 조각에서).
+ */
 export async function moveCategory(deps: CatalogDeps, input: { id: string; direction: "up" | "down" }): Promise<Result<void>> {
   const g = requireAdmin(deps);
   if (!g.ok) return g;
@@ -68,6 +71,12 @@ export async function moveCategory(deps: CatalogDeps, input: { id: string; direc
     if (i < 0) throw new Error(NOT_FOUND);
     const j = input.direction === "up" ? i - 1 : i + 1;
     if (j < 0 || j >= all.length) return;
+    if (new Set(all.map((c) => c.sort)).size === all.length) {
+      const [from, to] = [all[i].sort, all[j].sort];
+      await deps.categories.update(all[i].id, { sort: to });
+      await deps.categories.update(all[j].id, { sort: from });
+      return;
+    }
     const next = [...all];
     [next[i], next[j]] = [next[j], next[i]];
     for (const [k, c] of next.entries()) if (c.sort !== k + 1) await deps.categories.update(c.id, { sort: k + 1 });
@@ -97,14 +106,16 @@ export async function setSubjectCategory(deps: CatalogDeps, input: { subjectId: 
   });
 }
 
-/** 과목의 짧은 이름 (빈 값이면 지운다 → 화면은 과목 이름을 쓴다) */
+/** 과목의 짧은 이름 (빈 값이면 지운다 → 화면은 과목 이름을 쓴다). 개인 과목은 관리자 경로로 고치지 않는다 */
 export async function setSubjectShortName(deps: CatalogDeps, input: { subjectId: string; shortName: string | null }): Promise<Result<void>> {
   const g = requireAdmin(deps);
   if (!g.ok) return g;
   const name = validateShortName(input.shortName);
   if (!name.ok) return name;
   return attempt(async () => {
-    if (!(await deps.subjects.byId(input.subjectId, { publicOnly: false }))) throw new Error("과목을 찾을 수 없습니다.");
+    const subject = await deps.subjects.byId(input.subjectId, { publicOnly: false });
+    if (!subject) throw new Error("과목을 찾을 수 없습니다.");
+    if (subject.visibility === "personal") throw new Error("개인 과목에는 짧은 이름을 붙일 수 없습니다.");
     await deps.subjects.setShortName(input.subjectId, name.data);
   });
 }

@@ -49,7 +49,8 @@ export async function setSubjectVisibilityAction(subjectId: string, visibility: 
 /** 대분류·배정·짧은 이름이 바뀌면 관리 화면과 홈·모드 목록을 다시 그린다 */
 function revalidateCategories() {
   revalidatePath("/admin/categories");
-  revalidatePath("/", "layout");
+  revalidatePath("/");
+  revalidatePath("/learn/[mode]", "page");
 }
 
 export async function createCategoryAction(input: { name: string }): Promise<Result<void>> {

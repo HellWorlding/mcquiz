@@ -51,6 +51,9 @@ describe("대분류·짧은 이름·모드 읽기 모델 (D-049)", () => {
     const pub = await tempSubject("public"); cleanups.push(pub.cleanup);
     const cid = await category(`갈래 유스케이스 ${tag}`, 4);
     await admin.schema("catalog").from("subjects").update({ category_id: cid }).eq("id", pub.id);
+    // 옮기기가 실제 쓰기까지 가도록, 이 사용자에게 보이는 앞 순서 대분류를 하나 더 둔다
+    const front = await tempSubject("public"); cleanups.push(front.cleanup);
+    await admin.schema("catalog").from("subjects").update({ category_id: await category(`갈래 앞 ${tag}`, -1) }).eq("id", front.id);
     const u = await userDb(`cat-uc-user-${tag}@example.com`);
     const snapshot = async () => ({
       categories: (await admin.schema("catalog").from("categories").select("id, name, sort").like("name", `%${tag}`).order("name")).data,
@@ -69,11 +72,11 @@ describe("대분류·짧은 이름·모드 읽기 모델 (D-049)", () => {
     const honest = makeCatalogDeps(u.db, { id: u.id, email: "", displayName: null, isAdmin: false, aiLimit: null }, { ai: null });
     for (const w of writes(honest)) expect(await w()).toEqual({ ok: false, error: "관리자만 할 수 있습니다." });
     expect(await snapshot()).toEqual(before);
-    // 2) 사용자 객체를 관리자로 속여도 세션은 그대로라 RLS 가 막는다 (만들기는 오류, 나머지는 0행)
+    // 2) 사용자 객체를 관리자로 속여도 세션은 그대로라 RLS 가 막는다 (만들기는 오류, 나머지는 바뀐 행 0 → 실패)
     const forged = makeCatalogDeps(u.db, { id: u.id, email: "", displayName: null, isAdmin: true, aiLimit: null }, { ai: null });
     const results = [];
     for (const w of writes(forged)) results.push(await w());
-    expect(results[0].ok).toBe(false);
+    expect(results.map((r) => r.ok)).toEqual([false, false, false, false, false, false]);
     expect(await snapshot()).toEqual(before);
   });
 
@@ -107,6 +110,7 @@ describe("대분류·짧은 이름·모드 읽기 모델 (D-049)", () => {
     cleanups.push(async () => void (await admin.schema("catalog").from("subjects").delete().eq("id", personalId)));
     const personal = await setSubjectCategory(deps, { subjectId: personalId!, categoryId: first.data.id });
     expect(personal.ok === false && personal.error).toContain("개인 과목은 대분류를 가질 수 없습니다");
+    expect(await setSubjectShortName(deps, { subjectId: personalId!, shortName: "개인" })).toEqual({ ok: false, error: "개인 과목에는 짧은 이름을 붙일 수 없습니다." });
 
     expect((await deleteCategory(deps, { id: first.data.id })).ok).toBe(true);
     expect((await deps.subjects.byId(pub.id, { publicOnly: false }))?.categoryId).toBeNull();
