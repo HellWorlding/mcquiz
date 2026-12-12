@@ -17,12 +17,13 @@ export const APP_HOST = process.env.NEXT_PUBLIC_CANONICAL_HOST || "mcquiz.site";
 export function toolContext(db: Db, user: CurrentUser): ToolContext {
   const catalog = makeCatalogApi(db, user, { ai: null });
   const access = makeAccessDeps(db, user); // 관리자 토큰이면 RLS 로 전체 프로필을 읽어 이메일 검색이 된다
+  const learning = makeLearningApi(db, user, { catalog });
   return {
     user,
     access: { grantMember: (subjectId, email) => grantMember(access, subjectId, email) },
     catalog,
-    learning: makeLearningApi(db, user, { catalog }),
-    knowledge: makeKnowledgeApi(db, user, { catalog }),
+    learning,
+    knowledge: makeKnowledgeApi(db, user, { catalog, learning }),
     appHost: APP_HOST,
   };
 }

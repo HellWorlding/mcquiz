@@ -1,6 +1,6 @@
 import { err, ok, type Result } from "@/shared/result";
 import { aiModeFor, type AiMode } from "../domain/ai-mode";
-import { buildChatPrompt, CHAT_HISTORY_TURNS, CHAT_MAX_CHARS, historyToMessages, hitsToChatSources, lastUserMessage, passagesText, questionContextText, type ChatLang, type ChatMessage, type ChatSource } from "../domain/chat";
+import { answerDisclosure, buildChatPrompt, CHAT_HISTORY_TURNS, CHAT_MAX_CHARS, historyToMessages, hitsToChatSources, lastUserMessage, passagesText, questionContextText, type ChatLang, type ChatMessage, type ChatSource } from "../domain/chat";
 import { plainText } from "../domain/plain";
 import { computeQuota, quotaAfterCharge, quotaExceededMessage, quotaLimit, quotaWindowStart, type AiQuota } from "../domain/quota";
 import { message, requireUser } from "./guards";
@@ -11,7 +11,7 @@ export type ChatInput = {
   subjectId: string;
   questionId: string | null;
   messages: ChatMessage[];
-  /** false 면 아직 답을 고르기 전: 정답을 직접 말하지 않고 힌트로만 */
+  /** false 면 아직 답을 고르기 전: 정답을 직접 말하지 않고 힌트로만. 진행 중인 모의고사 응시의 문항이면 서버가 이 값을 무시하고 정답을 뺀다 */
   revealAnswer?: boolean;
   /** 화면에 보인 선지의 원본 ord 순서 */
   choiceOrder?: number[];
@@ -105,19 +105,22 @@ export async function prepareChat(deps: KnowledgeDeps, input: ChatInput): Promis
     const quota = await aiQuota(deps, user);
     if (quota.remaining <= 0) return err(quotaExceededMessage(quota));
     const mode = await aiMode(deps, input.subjectId);
-    const reveal = input.revealAnswer !== false;
+    let disclosure = answerDisclosure(input.revealAnswer !== false, false);
 
     let context = "";
     let unitIds: string[] | null = null;
     if (input.questionId) {
       const q = await deps.catalog.questionById(input.questionId);
       if (q) {
-        context = questionContextText(q, reveal, input.choiceOrder);
+        // 응시 규칙(D-049): 이 사용자의 진행 중 응시에 든 문항이면 클라이언트가 revealAnswer:true 를 보내도 정답·해설을 넣지 않는다.
+        // 확인이 실패하면(예외) 아래 catch 로 요청 전체가 실패한다 — 정답을 넣은 채 진행하지 않는다
+        disclosure = answerDisclosure(input.revealAnswer !== false, await deps.learning.questionInOpenExam(q.id));
+        context = questionContextText(q, disclosure, input.choiceOrder);
         if (q.unitId) unitIds = [q.unitId];
       }
     }
     const hits = mode === "grounded" ? await searchSources(deps, { subjectId: input.subjectId, unitIds, query: `${last.content} ${context}`, limit: 8 }) : [];
-    const prompt = buildChatPrompt({ mode, lang: input.lang ?? "ko", reveal, context, passages: passagesText(hits) });
+    const prompt = buildChatPrompt({ mode, lang: input.lang ?? "ko", disclosure, context, passages: passagesText(hits) });
     return ok({
       user,
       model,

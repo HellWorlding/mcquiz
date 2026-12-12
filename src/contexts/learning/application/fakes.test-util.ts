@@ -211,6 +211,9 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
         const ref = JSON.stringify(paperRef);
         return (await deps.exams.listBySubject(subjectId, Infinity)).find((x) => x.submittedAt === null && JSON.stringify(x.paperRef) === ref) ?? null;
       },
+      async openContaining(questionId) {
+        return st.exams.filter((x) => x.userId === current?.id && x.submittedAt === null && x.questionIds.includes(questionId)).map((x) => ({ ...x }));
+      },
       async lastDurationFor(subjectId, paperRef) {
         const ref = JSON.stringify(paperRef);
         return (await deps.exams.listBySubject(subjectId, Infinity)).find((x) => JSON.stringify(x.paperRef) === ref)?.durationSec ?? null;

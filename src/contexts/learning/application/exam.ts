@@ -144,6 +144,24 @@ export async function listExamSittings(deps: LearningDeps, input: { subjectId: s
   }
 }
 
+/**
+ * 이 문항이 내 진행 중 응시에 들어 있나 (D-049: 응시 중에는 챗봇이 정답을 말하지 않는다).
+ * 진행 중 = 미제출이고 마감 + 유예 전. 마감이 지난 미제출 응시는 답을 더 고칠 수 없으므로 진행 중으로 보지 않는다(여기서 확정하지도 않는다 — 읽기 전용).
+ * 비로그인은 응시가 없으므로 false
+ */
+export async function questionInOpenExam(deps: LearningDeps, input: { questionId: string }): Promise<Result<boolean>> {
+  if (!deps.user) return ok(false);
+  const userId = deps.user.id;
+  try {
+    const now = deps.clock.now();
+    const open = await deps.exams.openContaining(input.questionId);
+    // RLS 가 본인 응시만 주지만 포트 구현에 기대지 않고 한 번 더 본다
+    return ok(open.some((s) => s.userId === userId && s.submittedAt === null && s.questionIds.includes(input.questionId) && !isExpired(timingOf(s), now)));
+  } catch (e) {
+    return err(msg(e));
+  }
+}
+
 /** 시험지 번호(1부터, sitting.questionIds 순서). 삭제·읽을 수 없게 된 문항은 question null — 번호는 그대로 (ME9) */
 export type ExamPaperItem = { number: number; question: ExamQuestionView | null };
 /** 응시 화면 응답: 필요한 필드만 골라 새 객체 (채점 열 isCorrect·correctCount·total 없음) */

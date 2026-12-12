@@ -20,6 +20,10 @@ export type FakeState = {
   callOrder: string[];
   units: UnitRef[];
   questions: Map<string, QuestionRef>;
+  /** 진행 중 응시에 든 문항 id (learning 포트 흉내) */
+  openExamQuestions: Set<string>;
+  /** true 면 learning 포트가 예외를 던진다 */
+  learningDown: boolean;
   hybridCalls: number;
   keywordCalls: number;
   /** 검색 결과를 미리 정해 둔다 (unitIds 가 null 이면 "all") */
@@ -31,7 +35,7 @@ const nextId = (p: string) => `${p}${++seq}`;
 
 export function makeFakeDeps(user: CurrentUser | null, opts: { embeddings?: boolean; chat?: (system: string, ctx: string) => string; stream?: (system: string, ctx: string) => AsyncIterable<string>; now?: Date; hasEmbeddings?: boolean } = {}) {
   const now = opts.now ?? new Date("2026-11-28T12:00:00Z");
-  const st: FakeState = { sources: new Map(), chunks: new Map(), files: new Map(), storage: new Map(), logs: [], logOps: [], usage: [], callOrder: [], units: [], questions: new Map(), hybridCalls: 0, keywordCalls: 0, hitsFor: () => [] };
+  const st: FakeState = { sources: new Map(), chunks: new Map(), files: new Map(), storage: new Map(), logs: [], logOps: [], usage: [], callOrder: [], units: [], questions: new Map(), openExamQuestions: new Set(), learningDown: false, hybridCalls: 0, keywordCalls: 0, hitsFor: () => [] };
   const toChunk = (c: PendingChunk): Chunk => ({ id: c.id, sourceId: c.sourceId, ord: c.ord, page: c.page, heading: c.heading, content: c.content });
   const chunks: ChunkRepo = {
     insertMany: async (rows: NewChunk[]) => rows.forEach((r) => { const id = nextId("c"); st.chunks.set(id, { ...r, id, embedding: null, model: null }); }),
@@ -144,6 +148,12 @@ export function makeFakeDeps(user: CurrentUser | null, opts: { embeddings?: bool
         return { created: fresh.length, skipped: rows.length - fresh.length };
       },
     } satisfies CatalogPort,
+    learning: {
+      questionInOpenExam: async (id) => {
+        if (st.learningDown) throw new Error("응시 확인 실패");
+        return st.openExamQuestions.has(id);
+      },
+    },
   };
   return { deps, st };
 }

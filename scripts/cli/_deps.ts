@@ -58,7 +58,7 @@ export async function cliDeps(opts: CliOptions = {}): Promise<Cli> {
   else user = { id: "service", email: env.adminEmail || "service@local", displayName: "CLI", isAdmin: true, aiLimit: null };
 
   const catalog = makeCatalogApi(db, user, opts.ai === false ? { ai: null } : {});
-  const knowledge = makeKnowledgeDeps(db, user, { catalog });
+  const knowledge = makeKnowledgeDeps(db, user, { catalog, learning: makeLearningApi(db, user, { catalog }) });
   return {
     db,
     user,

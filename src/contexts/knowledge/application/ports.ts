@@ -170,6 +170,12 @@ export type CatalogPort = {
   ensureUnits(subjectId: string, rows: TocRow[], parentId: string | null): Promise<{ created: number; skipped: number }>;
 };
 
+/** Learning 이 공급하는 것 (make-deps 에서 LearningApi 로 구현). knowledge 는 learning 표를 직접 읽지 않는다 */
+export type LearningPort = {
+  /** 이 문항이 현재 사용자의 진행 중(미제출·마감 전) 모의고사 응시에 들어 있나. 확인하지 못하면 예외 */
+  questionInOpenExam(questionId: string): Promise<boolean>;
+};
+
 export type KnowledgeDeps = {
   user: CurrentUser | null;
   now: () => Date;
@@ -184,4 +190,5 @@ export type KnowledgeDeps = {
   chatLogs: ChatLogRepo;
   aiUsage: AiUsageRepo;
   catalog: CatalogPort;
+  learning: LearningPort;
 };
