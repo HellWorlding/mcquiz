@@ -58,3 +58,21 @@ export function sortTracks(tracks: Track[]): Track[] {
 
 /** 한 트랙의 레슨만 (기본 트랙은 trackId null) */
 export const lessonsOfTrack = <T extends { trackId: TrackId }>(lessons: T[], trackId: TrackId): T[] => lessons.filter((l) => l.trackId === trackId);
+
+/**
+ * 트랙을 한 칸 옮긴 뒤의 sort 번호. 현재 순서(sortTracks)대로 0,1,2… 로 다시 매기고 바뀐 것만 돌려준다.
+ * 맨 앞에서 위로·맨 끝에서 아래로·없는 id 는 빈 배열. 같은 sort 가 겹쳐 있어도 한 번에 정리된다
+ */
+export function moveTrackSorts(tracks: Track[], trackId: string, direction: "up" | "down"): { id: string; sort: number }[] {
+  const order = sortTracks(tracks);
+  const i = order.findIndex((t) => t.id === trackId);
+  const j = direction === "up" ? i - 1 : i + 1;
+  if (i < 0 || j < 0 || j >= order.length) return [];
+  [order[i], order[j]] = [order[j], order[i]];
+  return order.map((t, k) => ({ id: t.id, sort: k })).filter((n) => tracks.find((t) => t.id === n.id)?.sort !== n.sort);
+}
+
+/** 새 트랙의 자리: 맨 뒤 sort, 단계(level)는 가장 높은 단계 + 1 (99 상한) */
+export function nextTrackSlot(tracks: Track[]): { sort: number; level: number } {
+  return { sort: tracks.reduce((m, t) => Math.max(m, t.sort), -1) + 1, level: Math.min(99, tracks.reduce((m, t) => Math.max(m, t.level), 0) + 1) };
+}

@@ -30,6 +30,28 @@ export function trackRepo(db: Db): TrackRepo {
       const res = await db.schema("curriculum").from("tracks").select("*").eq("subject_id", subjectId).order("sort").order("level");
       return must(res, "트랙 조회").map(toTrack);
     },
+    async canEdit(subjectId) {
+      const res = await db.schema("curriculum").rpc("editable_subject_ids");
+      return !res.error && (res.data ?? []).includes(subjectId);
+    },
+    async create({ subjectId, name, level, sort }) {
+      const res = await db.schema("curriculum").from("tracks").insert({ subject_id: subjectId, name, level, sort }).select("*");
+      return must(res, "트랙 만들기")[0] ? toTrack(must(res, "트랙 만들기")[0]) : null;
+    },
+    async rename(subjectId, trackId, name) {
+      const res = await db.schema("curriculum").from("tracks").update({ name }).eq("id", trackId).eq("subject_id", subjectId).select("*");
+      const row = must(res, "트랙 이름 바꾸기")[0];
+      return row ? toTrack(row) : null;
+    },
+    async setSorts(subjectId, changes) {
+      if (changes.length === 0) return 0;
+      // id 마다 sort 가 달라 update 한 번으로는 못 쓴다 → 읽은 행에 새 sort 를 얹어 upsert 한 번(행마다 보내지 않는다)
+      const cur = await db.schema("curriculum").from("tracks").select("*").eq("subject_id", subjectId).in("id", changes.map((c) => c.id));
+      const rows = must(cur, "트랙 조회");
+      const sorts = new Map(changes.map((c) => [c.id, c.sort]));
+      const res = await db.schema("curriculum").from("tracks").upsert(rows.map((r) => ({ ...r, sort: sorts.get(r.id) ?? r.sort })), { onConflict: "id" }).select("id");
+      return must(res, "트랙 순서 바꾸기").length;
+    },
   };
 }
 

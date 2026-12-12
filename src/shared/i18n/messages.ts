@@ -571,6 +571,21 @@ const M = {
   "roadmap.map_label": ["레슨 로드맵 지도", "Lesson roadmap map"],
   "roadmap.done": ["수료", "Completed"],
   "roadmap.load_failed": ["로드맵을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.", "Couldn't load the roadmap. Please try again shortly."],
+  "roadmap.track_label": ["트랙 고르기", "Choose a track"],
+  "roadmap.track_default": ["기본", "Default"],
+  "roadmap.track_progress": ["{done}/{total}", "{done}/{total}"],
+  "roadmap.draft": ["초안", "Draft"],
+  "roadmap.draft_hint": ["초안은 편집자에게만 보이고 수료 칸에 세지 않습니다.", "Drafts are visible to editors only and don't count toward completion."],
+  "roadmap.tracks_admin": ["트랙 관리", "Manage tracks"],
+  "roadmap.tracks_admin_hint": ["트랙은 같은 과목의 난이도 단계입니다(초급·중급 등). 하나뿐이면 학습자에게는 고르기가 보이지 않습니다.", "Tracks are difficulty levels within a subject (beginner, intermediate…). Learners see no picker when there is only one."],
+  "roadmap.track_new": ["새 트랙 이름", "New track name"],
+  "roadmap.track_add": ["만들기", "Create"],
+  "roadmap.track_rename": ["이름 바꾸기", "Rename"],
+  "roadmap.track_rename_label": ["트랙 이름", "Track name"],
+  "roadmap.track_up": ["위로", "Move up"],
+  "roadmap.track_down": ["아래로", "Move down"],
+  "roadmap.track_none": ["아직 트랙이 없습니다. 레슨은 기본 트랙에 놓입니다.", "No tracks yet. Lessons sit in the default track."],
+  "roadmap.track_failed": ["실패했습니다.", "Failed."],
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type MsgKey = keyof typeof M;
