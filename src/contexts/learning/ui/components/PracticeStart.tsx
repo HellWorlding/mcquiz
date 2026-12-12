@@ -195,16 +195,6 @@ export function PracticeStart({ subject, units, sets, collections, unitCounts, u
         ))}
       </div>
 
-      {tab !== "sets" && (
-        <label className="card flex min-h-11 cursor-pointer items-start gap-3">
-          <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-accent" checked={includeCheck} onChange={(e) => setIncludeCheck(e.target.checked)} />
-          <span className="min-w-0">
-            <span className="block font-semibold">{t("check.include")}</span>
-            <span className="block text-xs text-muted">{t("check.include_desc")}</span>
-          </span>
-        </label>
-      )}
-
       {tab === "units" && (
         <div className="card">
           {units.length === 0 ? (
@@ -265,6 +255,16 @@ export function PracticeStart({ subject, units, sets, collections, unitCounts, u
 
       {tab === "collections" && (
         <CollectionsPanel subject={subject} collections={collections} counts={collectionCounts} user={user} includeCheck={includeCheck} />
+      )}
+
+      {tab !== "sets" && (
+        <label className="card flex min-h-11 cursor-pointer items-start gap-3">
+          <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-accent" checked={includeCheck} onChange={(e) => setIncludeCheck(e.target.checked)} />
+          <span className="min-w-0">
+            <span className="block font-semibold">{t("check.include")}</span>
+            <span className="block text-xs text-muted">{t("check.include_desc")}</span>
+          </span>
+        </label>
       )}
 
       {tab === "units" && (
