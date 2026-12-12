@@ -1,5 +1,5 @@
 import { err, ok, type Result } from "@/shared/result";
-import { sortTracks, type LessonMeta, type Track, type TrackId } from "../domain/lesson";
+import { sortTracks, type Lesson, type LessonMeta, type Track, type TrackId } from "../domain/lesson";
 import type { CurriculumDeps } from "./ports";
 
 const LOGIN = "로그인이 필요합니다.";
@@ -22,4 +22,19 @@ export async function listTracks(deps: CurriculumDeps, subjectId: string): Promi
 export async function listLessonMeta(deps: CurriculumDeps, input: { subjectId: string; trackId?: TrackId }): Promise<Result<LessonMeta[]>> {
   if (!deps.user) return err(LOGIN);
   return attempt(() => deps.lessons.listMeta(input.subjectId, input.trackId === undefined ? undefined : { trackId: input.trackId }), "레슨 목록");
+}
+
+/** 레슨 문답(knowledge 챗봇)에 깔 레슨: 본문 포함, 작성자 등 나머지는 뺀다 */
+export type DialogueLesson = Pick<Lesson, "id" | "subjectId" | "unitId" | "title" | "bodyMd">;
+
+/**
+ * 문답용 레슨 한 편. 세션 클라이언트의 RLS 로 읽으므로 읽을 수 없는 과목의 레슨·학습자가 요청한 초안은 null 이다
+ * (관리자·개인 과목 주인은 초안도 읽는다). 호출자(knowledge)는 null 이면 문답을 거부한다
+ */
+export async function lessonForDialogue(deps: CurriculumDeps, lessonId: string): Promise<Result<DialogueLesson | null>> {
+  if (!deps.user) return err(LOGIN);
+  return attempt(async () => {
+    const l = await deps.lessons.byId(lessonId);
+    return l ? { id: l.id, subjectId: l.subjectId, unitId: l.unitId, title: l.title, bodyMd: l.bodyMd } : null;
+  }, "레슨");
 }

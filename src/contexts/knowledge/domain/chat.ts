@@ -57,6 +57,34 @@ export function passagesText(hits: SearchHit[]): string {
 
 export type ChatPrompt = { system: string; userContext: string };
 
+/** 문답(dialogue)에 깔 레슨. 본문은 레슨 읽기 권한(RLS)으로 읽은 것만 온다 */
+export type DialogueLessonContext = { title: string; bodyMd: string };
+/** 프롬프트에 넣는 레슨 본문 상한 (글자). 레슨 본문 상한(200KB)보다 훨씬 작게: 모델 입력 비용을 묶는다 */
+export const LESSON_CONTEXT_MAX_CHARS = 12_000;
+
+/** 레슨 → 프롬프트의 [레슨] 본문. 길면 앞부분만 남기고 잘랐다고 적는다 */
+export function lessonContextText(lesson: DialogueLessonContext, max = LESSON_CONTEXT_MAX_CHARS): string {
+  const body = lesson.bodyMd.trim();
+  const cut = [...body].length > max ? `${[...body].slice(0, max).join("")}\n…(레슨 뒷부분 생략)` : body;
+  return `제목: ${lesson.title}\n${cut}`;
+}
+
+/**
+ * 레슨 문답(dialogue) 프롬프트. AI 가 레슨 내용으로 질문 하나를 내고, 학습자가 답하면 맞고 틀린 점을 짚은 뒤 다음 질문 하나를 낸다.
+ * grounded 과목이면 그 단원의 [자료] 도 근거로 쓰고 출처 번호를 단다. open 과목은 레슨만 근거로 한다
+ */
+export function buildDialoguePrompt(input: { mode: AiMode; lang: ChatLang; lesson: string; passages: string }): ChatPrompt {
+  const langRule = input.lang === "en" ? "Answer in English (the lesson may be in Korean; translate what you cite)." : "한국어로 답한다.";
+  const grounded = input.mode === "grounded";
+  const basis = grounded ? "[레슨] 과 [자료]" : "[레슨]";
+  const system = `너는 학습 도우미다. 학습자가 읽은 [레슨] 으로 문답을 한다. ${langRule}
+한 번에 질문 하나만 낸다. 학습자가 답하면 맞은 점과 틀린 점을 짧게 짚고 ${basis} 에서 근거를 보인 뒤, 다음 질문 하나를 낸다. 같은 질문을 되풀이하지 않고 쉬운 것에서 어려운 것으로 나아간다.
+학습자가 질문을 하면 먼저 답한 뒤 문답으로 돌아온다. ${basis} 에 없는 내용은 지어내지 않고 "레슨에서 찾지 못했다"고 말한다.${grounded ? "\n[자료] 를 근거로 쓰면 문장 끝에 대괄호 번호를 달고 답 마지막 줄에 \"출처: [1] …\" 형식으로 정리한다." : ""}
+형식: 마크다운을 쓰지 않는다. 굵게(**), 머리글(#), 표를 쓰지 말고, 강조할 말은 작은따옴표로 감싼다. 목록이 필요하면 '- ' 나 '1)' 로 시작하는 줄로 쓴다.`;
+  const userContext = `[레슨]\n${input.lesson}${grounded ? `\n\n[자료]\n${input.passages || "(관련 자료를 찾지 못함)"}` : ""}`;
+  return { system, userContext };
+}
+
 /** 시스템 지시 + 맥락 메시지 (옛 chatAction 의 문구 그대로) */
 export function buildChatPrompt(input: { mode: AiMode; lang: ChatLang; disclosure: AnswerDisclosure; context: string; passages: string }): ChatPrompt {
   const langRule = input.lang === "en" ? "Answer in English (the materials may be in Korean; translate what you cite)." : "한국어로 답한다.";

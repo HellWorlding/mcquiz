@@ -1,6 +1,7 @@
 import type { CurrentUser } from "@/contexts/access";
 import { makeCatalogApi, personalCatalog } from "@/contexts/catalog/server";
 import { makeKnowledgeApi } from "@/contexts/knowledge/server";
+import { makeCurriculumApi } from "@/contexts/curriculum/server";
 import { makeLearningApi } from "@/contexts/learning/server";
 import { adminDb } from "@/shared/db/admin";
 import type { Db } from "@/shared/db/types";
@@ -83,7 +84,7 @@ export async function makeVariantDeps(db: Db, user: CurrentUser | null, extra: V
   const prices = resolvePrices(models);
   if (!prices.ok) return err(prices.error);
   const catalog = makeCatalogApi(db, user);
-  const knowledge = extra.knowledge ?? makeKnowledgeApi(db, user, { catalog, learning: makeLearningApi(db, user, { catalog }) });
+  const knowledge = extra.knowledge ?? makeKnowledgeApi(db, user, { catalog, learning: makeLearningApi(db, user, { catalog }), curriculum: makeCurriculumApi(db, user) });
   const learning = extra.learning ?? makeLearningApi(db, user, { catalog });
   return ok({
     ...makeAuthoringDeps(db, user, extra),

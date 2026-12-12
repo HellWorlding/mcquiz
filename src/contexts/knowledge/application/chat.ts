@@ -1,10 +1,10 @@
 import { err, ok, type Result } from "@/shared/result";
 import { aiModeFor, type AiMode } from "../domain/ai-mode";
-import { answerDisclosure, buildChatPrompt, CHAT_HISTORY_TURNS, CHAT_MAX_CHARS, historyToMessages, hitsToChatSources, lastUserMessage, passagesText, questionContextText, type ChatLang, type ChatMessage, type ChatSource } from "../domain/chat";
+import { answerDisclosure, buildChatPrompt, buildDialoguePrompt, lessonContextText, CHAT_HISTORY_TURNS, CHAT_MAX_CHARS, historyToMessages, hitsToChatSources, lastUserMessage, passagesText, questionContextText, type ChatLang, type ChatMessage, type ChatSource } from "../domain/chat";
 import { plainText } from "../domain/plain";
 import { computeQuota, quotaAfterCharge, quotaExceededMessage, quotaLimit, quotaWindowStart, type AiQuota } from "../domain/quota";
 import { message, requireUser } from "./guards";
-import type { ChatModel, ChatModelInput, KnowledgeDeps } from "./ports";
+import type { ChatModel, ChatModelInput, DialogueLessonRef, KnowledgeDeps } from "./ports";
 import { searchSources } from "./search";
 
 export type ChatInput = {
@@ -15,6 +15,8 @@ export type ChatInput = {
   revealAnswer?: boolean;
   /** 화면에 보인 선지의 원본 ord 순서 */
   choiceOrder?: number[];
+  /** 레슨 문답(dialogue) 모드: 이 레슨 본문과 그 단원의 자료를 맥락으로 AI 가 질문하고 학습자 답을 짚는다. questionId 와 함께 쓰지 않는다 */
+  lessonId?: string | null;
   lang?: ChatLang;
 };
 export type ChatReply = { answer: string; sources: ChatSource[]; quota: AiQuota; mode: AiMode };
@@ -44,6 +46,16 @@ export const CHAT_COMPLETE_RETRY_MS = 300;
 /** /api/chat 요청 본문 (chatAction 입력과 같다. 언어는 서버가 쿠키로 정한다) */
 export type ChatRequest = Omit<ChatInput, "lang">;
 export type ChatContext = { mode: AiMode; quota: AiQuota; aiEnabled: boolean; history: ChatMessage[] };
+/** 레슨이 없거나, 읽을 권한이 없거나(제한 과목 비멤버), 학습자에게 초안이거나, 다른 과목의 레슨일 때. 어느 경우인지 밝히지 않는다 */
+export const LESSON_DIALOGUE_DENIED = "레슨을 찾을 수 없거나 읽을 권한이 없습니다.";
+const LESSON_WITH_QUESTION = "레슨 문답에는 문항을 함께 보낼 수 없습니다.";
+
+/** 문답할 레슨. curriculum 이 RLS 로 읽은 결과가 없거나 요청한 과목의 레슨이 아니면 거부한다 (사용량·기록을 남기기 전) */
+async function dialogueLesson(deps: KnowledgeDeps, subjectId: string, lessonId: string): Promise<Result<DialogueLessonRef>> {
+  const lesson = await deps.curriculum.lessonForDialogue(lessonId);
+  if (!lesson || lesson.subjectId !== subjectId) return err(LESSON_DIALOGUE_DENIED);
+  return ok(lesson);
+}
 
 /** K5. 사용자의 현재 한도 (12시간 창). 대화 기록이 아니라 지울 수 없는 사용량(ai_usage)으로 센다 (D-035) */
 export async function aiQuota(deps: KnowledgeDeps, user: NonNullable<KnowledgeDeps["user"]>): Promise<AiQuota> {
@@ -65,11 +77,19 @@ export async function aiMode(deps: KnowledgeDeps, subjectId: string): Promise<Ai
   return aiModeFor(await deps.sources.countBySubject(subjectId));
 }
 
-/** 채팅을 열 때: 남은 횟수, 과목의 AI 모드, 이 문항으로 전에 나눈 대화(최근 6건). 로그인 필요 */
-export async function chatContext(deps: KnowledgeDeps, subjectId: string, questionId?: string | null): Promise<Result<ChatContext>> {
+/**
+ * 채팅을 열 때: 남은 횟수, 과목의 AI 모드, 이 문항으로 전에 나눈 대화(최근 6건). 로그인 필요.
+ * lessonId 를 주면(레슨 문답) 그 레슨을 읽을 수 있는지 먼저 확인하고, 지난 대화는 불러오지 않는다(기록에 레슨 연결이 없다)
+ */
+export async function chatContext(deps: KnowledgeDeps, subjectId: string, questionId?: string | null, lessonId?: string | null): Promise<Result<ChatContext>> {
   const g = requireUser(deps);
   if (!g.ok) return g;
   try {
+    if (lessonId) {
+      if (questionId) return err(LESSON_WITH_QUESTION);
+      const lesson = await dialogueLesson(deps, subjectId, lessonId);
+      if (!lesson.ok) return lesson;
+    }
     const [quota, mode] = await Promise.all([aiQuota(deps, g.data), aiMode(deps, subjectId)]);
     const history = questionId ? historyToMessages(await deps.chatLogs.recentForQuestion(g.data.id, questionId, 6), plainText) : [];
     return ok({ quota, mode, aiEnabled: deps.chatModel !== null, history });
@@ -101,10 +121,19 @@ export async function prepareChat(deps: KnowledgeDeps, input: ChatInput): Promis
   const last = lastUserMessage(input.messages);
   if (!last?.content.trim()) return err("질문을 입력하세요.");
   if (last.content.length > CHAT_MAX_CHARS) return err(`질문이 너무 깁니다 (${CHAT_MAX_CHARS.toLocaleString()}자 이내).`);
+  if (input.lessonId && input.questionId) return err(LESSON_WITH_QUESTION);
   try {
+    // 레슨 문답: 레슨을 읽을 수 없으면 한도·검색·기록·차감 전에 거부한다
+    let lesson: DialogueLessonRef | null = null;
+    if (input.lessonId) {
+      const l = await dialogueLesson(deps, input.subjectId, input.lessonId);
+      if (!l.ok) return l;
+      lesson = l.data;
+    }
     const quota = await aiQuota(deps, user);
     if (quota.remaining <= 0) return err(quotaExceededMessage(quota));
     const mode = await aiMode(deps, input.subjectId);
+    if (lesson) return ok(await prepareDialogue(deps, { input, user, model, quota, mode, lesson, question: last.content }));
     let disclosure = answerDisclosure(input.revealAnswer !== false, false);
 
     let context = "";
@@ -135,6 +164,27 @@ export async function prepareChat(deps: KnowledgeDeps, input: ChatInput): Promis
   } catch (e) {
     return err(message(e));
   }
+}
+
+/** 레슨 문답 프롬프트: [레슨] 본문 + (grounded 면) 그 레슨 단원의 자료 검색 결과. 사용량·기록 규칙은 일반 채팅과 같다 */
+async function prepareDialogue(
+  deps: KnowledgeDeps,
+  a: { input: ChatInput; user: PreparedChat["user"]; model: ChatModel; quota: AiQuota; mode: AiMode; lesson: DialogueLessonRef; question: string },
+): Promise<PreparedChat> {
+  const { input, lesson, mode } = a;
+  const hits = mode === "grounded" ? await searchSources(deps, { subjectId: input.subjectId, unitIds: [lesson.unitId], query: `${a.question} ${lesson.title}`, limit: 8 }) : [];
+  const prompt = buildDialoguePrompt({ mode, lang: input.lang ?? "ko", lesson: lessonContextText(lesson), passages: passagesText(hits) });
+  return {
+    user: a.user,
+    model: a.model,
+    subjectId: input.subjectId,
+    questionId: null,
+    question: a.question.trim(),
+    quota: a.quota,
+    mode,
+    sources: hitsToChatSources(hits),
+    modelInput: { system: prompt.system, userContext: prompt.userContext, messages: input.messages.slice(-CHAT_HISTORY_TURNS) },
+  };
 }
 
 type LogSources = { label: string; page: number | null }[];
@@ -351,9 +401,10 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 export function parseChatRequest(body: unknown): Result<ChatRequest> {
   const bad = (why: string) => err(`잘못된 요청입니다 (${why}).`);
   if (!isObj(body)) return bad("본문");
-  const { subjectId, questionId, revealAnswer, choiceOrder, messages } = body;
+  const { subjectId, questionId, lessonId, revealAnswer, choiceOrder, messages } = body;
   if (typeof subjectId !== "string" || !subjectId) return bad("subjectId");
   if (questionId !== undefined && questionId !== null && typeof questionId !== "string") return bad("questionId");
+  if (lessonId !== undefined && lessonId !== null && typeof lessonId !== "string") return bad("lessonId");
   if (revealAnswer !== undefined && typeof revealAnswer !== "boolean") return bad("revealAnswer");
   if (choiceOrder !== undefined && !(Array.isArray(choiceOrder) && choiceOrder.every((n) => Number.isInteger(n)))) return bad("choiceOrder");
   if (!Array.isArray(messages)) return bad("messages");
@@ -366,6 +417,7 @@ export function parseChatRequest(body: unknown): Result<ChatRequest> {
     subjectId,
     questionId: questionId || null,
     messages: msgs,
+    ...(lessonId ? { lessonId } : {}),
     ...(revealAnswer !== undefined ? { revealAnswer } : {}),
     ...(choiceOrder !== undefined ? { choiceOrder: choiceOrder as number[] } : {}),
   });

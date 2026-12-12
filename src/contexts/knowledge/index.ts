@@ -27,7 +27,7 @@ export { registerSource, registerSources, deleteSource } from "./application/reg
 export { embedPending, embedStatus } from "./application/embed";
 export { listSources, getSource, getSourceWithContent, readChunks } from "./application/sources";
 export { searchSources, findEvidence, locateChunk } from "./application/search";
-export { chat, chatStream, chatContext, aiQuota, aiMode, parseChatRequest } from "./application/chat";
+export { chat, chatStream, chatContext, aiQuota, aiMode, parseChatRequest, LESSON_DIALOGUE_DENIED } from "./application/chat";
 export { filePage, filePageUrl, hasFileForPage, uploadWholeFile, splitBookFile } from "./application/files";
 export { knowledgeApi } from "./application/api";
 

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { CurrentUser } from "@/contexts/access";
 import { makeCatalogApi } from "@/contexts/catalog/server";
+import { makeCurriculumApi } from "@/contexts/curriculum/server";
 import { chat, type KnowledgeDeps } from "@/contexts/knowledge";
 import { makeKnowledgeDeps } from "@/contexts/knowledge/server";
 import { makeLearningApi } from "@/contexts/learning/server";
@@ -37,7 +38,7 @@ describe("챗봇: 진행 중 응시 문항의 정답 공개 끄기", () => {
     const user: CurrentUser = { id: u.id, email, displayName: null, isAdmin: false, aiLimit: null };
     const catalog = makeCatalogApi(u.db, user);
     learning = makeLearningApi(u.db, user, { catalog });
-    deps = makeKnowledgeDeps(u.db, user, { catalog, learning });
+    deps = makeKnowledgeDeps(u.db, user, { catalog, learning, curriculum: makeCurriculumApi(u.db, user) });
     deps.chatModel = {
       complete: async ({ system, userContext }) => {
         prompts.push(`${system}\n${userContext}`);

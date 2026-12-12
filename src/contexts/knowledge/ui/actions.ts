@@ -23,9 +23,9 @@ export async function chatAction(input: Omit<ChatInput, "lang">): Promise<Result
   return chat(deps, { ...input, lang });
 }
 
-/** 채팅 모달을 열 때: 남은 횟수, 과목의 AI 모드, AI 켜짐 여부, 이 문항으로 전에 나눈 대화 */
-export async function openChatAction(subjectId: string, questionId: string | null): Promise<Result<ChatContext>> {
-  return chatContext(await sessionKnowledgeDeps(), subjectId, questionId);
+/** 채팅 모달을 열 때: 남은 횟수, 과목의 AI 모드, AI 켜짐 여부, 이 문항으로 전에 나눈 대화. lessonId 면 레슨 문답(읽을 수 없는 레슨은 거부) */
+export async function openChatAction(subjectId: string, questionId: string | null, lessonId?: string | null): Promise<Result<ChatContext>> {
+  return chatContext(await sessionKnowledgeDeps(), subjectId, questionId, lessonId);
 }
 
 /** /admin/sources: 스크립트·노트·책·목차 파일 일괄 등록 */
