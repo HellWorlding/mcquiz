@@ -427,11 +427,14 @@ const docSize = (d: string | Record<string, unknown>): number => {
   }
 };
 
+const CHECK_CONCURRENCY = 4;
+const PARTIAL_NOTE = "일부 문서가 실패했습니다. 실패한 문서만 고쳐 다시 보내세요 (이미 저장된 문서를 다시 보내면 version 이 오르고 학습자 진도가 잘릴 수 있습니다).";
+
 const importContentTool = defineTool({
   name: "import_content",
   annotations: WRITE({ destructive: true, idempotent: false }),
   title: "레슨·요약 넣기",
-  description: `레슨(kind=lesson)이나 키워드 요약(kind=summary) 문서를 넣는다. 형식은 get_authoring_guide 끝에 있다. 관리자이거나 자기 개인 과목의 주인만 쓸 수 있고(권한은 DB 가 판정), 다른 사람 과목은 존재 여부와 상관없이 같은 거부 문구가 나온다. documents = 문서 목록(각각 마크다운 문자열 또는 JSON 객체, 최대 ${CONTENT_IMPORT_MAX_DOCS}편, 합계 3MB, 한 편 200KB). 문서에 subject_id 가 없으면 subject_id 인자를 쓴다. mode=check 는 검사만 하고 아무것도 바꾸지 않는다. mode=commit 은 먼저 전부 검사해 하나라도 틀리면 아무것도 저장하지 않고, 통과하면 문서마다 따로(각자 한 트랜잭션) 저장한다. 항상 check 를 먼저 하라. 단원은 새로 만들지 않는다. 같은 단원·트랙의 레슨을 다시 넣으면 갱신된다(version 증가). 요약은 과목·트랙당 한 편을 덮어쓴다. 그림은 지원하지 않는다. (응답 형식 v2)`,
+  description: `레슨(kind=lesson)이나 키워드 요약(kind=summary) 문서를 넣는다. 형식은 get_authoring_guide 끝에 있다. 관리자이거나 자기 개인 과목의 주인만 쓸 수 있고(권한은 DB 가 판정), 다른 사람 과목은 존재 여부와 상관없이 같은 거부 문구가 나온다. documents = 문서 목록(각각 마크다운 문자열 또는 JSON 객체, 최대 ${CONTENT_IMPORT_MAX_DOCS}편, 합계 3MB, 한 편 200KB). 문서에 subject_id 가 없으면 subject_id 인자를 쓴다. mode=check 는 검사만 하고 아무것도 바꾸지 않는다. mode=commit 은 먼저 전부 검사해 하나라도 틀리면 아무것도 저장하지 않고, 통과하면 문서마다 따로(각자 한 트랜잭션) 저장한다. 일부 문서만 실패하면 실패한 문서만 다시 보내라(이미 저장된 문서를 다시 보내면 version 이 오르고 학습자 진도가 잘릴 수 있다). 항상 check 를 먼저 하라. 단원은 새로 만들지 않는다. 같은 단원·트랙의 레슨을 다시 넣으면 갱신된다(version 증가). 요약은 과목·트랙당 한 편을 덮어쓴다. 그림은 지원하지 않는다. (응답 형식 v2)`,
   inputSchema: z.object({
     kind: z.enum(["lesson", "summary"]),
     documents: z.array(z.union([z.string().min(1), z.record(z.string(), z.unknown())])).min(1).max(CONTENT_IMPORT_MAX_DOCS),
@@ -443,7 +446,9 @@ const importContentTool = defineTool({
     if (total > CONTENT_CALL_MAX_BYTES) return fail(`문서 합계가 3MB 를 넘습니다 (지금 ${Math.ceil(total / 1024)}KB). 나눠 보내세요. 아무것도 저장하지 않았습니다.`);
     const one = (d: string | Record<string, unknown>, m: "check" | "commit"): Promise<ContentResult<ContentImportReport>> =>
       ctx.curriculum.importContent({ kind, mode: m, subjectId: subject_id ?? null, ...(typeof d === "string" ? { text: d } : { content: d }) });
-    const checked = await Promise.all(documents.map((d) => one(d, "check")));
+    // 문서마다 DB 를 여러 번 부르므로 한꺼번에 쏘지 않고 4편씩 묶어 돌린다
+    const checked: ContentResult<ContentImportReport>[] = [];
+    for (let i = 0; i < documents.length; i += CHECK_CONCURRENCY) checked.push(...(await Promise.all(documents.slice(i, i + CHECK_CONCURRENCY).map((d) => one(d, "check")))));
     const bad = checked.flatMap((r, i) => (r.ok ? [] : [{ index: i + 1, error: r.error }]));
     if (bad.length) return { ...json({ mode, saved: 0, problems: bad, note: "검사에서 틀린 문서가 있어 아무것도 저장하지 않았습니다." }), isError: true };
     if (mode === "check") return json({ mode, saved: 0, results: checked.map((r, i) => ({ index: i + 1, report: r.ok ? toSnake(r.data) : null })) });
@@ -453,7 +458,7 @@ const importContentTool = defineTool({
       results.push(r.ok ? { index: i + 1, ok: true, report: toSnake(r.data) } : { index: i + 1, ok: false, error: r.error });
     }
     const saved = results.filter((r) => r.ok).length;
-    const out = json({ mode, saved, failed: results.length - saved, results });
+    const out = json({ mode, saved, failed: results.length - saved, ...(saved < results.length ? { note: PARTIAL_NOTE } : {}), results });
     return saved === results.length ? out : { ...out, isError: true };
   },
 });

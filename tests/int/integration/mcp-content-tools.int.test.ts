@@ -113,6 +113,31 @@ describe("MCP import_content · export_content (토큰 사용자 권한)", () =>
     expect((await tools.import_content.run(ctxFor(outsider, false), { kind: "lesson", documents: [doc], mode: "commit" })).isError).toBe(true);
   });
 
+  it("include_check: 기본(false)이면 개념 확인 문항이 목록·검색·학습 요약에서 빠지고, true 면 들어간다", async () => {
+    // 앞 테스트에서 주인이 레슨(개념 확인 3문항)을 넣어 두었다. 일반 문항 하나를 더하고 둘 다 틀린 기록을 남긴다
+    const c = ctxFor(owner, false);
+    const normalPrompt = `일반 문항 ${tag}`;
+    const { data: set, error: setErr } = await admin.schema("catalog").from("question_sets").insert({ subject_id: personal, title: `세트 ${tag}` }).select("id").single();
+    if (setErr) throw setErr;
+    const { data: nq, error } = await admin.schema("catalog").from("questions").insert({ subject_id: personal, set_id: set.id, kind: "normal", ord: 1, prompt: normalPrompt, correct_choice: 1 }).select("id").single();
+    if (error) throw error;
+    const { data: checks } = await admin.schema("catalog").from("questions").select("id, prompt").eq("subject_id", personal).eq("kind", "check");
+    expect(checks!.length).toBeGreaterThan(0);
+    for (const id of [nq!.id, checks![0].id]) expect((await c.learning.recordAttempt({ questionId: id, selectedOrd: 2, isCorrect: false, confused: false })).ok).toBe(true);
+    const checkPrompt = checks![0].prompt;
+    const listed = async (include_check: boolean) => (parse(await tools.list_questions.run(c, tools.list_questions.inputSchema.parse({ subject_id: personal, filter: "weak", include_check }))).questions as { prompt: string }[]).map((q) => q.prompt);
+    expect(await listed(false)).toEqual([normalPrompt]);
+    expect(await listed(true)).toEqual(expect.arrayContaining([normalPrompt, checkPrompt]));
+    const found = async (include_check: boolean) => parse(await tools.search_questions.run(c, tools.search_questions.inputSchema.parse({ subject_id: personal, query: checkPrompt.slice(0, 30), include_check }))) as unknown[];
+    expect(await found(false)).toHaveLength(0);
+    expect((await found(true)).length).toBeGreaterThan(0);
+    const summary = async (include_check: boolean) => (await tools.get_learning_summary.run(c, tools.get_learning_summary.inputSchema.parse({ subject_id: personal, include_check }))).content[0].text;
+    const off = await summary(false);
+    expect(off).toContain(normalPrompt);
+    expect(off).not.toContain(checkPrompt);
+    expect(await summary(true)).toContain(checkPrompt);
+  });
+
   it("관리자 토큰은 관리 과목에 넣고 꺼낸다 · 같은 호출에서 하나라도 틀리면 아무것도 저장되지 않는다", async () => {
     const c = ctxFor(boss, true);
     const good = lessonMd(restricted, unitTitle);
@@ -131,6 +156,29 @@ describe("MCP import_content · export_content (토큰 사용자 권한)", () =>
     const r = await tools.import_content.run(c, { kind: "summary", documents: [big, big], mode: "commit" });
     expect(r.isError).toBe(true);
     expect(r.content[0].text).toContain("3MB");
+    expect(await lessonCount(restricted)).toBe(before);
+  });
+
+  it("일부 문서만 저장에 실패하면 실패한 문서만 다시 보내라는 안내가 붙는다", async () => {
+    const c = ctxFor(boss, true);
+    const doc = lessonMd(restricted, unitTitle);
+    let calls = 0;
+    const flaky: ToolContext = { ...c, curriculum: { ...c.curriculum, importContent: async (i) => (i.mode === "commit" && ++calls === 2 ? { ok: false, error: "저장소에 연결하지 못했습니다." } : c.curriculum.importContent(i)) } };
+    const other = doc.replace(`title: 레슨 ${tag}`, `title: 다른 레슨 ${tag}`);
+    const r = await tools.import_content.run(flaky, { kind: "lesson", documents: [doc, other], mode: "commit" });
+    expect(r.isError).toBe(true);
+    expect(parse(r)).toMatchObject({ saved: 1, failed: 1, note: expect.stringContaining("실패한 문서만") });
+  });
+
+  it("문서 31편 또는 한 편 200KB 초과는 거부되고 저장되지 않는다", async () => {
+    const c = ctxFor(boss, true);
+    const before = await lessonCount(restricted);
+    const doc = lessonMd(restricted, unitTitle);
+    expect(() => tools.import_content.inputSchema.parse({ kind: "lesson", documents: Array(31).fill(doc) })).toThrow();
+    const fat = lessonMd(restricted, unitTitle).replace("본문 하나", "가".repeat(210 * 1024));
+    const r = await tools.import_content.run(c, { kind: "lesson", documents: [fat], mode: "commit" });
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain("200KB");
     expect(await lessonCount(restricted)).toBe(before);
   });
 
