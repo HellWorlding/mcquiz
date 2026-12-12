@@ -19,7 +19,10 @@ export function fakeDeps(user: CurrentUser | null, seed: { tracks?: Track[]; les
           .filter((l) => l.subjectId === subjectId && (opts?.trackId === undefined || l.trackId === opts.trackId))
           .map((l) => ({ id: l.id, subjectId: l.subjectId, unitId: l.unitId, trackId: l.trackId, title: l.title, status: l.status, version: l.version, updatedAt: l.updatedAt }));
       },
-      byId: async (id) => lessons.find((l) => l.id === id) ?? null,
+      async byId(id) {
+        if (seed.failLessons) throw new Error("db down");
+        return lessons.find((l) => l.id === id) ?? null;
+      },
     },
     summaries: { list: async (subjectId) => summaries.filter((s) => s.subjectId === subjectId) },
   };
