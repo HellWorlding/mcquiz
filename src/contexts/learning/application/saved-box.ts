@@ -65,7 +65,12 @@ export async function savedIdsFor(deps: LearningDeps, questionIds: string[]): Pr
   return deps.marks.listMarked(deps.user.id, questionIds, "saved");
 }
 
-export type SavedBoxOptions = { /** 이 단원(하위 포함)만 */ unitId?: string | null };
+export type SavedBoxOptions = {
+  /** 이 단원(하위 포함)만 */
+  unitId?: string | null;
+  /** 개념 확인 문항 기록도 담는가 (기본 true = 저장함 화면. MCP 는 기본 false 로 부른다) */
+  includeCheck?: boolean;
+};
 
 /**
  * 저장함 문항 id (필터 적용, 많이 틀린 순). all/unsolved 는 과목 전체 색인이 필요하므로 Catalog 에서 받는다.
@@ -101,6 +106,7 @@ async function loadSavedBoxIds(deps: LearningDeps, subjectId: string, filter: Le
       .map((s) => s.questionId)
       .filter(inScope);
   }
+  if (opts.includeCheck === false) ids = ids.filter((id) => statById.get(id)?.kind !== "check");
   return { ids, statById };
 }
 

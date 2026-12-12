@@ -70,7 +70,7 @@ const stat = (n: number, patch: Partial<QuestionStat> = {}): QuestionStat => ({
   ...patch,
 });
 
-type Fakes = { catalog?: Partial<CatalogApi>; learning?: Partial<LearningApi>; knowledge?: Partial<KnowledgeApi>; user?: CurrentUser
+type Fakes = { catalog?: Partial<CatalogApi>; learning?: Partial<LearningApi>; knowledge?: Partial<KnowledgeApi>; curriculum?: Partial<ToolContext["curriculum"]>; user?: CurrentUser
   access?: Partial<ToolContext["access"]>;
 };
 function ctx(f: Fakes = {}): ToolContext {
@@ -80,35 +80,36 @@ function ctx(f: Fakes = {}): ToolContext {
     catalog: (f.catalog ?? {}) as CatalogApi,
     learning: (f.learning ?? {}) as LearningApi,
     knowledge: (f.knowledge ?? {}) as KnowledgeApi,
+    curriculum: (f.curriculum ?? {}) as ToolContext["curriculum"],
     appHost: "example.test",
   };
 }
 const parse = (r: { content: { text: string }[] }) => JSON.parse(r.content[0].text);
 
 describe("도구 목록", () => {
-  it("도구 이름 13개 (v1 11개 + create_subject, grant_member)", () => {
-    expect(TOOL_NAMES).toEqual(["list_subjects", "list_units", "list_questions", "get_question", "search_questions", "get_learning_summary", "get_authoring_guide", "import_questions", "create_subject", "grant_member", "list_sources", "search_sources", "get_source"]);
+  it("도구 이름 15개 (v1 11개 + create_subject, grant_member, import_content, export_content)", () => {
+    expect(TOOL_NAMES).toEqual(["list_subjects", "list_units", "list_questions", "get_question", "search_questions", "get_learning_summary", "get_authoring_guide", "import_questions", "create_subject", "grant_member", "list_sources", "search_sources", "get_source", "import_content", "export_content"]);
     expect(TOOL_LIST.map((t) => t.name)).toEqual(TOOL_NAMES);
     for (const t of TOOL_LIST) expect(t.description).toContain("v2");
   });
   it("M8 도구 집합 스냅숏: 이름 목록이 바뀌면 이 테스트가 깨진다 → SERVER_VERSION 을 올리고 여기 둘 다 고친다", () => {
     expect({ version: SERVER_VERSION, names: TOOL_NAMES.join(",") }).toEqual({
-      version: "2.4.0",
-      names: "list_subjects,list_units,list_questions,get_question,search_questions,get_learning_summary,get_authoring_guide,import_questions,create_subject,grant_member,list_sources,search_sources,get_source",
+      version: "2.5.0",
+      names: "list_subjects,list_units,list_questions,get_question,search_questions,get_learning_summary,get_authoring_guide,import_questions,create_subject,grant_member,list_sources,search_sources,get_source,import_content,export_content",
     });
   });
-  it("도구 힌트: 읽기 도구 10개는 readOnlyHint, 쓰기 도구 3개는 아니다 · import_questions 만 destructive (ChatGPT 가 읽기/쓰기를 가르는 기준)", () => {
+  it("도구 힌트: 읽기 도구 11개는 readOnlyHint, 쓰기 도구 4개는 아니다 · import_questions·import_content 만 destructive (ChatGPT 가 읽기/쓰기를 가르는 기준)", () => {
     const readOnly = TOOL_LIST.filter((t) => t.annotations.readOnlyHint).map((t) => t.name);
-    expect(readOnly).toEqual(["list_subjects", "list_units", "list_questions", "get_question", "search_questions", "get_learning_summary", "get_authoring_guide", "list_sources", "search_sources", "get_source"]);
+    expect(readOnly).toEqual(["list_subjects", "list_units", "list_questions", "get_question", "search_questions", "get_learning_summary", "get_authoring_guide", "list_sources", "search_sources", "get_source", "export_content"]);
     const writes = TOOL_LIST.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name);
-    expect(writes).toEqual(["import_questions", "create_subject", "grant_member"]);
-    expect(TOOL_LIST.filter((t) => t.annotations.destructiveHint).map((t) => t.name)).toEqual(["import_questions"]);
+    expect(writes).toEqual(["import_questions", "create_subject", "grant_member", "import_content"]);
+    expect(TOOL_LIST.filter((t) => t.annotations.destructiveHint).map((t) => t.name)).toEqual(["import_questions", "import_content"]);
     // search_sources 만 외부(임베딩 제공자)와 닿는다
     expect(TOOL_LIST.filter((t) => t.annotations.openWorldHint).map((t) => t.name)).toEqual(["search_sources"]);
   });
   it("M7 서버 정보는 등록 목록(TOOL_LIST)에서 만든다", () => {
     expect(serverInfo()).toEqual({ server_version: SERVER_VERSION, tool_count: TOOL_LIST.length, tool_names: TOOL_LIST.map((t) => t.name) });
-    expect(serverInfo().tool_count).toBe(13);
+    expect(serverInfo().tool_count).toBe(15);
     expect(SERVER_INSTRUCTIONS).toContain("tool_count");
     expect(SERVER_INSTRUCTIONS).toContain(`${IMPORT_BATCH_LIMIT}문항`);
   });
@@ -131,26 +132,26 @@ describe("list_questions", () => {
   it("저장함 id 조회가 던져도 예외 대신 도구 오류로 돌려준다", async () => {
     const { c } = fakes();
     c.learning.savedBoxIds = async () => { throw new Error("db down"); };
-    const r = await tools.list_questions.run(c, { subject_id: SUBJECT, filter: "all", limit: 5, offset: 0, format: "json" });
+    const r = await tools.list_questions.run(c, { subject_id: SUBJECT, filter: "all", limit: 5, offset: 0, format: "json", include_check: false });
     expect(r.isError).toBe(true);
   });
 
   it("저장함 id 조회가 err 를 돌려주면 도구 오류로 돌려준다", async () => {
     const { c } = fakes();
     c.learning.savedBoxIds = async () => ({ ok: false as const, error: "db down" });
-    const r = await tools.list_questions.run(c, { subject_id: SUBJECT, filter: "all", limit: 5, offset: 0, format: "json" });
+    const r = await tools.list_questions.run(c, { subject_id: SUBJECT, filter: "all", limit: 5, offset: 0, format: "json", include_check: false });
     expect(r.isError).toBe(true);
   });
 
   it("입력 기본값: filter all, limit 50, offset 0, format json", () => {
-    expect(tools.list_questions.inputSchema.parse({ subject_id: SUBJECT })).toEqual({ subject_id: SUBJECT, filter: "all", limit: 50, offset: 0, format: "json" });
+    expect(tools.list_questions.inputSchema.parse({ subject_id: SUBJECT })).toEqual({ subject_id: SUBJECT, filter: "all", limit: 50, offset: 0, format: "json", include_check: false });
     expect(() => tools.list_questions.inputSchema.parse({ subject_id: SUBJECT, filter: "unknown" })).toThrow();
   });
 
   it("filter·unit_id 를 learning.savedBoxIds 에 넘기고, 쪽(offset/limit)은 id 목록에서 자른 뒤 본문을 받는다", async () => {
     const { c, savedBoxIds, questionsByIds, notesFor } = fakes();
-    const r = await tools.list_questions.run(c, { subject_id: SUBJECT, unit_id: UNIT_A, filter: "wrong", limit: 2, offset: 1, format: "json" });
-    expect(savedBoxIds).toHaveBeenCalledWith(SUBJECT, "wrong", { unitId: UNIT_A });
+    const r = await tools.list_questions.run(c, { subject_id: SUBJECT, unit_id: UNIT_A, filter: "wrong", limit: 2, offset: 1, format: "json", include_check: false });
+    expect(savedBoxIds).toHaveBeenCalledWith(SUBJECT, "wrong", { unitId: UNIT_A, includeCheck: false });
     expect(questionsByIds).toHaveBeenCalledWith([qid(2), qid(3)]);
     expect(notesFor).toHaveBeenCalledWith([qid(2), qid(3)]);
     const out = parse(r);
@@ -162,7 +163,7 @@ describe("list_questions", () => {
 
   it("문항은 저장함 내보내기 v2 모양 (unit_path 배열, my_record), 메모가 붙는다", async () => {
     const { c } = fakes();
-    const out = parse(await tools.list_questions.run(c, { subject_id: SUBJECT, filter: "all", limit: 50, offset: 0, format: "json" }));
+    const out = parse(await tools.list_questions.run(c, { subject_id: SUBJECT, filter: "all", limit: 50, offset: 0, format: "json", include_check: false }));
     const first = out.questions[0];
     expect(first).toMatchObject({
       subject: "과목",
@@ -183,7 +184,7 @@ describe("list_questions", () => {
 
   it("markdown 형식은 머리말 + 내보내기 Markdown, 과목이 없으면 isError", async () => {
     const { c } = fakes();
-    const r = await tools.list_questions.run(c, { subject_id: SUBJECT, filter: "wrong", limit: 50, offset: 0, format: "markdown" });
+    const r = await tools.list_questions.run(c, { subject_id: SUBJECT, filter: "wrong", limit: 50, offset: 0, format: "markdown", include_check: false });
     const md = r.content[0].text;
     expect(md.startsWith("total=3 offset=0 returned=3\n\n# 과목\n")).toBe(true);
     expect(md).toContain("조건: wrong.");
@@ -197,7 +198,7 @@ describe("list_questions", () => {
     expect(back.questions[0].choices[0].explanation).toBe("정답 해설");
     expect(back.questions.every((x) => x.warnings.length === 0)).toBe(true);
     const none = ctx({ catalog: { getSubject: async () => null, listUnits: async () => [] }, learning: { savedBoxIds: async () => ({ ok: true as const, data: [] as string[] }), questionStats: async () => [] } });
-    const e = await tools.list_questions.run(none, { subject_id: SUBJECT, filter: "all", limit: 50, offset: 0, format: "json" });
+    const e = await tools.list_questions.run(none, { subject_id: SUBJECT, filter: "all", limit: 50, offset: 0, format: "json", include_check: false });
     expect(e.isError).toBe(true);
   });
 });
@@ -392,7 +393,7 @@ describe("list_subjects / get_source", () => {
     });
     expect(parse(await tools.list_subjects.run(c, {}))).toEqual({
       server_version: SERVER_VERSION,
-      tool_count: 13,
+      tool_count: 15,
       tool_names: TOOL_NAMES,
       subjects: [
         { id: "s1", name: "가", visibility: "public", question_count: 5 },
@@ -446,5 +447,83 @@ describe("list_subjects / get_source", () => {
       expect(r.user_id).toBe("u1");
       expect(calls).toEqual([`${SUBJECT}:b@x.com`]);
     });
+  });
+});
+
+describe("개념 확인 문항 포함 인자 (include_check, 기본 false)", () => {
+  it("기본은 빼고, 켜면 학습 요약·검색·문항 목록에 그대로 넘긴다", async () => {
+    const learningSummary = vi.fn<LearningApi["learningSummary"]>(async () => ({ ok: true as const, data: "요약" }));
+    const searchQuestions = vi.fn<CatalogApi["searchQuestions"]>(async () => []);
+    const savedBoxIds = vi.fn(async () => ({ ok: true as const, data: [] as string[] }));
+    const c = ctx({
+      catalog: { getSubject: async () => ({ id: SUBJECT, name: "과목", visibility: "public", createdAt: "", examOnly: false }), listUnits: async () => units, searchQuestions, questionsByIds: async () => [] },
+      learning: { learningSummary, savedBoxIds, questionStats: async () => [], notesFor: async () => new Map() },
+    });
+    await tools.get_learning_summary.run(c, tools.get_learning_summary.inputSchema.parse({ subject_id: SUBJECT }));
+    await tools.get_learning_summary.run(c, tools.get_learning_summary.inputSchema.parse({ subject_id: SUBJECT, include_check: true }));
+    expect(learningSummary.mock.calls.map((a) => a[3])).toEqual([false, true]);
+    await tools.search_questions.run(c, tools.search_questions.inputSchema.parse({ subject_id: SUBJECT, query: "학교" }));
+    await tools.search_questions.run(c, tools.search_questions.inputSchema.parse({ subject_id: SUBJECT, query: "학교", include_check: true }));
+    expect(searchQuestions.mock.calls.map((a) => a[3])).toEqual([false, true]);
+    await tools.list_questions.run(c, tools.list_questions.inputSchema.parse({ subject_id: SUBJECT }));
+    await tools.list_questions.run(c, tools.list_questions.inputSchema.parse({ subject_id: SUBJECT, include_check: true }));
+    expect((savedBoxIds.mock.calls as unknown[][]).map((a) => (a[2] as { includeCheck: boolean }).includeCheck)).toEqual([false, true]);
+  });
+});
+
+describe("import_content · export_content · 안내", () => {
+  const report = { kind: "lesson", mode: "check", subjectId: SUBJECT, unitId: UNIT_A1, unitPath: ["Learning"], track: null, title: "t", status: "published", pages: 1, action: "create", lessonId: null, version: 1, checks: { add: 3 }, progressTrimmed: 0, warnings: [] };
+  const fakeCurriculum = (patch: Partial<ToolContext["curriculum"]> = {}) => ({ importContent: vi.fn(async () => ({ ok: true as const, data: report as never })), exportContent: vi.fn(), ...patch });
+
+  it("get_authoring_guide 끝에 레슨·요약 두 형식이 붙는다", async () => {
+    const c = ctx({ catalog: { authoringGuide: async () => "# 문항 안내" } });
+    const t = (await tools.get_authoring_guide.run(c, {})).content[0].text;
+    expect(t).toContain("# 문항 안내");
+    expect(t).toContain("mcquiz-lesson v1");
+    expect(t).toContain("mcquiz-summary v1");
+  });
+
+  it("import_content: check 는 문서마다 한 번, 응답은 snake_case, 관리자 여부로 막지 않는다(DB 가 판정)", async () => {
+    const cur = fakeCurriculum();
+    const c = ctx({ curriculum: cur });
+    const r = parse(await tools.import_content.run(c, { kind: "lesson", documents: ["---\ntitle: a\n---\n본문", { title: "b" }], mode: "check" }));
+    expect(cur.importContent).toHaveBeenCalledTimes(2);
+    expect(r.saved).toBe(0);
+    expect(r.results[0].report).toMatchObject({ unit_path: ["Learning"], action: "create", progress_trimmed: 0 });
+  });
+
+  it("import_content: commit 은 전부 검사에 통과해야 저장한다 (하나라도 틀리면 아무것도 저장 안 함)", async () => {
+    const importContent = vi.fn(async (i: { mode: string; text?: string }) => (i.text === "bad" ? { ok: false as const, error: "틀림" } : { ok: true as const, data: report as never }));
+    const c = ctx({ curriculum: fakeCurriculum({ importContent }) });
+    const r = await tools.import_content.run(c, { kind: "lesson", documents: ["ok", "bad"], mode: "commit" });
+    expect(r.isError).toBe(true);
+    expect(parse(r)).toMatchObject({ saved: 0, problems: [{ index: 2, error: "틀림" }] });
+    expect(importContent.mock.calls.every((a) => a[0].mode === "check")).toBe(true);
+    const ok = parse(await tools.import_content.run(c, { kind: "lesson", documents: ["ok", "ok2"], mode: "commit" }));
+    expect(ok).toMatchObject({ saved: 2, failed: 0 });
+  });
+
+  it("import_content: 합계 3MB 를 넘으면 use case 를 부르지 않고 거부한다", async () => {
+    const cur = fakeCurriculum();
+    const big = "가".repeat(600_000); // 1.8MB
+    const r = await tools.import_content.run(ctx({ curriculum: cur }), { kind: "summary", documents: [big, big], mode: "check" });
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toContain("3MB");
+    expect(cur.importContent).not.toHaveBeenCalled();
+  });
+
+  it("export_content: 권한 오류는 그대로 오류, 성공은 items 와 페이지 정보, 3MB 초과는 거부", async () => {
+    const item = (n: number, content: string) => ({ id: `l${n}`, unitPath: ["a"], track: null, title: `t${n}`, status: "published" as const, content });
+    const exportContent = vi.fn(async () => ({ ok: true as const, data: { kind: "lesson" as const, subjectId: SUBJECT, format: "md" as const, items: [item(1, "x"), item(2, "y"), item(3, "z")] } }));
+    const c = ctx({ curriculum: fakeCurriculum({ exportContent }) });
+    const r = parse(await tools.export_content.run(c, { kind: "lesson", subject_id: SUBJECT, format: "md", offset: 1, limit: 1 }));
+    expect(r).toMatchObject({ total_items: 3, offset: 1, returned: 1, next_offset: 2, items: [{ id: "l2", unit_path: ["a"], content: "y" }] });
+    const denied = ctx({ curriculum: fakeCurriculum({ exportContent: async () => ({ ok: false as const, error: "권한 없음", code: "forbidden" as const }) }) });
+    expect((await tools.export_content.run(denied, { kind: "lesson", subject_id: SUBJECT, format: "md", offset: 0 })).isError).toBe(true);
+    const huge = ctx({ curriculum: fakeCurriculum({ exportContent: async () => ({ ok: true as const, data: { kind: "lesson" as const, subjectId: SUBJECT, format: "md" as const, items: [item(1, "가".repeat(700_000)), item(2, "가".repeat(700_000))] } }) }) });
+    const big = await tools.export_content.run(huge, { kind: "lesson", subject_id: SUBJECT, format: "md", offset: 0 });
+    expect(big.isError).toBe(true);
+    expect(big.content[0].text).toContain("3MB");
+    expect(parse(await tools.export_content.run(huge, { kind: "lesson", subject_id: SUBJECT, format: "md", offset: 0, limit: 1 })).returned).toBe(1);
   });
 });
