@@ -92,3 +92,14 @@ export type CurriculumDeps = {
   lessons: LessonRepo;
   summaries: KeywordSummaryRepo;
 };
+
+/** 레슨 그림 저장소 포트(비공개 버킷). 권한은 storage 정책(RLS)이 정한다 */
+export type ImageRepo = {
+  /** 서명 업로드 주소. 편집자가 아니면(정책 거부) null */
+  createUploadUrl(path: string): Promise<{ path: string; token: string } | null>;
+  /** 경로마다 서명 읽기 주소를 한 번에 만든다. 읽을 수 없거나 없는 파일은 결과에서 빠진다 */
+  signedUrls(paths: string[], expiresInSeconds: number): Promise<Record<string, string>>;
+};
+
+/** 그림 deps: 읽기 deps + 그림 저장소 */
+export type ImageDeps = CurriculumDeps & { images: ImageRepo };
