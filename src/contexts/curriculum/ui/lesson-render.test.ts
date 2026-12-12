@@ -22,6 +22,16 @@ describe("레슨 본문 렌더", () => {
     expect(out).toContain("그림");
   });
 
+  it("서명 URL 맵에 든 mcq-image 만 img 가 되고 src 는 맵의 값이다", () => {
+    const P = "11111111-1111-4111-8111-111111111111/a1.png";
+    const md = `![맵에 있음](mcq-image:${P}) ![맵에 없음](mcq-image:${P.replace("a1", "b2")}) ![외부](https://example.com/x.png) ![대문자](MCQ-IMAGE:${P})`;
+    const out = renderToStaticMarkup(createElement(Markdown, { text: replaceImages(md, (a) => `그림: ${a}`, { [P]: "https://signed.example.test/a.png?t=1" }) }));
+    expect(out.match(/<img/g)).toHaveLength(1);
+    expect(out).toContain('src="https://signed.example.test/a.png?t=1"');
+    expect(out).not.toContain("example.com");
+    expect(out).toContain("그림: 맵에 없음");
+  });
+
   it("원시 <img>·<picture>·<svg> 는 요소가 아니라 글자로 남는다", () => {
     const out = render('<img src="https://example.com/a.png" onerror="x()">\n\n<picture><source srcset="a"></picture>\n\n<svg onload="x()"></svg>');
     expect(out).not.toMatch(/<img|<picture|<svg|<source/i);

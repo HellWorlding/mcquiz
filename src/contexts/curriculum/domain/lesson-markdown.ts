@@ -1,17 +1,21 @@
+import { imagePathOf } from "./lesson-images";
+
 /**
- * 레슨 본문을 그리기 전에 그림을 자리 표시로 바꾼다 (순수). 레슨 본문의 그림은 `mcq-image:` 참조(비공개 버킷)뿐이고,
- * 외부 주소 그림은 막는다(추적·유출 방지). 그림 서명 URL 연결은 레슨 그림 조각이 맡는다 — 그 전까지는 모든 그림을 글자로 둔다.
+ * 레슨 본문을 그리기 전에 그림을 바꾼다 (순수). 렌더 계약:
+ * - 그림은 `![…](mcq-image:경로)` 만 그리고, src 는 오직 서명 URL 맵(urls[경로], lessonPageImages 의 결과)에서만 가져온다
+ * - 맵에 없거나(blocked·unavailable) 외부 http(s)·data:·javascript:·대문자 MCQ-IMAGE:·참조형 그림은 자리 표시(글자)로 바꾼다
+ * - 원시 HTML(<img> 등)은 렌더러가 해석하지 않고 글자로 남긴다
  * 코드 울타리(``` · ~~~) 안은 건드리지 않는다.
  */
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
 // ![alt](주소 "제목") — 주소 안의 짝 맞는 괄호 한 겹까지, 그리고 ![alt][참조] · ![alt]
-const IMAGE = /!\[([^\]\n]*)\](?:\((?:[^()\n]|\([^()\n]*\))*\)|\[[^\]\n]*\])?/g;
+const IMAGE = /!\[([^\]\n]*)\](?:\(((?:[^()\n]|\([^()\n]*\))*)\)|\[[^\]\n]*\])?/g;
 
 /** 마크다운 문법으로 읽히지 않게 글자를 이스케이프한다 */
 const escapeMd = (s: string): string => s.replace(/[\\`*_{}[\]<>()#+\-.!|~$&]/g, "\\$&");
 
 /** placeholder(alt) 가 돌려준 글자를 그대로(마크다운으로 해석되지 않게) 보이도록 그림 자리에 넣는다 */
-export function replaceImages(md: string, placeholder: (alt: string) => string): string {
+export function replaceImages(md: string, placeholder: (alt: string) => string, urls?: Readonly<Record<string, string>>): string {
   let fence: string | null = null;
   return md
     .split("\n")
@@ -23,7 +27,11 @@ export function replaceImages(md: string, placeholder: (alt: string) => string):
         return line;
       }
       if (fence !== null || !line.includes("![")) return line;
-      return line.replace(IMAGE, (_m, alt: string) => `*${escapeMd(placeholder(alt.trim()))}*`);
+      return line.replace(IMAGE, (_m, alt: string, inner: string | undefined) => {
+        const path = inner === undefined ? null : imagePathOf(inner.trim().split(/\s+/)[0] ?? "");
+        const url = path && urls && Object.hasOwn(urls, path) ? urls[path] : null;
+        return url ? `![${alt.replace(/[\\[\]]/g, "\\$&")}](<${url.replace(/[<>\s]/g, encodeURIComponent)}>)` : `*${escapeMd(placeholder(alt.trim()))}*`;
+      });
     })
     .join("\n");
 }

@@ -21,3 +21,6 @@ export { parseSummaryDoc } from "./domain/summary-doc";
 export { lessonPages, lessonPageCount, LESSON_MAX_PAGES, PAGE_BREAK } from "./domain/lesson-pages";
 export { replaceImages } from "./domain/lesson-markdown";
 export { clampPage } from "./domain/lesson-reader";
+export type { ImageDeps, ImageRepo } from "./application/ports";
+export { lessonPageImages, createImageUpload, type LessonPageImages, type ImageUploadTicket } from "./application/images";
+export { extractImageRefs, imagePathOf, imageRefOf, planImageUpload, IMAGE_BUCKET, IMAGE_REF_PREFIX, IMAGE_MAX_BYTES, IMAGE_MIMES, IMAGE_URL_TTL_SECONDS } from "./domain/lesson-images";

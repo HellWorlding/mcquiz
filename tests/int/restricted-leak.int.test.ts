@@ -36,6 +36,9 @@ const probes: Probe[] = [
   { name: "curriculum.lesson_checks(제한 과목)", run: (db, s) => db.schema("curriculum").rpc("lesson_checks", { p_subject: s }) },
   { name: "learning.lesson_progress 표", run: (db) => db.schema("learning").from("lesson_progress").select("*") },
   { name: "learning.subject_activity()", run: (db) => db.schema("learning").rpc("subject_activity") },
+  // storage: 레슨 그림 버킷. 제한 과목 폴더와 버킷 맨 위 목록에 제한 과목 그림이 보이면 안 된다 (조각 11)
+  { name: "storage lesson-images 제한 과목 폴더 목록", run: (db, s) => db.storage.from("lesson-images").list(s) },
+  { name: "storage lesson-images 맨 위 목록", run: (db) => db.storage.from("lesson-images").list("") },
 ];
 
 const anon = () => createClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
@@ -50,6 +53,7 @@ describe("제한 과목 누출 검사", () => {
   let openDraftCheck: { id: string; secret: string; publishedId: string };
   let outsider: Client;
   let member: Client;
+  let hiddenImage: { path: string; file: string };
   let orphans: { hiddenId: string; hiddenSecret: string; openId: string; openSecret: string };
 
   const category = async (name: string) => {
@@ -107,6 +111,16 @@ describe("제한 과목 누출 검사", () => {
     await fill(res.id, hidden.categoryId, hiddenShortName);
     await fill(pub.id, open.categoryId, `열린 짧은 이름 ${tag}`);
     secrets = [res.id, res.name, hidden.categoryId, hiddenCategoryName, hiddenShortName, hiddenLessons.trackName, hidden.draftSecret, hiddenLessons.draftCheckSecret, ...hiddenLessons.texts];
+
+    // 제한 과목의 그림 하나: 게시 레슨이 참조한다 (멤버는 읽고, 비멤버·게스트는 못 읽어야 한다)
+    const file = `${crypto.randomUUID()}.png`;
+    hiddenImage = { path: `${res.id}/${file}`, file };
+    const up = await admin.storage.from("lesson-images").upload(hiddenImage.path, new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }));
+    if (up.error) throw up.error;
+    cleanups.push(async () => void (await admin.storage.from("lesson-images").remove([hiddenImage.path])));
+    const { error: imgErr } = await admin.schema("curriculum").from("lessons").update({ body_md: `숨은 레슨 본문 ${tag}\n![](mcq-image:${hiddenImage.path})` }).eq("subject_id", res.id).eq("status", "published");
+    if (imgErr) throw imgErr;
+    secrets.push(file);
 
     // 레슨에서 떨어진 개념 확인 문항(lesson_id null): 편집자만 읽는다 (공개 과목이어도, 멤버여도)
     const orphan = async (subjectId: string, label: string) => {
@@ -218,6 +232,21 @@ describe("제한 과목 누출 검사", () => {
     const boss = (await userDb(`leak-boss-${tag}@example.com`, undefined, { admin: true })).db;
     const seen = await boss.schema("catalog").from("questions").select("id").in("id", ids);
     expect(seen.data?.map((r) => r.id).sort()).toEqual(ids.sort());
+  });
+
+  it("제한 과목 그림은 비멤버·게스트가 목록·서명·내려받기로 못 열고, 멤버는 연다", async () => {
+    const bucket = (db: Client) => db.storage.from("lesson-images");
+    for (const db of [outsider, anon()]) {
+      expect((await bucket(db).list(hidden.subjectId)).data ?? []).toEqual([]);
+      expect((await bucket(db).createSignedUrl(hiddenImage.path, 60)).data).toBeNull();
+      expect((await bucket(db).download(hiddenImage.path)).data).toBeNull();
+      expect((await bucket(db).createSignedUrls([hiddenImage.path], 60)).data?.every((r) => !r.signedUrl) ?? true).toBe(true);
+    }
+    // 비공개 버킷이라 공개 주소로도 열리지 않는다
+    expect((await fetch(bucket(anon()).getPublicUrl(hiddenImage.path).data.publicUrl)).status).not.toBe(200);
+    // 검사 자체 확인: 게시 레슨이 참조하는 그림은 멤버에게 보인다
+    expect((await bucket(member).createSignedUrl(hiddenImage.path, 60)).data?.signedUrl).toBeTruthy();
+    expect((await bucket(member).list(hidden.subjectId)).data?.map((o) => o.name)).toEqual([hiddenImage.file]);
   });
 
   it("멤버에서 빠지면 그 대분류도 바로 사라진다", async () => {

@@ -22,3 +22,20 @@ describe("replaceImages", () => {
     expect(replaceImages("```\n![a](u)\n```\n![b](u)", ph)).toBe("```\n![a](u)\n```\n*그림: b*");
   });
 });
+
+describe("replaceImages: 서명 URL 맵", () => {
+  const P = "11111111-1111-4111-8111-111111111111/a1.png";
+  const urls = { [P]: "https://example.test/sign/x.png?token=t" };
+  it("맵에 있는 mcq-image 경로만 그림으로, src 는 맵의 값", () => {
+    expect(replaceImages(`![도표](mcq-image:${P})`, ph, urls)).toBe("![도표](<https://example.test/sign/x.png?token=t>)");
+  });
+  it("맵에 없거나(unavailable) 다른 모양의 주소는 맵이 있어도 자리 표시", () => {
+    expect(replaceImages(`![a](mcq-image:${P.replace("a1", "zz")})`, ph, urls)).toBe("*그림: a*");
+    expect(replaceImages(`![a](MCQ-IMAGE:${P})`, ph, urls)).toBe("*그림: a*");
+    expect(replaceImages("![a](https://example.com/a.png)", ph, urls)).toBe("*그림: a*");
+    expect(replaceImages(`![a][r]\n\n[r]: mcq-image:${P}`, ph, urls)).toBe(`*그림: a*\n\n[r]: mcq-image:${P}`);
+  });
+  it("프로토타입 키(__proto__)로는 못 꺼낸다", () => {
+    expect(replaceImages("![a](mcq-image:__proto__)", ph, urls)).toBe("*그림: a*");
+  });
+});

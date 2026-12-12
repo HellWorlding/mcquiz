@@ -7,9 +7,17 @@ import { useT } from "@/shared/i18n/client";
 import { ChatDock, type ChatDockDialogue } from "@/contexts/knowledge/ui";
 import { progressErrorKey } from "@/contexts/learning";
 import { clampPage, isEditingTarget } from "../../domain/lesson-reader";
+import { replaceImages } from "../../domain/lesson-markdown";
+import { extractImageRefs } from "../../domain/lesson-images";
 
 /** 읽은 쪽 기록 액션(서버 액션을 페이지가 넘긴다). 수료 여부는 DB 가 판정한 값만 받는다 */
 export type RecordPage = (input: { lessonId: string; page: number; pageCount: number }) => Promise<{ ok: true; data: { completedAt: string | null } | null } | { ok: false; error: string }>;
+
+/** 그림 서명 주소 액션(서버 액션을 페이지가 넘긴다). urls 는 mcq-image 경로 → 서명 URL(10분) */
+export type LoadPageImages = (input: { lessonId: string; page: number }) => Promise<{ ok: true; data: { urls: Record<string, string> } } | { ok: false; error: string }>;
+
+/** 서명 주소는 10분 유효 — 8분 지나면 다시 받는다 */
+const URL_FRESH_MS = 8 * 60 * 1000;
 
 /**
  * 레슨 책 보기: 본문을 쪽 단위(`## ` 제목마다, `<!-- page -->`)로 한 쪽씩 보여 주고 ‹ › 로 넘긴다(키보드 ←/→).
@@ -30,6 +38,7 @@ export function LessonReader({
   checkCount,
   checkPanel,
   recordPage,
+  loadImages,
 }: {
   lessonId: string;
   subjectId: string;
@@ -44,6 +53,7 @@ export function LessonReader({
   checkCount: number;
   checkPanel: ReactNode;
   recordPage: RecordPage;
+  loadImages: LoadPageImages;
 }) {
   const t = useT();
   const [page, setPage] = useState(clampPage(startPage, pageCount));
@@ -53,6 +63,9 @@ export function LessonReader({
   const [chatOpen, setChatOpen] = useState(false);
   const dialogue: ChatDockDialogue = { lessonId };
   const recorded = useRef<number | null>(null);
+  // 쪽별 그림 서명 주소 캐시. 그림이 있는 쪽만 서버에 묻고, 못 받으면 자리 표시로 둔다
+  const [signed, setSigned] = useState<Record<number, { at: number; urls: Record<string, string> }>>({});
+  const asked = useRef<Record<number, number>>({});
   const top = useRef<HTMLDivElement>(null);
 
   // 쪽을 볼 때마다 기록 (같은 쪽을 연달아 두 번 기록하지 않는다)
@@ -68,6 +81,20 @@ export function LessonReader({
       })
       .catch(() => setNotice(t("lesson.error.generic")));
   }, [page, lessonId, pageCount, recordPage, t]);
+
+  useEffect(() => {
+    if (stage !== "read" || extractImageRefs(pages[page - 1] ?? "").paths.length === 0) return;
+    if (Date.now() - (asked.current[page] ?? 0) < URL_FRESH_MS) return;
+    asked.current[page] = Date.now();
+    loadImages({ lessonId, page })
+      .then((r) => {
+        if (r.ok) setSigned((s) => ({ ...s, [page]: { at: Date.now(), urls: r.data.urls } }));
+        else asked.current[page] = 0;
+      })
+      .catch(() => {
+        asked.current[page] = 0;
+      });
+  }, [stage, page, pages, lessonId, loadImages]);
 
   const go = useCallback(
     (n: number) => {
@@ -139,7 +166,7 @@ export function LessonReader({
       {stage === "read" ? (
         <>
           <article className="card">
-            <Markdown text={pages[page - 1] ?? ""} className="text-lg leading-relaxed [overflow-wrap:anywhere]" />
+            <Markdown text={replaceImages(pages[page - 1] ?? "", (alt) => (alt ? t("lesson.image", { alt }) : t("lesson.image_plain")), signed[page]?.urls)} className="text-lg leading-relaxed [overflow-wrap:anywhere]" />
           </article>
           <nav aria-label={t("lesson.pages_label")} className="flex items-center justify-between gap-2">
             <button type="button" className="btn-secondary" disabled={page <= 1} onClick={() => go(page - 1)}>

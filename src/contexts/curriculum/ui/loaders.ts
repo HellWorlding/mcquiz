@@ -6,7 +6,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 import type { SummaryUnitRef } from "../domain/summary";
 import { getLesson, listLessonMeta, listTracks } from "../application/lessons";
 import { getGuestSummaryView, getSummaryView } from "../application/summaries";
-import { sessionDeps } from "../infrastructure/session-deps";
+import { lessonPageImages } from "../application/images";
+import { sessionDeps, sessionImageDeps } from "../infrastructure/session-deps";
 
 /** 로드맵 지도용: 트랙과 레슨 메타(본문 없음)와 편집 권한을 한 번에 */
 export async function loadLessonMap(subjectId: string, trackId?: TrackId) {
@@ -35,4 +36,9 @@ export async function loadLesson(lessonId: string) {
   const lesson = await getLesson(deps, lessonId);
   const canEdit = lesson.ok && lesson.data ? await deps.tracks.canEdit(lesson.data.subjectId) : false;
   return { lesson, canEdit };
+}
+
+/** 레슨 한 쪽의 그림 서명 주소(10분)와 막은 주소. 쪽 본문 렌더(조각 15)가 urls 로 mcq-image: 를 바꿔 그린다 */
+export async function loadLessonPageImages(lessonId: string, page: number) {
+  return lessonPageImages(await sessionImageDeps(), { lessonId, page });
 }

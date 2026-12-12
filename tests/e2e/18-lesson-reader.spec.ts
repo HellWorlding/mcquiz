@@ -13,6 +13,10 @@ test.describe("18. 레슨 책 보기와 개념 확인", () => {
     const subject = must(await cat.from("subjects").insert({ name: `${PREFIX}레슨과목_${Date.now().toString(36)}`, visibility: "public" }).select("id,name").single());
     try {
       const unit = must(await cat.from("units").insert({ subject_id: subject.id, no: 1, title: "지어낸 단원", sort: 1 }).select("id").single());
+      // 1x1 PNG 를 비공개 버킷에 올려 두고, 본문의 mcq-image 참조가 서명 주소로 그려지는지 본다
+      const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+      const up = await serviceDb().storage.from("lesson-images").upload(`${subject.id}/a1.png`, png, { contentType: "image/png" });
+      if (up.error) throw up.error;
       const body = [
         "## 첫째 쪽",
         "지어낸 본문 하나입니다. <script>window.__xss = 1</script>",
@@ -21,6 +25,8 @@ test.describe("18. 레슨 책 보기와 개념 확인", () => {
         "지어낸 본문 둘입니다.",
         "",
         "![지어낸 도표](mcq-image:example) ![](https://example.com/outside.png)",
+        "",
+        `![실제 그림](mcq-image:${subject.id}/a1.png)`,
       ].join("\n");
       const lesson = must(await serviceDb().schema("curriculum").from("lessons").insert({ subject_id: subject.id, unit_id: unit.id, title: "지어낸 레슨", body_md: body, status: "published" }).select("id").single());
       const mk = async (ord: number, prompt: string) => {
@@ -44,7 +50,9 @@ test.describe("18. 레슨 책 보기와 개념 확인", () => {
       await page.keyboard.press("ArrowRight");
       await expect(page.getByText("지어낸 본문 둘입니다.")).toBeVisible();
       await expect(page.getByText("그림: 지어낸 도표")).toBeVisible();
-      await expect(page.locator("article img")).toHaveCount(0);
+      // 서명 주소로 그려지는 그림은 하나뿐 (외부 주소·잘못된 참조는 자리 표시)
+      await expect(page.locator("article img")).toHaveCount(1);
+      await expect(page.locator("article img")).toHaveAttribute("src", /token=/);
       await page.getByRole("button", { name: "‹ 이전 쪽" }).click();
       await expect(page.getByText("지어낸 본문 하나입니다.")).toBeVisible();
       await page.getByRole("button", { name: "다음 쪽 ›" }).click();
@@ -73,6 +81,7 @@ test.describe("18. 레슨 책 보기와 개념 확인", () => {
       await expect(page.getByText("수료 1/1")).toBeVisible();
       await expect(page.getByRole("link", { name: /지어낸 레슨.*\(수료\)/ }).first()).toBeVisible();
     } finally {
+      await serviceDb().storage.from("lesson-images").remove([`${subject.id}/a1.png`]);
       await cat.from("subjects").delete().eq("id", subject.id);
     }
   });

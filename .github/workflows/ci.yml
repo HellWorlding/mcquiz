@@ -19,7 +19,7 @@ env:
   # 통합·e2e 에 필요 없는 로컬 Supabase 서비스 (mailpit 은 비밀번호 재설정 메일 때문에 남긴다)
   SUPABASE_EXCLUDE: studio,postgres-meta,imgproxy,realtime,storage-api,edge-runtime,logflare,vector,supavisor
   # 통합 잡은 메일(mailpit, 54324)을 쓰지 않는다 — 러너에서 그 포트 충돌로 시작이 실패한 적 있음 (T-084). e2e 는 비밀번호 재설정 메일 때문에 유지
-  SUPABASE_EXCLUDE_INT: studio,postgres-meta,imgproxy,realtime,storage-api,edge-runtime,logflare,vector,supavisor,mailpit
+  SUPABASE_EXCLUDE_INT: studio,postgres-meta,imgproxy,realtime,edge-runtime,logflare,vector,supavisor,mailpit
 
 jobs:
   check:
