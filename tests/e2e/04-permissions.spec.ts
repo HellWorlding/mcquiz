@@ -29,7 +29,8 @@ test.describe("4. 권한", () => {
   test("관리자: /admin/upload 접근 가능, 제한 과목도 보임", async ({ page }) => {
     const s = seed();
     await login(page, ADMIN_EMAIL);
-    await expect(page.getByRole("link", { name: new RegExp(s.restrictedSubject.name) })).toBeVisible();
+    await page.goto(`/learn/practice/${s.restrictedSubject.id}`);
+    await expect(page.getByRole("heading", { name: s.restrictedSubject.name })).toBeVisible();
 
     const res = await page.goto("/admin/upload");
     expect(res?.status()).toBe(200);

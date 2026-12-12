@@ -9,7 +9,8 @@ test.describe("2. 로그인 → 풀이 → 저장함", () => {
     const settle = trackPosts(page);
     await login(page, USER_EMAIL);
 
-    await page.getByRole("link", { name: new RegExp(s.publicSubject.name) }).click();
+    // 첫 화면은 학습 모드 2x2 (과목 카드 없음). 과목 고르기는 /learn/practice(조각 5) 대신 바로 들어간다
+    await page.goto(`/learn/practice/${s.publicSubject.id}`);
     await expect(page.getByRole("heading", { name: s.publicSubject.name })).toBeVisible();
     await page.getByRole("checkbox").first().check();
     await page.getByRole("button", { name: "시작", exact: true }).click();
