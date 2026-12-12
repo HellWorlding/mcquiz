@@ -638,8 +638,29 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "editable_subject_ids":
+            "check_signature":
+{ Args: { "p_correct": number,"p_prompt": string,"p_texts": (string)[] }; Returns: string
+                           },
+"editable_subject_ids":
 { Args: Record<PropertyKey, never>; Returns: string[]
+                           },
+"guest_summaries":
+{ Args: { "p_subject": string }; Returns: {
+              "body": Json,"created_at": string,"id": string,"status": string,"subject_id": string,"track_id": string,"unit_id": string,"updated_at": string
+            }[]
+                           },
+"import_lesson":
+{ Args: { "p_body_md": string,"p_dry_run"?: boolean,"p_page_count": number,"p_questions": Json,"p_status": string,"p_subject": string,"p_title": string,"p_track": string,"p_unit": string }; Returns: Json
+                           },
+"lesson_checks":
+{ Args: { "p_subject": string }; Returns: {
+              "lesson_id": string,"ord": number,"question": Json
+            }[]
+                           },
+"plan_check_import":
+{ Args: { "p_lesson": string,"p_questions": Json }; Returns: {
+              "action": string,"idx": number,"question_id": string
+            }[]
                            }
           }
           Enums: {
