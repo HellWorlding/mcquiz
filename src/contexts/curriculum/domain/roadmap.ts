@@ -1,15 +1,58 @@
-import { pickSummaryTrack, orderUnits, type SummaryUnitRef } from "./summary";
-import type { LessonMeta, Track, TrackId } from "./lesson";
+import { orderUnits, type SummaryUnitRef } from "./summary";
+import { sortTracks, type LessonMeta, type Track, type TrackId } from "./lesson";
 
 /** 지도에 놓이는 레슨 한 칸: 레슨 메타 + 그 단원 이름 + 새 단원의 첫 칸인지 */
 export type RoadmapStop = { lesson: LessonMeta; unitTitle: string | null; firstOfUnit: boolean };
 
+/** 트랙 고르기 칩 하나. trackId null = 기본 트랙(name null). 진행도는 게시된 레슨만 센다 */
+export type RoadmapTrackOption = { trackId: TrackId; name: string | null; done: number; total: number };
+
+/** 검색 인자 ?track= 에서 기본 트랙을 가리키는 값 */
+export const DEFAULT_TRACK_PARAM = "default";
+export const trackParam = (trackId: TrackId): string => trackId ?? DEFAULT_TRACK_PARAM;
+
 /**
- * 지도에 그릴 레슨을 고르고 순서를 정한다. 트랙은 기본 트랙(null) 우선, 없으면 순서상 첫 트랙만(조각 19 전까지).
- * 순서는 단원 트리 순서 → 같은 단원 안은 제목·id. 단원을 못 찾은 레슨은 뒤.
+ * 고를 수 있는 트랙들(기본 트랙 먼저, 그다음 트랙 순서). 레슨이 하나라도 보이는 트랙만 넣고,
+ * includeEmpty(편집자)면 빈 트랙도 넣는다. 진행도 done/total 은 게시된 레슨만 센다(초안은 분모에 안 들어간다).
  */
-export function buildRoadmap(lessons: LessonMeta[], units: SummaryUnitRef[], tracks: Track[] = []): { trackId: TrackId; stops: RoadmapStop[] } {
-  const trackId = pickSummaryTrack(lessons, tracks);
+export function roadmapTrackOptions(lessons: LessonMeta[], tracks: Track[] = [], completed: ReadonlySet<string> = new Set(), includeEmpty = false): RoadmapTrackOption[] {
+  const count = (trackId: TrackId) => {
+    const mine = lessons.filter((l) => l.trackId === trackId);
+    const pub = mine.filter((l) => l.status === "published");
+    return { any: mine.length > 0, done: pub.filter((l) => completed.has(l.id)).length, total: pub.length };
+  };
+  const out: RoadmapTrackOption[] = [];
+  const def = count(null);
+  if (def.any || (tracks.length === 0 && includeEmpty)) out.push({ trackId: null, name: null, done: def.done, total: def.total });
+  for (const t of sortTracks(tracks)) {
+    const c = count(t.id);
+    if (c.any || includeEmpty) out.push({ trackId: t.id, name: t.name, done: c.done, total: c.total });
+  }
+  return out;
+}
+
+/** ?track= 값으로 트랙을 고른다. 모르는 값·없는 값이면 첫 선택지(기본 트랙 우선), 선택지가 없으면 기본 트랙 */
+export function pickRoadmapTrack(options: RoadmapTrackOption[], wanted?: string | null): TrackId {
+  if (wanted) {
+    const hit = options.find((o) => trackParam(o.trackId) === wanted);
+    if (hit) return hit.trackId;
+  }
+  return options[0]?.trackId ?? null;
+}
+
+/**
+ * 지도에 그릴 레슨을 고르고 순서를 정한다. 트랙은 wanted(?track=)가 있으면 그것, 아니면 기본 트랙 우선·없으면 순서상 첫 트랙.
+ * 순서는 단원 트리 순서 → 같은 단원 안은 제목·id. 단원을 못 찾은 레슨은 뒤. 편집자(includeEmpty)에게는 초안 칸도 들어가지만
+ * 진행도(options)는 게시된 레슨만 센다.
+ */
+export function buildRoadmap(
+  lessons: LessonMeta[],
+  units: SummaryUnitRef[],
+  tracks: Track[] = [],
+  opts: { wanted?: string | null; completed?: ReadonlySet<string>; includeEmpty?: boolean } = {},
+): { trackId: TrackId; stops: RoadmapStop[]; options: RoadmapTrackOption[] } {
+  const options = roadmapTrackOptions(lessons, tracks, opts.completed, opts.includeEmpty);
+  const trackId = pickRoadmapTrack(options, opts.wanted);
   const ordered = orderUnits(units);
   const rank = new Map(ordered.map((u, i) => [u.id, i]));
   const title = new Map(units.map((u) => [u.id, u.title]));
@@ -21,7 +64,7 @@ export function buildRoadmap(lessons: LessonMeta[], units: SummaryUnitRef[], tra
     unitTitle: title.get(lesson.unitId) ?? null,
     firstOfUnit: i === 0 || mine[i - 1].unitId !== lesson.unitId,
   }));
-  return { trackId, stops };
+  return { trackId, stops, options };
 }
 
 export type RoadmapNode = { index: number; x: number; y: number; /** 이름표가 놓이는 쪽 */ side: "left" | "right" };
