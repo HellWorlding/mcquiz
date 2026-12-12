@@ -1,0 +1,24 @@
+import { describe, expect, it } from "vitest";
+import { replaceImages } from "./lesson-markdown";
+
+const ph = (alt: string) => (alt ? `그림: ${alt}` : "그림");
+
+describe("replaceImages", () => {
+  it("mcq-image 참조와 외부 주소 그림을 모두 글자 자리 표시로 바꾼다", () => {
+    expect(replaceImages("앞 ![지어낸 도표](mcq-image:abc) 뒤", ph)).toBe("앞 *그림: 지어낸 도표* 뒤");
+    expect(replaceImages("![](https://example.com/a.png)", ph)).toBe("*그림*");
+    expect(replaceImages('![x](https://example.com/a(1).png "제목")', ph)).toBe("*그림: x*");
+  });
+  it("참조식 그림과 한 줄의 여러 그림도 바꾼다", () => {
+    expect(replaceImages("![a][r] 그리고 ![b]", ph)).toBe("*그림: a* 그리고 *그림: b*");
+    expect(replaceImages("![a](u1)![b](u2)", ph)).toBe("*그림: a**그림: b*");
+  });
+  it("자리 표시 글자는 마크다운으로 해석되지 않게 이스케이프한다", () => {
+    expect(replaceImages("![*굵게* <b>](u)", ph)).toBe("*그림: \\*굵게\\* \\<b\\>*");
+  });
+  it("코드 울타리 안과 그림이 아닌 링크는 그대로 둔다", () => {
+    const md = "```\n![a](u)\n```\n[링크](https://example.com)\n~~~\n![b](u)\n~~~";
+    expect(replaceImages(md, ph)).toBe(md);
+    expect(replaceImages("```\n![a](u)\n```\n![b](u)", ph)).toBe("```\n![a](u)\n```\n*그림: b*");
+  });
+});

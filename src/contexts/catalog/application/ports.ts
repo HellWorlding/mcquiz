@@ -103,6 +103,8 @@ export type QuestionRepo = {
   /** includeCheck 가 아니면 개념 확인 문항(kind = check)은 뺀다 — idsInSubject·search 도 같다 */
   idsInUnits(subjectId: string, unitIds: string[], includeCheck?: boolean): Promise<{ id: string; unitId: string | null }[]>;
   idsInSubject(subjectId: string, includeCheck?: boolean): Promise<string[]>;
+  /** 레슨에 붙은 개념 확인 문항(kind = check) id, 번호(ord)순. 읽기 권한은 RLS 가 정한다 */
+  idsInLesson(lessonId: string): Promise<string[]>;
   search(subjectId: string, text: string, limit: number, includeCheck?: boolean): Promise<Pick<Question, "id" | "unitId" | "ord" | "prompt" | "topic">[]>;
   /** 과목의 보통 문항 중 질문문이 목록에 있는 것 (개념 확인 문항은 문항 반입의 중복·덮어쓰기 대상이 아니다) */
   findByPrompts(subjectId: string, prompts: string[]): Promise<{ id: string; unitId: string | null; prompt: string }[]>;

@@ -1,12 +1,13 @@
 import type { ModeOverview } from "@/contexts/catalog";
 import type { SubjectActivity, UnfinishedSession } from "../domain/types";
+import type { LatestLesson } from "../domain/lesson-progress";
 
 /** 첫 화면 이어서 줄 한 줄: "모드 - 짧은 이름" 과 들어갈 주소 */
-export type ContinueMode = "practice" | "exam";
+export type ContinueMode = "practice" | "exam" | "roadmap";
 export type ContinueLine = { subjectId: string; mode: ContinueMode; label: string; href: string };
 
 /** 이어서 줄 후보 과목: 홈 읽기 모델에서 그 과목이 어느 모드에 보이는지 */
-export type ContinueSubject = { id: string; label: string; inPractice: boolean; inExam: boolean };
+export type ContinueSubject = { id: string; label: string; inPractice: boolean; inExam: boolean; inRoadmap: boolean };
 
 /** 과목 하나의 최근 기록 (기존 진행 중 퀴즈·응시 로더의 결과) */
 export type ContinueRecord = {
@@ -16,25 +17,36 @@ export type ContinueRecord = {
   session: Pick<UnfinishedSession, "id" | "updatedAt"> | null;
   /** 가장 최근 응시 (만료된 미제출은 이미 확정된 상태) */
   sitting: { id: string; startedAt: string; submittedAt: string | null } | null;
+  /** 이 과목에서 가장 최근에 읽은 레슨 (없으면 null) */
+  lesson?: Pick<LatestLesson, "lessonId" | "updatedAt"> | null;
 };
 
 /** 응시 시각이 과목 마지막 활동과 이만큼 안이면 "마지막에 한 것은 모의고사" 로 본다 (제출 때 다른 기록이 조금 늦게 찍혀도) */
 const EXAM_SLACK_MS = 5_000;
 
-/** 홈 읽기 모델에서 문제 풀기·모의고사에 보이는 과목. 이어서 줄은 이 목록 밖의 과목을 그리지 않는다 */
+/** 홈 읽기 모델에서 로드맵·문제 풀기·모의고사에 보이는 과목. 이어서 줄은 이 목록 밖의 과목을 그리지 않는다 */
 export function continueSubjects(overview: ModeOverview): Map<string, ContinueSubject> {
   const out = new Map<string, ContinueSubject>();
-  for (const mode of ["practice", "exam"] as const) {
+  for (const mode of ["roadmap", "practice", "exam"] as const) {
     for (const cat of overview[mode]) {
       for (const s of cat.subjects) {
-        const cur = out.get(s.id) ?? { id: s.id, label: s.label, inPractice: false, inExam: false };
+        const cur = out.get(s.id) ?? { id: s.id, label: s.label, inPractice: false, inExam: false, inRoadmap: false };
         if (mode === "practice") cur.inPractice = true;
-        else cur.inExam = true;
+        else if (mode === "exam") cur.inExam = true;
+        else cur.inRoadmap = true;
         out.set(s.id, cur);
       }
     }
   }
   return out;
+}
+
+/** 가장 최근에 읽은 레슨을 과목 활동에 합친다: 그 과목의 마지막 활동 시각이 더 이르면 레슨을 읽은 시각으로 올리고, 풀이 기록이 없는 과목이면 새로 넣는다 */
+export function withLessonActivity(activity: SubjectActivity[], latest: Pick<LatestLesson, "subjectId" | "updatedAt"> | null): SubjectActivity[] {
+  if (!latest) return activity;
+  const found = activity.some((a) => a.subjectId === latest.subjectId);
+  if (!found) return [...activity, { subjectId: latest.subjectId, weakCount: 0, attemptCount: 0, lastAt: latest.updatedAt }];
+  return activity.map((a) => (a.subjectId === latest.subjectId && (!a.lastAt || Date.parse(latest.updatedAt) > Date.parse(a.lastAt)) ? { ...a, lastAt: latest.updatedAt } : a));
 }
 
 /** 최근 활동한 과목부터 limit 개 (활동 시각이 없거나 모드에 안 보이는 과목은 뺀다) */
@@ -55,8 +67,14 @@ export function recentSubjects(activity: SubjectActivity[], subjects: Map<string
  */
 export function continueLine(r: ContinueRecord): ContinueLine | null {
   const { subject, sitting, session } = r;
-  if (!subject.inPractice && !subject.inExam) return null;
+  if (!subject.inPractice && !subject.inExam && !subject.inRoadmap) return null;
   if (subject.inExam && sitting && sitting.submittedAt === null) return { subjectId: subject.id, mode: "exam", label: subject.label, href: `/exam/${sitting.id}` };
+  // 마지막으로 한 것이 레슨 읽기·개념 확인이면 그 레슨으로 (개념 확인 풀이도 풀이 기록이라 시각이 조금 앞설 수 있다)
+  const lessonAt = r.lesson ? Date.parse(r.lesson.updatedAt) : NaN;
+  if (subject.inRoadmap && r.lesson && Number.isFinite(lessonAt) && lessonAt >= Date.parse(r.lastAt) - EXAM_SLACK_MS) {
+    return { subjectId: subject.id, mode: "roadmap", label: subject.label, href: `/learn/roadmap/${subject.id}/lesson/${r.lesson.lessonId}` };
+  }
+  if (!subject.inPractice && !subject.inExam) return { subjectId: subject.id, mode: "roadmap", label: subject.label, href: `/learn/roadmap/${subject.id}` };
   const examAt = sitting ? Date.parse(sitting.submittedAt ?? sitting.startedAt) : NaN;
   const examLast = Number.isFinite(examAt) && examAt >= Date.parse(r.lastAt) - EXAM_SLACK_MS;
   const mode: ContinueMode = !subject.inPractice ? "exam" : !subject.inExam ? "practice" : examLast ? "exam" : "practice";

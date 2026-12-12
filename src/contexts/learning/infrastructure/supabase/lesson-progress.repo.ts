@@ -35,5 +35,11 @@ export function lessonProgressRepo(db: Db): LessonProgressRepo {
       if (error) throw new Error(error.message);
       return (data ?? []).map(toProgress);
     },
+    async latest(userId) {
+      const { data, error } = await learning().from("lesson_progress").select("lesson_id, subject_id, updated_at").eq("user_id", userId).order("updated_at", { ascending: false }).limit(1);
+      if (error) throw new Error(error.message);
+      const r = data?.[0];
+      return r ? { lessonId: r.lesson_id, subjectId: r.subject_id, updatedAt: r.updated_at } : null;
+    },
   };
 }

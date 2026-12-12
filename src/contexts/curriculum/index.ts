@@ -19,3 +19,5 @@ export { importContent, exportContent, CHECK_RECOMMENDED, CHECK_MAX } from "./ap
 export { LESSON_FORMAT, SUMMARY_FORMAT, CONTENT_DOC_MAX_BYTES, resolveUnitPath, parseLessonMd, parseLessonJson } from "./domain/content-doc";
 export { parseSummaryDoc } from "./domain/summary-doc";
 export { lessonPages, lessonPageCount, LESSON_MAX_PAGES, PAGE_BREAK } from "./domain/lesson-pages";
+export { replaceImages } from "./domain/lesson-markdown";
+export { clampPage } from "./domain/lesson-reader";

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Lesson } from "../domain/lesson";
 import { fakeDeps, learner } from "./fakes.test-util";
-import { lessonForDialogue, listLessonMeta, listTracks } from "./lessons";
+import { getLesson, lessonForDialogue, listLessonMeta, listTracks } from "./lessons";
 
 const lesson = (id: string, trackId: string | null): Lesson => ({
   id, subjectId: "s1", unitId: `u-${id}`, trackId, title: `지어낸 레슨 ${id}`, status: "published", version: 1, updatedAt: "2026-12-13T00:00:00Z", bodyMd: "## 지어낸 본문", createdBy: null,
@@ -51,5 +51,15 @@ describe("문답용 레슨 (lessonForDialogue)", () => {
   it("읽을 수 없으면(RLS 가 숨긴 초안·권한 없는 과목) null, 저장소 오류는 Result 실패", async () => {
     expect(await lessonForDialogue(fakeDeps(learner), "hidden")).toEqual({ ok: true, data: null });
     expect(await lessonForDialogue(fakeDeps(learner, { failLessons: true }), "a")).toEqual({ ok: false, error: "레슨을 읽지 못했습니다. 잠시 뒤 다시 시도하세요." });
+  });
+});
+
+describe("책 보기용 레슨 (getLesson)", () => {
+  it("본문 포함 한 편. 로그인 필요, 읽을 수 없으면 null, 저장소 오류는 Result 실패", async () => {
+    const r = await getLesson(fakeDeps(learner, { lessons: [lesson("a", null)] }), "a");
+    expect(r.ok && r.data?.bodyMd).toBe("## 지어낸 본문");
+    expect((await getLesson(fakeDeps(null, { lessons: [lesson("a", null)] }), "a")).ok).toBe(false);
+    expect(await getLesson(fakeDeps(learner), "hidden")).toEqual({ ok: true, data: null });
+    expect(await getLesson(fakeDeps(learner, { failLessons: true }), "a")).toEqual({ ok: false, error: "레슨을 읽지 못했습니다. 잠시 뒤 다시 시도하세요." });
   });
 });

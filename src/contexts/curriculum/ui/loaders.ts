@@ -1,7 +1,10 @@
 import "server-only";
-import type { TrackId } from "../domain/lesson";
+import { ok } from "@/shared/result";
+import type { Lesson, TrackId } from "../domain/lesson";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 import type { SummaryUnitRef } from "../domain/summary";
-import { listLessonMeta, listTracks } from "../application/lessons";
+import { getLesson, listLessonMeta, listTracks } from "../application/lessons";
 import { getGuestSummaryView, getSummaryView } from "../application/summaries";
 import { sessionDeps } from "../infrastructure/session-deps";
 
@@ -20,4 +23,16 @@ export async function loadSummaryView(subjectId: string, units: Promise<SummaryU
   const [deps, unitList] = await Promise.all([sessionDeps(), units]);
   if (!deps.user) return getGuestSummaryView(deps, { subjectId, units: unitList });
   return getSummaryView(deps, { subjectId, units: unitList });
+}
+
+/**
+ * 레슨 책 보기용: 본문 포함 한 편과 편집 권한. 읽을 수 없는 레슨·초안(학습자)은 lesson 이 null.
+ * lessonId 가 uuid 모양이 아니면 DB 를 부르지 않고 null (DB 오류 문구 대신 404)
+ */
+export async function loadLesson(lessonId: string) {
+  const deps = await sessionDeps();
+  if (!UUID.test(lessonId)) return { lesson: ok<Lesson | null>(null), canEdit: false };
+  const lesson = await getLesson(deps, lessonId);
+  const canEdit = lesson.ok && lesson.data ? await deps.tracks.canEdit(lesson.data.subjectId) : false;
+  return { lesson, canEdit };
 }

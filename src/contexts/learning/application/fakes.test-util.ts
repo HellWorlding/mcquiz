@@ -187,6 +187,10 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
       async listBySubject(_userId, subjectId) {
         return st.lessonProgress.filter((x) => x.subjectId === subjectId);
       },
+      async latest() {
+        const p = st.lessonProgress.at(-1);
+        return p ? { lessonId: p.lessonId, subjectId: p.subjectId, updatedAt: "2026-12-13T00:00:00Z" } : null;
+      },
     },
     exams: {
       async start(i) {

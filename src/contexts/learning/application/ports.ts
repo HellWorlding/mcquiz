@@ -15,7 +15,7 @@ import type {
   UnitProgressRow,
 } from "../domain/types";
 import type { ExamQuestionView } from "../domain/mock-exam";
-import type { LessonProgress } from "../domain/lesson-progress";
+import type { LatestLesson, LessonProgress } from "../domain/lesson-progress";
 
 export type NewAttempt = { userId: string; questionId: string; selectedOrd: number | null; isCorrect: boolean | null; confused: boolean; elapsedSec: number | null };
 
@@ -33,6 +33,8 @@ export type LessonProgressRepo = {
   recordPage(lessonId: string, page: number, pageCount: number): Promise<LessonProgress>;
   finishCheckRound(lessonId: string): Promise<LessonProgress>;
   listBySubject(userId: string, subjectId: string): Promise<LessonProgress[]>;
+  /** 내가 가장 최근에 진도를 기록한 레슨 (읽을 수 있는 과목만, RLS). 없으면 null */
+  latest(userId: string): Promise<LatestLesson | null>;
 };
 
 export type SessionRow = { subjectId: string | null; title: string; questionIds: string[]; position: number; answers: Record<string, unknown>; finished: boolean; updatedAt: string };

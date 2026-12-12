@@ -1,0 +1,31 @@
+/** 레슨 본문 렌더 계약 (학습 모드 15/19): 그림은 하나도 그려지지 않고(서명 URL 맵 연결 전) 원시 HTML 은 글자로만 남는다 */
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { Markdown } from "@/shared/ui/Markdown";
+import { replaceImages } from "../domain/lesson-markdown";
+
+const render = (md: string) => renderToStaticMarkup(createElement(Markdown, { text: replaceImages(md, (alt) => (alt ? `그림: ${alt}` : "그림")) }));
+
+describe("레슨 본문 렌더", () => {
+  it.each([
+    ["mcq-image 소문자", "![도표](mcq-image:a/b.png)"],
+    ["MCQ-IMAGE 대문자", "![도표](MCQ-IMAGE:a/b.png)"],
+    ["javascript:", "![x](javascript:alert(1))"],
+    ["외부 http(s)", "![x](https://example.com/a.png) ![y](http://example.com/b.png)"],
+    ["data:", "![x](data:image/png;base64,AAAA)"],
+    ["참조형", "![a][r]\n\n[r]: https://example.com/a.png"],
+  ])("%s 그림은 img 로 나오지 않는다", (_n, md) => {
+    const out = render(md);
+    expect(out).not.toMatch(/<img/i);
+    expect(out).not.toMatch(/src=/i);
+    expect(out).toContain("그림");
+  });
+
+  it("원시 <img>·<picture>·<svg> 는 요소가 아니라 글자로 남는다", () => {
+    const out = render('<img src="https://example.com/a.png" onerror="x()">\n\n<picture><source srcset="a"></picture>\n\n<svg onload="x()"></svg>');
+    expect(out).not.toMatch(/<img|<picture|<svg|<source/i);
+    expect(out).toContain("&lt;img");
+    expect(out).toContain("&lt;svg");
+  });
+});

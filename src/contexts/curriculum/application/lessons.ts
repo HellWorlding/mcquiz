@@ -26,6 +26,15 @@ export async function listLessonMeta(deps: CurriculumDeps, input: { subjectId: s
   return attempt(() => deps.lessons.listMeta(input.subjectId, input.trackId === undefined ? undefined : { trackId: input.trackId }), "레슨 목록");
 }
 
+/**
+ * 책 보기용 레슨 한 편(본문 포함). 세션 클라이언트의 RLS 로 읽으므로 읽을 수 없는 과목의 레슨·학습자가 요청한 초안은 null (화면은 404).
+ * 읽기 실패(DB 오류)는 null 과 구분해 err 로 돌려준다
+ */
+export async function getLesson(deps: CurriculumDeps, lessonId: string): Promise<Result<Lesson | null>> {
+  if (!deps.user) return err(LOGIN);
+  return attempt(() => deps.lessons.byId(lessonId), "레슨");
+}
+
 /** 레슨 문답(knowledge 챗봇)에 깔 레슨: 본문 포함, 작성자 등 나머지는 뺀다 */
 export type DialogueLesson = Pick<Lesson, "id" | "subjectId" | "unitId" | "title" | "bodyMd">;
 
