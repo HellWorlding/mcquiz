@@ -5,9 +5,11 @@ import { guarded } from "./guarded";
 import { sessionDb } from "@/shared/db/server";
 import { getCurrentUser } from "@/contexts/access/server";
 import type { Collection, Question, QuestionSet, Subject, Unit } from "../domain/types";
+import type { Category } from "../domain/category";
 import type { TreeNode } from "../domain/tree";
-import type { LearningMode } from "../domain/category";
+import type { LearningMode, ModeOverview } from "../domain/category";
 import { resolveModeStep, type ModeStep } from "../domain/mode-step";
+import { visibleOverview } from "../domain/visible-overview";
 import { makeApi } from "../application/api";
 import { modeOverview } from "../application/categories";
 import { makeCatalogDeps } from "../infrastructure/make-deps";
@@ -31,6 +33,10 @@ export async function listSubjects(): Promise<Subject[]> {
 }
 export async function getSubject(id: string): Promise<Subject | null> {
   return (await catalogApi()).getSubject(id);
+}
+/** 볼 수 있는 대분류 (관리자는 전부). sort·이름 순 */
+export async function listCategories(): Promise<Category[]> {
+  return (await catalogApi()).listCategories();
 }
 export async function listUnits(subjectId: string): Promise<Unit[]> {
   return (await catalogApi()).listUnits(subjectId);
@@ -82,11 +88,21 @@ export async function listCollectionQuestions(collectionId: string): Promise<Res
   });
 }
 
-/** 모드 목록(/learn/[mode]) 단계. 읽기 모델을 한 번만 묻고(로그인은 RLS, 게스트는 공개 과목만 주는 SQL 함수) 단계만 고른다 */
+/**
+ * 홈·모드 목록이 같이 쓰는 읽기 모델 (요청당 DB 한 번. 로그인은 RLS, 게스트는 공개 과목만 주는 SQL 함수).
+ * 내용 0 과목은 관리자에게만 보인다는 화면 규칙을 여기 한 곳에서 적용한다
+ */
+const visibleModeOverview = cache(async (): Promise<ModeOverview> => {
+  const { deps } = await sessionCatalog();
+  return visibleOverview(await modeOverview(deps), { showEmpty: !!deps.user?.isAdmin });
+});
+
+/** 첫 화면 학습 모드 칸·이어서 줄용 */
+export async function loadModeOverview(): Promise<Result<ModeOverview>> {
+  return guarded(visibleModeOverview);
+}
+
+/** 모드 목록(/learn/[mode]) 단계. 이미 거른 읽기 모델에서 단계만 고른다 (showEmpty: true = 다시 거르지 않음) */
 export async function loadModeStep(mode: LearningMode, cat?: string | null): Promise<Result<ModeStep>> {
-  return guarded(async () => {
-    const { deps } = await sessionCatalog();
-    // 내용 0 과목은 관리자에게만 (화면 규칙. 권한은 SQL·RLS 가 이미 걸렀다)
-    return resolveModeStep((await modeOverview(deps))[mode], cat, { showEmpty: !!deps.user?.isAdmin });
-  });
+  return guarded(async () => resolveModeStep((await visibleModeOverview())[mode], cat, { showEmpty: true }));
 }

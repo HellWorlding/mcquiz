@@ -33,10 +33,10 @@ export function visibleModeCategories(categories: ModeCategory[], opts: { showEm
 
 /**
  * 단계 건너뛰기 (PRD-learning-modes 1-6): 볼 수 있는 대분류가 하나면 대분류 단계를, 과목이 하나면 과목 단계를 건너뛴다.
- * showEmpty 는 관리자일 때 참(내용 0 과목도 보인다).
+ * showEmpty 는 꼭 준다(기본값 없음): 관리자면 참(내용 0 과목도 보인다). 이미 visibleOverview 로 거른 입력이면 참을 넘겨 다시 거르지 않는다.
  * categories 는 그 모드의 읽기 모델(이미 RLS·게스트 함수로 걸러진 것)이다. 여기서는 권한을 따지지 않고 단계만 고른다.
  */
-export function resolveModeStep(categories: ModeCategory[], cat?: string | null, opts: { showEmpty: boolean } = { showEmpty: false }): ModeStep {
+export function resolveModeStep(categories: ModeCategory[], cat: string | null | undefined, opts: { showEmpty: boolean }): ModeStep {
   // 건너뛰기 판단은 빈 과목을 숨긴 뒤의 목록 기준
   const visible = visibleModeCategories(categories, opts);
   if (visible.length === 0) return cat ? { kind: "missing" } : { kind: "empty" };

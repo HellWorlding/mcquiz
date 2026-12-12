@@ -7,3 +7,6 @@ export {
 export type { CurriculumDeps, TrackRepo, LessonRepo, KeywordSummaryRepo } from "./application/ports";
 export { listTracks, listLessonMeta, lessonForDialogue, type DialogueLesson } from "./application/lessons";
 export type { CurriculumApi } from "./application/api";
+export type { SummaryKeyword, SummarySection, SummaryView, SummaryUnitRef } from "./domain/summary";
+export { readSummaryBody, readUnitPath, orderUnits, pickSummaryTrack, assembleSummaryView, starredOnly } from "./domain/summary";
+export { getSummaryView } from "./application/summaries";
