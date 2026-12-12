@@ -576,6 +576,78 @@ isOneToOne: false
           CompositeTypes: {
             [_ in never]: never
           }
+        },"curriculum": {
+          Tables: {
+            "lessons": {
+                  Row: {
+                    "body_md": string,"created_at": string,"created_by": string | null,"id": string,"status": string,"subject_id": string,"title": string,"track_id": string | null,"unit_id": string,"updated_at": string,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "body_md"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"status"?: string,"subject_id": string,"title": string,"track_id"?: string | null,"unit_id": string,"updated_at"?: string,"version"?: number
+                  }
+                  Update: {
+                    "body_md"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"status"?: string,"subject_id"?: string,"title"?: string,"track_id"?: string | null,"unit_id"?: string,"updated_at"?: string,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "lessons_track_fk"
+      columns: ["track_id","subject_id"]
+isOneToOne: false
+      referencedRelation: "tracks"
+      referencedColumns: ["id","subject_id"]
+    }
+                  ]
+                },"summaries": {
+                  Row: {
+                    "body": NonNullable<Json>,"created_at": string,"id": string,"status": string,"subject_id": string,"track_id": string | null,"unit_id": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "body"?: NonNullable<Json>,"created_at"?: string,"id"?: string,"status"?: string,"subject_id": string,"track_id"?: string | null,"unit_id"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "body"?: NonNullable<Json>,"created_at"?: string,"id"?: string,"status"?: string,"subject_id"?: string,"track_id"?: string | null,"unit_id"?: string | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "summaries_track_fk"
+      columns: ["track_id","subject_id"]
+isOneToOne: false
+      referencedRelation: "tracks"
+      referencedColumns: ["id","subject_id"]
+    }
+                  ]
+                },"tracks": {
+                  Row: {
+                    "created_at": string,"id": string,"level": number,"name": string,"sort": number,"subject_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: string,"level"?: number,"name": string,"sort"?: number,"subject_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"level"?: number,"name"?: string,"sort"?: number,"subject_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                }
+          }
+          Views: {
+            [_ in never]: never
+          }
+          Functions: {
+            "editable_subject_ids":
+{ Args: Record<PropertyKey, never>; Returns: string[]
+                           }
+          }
+          Enums: {
+            [_ in never]: never
+          }
+          CompositeTypes: {
+            [_ in never]: never
+          }
         },"knowledge": {
           Tables: {
             "ai_usage": {
@@ -1016,6 +1088,10 @@ export const Constants = {
             
           }
         },"community": {
+          Enums: {
+            
+          }
+        },"curriculum": {
           Enums: {
             
           }
