@@ -533,6 +533,18 @@ const M = {
   "learn.personal": ["내 과목", "Mine"],
   "learn.restricted": ["제한", "Restricted"],
   "learn.load_failed": ["목록을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.", "Couldn't load the list. Please try again shortly."],
+  // 키워드 요약 화면 (/learn/summary/[id])
+  "summary.conclusion": ["결론", "Conclusion"],
+  "summary.wrap_up": ["마무리", "Wrap-up"],
+  "summary.star_only": ["★만 보기", "★ only"],
+  "summary.units_nav": ["단원 바로가기", "Jump to unit"],
+  "summary.show_source": ["원문 보기", "Show source"],
+  "summary.starred": ["중요", "Key"],
+  "summary.empty": ["아직 게시된 요약이 없습니다.", "No published summary yet."],
+  "summary.star_empty": ["★ 표시된 키워드가 없습니다.", "No ★ keywords."],
+  "summary.draft": ["게시 전 초안 포함", "Includes drafts"],
+  "summary.load_failed": ["요약을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.", "Couldn't load the summary. Please try again shortly."],
+  "summary.to_top": ["맨 위로", "Back to top"],
   // 첫 화면 학습 모드 (D-049)
   "mode.title": ["학습 모드", "Learning modes"],
   "mode.roadmap_desc": ["레슨을 차례로 읽고 개념 확인", "Read lessons step by step"],
