@@ -3,7 +3,8 @@ import { cookies } from "next/headers";
 import { difficultyLabel, unitPathLabel } from "@/shared/labels";
 import { hashString } from "../domain/shuffle";
 import { capForGuest, GUEST_TRIAL_COOKIE, GUEST_TRIAL_LIMIT, isTrialUsed, quizKeyOf } from "../domain/guest";
-import type { Subject } from "@/contexts/catalog";
+import type { ModeOverview, Subject } from "@/contexts/catalog";
+import { continueLine, continueSubjects, recentSubjects, type ContinueLine } from "./continue-line";
 import { parseQuizParams, type QuizSearchParams } from "../domain/quiz";
 import { questionNumbers as numberLabels } from "../domain/runner";
 import type { LearningUnit, NoteItem, QuizQuestion, ResumeState, SavedBoxSummary, SubjectActivity, UnfinishedSession, UnitAttemptCounts, UnitProgressRow, UnitRoundScores } from "../domain/types";
@@ -225,4 +226,30 @@ export async function loadExamResult(id: string): Promise<Result<ExamResultView>
 /** 과목의 지난 모의고사 (최근 순) */
 export async function loadExamHistory(subjectId: string): Promise<Result<ExamSittingRow[]>> {
   return listExamSittings(await sessionLearningDeps(), { subjectId });
+}
+
+/**
+ * 첫 화면 이어서 줄: 최근 활동한 과목(활동 조회 한 번) 중 홈 읽기 모델에 보이는 것만 limit 개.
+ * 과목마다 기존 로더(끝내지 않은 퀴즈·지난 응시)로 모드와 주소를 정한다. 게스트·조회 실패는 빈 목록 (홈이 죽지 않게)
+ */
+export async function loadContinueLines(overview: ModeOverview, limit = 3): Promise<ContinueLine[]> {
+  const deps = await sessionLearningDeps();
+  if (!deps.user) return [];
+  try {
+    const recent = recentSubjects(await activity(deps), continueSubjects(overview), limit);
+    const lines = await Promise.all(
+      recent.map(async ({ subject, lastAt }) => {
+        const [sessions, sittings] = await Promise.all([
+          subject.inPractice ? listUnfinished(deps, subject.id) : Promise.resolve([]),
+          subject.inExam ? listExamSittings(deps, { subjectId: subject.id, limit: 1 }) : Promise.resolve(ok([] as ExamSittingRow[])),
+        ]);
+        const sitting = sittings.ok ? (sittings.data[0] ?? null) : null;
+        return continueLine({ subject, lastAt, session: sessions[0] ?? null, sitting });
+      }),
+    );
+    return lines.filter((l): l is ContinueLine => l !== null);
+  } catch (e) {
+    console.error("[learning] loadContinueLines 실패:", e instanceof Error ? e.message : e);
+    return [];
+  }
 }

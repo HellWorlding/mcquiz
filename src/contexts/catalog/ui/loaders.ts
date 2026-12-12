@@ -6,6 +6,8 @@ import { sessionDb } from "@/shared/db/server";
 import { getCurrentUser } from "@/contexts/access/server";
 import type { Collection, Question, QuestionSet, Subject, Unit } from "../domain/types";
 import type { TreeNode } from "../domain/tree";
+import type { ModeOverview } from "../domain/category";
+import { modeOverview } from "../application/categories";
 import { makeApi } from "../application/api";
 import { makeCatalogDeps } from "../infrastructure/make-deps";
 
@@ -77,4 +79,8 @@ export async function listCollectionQuestions(collectionId: string): Promise<Res
     const { deps, api } = await sessionCatalog();
     return api.questionsByIds([...new Set(await deps.collections.itemIds([collectionId]))]);
   });
+}
+/** 첫 화면·모드 목록 읽기 모델 (DB 한 번. 로그인은 RLS, 게스트는 공개 과목만 주는 SQL 함수) */
+export async function loadModeOverview(): Promise<Result<ModeOverview>> {
+  return guarded(async () => modeOverview((await sessionCatalog()).deps));
 }

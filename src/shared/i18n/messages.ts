@@ -516,6 +516,20 @@ const M = {
   "authoring.mySets.deleted_all": ["문항 {n}개를 지웠어요.", "Deleted {n} questions."],
   "authoring.mySets.deleted_partial": ["문항 {n}개를 지웠어요. 풀이에 쓰인 {kept}개는 남겨 뒀어요.", "Deleted {n} questions. {kept} used in practice were kept."],
   "authoring.mySets.deleted_none": ["풀이에 쓰인 문항 {kept}개라 지우지 않았어요.", "Nothing deleted: all {kept} questions are used in practice."],
+  // 첫 화면 학습 모드 (D-049)
+  "mode.title": ["학습 모드", "Learning modes"],
+  "mode.roadmap": ["학습 로드맵", "Learning roadmap"],
+  "mode.summary": ["키워드 요약", "Keyword summary"],
+  "mode.practice": ["문제 풀기", "Practice"],
+  "mode.exam": ["모의고사", "Mock exam"],
+  "mode.roadmap_desc": ["레슨을 차례로 읽고 개념 확인", "Read lessons step by step"],
+  "mode.summary_desc": ["단원별 핵심 키워드로 빠른 복습", "Quick review by key terms"],
+  "mode.practice_desc": ["단원·묶음·세트로 풀기", "Solve by unit, collection or set"],
+  "mode.exam_desc": ["시간 제한, 제출 뒤 채점", "Timed, graded after submit"],
+  "mode.coming_soon": ["준비 중", "Coming soon"],
+  "home.continue": ["이어서", "Continue"],
+  "home.continue_empty": ["아직 기록이 없습니다. 위에서 모드를 골라 시작하세요.", "No activity yet. Pick a mode above to start."],
+  "home.guest_hint": ["로그인하면 하던 곳에서 이어서 할 수 있습니다.", "Log in to pick up where you left off."],
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type MsgKey = keyof typeof M;

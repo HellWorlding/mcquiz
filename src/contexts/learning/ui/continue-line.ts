@@ -1,0 +1,69 @@
+import type { ModeOverview } from "@/contexts/catalog";
+import type { SubjectActivity, UnfinishedSession } from "../domain/types";
+
+/** 첫 화면 이어서 줄 한 줄: "모드 - 짧은 이름" 과 들어갈 주소 */
+export type ContinueMode = "practice" | "exam";
+export type ContinueLine = { subjectId: string; mode: ContinueMode; label: string; href: string };
+
+/** 이어서 줄 후보 과목: 홈 읽기 모델에서 그 과목이 어느 모드에 보이는지 */
+export type ContinueSubject = { id: string; label: string; inPractice: boolean; inExam: boolean };
+
+/** 과목 하나의 최근 기록 (기존 진행 중 퀴즈·응시 로더의 결과) */
+export type ContinueRecord = {
+  subject: ContinueSubject;
+  lastAt: string;
+  /** 끝내지 않은 퀴즈 중 가장 최근 것 */
+  session: Pick<UnfinishedSession, "id" | "updatedAt"> | null;
+  /** 가장 최근 응시 (만료된 미제출은 이미 확정된 상태) */
+  sitting: { id: string; startedAt: string; submittedAt: string | null } | null;
+};
+
+/** 응시 시각이 과목 마지막 활동과 이만큼 안이면 "마지막에 한 것은 모의고사" 로 본다 (제출 때 다른 기록이 조금 늦게 찍혀도) */
+const EXAM_SLACK_MS = 5_000;
+
+/** 홈 읽기 모델에서 문제 풀기·모의고사에 보이는 과목. 이어서 줄은 이 목록 밖의 과목을 그리지 않는다 */
+export function continueSubjects(overview: ModeOverview): Map<string, ContinueSubject> {
+  const out = new Map<string, ContinueSubject>();
+  for (const mode of ["practice", "exam"] as const) {
+    for (const cat of overview[mode]) {
+      for (const s of cat.subjects) {
+        const cur = out.get(s.id) ?? { id: s.id, label: s.label, inPractice: false, inExam: false };
+        if (mode === "practice") cur.inPractice = true;
+        else cur.inExam = true;
+        out.set(s.id, cur);
+      }
+    }
+  }
+  return out;
+}
+
+/** 최근 활동한 과목부터 limit 개 (활동 시각이 없거나 모드에 안 보이는 과목은 뺀다) */
+export function recentSubjects(activity: SubjectActivity[], subjects: Map<string, ContinueSubject>, limit: number): { subject: ContinueSubject; lastAt: string }[] {
+  return activity
+    .filter((a): a is SubjectActivity & { lastAt: string } => !!a.lastAt && subjects.has(a.subjectId))
+    .sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt))
+    .slice(0, limit)
+    .map((a) => ({ subject: subjects.get(a.subjectId)!, lastAt: a.lastAt }));
+}
+
+/**
+ * 과목의 최근 기록으로 이어서 줄을 만든다.
+ * 모드: 한쪽 모드에만 보이면 그 모드, 둘 다면 마지막 활동이 응시였을 때 모의고사, 아니면 문제 풀기.
+ * 주소: 끝내지 않은 퀴즈·진행 중 응시가 있으면 바로 그곳, 없으면 그 모드의 과목 화면.
+ */
+export function continueLine(r: ContinueRecord): ContinueLine | null {
+  const { subject, sitting, session } = r;
+  if (!subject.inPractice && !subject.inExam) return null;
+  const examAt = sitting ? Date.parse(sitting.submittedAt ?? sitting.startedAt) : NaN;
+  const examLast = Number.isFinite(examAt) && examAt >= Date.parse(r.lastAt) - EXAM_SLACK_MS;
+  const mode: ContinueMode = !subject.inPractice ? "exam" : !subject.inExam ? "practice" : examLast ? "exam" : "practice";
+  const href =
+    mode === "exam"
+      ? sitting && sitting.submittedAt === null
+        ? `/exam/${sitting.id}`
+        : `/learn/exam/${subject.id}`
+      : session
+        ? `/quiz?session=${session.id}`
+        : `/learn/practice/${subject.id}`;
+  return { subjectId: subject.id, mode, label: subject.label, href };
+}
