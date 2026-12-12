@@ -36,6 +36,7 @@ export function statsReadModel(db: Db, userId: string | null = null): StatsReadM
           questionId: r.question_id,
           unitId: r.unit_id ?? null,
           setId: r.set_id ?? null,
+          kind: r.kind === "check" ? "check" : "normal",
           tags: r.tags ?? [],
           topic: r.topic ?? null,
           difficulty: r.difficulty ?? null,

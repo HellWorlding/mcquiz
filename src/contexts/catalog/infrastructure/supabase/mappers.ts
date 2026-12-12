@@ -13,6 +13,8 @@ export const toQuestion = (r: Row<"catalog", "questions"> & { choices?: Pick<Row
   subjectId: r.subject_id,
   unitId: r.unit_id,
   setId: r.set_id,
+  kind: r.kind === "check" ? "check" : "normal",
+  lessonId: r.lesson_id,
   ord: r.ord,
   prompt: r.prompt,
   choices: [...(r.choices ?? [])].sort((a, b) => a.ord - b.ord).map(toChoice),

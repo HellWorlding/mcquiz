@@ -84,7 +84,7 @@ export async function listSetQuestions(setId: string): Promise<Result<Question[]
 export async function listCollectionQuestions(collectionId: string): Promise<Result<Question[]>> {
   return guarded(async () => {
     const { deps, api } = await sessionCatalog();
-    return api.questionsByIds([...new Set(await deps.collections.itemIds([collectionId]))]);
+    return api.questionsByIds([...new Set(await deps.collections.itemIds([collectionId], true))]);
   });
 }
 

@@ -23,6 +23,8 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
   const fromInsert = (qid: string, setId: string | null, ord: number, q: QuestionInsert, prevFormat: Question["format"] = "markdown"): Question => ({
     id: qid,
     subjectId: q.subjectId,
+    kind: "normal",
+    lessonId: null,
     unitId: q.unitId,
     setId,
     ord,
@@ -148,16 +150,16 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
     questions: {
       byIds: async (ids) => questions.filter((q) => ids.includes(q.id)),
       idsBySet: async (setId) => questions.filter((q) => q.setId === setId).sort((a, b) => a.ord - b.ord || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((q) => q.id),
-      idsInUnits: async (sid, unitIds) =>
+      idsInUnits: async (sid, unitIds, includeCheck = false) =>
         questions
-          .filter((q) => q.subjectId === sid && q.unitId && unitIds.includes(q.unitId))
+          .filter((q) => q.subjectId === sid && q.unitId && unitIds.includes(q.unitId) && (includeCheck || q.kind === "normal"))
           .sort((a, b) => (a.setId ?? "").localeCompare(b.setId ?? "") || a.ord - b.ord)
           .map((q) => ({ id: q.id, unitId: q.unitId })),
-      idsInSubject: async (sid) => questions.filter((q) => q.subjectId === sid).sort((a, b) => (a.setId ?? "").localeCompare(b.setId ?? "") || a.ord - b.ord).map((q) => q.id),
-      search: async (sid, text, limit) => questions.filter((q) => q.subjectId === sid && (q.prompt.includes(text) || q.explanation?.includes(text))).slice(0, limit),
-      findByPrompts: async (sid, prompts) => questions.filter((q) => q.subjectId === sid && prompts.includes(q.prompt)).map((q) => ({ id: q.id, unitId: q.unitId, prompt: q.prompt })),
+      idsInSubject: async (sid, includeCheck = false) => questions.filter((q) => q.subjectId === sid && (includeCheck || q.kind === "normal")).sort((a, b) => (a.setId ?? "").localeCompare(b.setId ?? "") || a.ord - b.ord).map((q) => q.id),
+      search: async (sid, text, limit, includeCheck = false) => questions.filter((q) => q.subjectId === sid && (includeCheck || q.kind === "normal") && (q.prompt.includes(text) || q.explanation?.includes(text))).slice(0, limit),
+      findByPrompts: async (sid, prompts) => questions.filter((q) => q.subjectId === sid && q.kind === "normal" && prompts.includes(q.prompt)).map((q) => ({ id: q.id, unitId: q.unitId, prompt: q.prompt })),
       findBySets: async (setIds) => questions.filter((q) => q.setId && setIds.includes(q.setId)).map((q) => ({ id: q.id, unitId: q.unitId, ord: q.ord })),
-      sampleOf: async (sid) => questions.find((q) => q.subjectId === sid) ?? null,
+      sampleOf: async (sid) => questions.find((q) => q.subjectId === sid && q.kind === "normal") ?? null,
       update: async (qid, patch) => void Object.assign(questions.find((q) => q.id === qid)!, patch),
       updateChoice: async (qid, ord, patch) => void Object.assign(questions.find((q) => q.id === qid)!.choices.find((c) => c.ord === ord)!, patch),
       delete: async (qid) => void questions.splice(questions.findIndex((q) => q.id === qid), 1),
@@ -204,7 +206,8 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
       list: async (sid) => collections.filter((c) => c.subjectId === sid),
       byId: async (cid) => collections.find((c) => c.id === cid) ?? null,
       allRefs: async () => collections.map((c) => ({ id: c.id, parentId: c.parentId })),
-      itemIds: async (ids) => items.filter((i) => ids.includes(i.collectionId)).map((i) => i.questionId),
+      itemIds: async (ids, includeCheck = false) =>
+        items.filter((i) => ids.includes(i.collectionId) && (includeCheck || questions.find((q) => q.id === i.questionId)?.kind !== "check")).map((i) => i.questionId),
       itemCounts: async (sid) => {
         const m = new Map<string, number>();
         for (const i of items) if (collections.find((c) => c.id === i.collectionId)?.subjectId === sid) m.set(i.collectionId, (m.get(i.collectionId) ?? 0) + 1);

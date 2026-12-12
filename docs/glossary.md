@@ -56,6 +56,7 @@
 | 소분류 | = 단원 Unit | 과목 아래의 단원 트리 그대로 | units | |
 | 짧은 이름 | ShortName | 화면(카드·이어서 줄)에 쓰는 과목의 짧은 이름. 없으면 과목 이름 | subjects.short_name, subjectLabel | 40자까지 |
 | 모드 읽기 모델 | ModeOverview | 모드별로 보이는 대분류·과목·내용 수를 한 번에 주는 조회. 문제 풀기는 모의고사 전용이 아닌 과목(문항 수), 모의고사는 세트가 있는 과목(세트 수), 학습 로드맵은 게시 레슨이 있는 과목(게시 레슨 수), 키워드 요약은 게시 요약이 있는 과목(게시 요약 수) | catalog.mode_overview, guest_mode_overview(게스트: 공개 과목만) | 개인 과목은 원 과목의 대분류를 따른다 |
+| 개념 확인 문항 | CheckQuestion (`questions.kind = 'check'`) | 레슨 끝에 푸는 쉬운 문항. 세트에 속하지 않고(set_id 없음) 레슨에 붙는다(lesson_id). 보통 문항은 `kind = 'normal'` | catalog.questions.kind, lesson_id | D-049. 회독·단원 문항 수·진행률·안 푼 문항·모의고사에서는 빠지고, 통계·저장함에는 들어간다. 문제 풀기에는 "개념 확인 포함" 거름망(includeCheck)으로만. 문항 반입으로는 생기지 않는다 |
 
 ## 3. Learning (학습) — 풀이·회독·저장함·메모
 

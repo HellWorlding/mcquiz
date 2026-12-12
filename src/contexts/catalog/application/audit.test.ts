@@ -5,7 +5,7 @@ import type { Question } from "../domain/types";
 import type { MarkdownProbe } from "./ports";
 
 const q = (id: string, subjectId: string, prompt: string, patch: Partial<Question> = {}): Question => ({
-  id, subjectId, unitId: null, setId: "set", ord: 1, prompt,
+  id, subjectId, unitId: null, setId: "set", kind: "normal", lessonId: null, ord: 1, prompt,
   choices: ["가", "나", "다", "라"].map((t, i) => ({ ord: i + 1, text: t, explanation: null })),
   correctChoice: 1, explanation: null, hint: null, topic: null, difficulty: null, trapTypes: [], tags: [], points: null, needsReview: false, unitConfidence: null, sourceQuote: null, sourcePage: null, format: "markdown",
   ...patch,

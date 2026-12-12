@@ -48,6 +48,9 @@ export function importPayload(w: ImportWrite) {
   };
 }
 
+/** 개념 확인 문항(kind = check)은 includeCheck 일 때만 넣는다 */
+const kinds = <Q extends { eq(column: "kind", value: string): Q }>(q: Q, includeCheck: boolean): Q => (includeCheck ? q : q.eq("kind", "normal"));
+
 export function questionRepo(db: Db): QuestionRepo {
   const t = () => db.schema("catalog").from("questions");
   const choices = () => db.schema("catalog").from("choices");
@@ -64,19 +67,19 @@ export function questionRepo(db: Db): QuestionRepo {
       const rows = await allRows<{ id: string }>((f, to) => t().select("id").eq("set_id", setId).order("ord").order("id").range(f, to));
       return rows.map((r) => r.id);
     },
-    async idsInUnits(subjectId, unitIds) {
+    async idsInUnits(subjectId, unitIds, includeCheck = false) {
       const rows = await allRows<{ id: string; unit_id: string | null }>((f, to) =>
-        t().select("id, unit_id").eq("subject_id", subjectId).in("unit_id", unitIds).order("set_id").order("ord").range(f, to),
+        kinds(t().select("id, unit_id").eq("subject_id", subjectId).in("unit_id", unitIds), includeCheck).order("set_id").order("ord").order("id").range(f, to),
       );
       return rows.map((r) => ({ id: r.id, unitId: r.unit_id }));
     },
-    async idsInSubject(subjectId) {
-      const rows = await allRows<{ id: string }>((f, to) => t().select("id").eq("subject_id", subjectId).order("set_id").order("ord").range(f, to));
+    async idsInSubject(subjectId, includeCheck = false) {
+      const rows = await allRows<{ id: string }>((f, to) => kinds(t().select("id").eq("subject_id", subjectId), includeCheck).order("set_id").order("ord").order("id").range(f, to));
       return rows.map((r) => r.id);
     },
-    async search(subjectId, text, limit) {
+    async search(subjectId, text, limit, includeCheck = false) {
       const pat = `%${text.replace(/[%_]/g, (m) => `\\${m}`)}%`;
-      const { data, error } = await t().select("id, unit_id, ord, prompt, topic").eq("subject_id", subjectId).or(`prompt.ilike.${pat},explanation.ilike.${pat}`).limit(limit);
+      const { data, error } = await kinds(t().select("id, unit_id, ord, prompt, topic").eq("subject_id", subjectId), includeCheck).or(`prompt.ilike.${pat},explanation.ilike.${pat}`).limit(limit);
       if (error) throw new Error(error.message);
       return (data ?? []).map((q) => ({ id: q.id, unitId: q.unit_id, ord: q.ord, prompt: q.prompt, topic: q.topic }));
     },
@@ -91,7 +94,7 @@ export function questionRepo(db: Db): QuestionRepo {
       const page = 1000;
       let lastId: string | null = null;
       for (;;) {
-        let q = t().select("id, unit_id, prompt").eq("subject_id", subjectId).order("id").limit(page);
+        let q = t().select("id, unit_id, prompt").eq("subject_id", subjectId).eq("kind", "normal").order("id").limit(page);
         if (lastId) q = q.gt("id", lastId);
         const { data, error } = await q;
         if (error) throw new Error(error.message);
@@ -108,7 +111,7 @@ export function questionRepo(db: Db): QuestionRepo {
       return (data ?? []).map((r) => ({ id: r.id, unitId: r.unit_id, ord: r.ord }));
     },
     async sampleOf(subjectId) {
-      const { data } = await t().select("*, choices(*)").eq("subject_id", subjectId).limit(1).maybeSingle();
+      const { data } = await t().select("*, choices(*)").eq("subject_id", subjectId).eq("kind", "normal").limit(1).maybeSingle();
       return data ? toQuestion(data) : null;
     },
     async update(id, patch) {

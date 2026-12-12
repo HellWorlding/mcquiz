@@ -379,14 +379,14 @@ isOneToOne: false
                   ]
                 },"questions": {
                   Row: {
-                    "choice_count": number,"correct_choice": number | null,"created_at": string,"difficulty": string | null,"explanation": string | null,"format": string,"hint": string | null,"id": string,"needs_review": boolean,"ord": number,"parent_question_id": string | null,"points": number | null,"prompt": string,"set_id": string,"source_page": number | null,"source_quote": string | null,"subject_id": string,"tags": (string)[],"topic": string | null,"trap_types": (string)[],"unit_confidence": number | null,"unit_id": string | null
+                    "choice_count": number,"correct_choice": number | null,"created_at": string,"difficulty": string | null,"explanation": string | null,"format": string,"hint": string | null,"id": string,"kind": string,"lesson_id": string | null,"needs_review": boolean,"ord": number,"parent_question_id": string | null,"points": number | null,"prompt": string,"set_id": string | null,"source_page": number | null,"source_quote": string | null,"subject_id": string,"tags": (string)[],"topic": string | null,"trap_types": (string)[],"unit_confidence": number | null,"unit_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "choice_count"?: number,"correct_choice"?: number | null,"created_at"?: string,"difficulty"?: string | null,"explanation"?: string | null,"format"?: string,"hint"?: string | null,"id"?: string,"needs_review"?: boolean,"ord"?: number,"parent_question_id"?: string | null,"points"?: number | null,"prompt": string,"set_id": string,"source_page"?: number | null,"source_quote"?: string | null,"subject_id": string,"tags"?: (string)[],"topic"?: string | null,"trap_types"?: (string)[],"unit_confidence"?: number | null,"unit_id"?: string | null
+                    "choice_count"?: number,"correct_choice"?: number | null,"created_at"?: string,"difficulty"?: string | null,"explanation"?: string | null,"format"?: string,"hint"?: string | null,"id"?: string,"kind"?: string,"lesson_id"?: string | null,"needs_review"?: boolean,"ord"?: number,"parent_question_id"?: string | null,"points"?: number | null,"prompt": string,"set_id"?: string | null,"source_page"?: number | null,"source_quote"?: string | null,"subject_id": string,"tags"?: (string)[],"topic"?: string | null,"trap_types"?: (string)[],"unit_confidence"?: number | null,"unit_id"?: string | null
                   }
                   Update: {
-                    "choice_count"?: number,"correct_choice"?: number | null,"created_at"?: string,"difficulty"?: string | null,"explanation"?: string | null,"format"?: string,"hint"?: string | null,"id"?: string,"needs_review"?: boolean,"ord"?: number,"parent_question_id"?: string | null,"points"?: number | null,"prompt"?: string,"set_id"?: string,"source_page"?: number | null,"source_quote"?: string | null,"subject_id"?: string,"tags"?: (string)[],"topic"?: string | null,"trap_types"?: (string)[],"unit_confidence"?: number | null,"unit_id"?: string | null
+                    "choice_count"?: number,"correct_choice"?: number | null,"created_at"?: string,"difficulty"?: string | null,"explanation"?: string | null,"format"?: string,"hint"?: string | null,"id"?: string,"kind"?: string,"lesson_id"?: string | null,"needs_review"?: boolean,"ord"?: number,"parent_question_id"?: string | null,"points"?: number | null,"prompt"?: string,"set_id"?: string | null,"source_page"?: number | null,"source_quote"?: string | null,"subject_id"?: string,"tags"?: (string)[],"topic"?: string | null,"trap_types"?: (string)[],"unit_confidence"?: number | null,"unit_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -910,7 +910,7 @@ isOneToOne: false
       } },
 "question_stats":
 { Args: { "p_subject": string,"p_user"?: string }; Returns: {
-              "attempt_count": number,"confused_after": boolean,"difficulty": string,"last_correct": boolean,"last_graded_at": string,"last_weak_at": string,"question_id": string,"saved": boolean,"set_id": string,"tags": (string)[],"topic": string,"trap_types": (string)[],"unit_id": string,"wrong_after": boolean,"wrong_count": number
+              "attempt_count": number,"confused_after": boolean,"difficulty": string,"kind": string,"last_correct": boolean,"last_graded_at": string,"last_weak_at": string,"question_id": string,"saved": boolean,"set_id": string,"tags": (string)[],"topic": string,"trap_types": (string)[],"unit_id": string,"wrong_after": boolean,"wrong_count": number
             }[]
                            },
 "subject_activity":
