@@ -14,7 +14,7 @@ export async function ModeGrid({ overview }: { overview: ModeOverview }) {
         {LEARNING_MODES.map((mode) => {
           const body = (
             <>
-              <span className="text-lg font-bold break-keep [overflow-wrap:anywhere]">{t(`mode.${mode}`)}</span>
+              <span className="text-lg font-bold break-keep [overflow-wrap:anywhere]">{t(`learn.mode.${mode}`)}</span>
               <span className="text-sm text-muted break-keep [overflow-wrap:anywhere]">{t(`mode.${mode}_desc`)}</span>
             </>
           );
@@ -27,7 +27,7 @@ export async function ModeGrid({ overview }: { overview: ModeOverview }) {
               ) : (
                 <div aria-disabled="true" className="card flex min-h-28 w-full min-w-0 flex-col gap-1 opacity-60">
                   {body}
-                  <span className="badge mt-auto self-start bg-border/60 text-muted">{t("mode.coming_soon")}</span>
+                  <span className="badge mt-auto self-start bg-border/60 text-muted">{t("learn.coming_soon")}</span>
                 </div>
               )}
             </li>

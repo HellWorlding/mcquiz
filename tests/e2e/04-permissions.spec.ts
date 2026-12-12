@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { ADMIN_EMAIL, USER_EMAIL } from "./env";
-import { seed } from "./seed";
+import { ADMIN_EMAIL, E2E_BASE_URL, USER_EMAIL } from "./env";
+import { seed, serviceDb } from "./seed";
 import { login } from "./helpers";
 
 test.describe("4. 권한", () => {
@@ -23,6 +23,36 @@ test.describe("4. 권한", () => {
       await page.goto(`/learn/${mode}/${s.restrictedSubject.id}`);
       await expect(page.getByRole("heading", { name: "404" })).toBeVisible();
       await expect(page.getByText(s.restrictedSubject.name)).toHaveCount(0);
+    }
+  });
+
+  test("권한 없는 사용자·게스트: 제한 과목만 든 대분류 주소는 404, 대분류·과목 이름이 본문에 없다", async ({ page, browser }) => {
+    const s = seed();
+    const cat = serviceDb().schema("catalog");
+    const name = `__e2e_제한대분류_${Date.now().toString(36)}`;
+    const { data: c, error } = await cat.from("categories").insert({ name }).select("id").single();
+    if (error) throw new Error(error.message);
+    try {
+      const up = await cat.from("subjects").update({ category_id: c.id }).eq("id", s.restrictedSubject.id);
+      if (up.error) throw new Error(up.error.message);
+      const check = async (p: typeof page) => {
+        await p.goto(`${E2E_BASE_URL}/learn/practice?cat=${c.id}`); // 새 컨텍스트는 baseURL 을 물려받지 않을 수 있어 전체 주소
+        await expect(p.getByRole("heading", { name: "404" })).toBeVisible();
+        const body = await p.locator("body").innerText();
+        expect(body).not.toContain(name);
+        expect(body).not.toContain(s.restrictedSubject.name);
+      };
+      await login(page, USER_EMAIL);
+      await check(page);
+      const guest = await browser.newContext();
+      try {
+        await check(await guest.newPage());
+      } finally {
+        await guest.close();
+      }
+    } finally {
+      await cat.from("subjects").update({ category_id: null }).eq("id", s.restrictedSubject.id);
+      await cat.from("categories").delete().eq("id", c.id);
     }
   });
 
