@@ -32,6 +32,7 @@ const probes: Probe[] = [
   { name: "learning.unit_round_scores(제한 과목)", run: (db, s) => db.schema("learning").rpc("unit_round_scores", { p_subject: s }) },
   { name: "learning.unit_attempt_counts(제한 과목)", run: (db, s) => db.schema("learning").rpc("unit_attempt_counts", { p_subject: s }) },
   { name: "learning.unit_progress(제한 과목)", run: (db, s) => db.schema("learning").rpc("unit_progress", { p_subject: s }) },
+  { name: "learning.lesson_progress 표", run: (db) => db.schema("learning").from("lesson_progress").select("*") },
   { name: "learning.subject_activity()", run: (db) => db.schema("learning").rpc("subject_activity") },
 ];
 
