@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fakeDeps, makeQuestion, stat, user } from "./fakes.test-util";
-import { getExamPaper, getExamResult, saveExamAnswer, startExam, submitExam } from "./exam";
+import { getExamPaper, getExamResult, questionInOpenExam, saveExamAnswer, startExam, submitExam } from "./exam";
 import type { QuizQuestion } from "../domain/types";
 
 const T0 = "2026-12-02T00:00:00.000Z";
@@ -141,5 +141,37 @@ describe("getExamResult (결과 화면)", () => {
     expect(r.data.summary).toEqual({ total: 4, correct: 2, wrong: 1, unanswered: 1 });
     expect(r.data.score).toEqual({ kind: "ratio", correct: 2, total: 4, percent: 50 });
     expect([...r.data.review, ...r.data.rest].map((x) => x.number).sort()).toEqual([1, 3, 4]);
+  });
+});
+
+describe("questionInOpenExam (챗봇의 정답 공개 끄기, D-049)", () => {
+  it("진행 중 응시의 문항이면 true, 시험지에 없는 문항은 false", async () => {
+    const { deps } = await started();
+    expect(await questionInOpenExam(deps, { questionId: "q1" })).toEqual({ ok: true, data: true });
+    expect(await questionInOpenExam(deps, { questionId: "other" })).toEqual({ ok: true, data: false });
+  });
+  it("제출하면 false (결과 화면에서 근거를 물을 수 있다)", async () => {
+    const { deps, id } = await started();
+    await submitExam(deps, { sittingId: id });
+    expect(await questionInOpenExam(deps, { questionId: "q1" })).toEqual({ ok: true, data: false });
+  });
+  it("마감 + 유예가 지난 미제출 응시는 진행 중이 아니다. 읽기만 하고 확정하지 않는다", async () => {
+    const { deps, st, id } = await started();
+    st.now = at(600 + 5);
+    expect(await questionInOpenExam(deps, { questionId: "q1" })).toEqual({ ok: true, data: true }); // 유예 안
+    st.now = at(600 + 6);
+    expect(await questionInOpenExam(deps, { questionId: "q1" })).toEqual({ ok: true, data: false });
+    expect(st.exams.find((x) => x.id === id)?.submittedAt).toBeNull();
+  });
+  it("남의 응시는 보지 않는다. 비로그인은 false", async () => {
+    const { st } = await started();
+    const other = fakeDeps({ ...user, id: "someone-else" }, { now: T0, exams: st.exams });
+    expect(await questionInOpenExam(other.deps, { questionId: "q1" })).toEqual({ ok: true, data: false });
+    expect(await questionInOpenExam(fakeDeps(null, { now: T0, exams: st.exams }).deps, { questionId: "q1" })).toEqual({ ok: true, data: false });
+  });
+  it("저장소가 실패하면 err (호출자가 정답을 넣은 채 진행하지 않게)", async () => {
+    const { deps } = await started();
+    deps.exams.openContaining = async () => { throw new Error("db down"); };
+    expect(await questionInOpenExam(deps, { questionId: "q1" })).toEqual({ ok: false, error: "db down" });
   });
 });

@@ -119,6 +119,8 @@ export type ExamRepo = {
   listBySubject(subjectId: string, limit: number): Promise<ExamSittingRow[]>;
   /** 같은 과목·시험지(paperRef)의 내 미제출 응시 중 가장 최근 것 */
   findOpen(subjectId: string, paperRef: Record<string, unknown>): Promise<ExamSittingRow | null>;
+  /** 내 미제출 응시 중 이 문항이 시험지에 든 것 (본인만, RLS). 만료 여부는 use case 가 본다 */
+  openContaining(questionId: string): Promise<ExamSittingRow[]>;
   /** A8: 같은 과목·시험지(paperRef)의 내 마지막 응시 시간 */
   lastDurationFor(subjectId: string, paperRef: Record<string, unknown>): Promise<number | null>;
 };

@@ -70,6 +70,7 @@ export {
   saveExamAnswer,
   submitExam,
   listExamSittings,
+  questionInOpenExam,
   EXAM_ALREADY_SUBMITTED,
   EXAM_NOT_SUBMITTED,
   type StartExamInput,

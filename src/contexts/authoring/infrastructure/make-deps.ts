@@ -83,7 +83,7 @@ export async function makeVariantDeps(db: Db, user: CurrentUser | null, extra: V
   const prices = resolvePrices(models);
   if (!prices.ok) return err(prices.error);
   const catalog = makeCatalogApi(db, user);
-  const knowledge = extra.knowledge ?? makeKnowledgeApi(db, user, { catalog });
+  const knowledge = extra.knowledge ?? makeKnowledgeApi(db, user, { catalog, learning: makeLearningApi(db, user, { catalog }) });
   const learning = extra.learning ?? makeLearningApi(db, user, { catalog });
   return ok({
     ...makeAuthoringDeps(db, user, extra),

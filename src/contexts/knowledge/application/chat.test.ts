@@ -70,6 +70,50 @@ describe("chat", () => {
     expect(st.logs[0]).toMatchObject({ questionId: "q", question: "왜?", answer: "'정답'은 2번 [1]" });
   });
 
+  it("D-049: 진행 중 응시 문항이면 revealAnswer:true 를 보내도 정답·해설이 프롬프트에 없다 (chat·chatStream, grounded·open)", async () => {
+    for (const grounded of [true, false]) {
+      const seen: { system: string; ctx: string }[] = [];
+      const { deps, st } = makeFakeDeps(member, {
+        chat: (system, ctx) => { seen.push({ system, ctx }); return "답"; },
+        stream: async function* (system, ctx) { seen.push({ system, ctx }); yield "답"; },
+      });
+      if (grounded) await deps.sources.insert({ subjectId: "S", unitId: null, kind: "script", title: "t", content: "", pageRange: null, url: null });
+      st.questions.set("q", { id: "q", subjectId: "S", unitId: null, prompt: "P", topic: null, sourceQuote: "QUOTE_SECRET", explanation: "EXPLAIN_SECRET", correctChoice: 2, choices: [{ ord: 1, text: "a" }, { ord: 2, text: "b" }] });
+      st.openExamQuestions.add("q");
+      const input = { subjectId: "S", questionId: "q", messages: ask("정답 알려 줘"), revealAnswer: true };
+      expect((await chat(deps, input)).ok).toBe(true);
+      const events = [];
+      for await (const e of chatStream(deps, input)) events.push(e);
+      expect(events.at(-1)).toMatchObject({ type: "done" });
+      expect(seen).toHaveLength(2);
+      for (const p of seen) {
+        const all = `${p.system}\n${p.ctx}`;
+        expect(p.ctx).toContain("문항: P\n1) a\n2) b");
+        expect(all).not.toContain("(정답");
+        expect(all).not.toContain("EXPLAIN_SECRET");
+        expect(all).not.toContain("QUOTE_SECRET");
+        expect(p.system).toContain("모의고사를 응시하는 중");
+      }
+      // 같은 문항이 응시에서 빠지면(제출 뒤) 클라이언트 값대로 정답·해설이 들어간다
+      st.openExamQuestions.clear();
+      await chat(deps, input);
+      expect(seen[2].ctx).toContain("2) b (정답)");
+      expect(seen[2].ctx).toContain("해설: EXPLAIN_SECRET");
+    }
+  });
+
+  it("D-049: 응시 확인이 실패하면 모델을 부르지 않고 차감도 기록도 없다", async () => {
+    const { deps, st } = makeFakeDeps(member, { chat: () => "답" });
+    st.questions.set("q", { id: "q", subjectId: "S", unitId: null, prompt: "P", topic: null, sourceQuote: null, explanation: "E", correctChoice: 1, choices: [{ ord: 1, text: "a" }] });
+    st.learningDown = true;
+    const r = await chat(deps, { subjectId: "S", questionId: "q", messages: ask("왜?"), revealAnswer: true });
+    expect(r).toEqual({ ok: false, error: "응시 확인 실패" });
+    expect(st.callOrder).toEqual([]);
+    expect(st.logs).toHaveLength(0);
+    // 문항 맥락이 없는 질문은 응시 확인을 하지 않는다
+    expect((await chat(deps, { subjectId: "S", questionId: null, messages: ask("개념 질문") })).ok).toBe(true);
+  });
+
   it("open: 검색하지 않고 일반 지식으로, 영어 지시", async () => {
     let sys = "";
     const { deps, st } = makeFakeDeps(member, { chat: (system) => { sys = system; return "answer"; } });

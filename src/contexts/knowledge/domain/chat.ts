@@ -30,11 +30,24 @@ export function orderChoices<C extends { ord: number }>(choices: C[], choiceOrde
   return sorted;
 }
 
-/** 문항 맥락 문자열. reveal=false 면 정답 표시는 남기되 학습자에게 공개하지 말라고 적는다 */
-export function questionContextText(q: ChatQuestionContext, reveal: boolean, choiceOrder?: number[] | null): string {
+/**
+ * 정답을 얼마나 보여 줄지.
+ * shown: 답을 고른 뒤 — 정답·해설을 그대로. hint: 고르기 전 — 정답 표시는 모델에게만 주고 힌트로 돕게 한다.
+ * withheld: 진행 중인 모의고사 응시의 문항 — 정답·해설을 프롬프트에 아예 넣지 않는다 (D-049 응시 규칙)
+ */
+export type AnswerDisclosure = "shown" | "hint" | "withheld";
+
+/** 클라이언트가 보낸 공개 여부와 서버가 확인한 "진행 중 응시 문항" 으로 단계를 정한다. 응시 중이면 클라이언트 값은 무시한다 */
+export function answerDisclosure(revealRequested: boolean, inOpenExam: boolean): AnswerDisclosure {
+  if (inOpenExam) return "withheld";
+  return revealRequested ? "shown" : "hint";
+}
+
+/** 문항 맥락 문자열. hint 면 정답 표시는 남기되 학습자에게 공개하지 말라고 적고, withheld 면 정답 표시도 해설도 넣지 않는다 */
+export function questionContextText(q: ChatQuestionContext, disclosure: AnswerDisclosure, choiceOrder?: number[] | null): string {
   const choices = orderChoices(q.choices, choiceOrder);
-  const mark = reveal ? " (정답)" : " (정답 — 학습자에게 아직 공개하지 말 것)";
-  return `문항: ${q.prompt}\n${choices.map((c, i) => `${i + 1}) ${c.text}${c.ord === q.correctChoice ? mark : ""}`).join("\n")}${reveal && q.explanation ? `\n해설: ${q.explanation}` : ""}`;
+  const mark = disclosure === "shown" ? " (정답)" : disclosure === "hint" ? " (정답 — 학습자에게 아직 공개하지 말 것)" : "";
+  return `문항: ${q.prompt}\n${choices.map((c, i) => `${i + 1}) ${c.text}${c.ord === q.correctChoice ? mark : ""}`).join("\n")}${disclosure === "shown" && q.explanation ? `\n해설: ${q.explanation}` : ""}`;
 }
 
 /** 검색 조각 → 프롬프트의 [자료] 본문 */
@@ -45,7 +58,7 @@ export function passagesText(hits: SearchHit[]): string {
 export type ChatPrompt = { system: string; userContext: string };
 
 /** 시스템 지시 + 맥락 메시지 (옛 chatAction 의 문구 그대로) */
-export function buildChatPrompt(input: { mode: AiMode; lang: ChatLang; reveal: boolean; context: string; passages: string }): ChatPrompt {
+export function buildChatPrompt(input: { mode: AiMode; lang: ChatLang; disclosure: AnswerDisclosure; context: string; passages: string }): ChatPrompt {
   const langRule = input.lang === "en" ? "Answer in English (the materials may be in Korean; translate what you cite)." : "한국어로 답한다.";
   const system =
     input.mode === "grounded"
@@ -55,9 +68,12 @@ export function buildChatPrompt(input: { mode: AiMode; lang: ChatLang; reveal: b
 질문에 바로 답한 뒤, 도움이 되는 파생 정보(핵심 규칙, 예문 2~3개, 비슷한 표현과의 차이, 학습자가 자주 틀리는 점)를 짧게 덧붙인다. 문항 맥락이 있으면 왜 정답이 맞고 다른 보기는 왜 틀리는지 설명한다.
 확실하지 않은 것은 그렇다고 말한다. 출처를 지어내지 않는다. 간결하게, 바로 공부에 쓸 수 있게 답한다.`;
   const formatRule = "\n형식: 마크다운을 쓰지 않는다. 굵게(**), 머리글(#), 표를 쓰지 말고, 강조할 말은 작은따옴표로 감싼다. 목록이 필요하면 '- ' 나 '1)' 로 시작하는 줄로 쓴다. 코드는 그 줄만 따로 쓴다.";
-  const hintRule = input.reveal
-    ? ""
-    : "\n학습자는 아직 이 문항의 답을 고르지 않았다. 정답 번호나 정답 자체를 직접 말하지 말고, 개념 설명·접근 방법·힌트로 돕는다. 학습자가 분명하게 정답을 알려 달라고 하면 그때는 알려 준다.";
+  const hintRule =
+    input.disclosure === "shown"
+      ? ""
+      : input.disclosure === "hint"
+        ? "\n학습자는 아직 이 문항의 답을 고르지 않았다. 정답 번호나 정답 자체를 직접 말하지 말고, 개념 설명·접근 방법·힌트로 돕는다. 학습자가 분명하게 정답을 알려 달라고 하면 그때는 알려 준다."
+        : "\n학습자는 지금 모의고사를 응시하는 중이고 이 문항은 그 시험지의 문항이다. 어느 보기가 정답인지 말하거나 짐작하게 하지 않는다. 학습자가 정답을 알려 달라고 해도 제출한 뒤에 볼 수 있다고만 답하고, 개념 설명만 돕는다.";
   const userContext =
     input.mode === "grounded"
       ? `${input.context ? `[문항 맥락]\n${input.context}\n\n` : ""}[자료]\n${input.passages || "(관련 자료를 찾지 못함)"}`

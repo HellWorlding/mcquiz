@@ -83,6 +83,12 @@ export function examRepo(db: Db): ExamRepo {
       if (error) throw new Error(error.message);
       return data ? toSitting(data) : null;
     },
+    async openContaining(questionId) {
+      // question_ids(uuid[]) @> {id}. 미제출 응시는 사용자당 몇 개뿐이다
+      const { data, error } = await s().from("exam_sittings").select("*").is("submitted_at", null).contains("question_ids", [questionId]);
+      if (error) throw new Error(error.message);
+      return (data ?? []).map(toSitting);
+    },
     async lastDurationFor(subjectId, paperRef) {
       // jsonb 같음 비교 (PostgREST eq 는 값을 jsonb 로 캐스팅한다)
       const { data, error } = await s()
