@@ -39,3 +39,21 @@ describe("replaceImages: 서명 URL 맵", () => {
     expect(replaceImages("![a](mcq-image:__proto__)", ph, urls)).toBe("*그림: a*");
   });
 });
+
+describe("replaceImages: 줄바꿈·중첩 괄호·참조형 우회", () => {
+  it("alt 안의 줄바꿈 두 가지도 한 그림으로 보고 바꾼다", () => {
+    expect(replaceImages("![a\nb](https://evil.test/x.png)", ph)).toBe("*그림: a b*");
+    expect(replaceImages("![a\n](https://evil.test/x.png)", ph)).toBe("*그림: a*");
+    expect(replaceImages("앞 ![\n](https://evil.test/x.png) 뒤", ph)).toBe("앞 *그림* 뒤");
+  });
+  it("주소 안의 줄바꿈·중첩 괄호도 통과하지 못한다", () => {
+    expect(replaceImages("![a](https://evil.test/\nx(1).png)", ph)).toBe("*그림: a*");
+    expect(replaceImages("![a](https://evil.test/x(1)(2).png)", ph)).not.toContain("evil");
+  });
+  it("참조형은 정의가 줄바꿈 뒤에 있어도 자리 표시", () => {
+    expect(replaceImages("![a\nb][r]\n\n[r]: https://evil.test/x.png", ph)).toBe("*그림: a b*\n\n[r]: https://evil.test/x.png");
+  });
+  it("코드 울타리 앞뒤의 그림은 각각 바꾸고 울타리 안은 둔다", () => {
+    expect(replaceImages("![a](u)\n```\n![b](u)\n```\n![c](u)", ph)).toBe("*그림: a*\n```\n![b](u)\n```\n*그림: c*");
+  });
+});

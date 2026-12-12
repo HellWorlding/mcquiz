@@ -1,13 +1,13 @@
 import "server-only";
 import { ok } from "@/shared/result";
 import type { Lesson, TrackId } from "../domain/lesson";
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 import type { SummaryUnitRef } from "../domain/summary";
 import { getLesson, listLessonMeta, listTracks } from "../application/lessons";
 import { getGuestSummaryView, getSummaryView } from "../application/summaries";
 import { lessonPageImages } from "../application/images";
 import { sessionDeps, sessionImageDeps } from "../infrastructure/session-deps";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** 로드맵 지도용: 트랙과 레슨 메타(본문 없음)와 편집 권한을 한 번에 */
 export async function loadLessonMap(subjectId: string, trackId?: TrackId) {

@@ -6,6 +6,10 @@ import { Markdown } from "@/shared/ui/Markdown";
 import { replaceImages } from "../domain/lesson-markdown";
 
 const render = (md: string) => renderToStaticMarkup(createElement(Markdown, { text: replaceImages(md, (alt) => (alt ? `그림: ${alt}` : "그림")) }));
+// 레슨 화면과 같은 이중 방어: 렌더러도 서명 URL 맵의 주소만 허락한다
+const SIGNED = "https://signed.example.test/a.png?token=a.b-c&x=1";
+const gated = (md: string, urls: Record<string, string> = {}) =>
+  renderToStaticMarkup(createElement(Markdown, { text: replaceImages(md, (a) => `그림: ${a}`, urls), imageSrc: (src: string) => (Object.values(urls).includes(src) ? src : null) }));
 
 describe("레슨 본문 렌더", () => {
   it.each([
@@ -30,6 +34,22 @@ describe("레슨 본문 렌더", () => {
     expect(out).toContain('src="https://signed.example.test/a.png?t=1"');
     expect(out).not.toContain("example.com");
     expect(out).toContain("그림: 맵에 없음");
+  });
+
+  it("줄바꿈이 낀 그림 문법·참조형도 외부 주소 img 가 되지 않는다 (replaceImages 를 거치지 않아도 렌더러가 막는다)", () => {
+    for (const md of ["![a\nb](https://evil.test/x.png)", "![a\n](https://evil.test/x.png)", "![a][r]\n\n[r]: https://evil.test/x.png", "![a](https://evil.test/x(1).png)"]) {
+      expect(gated(md)).not.toMatch(/<img|evil/);
+      // 우회 가정: 변환을 건너뛴 원문을 게이트 렌더러에 그대로 넣어도 외부 src 는 그려지지 않는다
+      const raw = renderToStaticMarkup(createElement(Markdown, { text: md, imageSrc: () => null }));
+      expect(raw).not.toMatch(/<img/);
+    }
+  });
+
+  it("서명 URL 이 쿼리(& 등)를 가져도 맵의 주소로 그려진다", () => {
+    const P = "11111111-1111-4111-8111-111111111111/a1.png";
+    const out = gated(`![맵](mcq-image:${P})`, { [P]: SIGNED });
+    expect(out.match(/<img/g)).toHaveLength(1);
+    expect(out).toContain("token=a.b-c&amp;x=1");
   });
 
   it("원시 <img>·<picture>·<svg> 는 요소가 아니라 글자로 남는다", () => {

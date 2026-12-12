@@ -117,6 +117,8 @@ export function LessonReader({
     return () => window.removeEventListener("keydown", onKey);
   }, [stage, page, go]);
 
+  // 레슨 그림은 서명 URL 맵에 든 주소만 그린다 (replaceImages 가 놓친 문법이 있어도 렌더러가 한 번 더 막는다)
+  const allowSigned = useCallback((src: string) => (Object.values(signed[page]?.urls ?? {}).includes(src) ? src : null), [signed, page]);
   const atLast = page >= pageCount;
   return (
     <div ref={top} className="flex scroll-mt-4 flex-col gap-4 pb-20">
@@ -166,7 +168,7 @@ export function LessonReader({
       {stage === "read" ? (
         <>
           <article className="card">
-            <Markdown text={replaceImages(pages[page - 1] ?? "", (alt) => (alt ? t("lesson.image", { alt }) : t("lesson.image_plain")), signed[page]?.urls)} className="text-lg leading-relaxed [overflow-wrap:anywhere]" />
+            <Markdown imageSrc={allowSigned} text={replaceImages(pages[page - 1] ?? "", (alt) => (alt ? t("lesson.image", { alt }) : t("lesson.image_plain")), signed[page]?.urls)} className="text-lg leading-relaxed [overflow-wrap:anywhere]" />
           </article>
           <nav aria-label={t("lesson.pages_label")} className="flex items-center justify-between gap-2">
             <button type="button" className="btn-secondary" disabled={page <= 1} onClick={() => go(page - 1)}>

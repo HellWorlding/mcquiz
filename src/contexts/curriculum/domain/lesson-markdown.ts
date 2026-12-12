@@ -8,30 +8,43 @@ import { imagePathOf } from "./lesson-images";
  * 코드 울타리(``` · ~~~) 안은 건드리지 않는다.
  */
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
-// ![alt](주소 "제목") — 주소 안의 짝 맞는 괄호 한 겹까지, 그리고 ![alt][참조] · ![alt]
-const IMAGE = /!\[([^\]\n]*)\](?:\(((?:[^()\n]|\([^()\n]*\))*)\)|\[[^\]\n]*\])?/g;
+// ![alt](주소 "제목") — alt·주소에 줄바꿈이 끼어도 한 그림으로 본다. 주소 안은 짝 맞는 괄호 한 겹까지. 그리고 ![alt][참조] · ![alt]
+const IMAGE = /!\[([^\]]*)\](?:\(((?:[^()]|\([^()]*\))*)\)|\[[^\]]*\])?/g;
 
 /** 마크다운 문법으로 읽히지 않게 글자를 이스케이프한다 */
 const escapeMd = (s: string): string => s.replace(/[\\`*_{}[\]<>()#+\-.!|~$&]/g, "\\$&");
 
-/** placeholder(alt) 가 돌려준 글자를 그대로(마크다운으로 해석되지 않게) 보이도록 그림 자리에 넣는다 */
+/** placeholder(alt) 가 돌려준 글자를 그대로(마크다운으로 해석되지 않게) 보이도록 그림 자리에 넣는다. 코드 울타리 밖 글 전체를 한 덩어리로 본다(줄 단위가 아니다) */
 export function replaceImages(md: string, placeholder: (alt: string) => string, urls?: Readonly<Record<string, string>>): string {
+  const swap = (block: string): string =>
+    block.includes("![")
+      ? block.replace(IMAGE, (_m, alt: string, inner: string | undefined) => {
+          const flat = alt.replace(/\s+/g, " ").trim();
+          const path = inner === undefined ? null : imagePathOf(inner.trim().split(/\s+/)[0] ?? "");
+          const url = path && urls && Object.hasOwn(urls, path) ? urls[path] : null;
+          return url ? `![${flat.replace(/[\\[\]]/g, "\\$&")}](<${url.replace(/[<>\s]/g, encodeURIComponent)}>)` : `*${escapeMd(placeholder(flat))}*`;
+        })
+      : block;
+  const out: string[] = [];
+  let buf: string[] = [];
   let fence: string | null = null;
-  return md
-    .split("\n")
-    .map((line) => {
-      const f = FENCE.exec(line);
-      if (f) {
-        if (fence === null) fence = f[1][0];
-        else if (f[1][0] === fence && line.trim().replace(/[`~]/g, "") === "") fence = null;
-        return line;
-      }
-      if (fence !== null || !line.includes("![")) return line;
-      return line.replace(IMAGE, (_m, alt: string, inner: string | undefined) => {
-        const path = inner === undefined ? null : imagePathOf(inner.trim().split(/\s+/)[0] ?? "");
-        const url = path && urls && Object.hasOwn(urls, path) ? urls[path] : null;
-        return url ? `![${alt.replace(/[\\[\]]/g, "\\$&")}](<${url.replace(/[<>\s]/g, encodeURIComponent)}>)` : `*${escapeMd(placeholder(alt.trim()))}*`;
-      });
-    })
-    .join("\n");
+  const flush = () => {
+    if (buf.length) out.push(swap(buf.join("\n")));
+    buf = [];
+  };
+  for (const line of md.split("\n")) {
+    const f = FENCE.exec(line);
+    if (f) {
+      if (fence === null) {
+        flush();
+        fence = f[1][0];
+      } else if (f[1][0] === fence && line.trim().replace(/[`~]/g, "") === "") fence = null;
+      out.push(line);
+      continue;
+    }
+    if (fence !== null) out.push(line);
+    else buf.push(line);
+  }
+  flush();
+  return out.join("\n");
 }
