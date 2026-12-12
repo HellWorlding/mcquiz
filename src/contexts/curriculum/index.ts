@@ -10,3 +10,5 @@ export type { CurriculumApi } from "./application/api";
 export type { SummaryKeyword, SummarySection, SummaryView, SummaryUnitRef } from "./domain/summary";
 export { readSummaryBody, readUnitPath, orderUnits, pickSummaryTrack, assembleSummaryView, starredOnly } from "./domain/summary";
 export { getSummaryView } from "./application/summaries";
+export type { RoadmapStop, RoadmapNode, RoadmapLayout } from "./domain/roadmap";
+export { buildRoadmap, roadmapLayout } from "./domain/roadmap";

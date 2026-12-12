@@ -565,6 +565,12 @@ const M = {
   "check.include_desc": ["켜면 레슨의 개념 확인 문항도 섞입니다. 단원 옆 문항 수에는 들어가지 않습니다.", "Mixes in lesson concept-check questions. They aren't in the unit counts."],
   "check.stats_note": ["개념 확인 문항 {n}개의 풀이도 이 통계에 들어 있습니다. 회독 점수에는 들어가지 않습니다.", "These tables include attempts on {n} concept-check questions. Round scores don't."],
   "check.export_include": ["개념 확인 {n}문항 포함", "Include {n} concept checks"],
+  // 로드맵 지도 (학습 모드 14)
+  "roadmap.completed": ["수료 {done}/{total}", "Completed {done}/{total}"],
+  "roadmap.empty": ["아직 게시된 레슨이 없습니다.", "No published lessons yet."],
+  "roadmap.map_label": ["레슨 로드맵 지도", "Lesson roadmap map"],
+  "roadmap.done": ["수료", "Completed"],
+  "roadmap.load_failed": ["로드맵을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.", "Couldn't load the roadmap. Please try again shortly."],
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type MsgKey = keyof typeof M;
