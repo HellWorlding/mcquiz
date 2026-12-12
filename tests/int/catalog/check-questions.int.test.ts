@@ -102,6 +102,8 @@ describe("개념 확인 문항 구분", () => {
       try {
         const r = await insertQ({ subject_id: other.id, kind: "check", lesson_id: lesson, prompt: "남의 레슨", ord: 1 });
         expect(r.error?.message).toContain("questions_lesson_fk");
+        // update 로 과목만 옮기는 우회도 막힌다
+        expect((await cat().from("questions").update({ subject_id: other.id }).eq("id", c1)).error?.message).toContain("questions_lesson_fk");
       } finally {
         await other.cleanup();
       }

@@ -84,11 +84,15 @@ async function loadSavedBoxIds(deps: LearningDeps, subjectId: string, filter: Le
   if (!deps.user) return { ids: [], statById };
   const stats = await deps.stats.questionStats(subjectId);
   for (const s of stats) statById.set(s.questionId, s);
-  const scope = opts.unitId ? new Set(await deps.catalog.questionIds({ kind: "units", subjectId, unitIds: [opts.unitId] })) : null;
+  // 저장함은 개념 확인 문항도 담는다 → 단원으로 좁힐 때도 빠지지 않게 includeCheck 로 범위를 읽는다
+  const scope = opts.unitId ? new Set(await deps.catalog.questionIds({ kind: "units", subjectId, unitIds: [opts.unitId], includeCheck: true })) : null;
   const inScope = (id: string) => !scope || scope.has(id);
   let ids: string[];
   if (filter === "all") {
-    ids = scope ? [...scope] : await deps.catalog.questionIds({ kind: "subject", subjectId });
+    // 전체 = 보통 문항 전부 + 기록(풀이·저장)이 있는 개념 확인 문항. 안 푼 개념 확인 문항은 넣지 않는다
+    const normal = await deps.catalog.questionIds(opts.unitId ? { kind: "units", subjectId, unitIds: [opts.unitId] } : { kind: "subject", subjectId });
+    const seen = new Set(normal);
+    ids = [...normal, ...stats.filter((s) => s.kind === "check" && inScope(s.questionId) && !seen.has(s.questionId)).map((s) => s.questionId)];
     ids.sort((a, b) => (statById.get(b)?.wrongCount ?? 0) - (statById.get(a)?.wrongCount ?? 0));
   } else if (filter === "unsolved") {
     ids = (await deps.stats.unsolvedQuestions(subjectId)).map((u) => u.id).filter(inScope);

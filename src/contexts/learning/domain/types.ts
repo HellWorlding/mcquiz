@@ -7,11 +7,12 @@ export type AttemptId = string;
 export type SessionId = string;
 
 /** 범위: 무엇을 풀지 */
+/** includeCheck: 개념 확인 문항도 넣는다 (기본은 뺀다) */
 export type QuizScope =
-  | { kind: "subject"; subjectId: SubjectId }
-  | { kind: "units"; subjectId: SubjectId; unitIds: UnitId[] }
+  | { kind: "subject"; subjectId: SubjectId; includeCheck?: boolean }
+  | { kind: "units"; subjectId: SubjectId; unitIds: UnitId[]; includeCheck?: boolean }
   | { kind: "set"; setId: string }
-  | { kind: "collection"; collectionId: string }
+  | { kind: "collection"; collectionId: string; includeCheck?: boolean }
   | { kind: "ids"; ids: QuestionId[] };
 
 /** 필터: 풀이 기록 기준 선택 */

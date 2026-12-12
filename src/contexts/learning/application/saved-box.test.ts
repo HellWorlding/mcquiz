@@ -59,6 +59,17 @@ describe("savedBox / savedBoxIds", () => {
     expect((await savedBoxIds(deps, "S", "weak", { unitId: "unitA" }) as OkIds).data.ids).toEqual(["q3"]);
     expect((await savedBoxIds(deps, "S", "all", { unitId: "unitB" }) as OkIds).data.ids).toEqual(["q1"]);
   });
+  it("개념 확인 문항: 기록이 있으면 단원을 골라도 약한 문항·전체에 남고, 안 푼 것은 전체에 없다", async () => {
+    const all = [...qs, makeQuestion("c1"), makeQuestion("c2")];
+    const withCheck = [...stats, stat("c1", { kind: "check", setId: null, attemptCount: 1, wrongCount: 1, wrongAfter: true })];
+    const { deps } = fakeDeps(user, { questions: all, stats: withCheck, checkIds: ["c1", "c2"] });
+    expect((await savedBoxIds(deps, "S", "weak") as OkIds).data.ids).toContain("c1");
+    expect((await savedBoxIds(deps, "S", "weak", { unitId: "unitA" }) as OkIds).data.ids).toContain("c1");
+    for (const opts of [{}, { unitId: "unitA" }]) {
+      const ids = (await savedBoxIds(deps, "S", "all", opts) as OkIds).data.ids;
+      expect([...ids].sort()).toEqual(["c1", "q1", "q2", "q3", "q4"]);
+    }
+  });
   it("게스트는 빈 목록·null 요약", async () => {
     const { deps } = fakeDeps(null, { questions: qs, stats });
     expect(await savedBox(deps, "S", "weak")).toEqual({ ok: true, data: [] });

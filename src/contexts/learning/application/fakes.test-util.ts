@@ -54,6 +54,8 @@ export type FakeState = {
   collections: { id: string; subjectId: string }[];
   /** 묶음 id → 문항 id (questionIds({kind:"collection"}) 용) */
   collectionItems: Record<string, string[]>;
+  /** 개념 확인 문항 id (questionIds 는 scope.includeCheck 일 때만 돌려준다) */
+  checkIds: string[];
   /** 모의고사 전용 과목 id */
   examOnlySubjects: string[];
   now: string;
@@ -75,6 +77,7 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
     sets: init.sets ?? [{ id: "set1", title: "세트 1" }],
     collections: init.collections ?? [],
     collectionItems: init.collectionItems ?? {},
+    checkIds: init.checkIds ?? [],
     examOnlySubjects: init.examOnlySubjects ?? [],
     now: init.now ?? "2026-11-28T00:00:00.000Z",
     seed: init.seed ?? 7,
@@ -259,8 +262,9 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
         return (await deps.catalog.questionsByIds(ids)).map(examQuestionView);
       },
       async questionIds(scope) {
-        if (scope.kind === "subject") return st.questions.filter((q) => q.subject_id === scope.subjectId).map((q) => q.id);
-        if (scope.kind === "units") return st.questions.filter((q) => q.subject_id === scope.subjectId && q.unit_id && scope.unitIds.includes(q.unit_id)).map((q) => q.id);
+        const kept = (id: string) => (scope.kind !== "set" && scope.includeCheck) || !st.checkIds.includes(id);
+        if (scope.kind === "subject") return st.questions.filter((q) => q.subject_id === scope.subjectId && kept(q.id)).map((q) => q.id);
+        if (scope.kind === "units") return st.questions.filter((q) => q.subject_id === scope.subjectId && q.unit_id && scope.unitIds.includes(q.unit_id) && kept(q.id)).map((q) => q.id);
         if (scope.kind === "set") return st.questions.filter((q) => q.set_id === scope.setId).map((q) => q.id);
         if (scope.kind === "collection") return st.collectionItems[scope.collectionId] ?? [];
         return [];

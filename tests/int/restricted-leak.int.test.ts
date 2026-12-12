@@ -29,6 +29,10 @@ const probes: Probe[] = [
   { name: "catalog.question_counts_by_unit(제한 과목)", run: (db, s) => db.schema("catalog").rpc("question_counts_by_unit", { p_subject: s }) },
   { name: "learning.question_stats(제한 과목)", run: (db, s) => db.schema("learning").rpc("question_stats", { p_subject: s }) },
   { name: "learning.unsolved_questions(제한 과목)", run: (db, s) => db.schema("learning").rpc("unsolved_questions", { p_subject: s }) },
+  { name: "learning.unit_round_scores(제한 과목)", run: (db, s) => db.schema("learning").rpc("unit_round_scores", { p_subject: s }) },
+  { name: "learning.unit_attempt_counts(제한 과목)", run: (db, s) => db.schema("learning").rpc("unit_attempt_counts", { p_subject: s }) },
+  { name: "learning.unit_progress(제한 과목)", run: (db, s) => db.schema("learning").rpc("unit_progress", { p_subject: s }) },
+  { name: "learning.subject_activity()", run: (db) => db.schema("learning").rpc("subject_activity") },
 ];
 
 const anon = () => createClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
@@ -181,9 +185,10 @@ describe("제한 과목 누출 검사", () => {
     // 공개 과목: 로그인 사용자는 게시 레슨의 확인 문항만, anon 은 확인 문항을 하나도 못 본다
     const seen = await outsider.schema("catalog").from("questions").select("id").in("id", [openDraftCheck.id, openDraftCheck.publishedId]);
     expect(seen.data).toEqual([{ id: openDraftCheck.publishedId }]);
-    const guest = await anon().schema("catalog").from("questions").select("id, prompt").eq("subject_id", open.subjectId);
+    const guest = await anon().schema("catalog").from("questions").select("id, prompt, kind").eq("subject_id", open.subjectId);
     expect(guest.error).toBeNull();
-    expect(guest.data).toHaveLength(1);
+    expect(guest.data!.map((q) => q.kind)).toEqual(["normal"]);
+    expect(guest.data!.some((q) => q.id === openDraftCheck.id || q.id === openDraftCheck.publishedId)).toBe(false);
     expect(JSON.stringify(guest.data).includes(openDraftCheck.secret)).toBe(false);
   });
 
