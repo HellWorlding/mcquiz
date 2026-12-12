@@ -93,6 +93,10 @@ describe("레슨 진도와 수료", () => {
       expect(c.data).toMatchObject({ last_page: 3, max_page: 3, completed_reason: "read" });
       expect(c.data!.completed_at).not.toBeNull();
     });
+    it("max_page 가 page_count 를 넘는 행은 만들 수 없다", async () => {
+      const r = await lp(admin).from("lesson_progress").update({ max_page: 9, page_count: 3 }).eq("user_id", me.id).eq("lesson_id", L.read);
+      expect(r.error?.message).toContain("lesson_progress_pages_check");
+    });
     it("앞으로 돌아가도 수료·최대 쪽은 그대로다", async () => {
       const before = await row(me.id, L.read);
       const r = await page(me.db, L.read, 1, 3);
@@ -132,14 +136,14 @@ describe("레슨 진도와 수료", () => {
     it("틀린 것만 다시 풀어 맞히면(문항마다 가장 최근 답) 수료한다", async () => {
       await attempt(me.id, Q.all2, 1, true);
       const r = await finish(me.db, L.all);
-      expect(r.data).toMatchObject({ check_rounds: 2, completed_reason: "all_correct" });
+      expect(r.data).toMatchObject({ check_rounds: 1, completed_reason: "all_correct" });
       expect(r.data!.completed_at).not.toBeNull();
     });
     it("수료 뒤에는 더 풀거나 틀려도 되돌리지 않고 더 세지도 않는다", async () => {
       const before = await row(me.id, L.all);
       await attempt(me.id, Q.all1, 2, false);
       const r = await finish(me.db, L.all);
-      expect(r.data).toMatchObject({ check_rounds: 2, completed_reason: "all_correct", completed_at: before!.completed_at });
+      expect(r.data).toMatchObject({ check_rounds: 1, completed_reason: "all_correct", completed_at: before!.completed_at });
     });
     it("남의 풀이는 내 수료에 쓰이지 않는다", async () => {
       await attempt(other.id, Q.all1, 1, true);
@@ -161,11 +165,23 @@ describe("레슨 진도와 수료", () => {
     it("다 못 맞혀도 인정된 바퀴가 5가 되면 수료한다. 4바퀴까지는 아니다", async () => {
       await attempt(me.id, Q.five1, 1, true);
       for (let round = 1; round <= 5; round++) {
-        await attempt(me.id, Q.five2, 2, false); // 매 바퀴 새 풀이가 있어야 센다
+        await attempt(me.id, Q.five1, 1, true); // 매 바퀴 모든 문항에 새 풀이가 있어야 센다
+        await attempt(me.id, Q.five2, 2, false);
         const r = await finish(me.db, L.five);
         if (round < 5) expect(r.data).toMatchObject({ check_rounds: round, completed_at: null });
         else expect(r.data).toMatchObject({ check_rounds: 5, completed_reason: "repeat5" });
       }
+    });
+    it("문항 하나만 반복해서 풀면 바퀴가 늘지 않는다", async () => {
+      const x = await userDb(`lp-one-${tag}@test.local`);
+      await attempt(x.id, Q.five1, 1, true);
+      await attempt(x.id, Q.five2, 2, false);
+      expect((await finish(x.db, L.five)).data).toMatchObject({ check_rounds: 1 });
+      for (let i = 0; i < 6; i++) {
+        await attempt(x.id, Q.five2, 2, false);
+        await finish(x.db, L.five);
+      }
+      expect((await finish(x.db, L.five)).data).toMatchObject({ check_rounds: 1, completed_at: null });
     });
     it("새 풀이 없이 finish 를 연타해도 바퀴가 늘지 않는다", async () => {
       const x = await userDb(`lp-spam-${tag}@test.local`);

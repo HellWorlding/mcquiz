@@ -2,7 +2,7 @@
 -- 읽기: 본인 행만(그 과목을 지금도 읽을 수 있을 때). 쓰기: 클라이언트 직접 쓰기 없음 — 아래 두 함수로만(definer).
 --   · learning.record_lesson_page(레슨, 쪽, 전체 쪽 수): 읽은 쪽 기록. 확인 문항이 없는 레슨은 마지막 쪽에서 수료('read').
 --   · learning.finish_check_round(레슨): 개념 확인 한 바퀴를 마쳤다고 알림. 서버가 attempts 로 검증해 세고, 수료를 판정한다.
---       - 한 바퀴 인정: 확인 문항마다 채점된 풀이가 있고, 지난 바퀴 이후의 채점된 풀이가 하나 이상 있을 때(같은 풀이로 두 번 세지 않는다)
+--       - 한 바퀴 인정: 레슨의 모든 확인 문항에 지난 바퀴 이후의 새 채점 풀이가 있을 때(첫 바퀴도 같은 기준. 같은 풀이로 두 번 세지 않고, 문항 하나만 반복해서는 늘지 않는다)
 --       - 수료: 문항마다 가장 최근 채점 답이 전부 정답이면 'all_correct', 아니면 인정된 바퀴가 5 이상이면 'repeat5'. 한 번 수료하면 되돌리지 않는다.
 -- 레슨을 읽을 수 없으면(없는 레슨·제한 과목·초안인데 편집자 아님) 모두 lesson_not_found 로 같게 거부한다.
 -- 롤백: supabase/rollback/<이 파일 이름>_down.sql
@@ -21,7 +21,7 @@ create table learning.lesson_progress (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (user_id, lesson_id),
-  constraint lesson_progress_pages_check check (max_page >= last_page),
+  constraint lesson_progress_pages_check check (max_page >= last_page and max_page <= page_count),
   constraint lesson_progress_completed_check check ((completed_at is null) = (completed_reason is null)),
   -- 과목이 레슨의 과목과 같도록. 레슨이 지워지면 진도도 지운다
   constraint lesson_progress_lesson_fk foreign key (lesson_id, subject_id)
@@ -72,7 +72,7 @@ begin
   values (uid, p_lesson, v_subject, p_page, p_page, p_page_count)
   on conflict (user_id, lesson_id) do update
     set last_page = excluded.last_page,
-        max_page = greatest(lp.max_page, excluded.max_page),
+        max_page = least(greatest(lp.max_page, excluded.max_page), excluded.page_count),
         page_count = excluded.page_count,
         updated_at = now()
   returning * into r;
@@ -96,6 +96,7 @@ declare
   n_graded int;
   n_correct int;
   v_latest timestamptz;
+  v_oldest timestamptz;
 begin
   v_subject := learning.lesson_subject_for_caller(p_lesson);
   select count(*) into n_q from catalog.questions q where q.lesson_id = p_lesson and q.kind = 'check';
@@ -121,8 +122,16 @@ begin
   from learning.attempts a
   join catalog.questions q on q.id = a.question_id and q.lesson_id = p_lesson and q.kind = 'check'
   where a.user_id = uid and (a.selected_ord is not null or a.is_correct is not null);
+  -- 문항별 가장 최근 채점 풀이 시각 중 가장 이른 것: 이게 지난 바퀴보다 늦어야 모든 문항에 새 풀이가 있는 것
+  select min(t.m) into v_oldest from (
+    select max(a.created_at) as m
+    from learning.attempts a
+    join catalog.questions q on q.id = a.question_id and q.lesson_id = p_lesson and q.kind = 'check'
+    where a.user_id = uid and (a.selected_ord is not null or a.is_correct is not null)
+    group by a.question_id
+  ) t;
 
-  if n_graded = n_q and v_latest > coalesce(r.last_round_at, '-infinity'::timestamptz) then
+  if n_graded = n_q and v_oldest > coalesce(r.last_round_at, '-infinity'::timestamptz) then
     r.check_rounds := r.check_rounds + 1;
     r.last_round_at := v_latest;
   end if;
