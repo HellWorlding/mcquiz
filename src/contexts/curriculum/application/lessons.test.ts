@@ -25,7 +25,7 @@ describe("레슨 메타·트랙 use case", () => {
 
   it("저장소 오류는 예외가 아니라 Result 실패", async () => {
     const r = await listLessonMeta(fakeDeps(learner, { failLessons: true }), { subjectId: "s1" });
-    expect(r).toEqual({ ok: false, error: "레슨 목록을 읽지 못했습니다: db down" });
+    expect(r).toEqual({ ok: false, error: "레슨 목록을 읽지 못했습니다. 잠시 뒤 다시 시도하세요." });
   });
 
   it("트랙은 순서대로", async () => {
@@ -50,6 +50,6 @@ describe("문답용 레슨 (lessonForDialogue)", () => {
 
   it("읽을 수 없으면(RLS 가 숨긴 초안·권한 없는 과목) null, 저장소 오류는 Result 실패", async () => {
     expect(await lessonForDialogue(fakeDeps(learner), "hidden")).toEqual({ ok: true, data: null });
-    expect(await lessonForDialogue(fakeDeps(learner, { failLessons: true }), "a")).toEqual({ ok: false, error: "레슨을 읽지 못했습니다: db down" });
+    expect(await lessonForDialogue(fakeDeps(learner, { failLessons: true }), "a")).toEqual({ ok: false, error: "레슨을 읽지 못했습니다. 잠시 뒤 다시 시도하세요." });
   });
 });

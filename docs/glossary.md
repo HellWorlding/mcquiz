@@ -169,6 +169,10 @@
 | 트랙 | Track (`curriculum.tracks`) | 같은 과목 안의 난이도 단계. 예: 초급·중급·심화·마스터 | 트랙이 없는 과목은 기본 트랙(track_id null) 하나로 본다 |
 | 키워드 요약 | KeywordSummary (`curriculum.summaries`) | 결론, 단원별 키워드와 짧은 설명(★), 원문 보기, 한두 줄 마무리. 모드 이름은 `summary` | unit_id null 은 과목 전체 결론 |
 | 게시 상태 | ContentStatus (`draft` `published`) | 레슨·요약이 학습자에게 보이는지 | RLS 가 거른다 |
+| 콘텐츠 문서 | ContentDoc (`mcquiz-lesson v1` · `mcquiz-summary v1`) | 레슨·요약을 MD 또는 JSON 으로 반입·내보내기하는 문서 형식. 레슨 문서 한 편 = 레슨 한 편(+ 끝의 `## 개념 확인` 절), 요약 문서 한 편 = 과목(트랙) 요약 전체 | 한 편 200KB 까지. 그림은 조각 11 |
+| 콘텐츠 반입 | ContentImport (`importContent`) | 콘텐츠 문서를 검사(check)만 하거나 저장(commit)하는 일. 단원 경로가 없으면 새 단원을 만들지 않고 실패한다 | 문항 반입(Import)과 구분. 관리자·개인 과목 주인만 |
+| 재반입 | Reimport | 이미 있는 레슨(같은 단원×트랙)을 다시 넣는 것. 본문을 바꾸고 version 을 1 올린다. 개념 확인 문항은 풀이 기록이 있으면 지우지 않고 레슨에서만 뗀다 | version 은 재반입 때만 오른다 |
+| 쪽 | Page | 레슨 본문을 읽는 단위. `## ` 제목마다, 또는 `<!-- page -->` 에서 나뉜다 | `lessonPages` |
 
 ## 7. API v2 이름 규칙
 

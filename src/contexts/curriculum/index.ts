@@ -9,7 +9,13 @@ export { listTracks, listLessonMeta, lessonForDialogue, type DialogueLesson } fr
 export type { CurriculumApi } from "./application/api";
 export type { SummaryKeyword, SummarySection, SummaryView, SummaryUnitRef } from "./domain/summary";
 export { readSummaryBody, readUnitPath, orderUnits, pickSummaryTrack, assembleSummaryView, starredOnly } from "./domain/summary";
-export { getSummaryView } from "./application/summaries";
 export type { RoadmapStop, RoadmapNode, RoadmapLayout, RoadmapTrackOption } from "./domain/roadmap";
 export { buildRoadmap, roadmapLayout, roadmapTrackOptions, pickRoadmapTrack, trackParam, DEFAULT_TRACK_PARAM } from "./domain/roadmap";
 export { createTrack, renameTrack, moveTrack } from "./application/tracks";
+export { getSummaryView, getGuestSummaryView } from "./application/summaries";
+export type { ContentDeps, ContentRepo, ContentResult, LessonImportInput, LessonImportOutcome, CheckQuestionInput } from "./application/ports";
+export type { ContentKind, ImportMode, ContentFormat, ImportContentInput, ContentImportReport, LessonImportReport, SummaryImportReport, ContentExport, ExportedItem } from "./application/content";
+export { importContent, exportContent, CHECK_RECOMMENDED, CHECK_MAX } from "./application/content";
+export { LESSON_FORMAT, SUMMARY_FORMAT, CONTENT_DOC_MAX_BYTES, resolveUnitPath, parseLessonMd, parseLessonJson } from "./domain/content-doc";
+export { parseSummaryDoc } from "./domain/summary-doc";
+export { lessonPages, lessonPageCount, LESSON_MAX_PAGES, PAGE_BREAK } from "./domain/lesson-pages";

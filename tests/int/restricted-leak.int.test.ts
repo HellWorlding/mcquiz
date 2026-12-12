@@ -32,6 +32,8 @@ const probes: Probe[] = [
   { name: "learning.unit_round_scores(제한 과목)", run: (db, s) => db.schema("learning").rpc("unit_round_scores", { p_subject: s }) },
   { name: "learning.unit_attempt_counts(제한 과목)", run: (db, s) => db.schema("learning").rpc("unit_attempt_counts", { p_subject: s }) },
   { name: "learning.unit_progress(제한 과목)", run: (db, s) => db.schema("learning").rpc("unit_progress", { p_subject: s }) },
+  { name: "curriculum.guest_summaries(제한 과목)", run: (db, s) => db.schema("curriculum").rpc("guest_summaries", { p_subject: s }) },
+  { name: "curriculum.lesson_checks(제한 과목)", run: (db, s) => db.schema("curriculum").rpc("lesson_checks", { p_subject: s }) },
   { name: "learning.lesson_progress 표", run: (db) => db.schema("learning").from("lesson_progress").select("*") },
   { name: "learning.subject_activity()", run: (db) => db.schema("learning").rpc("subject_activity") },
 ];
@@ -48,6 +50,7 @@ describe("제한 과목 누출 검사", () => {
   let openDraftCheck: { id: string; secret: string; publishedId: string };
   let outsider: Client;
   let member: Client;
+  let orphans: { hiddenId: string; hiddenSecret: string; openId: string; openSecret: string };
 
   const category = async (name: string) => {
     const { data, error } = await admin.schema("catalog").from("categories").insert({ name, sort: 1 }).select("id").single();
@@ -104,6 +107,18 @@ describe("제한 과목 누출 검사", () => {
     await fill(res.id, hidden.categoryId, hiddenShortName);
     await fill(pub.id, open.categoryId, `열린 짧은 이름 ${tag}`);
     secrets = [res.id, res.name, hidden.categoryId, hiddenCategoryName, hiddenShortName, hiddenLessons.trackName, hidden.draftSecret, hiddenLessons.draftCheckSecret, ...hiddenLessons.texts];
+
+    // 레슨에서 떨어진 개념 확인 문항(lesson_id null): 편집자만 읽는다 (공개 과목이어도, 멤버여도)
+    const orphan = async (subjectId: string, label: string) => {
+      const secret = `${label} 떨어진 확인 문항 ${tag}`;
+      const { data, error: oErr } = await admin.schema("catalog").from("questions").insert({ subject_id: subjectId, kind: "check", lesson_id: null, set_id: null, ord: 1, prompt: secret, correct_choice: 1 }).select("id").single();
+      if (oErr) throw oErr;
+      return { id: data.id, secret };
+    };
+    const oh = await orphan(res.id, "숨은");
+    const oo = await orphan(pub.id, "열린");
+    orphans = { hiddenId: oh.id, hiddenSecret: oh.secret, openId: oo.id, openSecret: oo.secret };
+    secrets.push(oh.secret, oh.id);
 
     outsider = (await userDb(`leak-outsider-${tag}@example.com`)).db;
     const m = await userDb(`leak-member-${tag}@example.com`);
@@ -191,6 +206,18 @@ describe("제한 과목 누출 검사", () => {
     expect(guest.data!.map((q) => q.kind)).toEqual(["normal"]);
     expect(guest.data!.some((q) => q.id === openDraftCheck.id || q.id === openDraftCheck.publishedId)).toBe(false);
     expect(JSON.stringify(guest.data).includes(openDraftCheck.secret)).toBe(false);
+  });
+
+  it("레슨에서 떨어진 개념 확인 문항은 멤버·외부인·anon 에게 보이지 않고 편집자(관리자)에게는 보인다", async () => {
+    const ids = [orphans.hiddenId, orphans.openId];
+    for (const db of [member, outsider, anon()]) {
+      const r = await db.schema("catalog").from("questions").select("id, prompt").in("id", ids);
+      expect(r.data ?? [], "떨어진 확인 문항이 보임").toEqual([]);
+      expect(JSON.stringify(r).includes(orphans.openSecret)).toBe(false);
+    }
+    const boss = (await userDb(`leak-boss-${tag}@example.com`, undefined, { admin: true })).db;
+    const seen = await boss.schema("catalog").from("questions").select("id").in("id", ids);
+    expect(seen.data?.map((r) => r.id).sort()).toEqual(ids.sort());
   });
 
   it("멤버에서 빠지면 그 대분류도 바로 사라진다", async () => {

@@ -1,5 +1,7 @@
 import type { Db, Row } from "@/shared/db/types";
-import type { LessonRepo, KeywordSummaryRepo, TrackRepo } from "../../application/ports";
+import type { Json } from "@/shared/db/database.types";
+import { ok } from "@/shared/result";
+import type { ContentRepo, ContentResult, LessonRepo, KeywordSummaryRepo, TrackRepo } from "../../application/ports";
 import type { ContentStatus, LessonMeta, KeywordSummary, Track } from "../../domain/lesson";
 
 /** 메타 열만. 본문(body_md)은 목록·지도에서 읽지 않는다 */
@@ -77,6 +79,70 @@ export function summaryRepo(db: Db): KeywordSummaryRepo {
     async list(subjectId) {
       const res = await db.schema("curriculum").from("summaries").select("*").eq("subject_id", subjectId).order("created_at");
       return must(res, "요약 조회").map(toKeywordSummary);
+    },
+    async listGuest(subjectId) {
+      const res = await db.schema("curriculum").rpc("guest_summaries", { p_subject: subjectId });
+      // 함수 반환 타입은 null 가능 열을 non-null 로 생성한다(supabase gen 한계) — 표 행과 같은 모양이다
+      return (must(res, "게스트 요약 조회") as unknown as Row<"curriculum", "summaries">[]).map(toKeywordSummary);
+    },
+  };
+}
+
+const failure = (e: { code?: string; message: string }, what: string): ContentResult<never> => ({
+  ok: false,
+  error: importErrorMessage(e, what),
+  ...(e.code === "42501" ? { code: "forbidden" as const } : {}),
+});
+
+/** DB 오류를 사용자에게 보여도 되는 문구로. 반입 함수가 직접 올린 오류(42501·22023)만 메시지를 그대로 쓴다 (한국어 문구, 이름·정책 없음) */
+export function importErrorMessage(e: { code?: string; message: string }, what: string): string {
+  if (e.code === "42501" || e.code === "22023") return e.message;
+  if (e.code === "28000") return "로그인이 필요합니다.";
+  if (e.code === "23505") return `${what}: 같은 단원·트랙의 항목이 동시에 저장되었습니다. 다시 시도하세요.`;
+  console.error(`curriculum: ${what} 실패`, e.code, e.message);
+  return `${what}을 저장하지 못했습니다. 잠시 뒤 다시 시도하세요.`;
+}
+
+type ImportReply = { lesson_id: string | null; action: "create" | "update"; version: number; checks: { add: number; keep: number; detach: number; delete: number }; progress_trimmed: number };
+
+/** 반입·내보내기 쓰기 포트. 세션(RLS) 클라이언트만 쓴다 — 권한은 import_lesson 함수와 표의 RLS 가 정한다 */
+export function contentRepo(db: Db): ContentRepo {
+  const cur = () => db.schema("curriculum");
+  return {
+    async canEdit(subjectId) {
+      const res = await cur().rpc("editable_subject_ids");
+      return must(res, "편집 권한 조회").includes(subjectId);
+    },
+    async importLesson(i) {
+      const res = await cur().rpc("import_lesson", {
+        p_subject: i.subjectId, p_unit: i.unitId, p_track: i.trackId as string, p_title: i.title, p_body_md: i.bodyMd, p_status: i.status,
+        p_page_count: i.pageCount, p_questions: i.questions as unknown as Json, p_dry_run: i.dryRun,
+      });
+      if (res.error) return failure(res.error, "레슨");
+      const r = res.data as unknown as ImportReply;
+      return ok({ lessonId: r.lesson_id, action: r.action, version: r.version, checks: r.checks, progressTrimmed: r.progress_trimmed });
+    },
+    async upsertSummary({ subjectId, trackId, status, body }) {
+      const q = cur().from("summaries").select("id").eq("subject_id", subjectId).is("unit_id", null);
+      const found = await (trackId === null ? q.is("track_id", null) : q.eq("track_id", trackId)).maybeSingle();
+      if (found.error) return failure(found.error, "요약");
+      if (found.data) {
+        const upd = await cur().from("summaries").update({ body: body as NonNullable<Json>, status }).eq("id", found.data.id).select("id").maybeSingle();
+        if (upd.error) return failure(upd.error, "요약");
+        // RLS 가 쓰기를 막으면 오류 없이 0행이다
+        return upd.data ? ok({ action: "update" as const, id: upd.data.id }) : ({ ok: false as const, error: "이 과목에 요약을 넣을 권한이 없습니다.", code: "forbidden" as const });
+      }
+      const ins = await cur().from("summaries").insert({ subject_id: subjectId, track_id: trackId, unit_id: null, body: body as NonNullable<Json>, status }).select("id").single();
+      if (ins.error) return failure(ins.error, "요약");
+      return ok({ action: "create" as const, id: ins.data.id });
+    },
+    async listLessons(subjectId) {
+      const res = await cur().from("lessons").select("*").eq("subject_id", subjectId).order("created_at").order("id");
+      return must(res, "레슨 조회").map((r) => ({ ...toLessonMeta(r), bodyMd: r.body_md, createdBy: r.created_by }));
+    },
+    async listChecks(subjectId) {
+      const res = await cur().rpc("lesson_checks", { p_subject: subjectId });
+      return must(res, "확인 문항 조회").map((r) => ({ lessonId: r.lesson_id, ord: r.ord, question: (r.question ?? {}) as Record<string, unknown> }));
     },
   };
 }

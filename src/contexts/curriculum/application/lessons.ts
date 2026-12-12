@@ -8,7 +8,9 @@ async function attempt<T>(run: () => Promise<T>, what: string): Promise<Result<T
   try {
     return ok(await run());
   } catch (e) {
-    return err(`${what}을 읽지 못했습니다: ${e instanceof Error ? e.message : String(e)}`);
+    // DB 메시지(정책·제약 이름)는 화면에 내보내지 않는다 (조각 7 검토 7)
+    console.error(`curriculum: ${what} 읽기 실패`, e instanceof Error ? e.message : e);
+    return err(`${what}을 읽지 못했습니다. 잠시 뒤 다시 시도하세요.`);
   }
 }
 
