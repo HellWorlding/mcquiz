@@ -4,6 +4,7 @@ import { getSubject, listUnits } from "@/contexts/catalog/ui/loaders";
 import { buildRoadmap } from "@/contexts/curriculum";
 import { loadLessonMap } from "@/contexts/curriculum/ui/loaders";
 import { RoadmapMap } from "@/contexts/curriculum/ui/components/RoadmapMap";
+import { LessonImageUpload } from "@/contexts/curriculum/ui/components/LessonImageUpload";
 import { TrackAdmin } from "@/contexts/curriculum/ui/components/TrackAdmin";
 import { isCompleted } from "@/contexts/learning";
 import { loadLessonProgress } from "@/contexts/learning/ui/loaders";
@@ -34,6 +35,7 @@ export default async function RoadmapPage({ params, searchParams }: { params: Pr
     <div className="flex flex-col gap-4">
       <RoadmapMap subjectId={id} subjectName={subject.name} stops={stops} completedIds={completedIds} options={options} trackId={trackId} />
       {map.canEdit && <TrackAdmin subjectId={id} tracks={map.tracks.data} />}
+      {map.canEdit && <LessonImageUpload subjectId={id} />}
     </div>
   );
 }
