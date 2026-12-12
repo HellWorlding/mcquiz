@@ -23,7 +23,7 @@ export type ModeOverviewRow = {
   shortName: string | null;
   visibility: string;
   examOnly: boolean;
-  /** 그 모드의 내용 수 (practice 문항 수, exam 세트 수) */
+  /** 그 모드의 내용 수 (practice 문항 수, exam 세트 수, roadmap 게시 레슨 수, summary 게시 요약 수) */
   contentCount: number;
 };
 
