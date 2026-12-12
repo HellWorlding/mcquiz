@@ -13,6 +13,8 @@ import { sessionCatalogApi, sessionLearningDeps } from "../infrastructure/sessio
 import { confusedCarryIds, examOnlyBlock, getSession, listUnfinishedSessions as listUnfinished, resolveQuizIds, scopeTitle, EXAM_ONLY_ERROR } from "../application/quiz";
 import { savedBoxSummary as summary, savedIdsFor, visibleSavedIds } from "../application/saved-box";
 import { listNotes, notesFor } from "../application/notes";
+import { listLessonProgress } from "../application/lesson-progress";
+import type { LessonProgress } from "../domain/lesson-progress";
 import { examDefaults, getExamPaper, getExamResult, listExamSittings, type ExamDefaults, type ExamPaperView, type ExamResultView } from "../application/exam";
 import type { ExamSittingRow } from "../application/ports";
 import { err, ok, type Result } from "@/shared/result";
@@ -284,4 +286,9 @@ export async function loadContinueLines(overview: ModeOverview, limit = 3): Prom
     console.error("[learning] loadContinueLines 실패:", e instanceof Error ? e.message : e);
     return null; // 실패는 "기록 없음" 과 구분해 화면이 이어서 칸을 숨긴다
   }
+}
+
+/** 로드맵 지도용: 과목의 내 레슨 진도. 게스트·기록 없음은 빈 배열 */
+export async function loadLessonProgress(subjectId: string): Promise<LessonProgress[]> {
+  return listLessonProgress(await sessionLearningDeps(), subjectId);
 }
