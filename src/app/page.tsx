@@ -1,9 +1,14 @@
 import Link from "next/link";
 import { getCurrentUser } from "@/contexts/access/server";
-import { listSubjectsByActivity } from "@/contexts/learning/ui/loaders";
+import { LEARNING_MODES, modeHasContent } from "@/contexts/catalog";
+import { loadModeOverview } from "@/contexts/catalog/ui/loaders";
+import { ModeGrid } from "@/contexts/catalog/ui/components/ModeGrid";
+import { loadContinueLines } from "@/contexts/learning/ui/loaders";
+import { ContinueLines } from "@/contexts/learning/ui/components/ContinueLines";
 import { env } from "@/shared/env";
 import { getT } from "@/shared/i18n/server";
 
+/** 첫 화면: 학습 모드 2x2 와 이어서 줄 (D-049). 과목 목록은 모드 안(/learn/<mode>)에서 고른다 */
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { error } = await searchParams;
   const [user, t] = await Promise.all([getCurrentUser(), getT()]);
@@ -23,29 +28,25 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       </section>
     );
   }
-  // 최근 활동한 과목(풀이·저장·모의고사 응시 → 약점 많음 → 만든 순)을 먼저 보인다
-  const subjects = await listSubjectsByActivity();
+  const overview = await loadModeOverview();
+  // 읽기 모델·이어서 조회가 실패하면 이어서 칸을 그리지 않는다 ("기록 없음" 으로 보이지 않게)
+  const lines = !overview.ok ? null : user ? await loadContinueLines(overview.data) : [];
   return (
-    <section>
-      {error === "forbidden" && <p className="mb-4 rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">{t("home.forbidden")}</p>}
-      {error === "link" && <p className="mb-4 rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">{t("home.link_expired")}</p>}
-      <h1 className="mb-4 text-2xl font-bold">{t("home.title")}</h1>
-      {subjects.length === 0 ? (
-        <p className="card text-muted">{t("home.empty")}</p>
+    <section className="flex flex-col gap-6">
+      {error === "forbidden" && <p className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">{t("home.forbidden")}</p>}
+      {error === "link" && <p className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">{t("home.link_expired")}</p>}
+      <h1 className="text-2xl font-bold">{t("mode.title")}</h1>
+      {overview.ok ? (
+        <>
+          <ModeGrid overview={overview.data} />
+          {!LEARNING_MODES.some((m) => modeHasContent(overview.data, m)) && <p className="card text-sm text-muted">{t("home.empty")}</p>}
+        </>
       ) : (
-        <ul className="grid gap-3">
-          {subjects.map((s) => (
-            <li key={s.id}>
-              <Link href={`/learn/practice/${s.id}`} className="card flex items-center justify-between hover:border-accent">
-                <span className="text-lg font-semibold">{s.name}</span>
-                <span className={`badge ${s.visibility === "restricted" ? "bg-warn-soft text-warn" : "bg-accent-soft text-accent"}`}>
-                  {s.visibility === "restricted" ? t("home.restricted") : t("home.public")}
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <p role="alert" className="card text-bad">
+          {t("learn.load_failed")}
+        </p>
       )}
+      {lines && <ContinueLines lines={lines} loggedIn={!!user} />}
     </section>
   );
 }

@@ -37,11 +37,8 @@ const M = {
 
   // 홈
   "home.tagline": ["문제 파일을 올리면 바로 풀 수 있는 객관식 퀴즈 앱", "Multiple-choice quiz app: upload questions, start practicing"],
-  "home.title": ["과목", "Subjects"],
   "home.empty": ["아직 볼 수 있는 과목이 없습니다. 관리자에게 권한을 요청하세요.", "No subjects available yet. Ask the admin for access."],
   "home.forbidden": ["접근 권한이 없습니다.", "You don't have access to that page."],
-  "home.restricted": ["제한", "Restricted"],
-  "home.public": ["공개", "Public"],
 
   // 로그인/가입
   "auth.login": ["로그인", "Log in"],
@@ -548,6 +545,15 @@ const M = {
   "summary.draft": ["게시 전 초안 포함", "Includes drafts"],
   "summary.load_failed": ["요약을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.", "Couldn't load the summary. Please try again shortly."],
   "summary.to_top": ["맨 위로", "Back to top"],
+  // 첫 화면 학습 모드 (D-049)
+  "mode.title": ["학습 모드", "Learning modes"],
+  "mode.roadmap_desc": ["레슨을 차례로 읽고 개념 확인", "Read lessons step by step"],
+  "mode.summary_desc": ["단원별 핵심 키워드로 빠른 복습", "Quick review by key terms"],
+  "mode.practice_desc": ["단원·묶음·세트로 풀기", "Solve by unit, collection or set"],
+  "mode.exam_desc": ["시간 제한, 제출 뒤 채점", "Timed, graded after submit"],
+  "home.continue": ["이어서", "Continue"],
+  "home.continue_empty": ["아직 기록이 없습니다. 위에서 모드를 골라 시작하세요.", "No activity yet. Pick a mode above to start."],
+  "home.guest_hint": ["로그인하면 하던 곳에서 이어서 할 수 있습니다.", "Log in to pick up where you left off."],
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type MsgKey = keyof typeof M;

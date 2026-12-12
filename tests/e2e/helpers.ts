@@ -59,3 +59,25 @@ export async function currentQuestionNo(page: Page): Promise<number> {
 export async function next(page: Page, last: boolean) {
   await page.getByRole("button", { name: last ? "결과 보기" : "다음", exact: true }).last().click();
 }
+
+/**
+ * 홈 → "문제 풀기" 칸 → /learn/practice 목록 → 과목 화면까지 실제로 눌러 간다.
+ * 대분류가 하나면 대분류 단계, 과목이 하나면 과목 단계를 건너뛰므로 단계 수는 시드에 따라 0~2.
+ * 대분류 카드는 미리보기에 과목 이름이 있어 같은 이름으로 고른다. 지나온 목록 화면의 본문 글자를 돌려준다(누출 단언용)
+ */
+export async function openPracticeSubjectFromHome(page: Page, subjectName: string): Promise<string[]> {
+  await page.goto("/");
+  await page.getByRole("navigation", { name: "학습 모드" }).getByRole("link", { name: /문제 풀기/ }).click();
+  await page.waitForURL(/\/learn\/practice(\/|\?|$)/);
+  const lists: string[] = [];
+  const atSubject = () => /^\/learn\/practice\/[^/]+$/.test(new URL(page.url()).pathname);
+  for (let step = 0; step < 2 && !atSubject(); step++) {
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    lists.push(await page.locator("main").innerText());
+    const before = page.url();
+    await page.locator("main").getByRole("link", { name: new RegExp(subjectName) }).first().click();
+    await page.waitForURL((u) => u.toString() !== before);
+  }
+  await expect(page.getByRole("heading", { name: subjectName })).toBeVisible();
+  return lists;
+}
