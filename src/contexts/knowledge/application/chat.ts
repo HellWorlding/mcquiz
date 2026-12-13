@@ -48,10 +48,15 @@ export type ChatRequest = Omit<ChatInput, "lang">;
 export type ChatContext = { mode: AiMode; quota: AiQuota; aiEnabled: boolean; history: ChatMessage[] };
 /** 레슨이 없거나, 읽을 권한이 없거나(제한 과목 비멤버), 학습자에게 초안이거나, 다른 과목의 레슨일 때. 어느 경우인지 밝히지 않는다 */
 export const LESSON_DIALOGUE_DENIED = "레슨을 찾을 수 없거나 읽을 권한이 없습니다.";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** 레슨 id 형식 검사 (순수) */
+export const isUuid = (v: string): boolean => UUID.test(v);
 const LESSON_WITH_QUESTION = "레슨 문답에는 문항을 함께 보낼 수 없습니다.";
 
 /** 문답할 레슨. curriculum 이 RLS 로 읽은 결과가 없거나 요청한 과목의 레슨이 아니면 거부한다 (사용량·기록을 남기기 전) */
 async function dialogueLesson(deps: KnowledgeDeps, subjectId: string, lessonId: string): Promise<Result<DialogueLessonRef>> {
+  // uuid 모양이 아니면 DB 오류 문구 대신 같은 거부 문구로 (조회도 하지 않는다)
+  if (!isUuid(lessonId)) return err(LESSON_DIALOGUE_DENIED);
   const lesson = await deps.curriculum.lessonForDialogue(lessonId);
   if (!lesson || lesson.subjectId !== subjectId) return err(LESSON_DIALOGUE_DENIED);
   return ok(lesson);
@@ -404,7 +409,7 @@ export function parseChatRequest(body: unknown): Result<ChatRequest> {
   const { subjectId, questionId, lessonId, revealAnswer, choiceOrder, messages } = body;
   if (typeof subjectId !== "string" || !subjectId) return bad("subjectId");
   if (questionId !== undefined && questionId !== null && typeof questionId !== "string") return bad("questionId");
-  if (lessonId !== undefined && lessonId !== null && typeof lessonId !== "string") return bad("lessonId");
+  if (lessonId !== undefined && lessonId !== null && (typeof lessonId !== "string" || (lessonId !== "" && !isUuid(lessonId)))) return bad("lessonId");
   if (revealAnswer !== undefined && typeof revealAnswer !== "boolean") return bad("revealAnswer");
   if (choiceOrder !== undefined && !(Array.isArray(choiceOrder) && choiceOrder.every((n) => Number.isInteger(n)))) return bad("choiceOrder");
   if (!Array.isArray(messages)) return bad("messages");

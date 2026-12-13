@@ -155,6 +155,7 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
           .filter((q) => q.subjectId === sid && q.unitId && unitIds.includes(q.unitId) && (includeCheck || q.kind === "normal"))
           .sort((a, b) => (a.setId ?? "").localeCompare(b.setId ?? "") || a.ord - b.ord)
           .map((q) => ({ id: q.id, unitId: q.unitId })),
+      idsInLesson: async (lid) => questions.filter((q) => q.lessonId === lid && q.kind === "check").sort((a, b) => a.ord - b.ord).map((q) => q.id),
       idsInSubject: async (sid, includeCheck = false) => questions.filter((q) => q.subjectId === sid && (includeCheck || q.kind === "normal")).sort((a, b) => (a.setId ?? "").localeCompare(b.setId ?? "") || a.ord - b.ord).map((q) => q.id),
       search: async (sid, text, limit, includeCheck = false) => questions.filter((q) => q.subjectId === sid && (includeCheck || q.kind === "normal") && (q.prompt.includes(text) || q.explanation?.includes(text))).slice(0, limit),
       findByPrompts: async (sid, prompts) => questions.filter((q) => q.subjectId === sid && q.kind === "normal" && prompts.includes(q.prompt)).map((q) => ({ id: q.id, unitId: q.unitId, prompt: q.prompt })),

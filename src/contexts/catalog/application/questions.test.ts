@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { admin, fakeDeps, unit, user } from "./fakes.test-util";
-import { questionIds, questionsByIds, searchQuestions, updateChoice, updateQuestion } from "./questions";
+import { lessonCheckIds, questionIds, questionsByIds, searchQuestions, updateChoice, updateQuestion } from "./questions";
 import type { Question } from "../domain/types";
 
 const q = (id: string, unitId: string | null, setId: string, ord: number): Question => ({
@@ -19,6 +19,12 @@ describe("questions use cases", () => {
     expect(await questionIds(f.deps, { kind: "units", subjectId: "s", unitIds: ["top"] })).toEqual(["q1", "q2", "q3"]);
     expect(await questionIds(f.deps, { kind: "units", subjectId: "s", unitIds: [] })).toEqual([]);
     expect(await questionIds(f.deps, { kind: "ids", ids: ["q4", "q1"] })).toEqual(["q4", "q1"]);
+  });
+  it("lessonCheckIds: 그 레슨의 개념 확인 문항만 번호 순으로 (보통 문항·다른 레슨 제외)", async () => {
+    const c = (id: string, lessonId: string, ord: number): Question => ({ ...q(id, "a", "x", ord), setId: null, kind: "check", lessonId });
+    const f = fakeDeps(user, { units, questions: [...questions, c("c2", "l1", 2), c("c1", "l1", 1), c("d1", "l2", 1)] });
+    expect(await lessonCheckIds(f.deps, "l1")).toEqual(["c1", "c2"]);
+    expect(await lessonCheckIds(f.deps, "l9")).toEqual([]);
   });
   it("개념 확인 문항은 기본으로 빠지고 includeCheck 일 때만 들어간다 (과목·단원·묶음·검색). ids 는 그대로", async () => {
     const check: Question = { ...q("c1", "a", "x", 1), setId: null, kind: "check", lessonId: "l1" };

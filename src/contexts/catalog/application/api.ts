@@ -29,6 +29,8 @@ export type CatalogApi = {
   questionCountsByCollection(subjectId: string): Promise<Map<string, number>>;
   questionIds(scope: QuestionScope): Promise<string[]>;
   questionsByIds(ids: string[]): Promise<Question[]>;
+  /** 레슨의 개념 확인 문항 id (번호순) */
+  lessonCheckIds(lessonId: string): Promise<string[]>;
   searchQuestions(subjectId: string, text: string, limit?: number, includeCheck?: boolean): Promise<Pick<Question, "id" | "unitId" | "ord" | "prompt" | "topic">[]>;
   // admin
   createSubject(name: string, visibility: Visibility): Promise<Result<Subject>>;
@@ -84,6 +86,7 @@ export function makeApi(deps: CatalogDeps): CatalogApi {
     questionCountsByCollection: (s) => collections.questionCountsByCollection(deps, s),
     questionIds: (scope) => questions.questionIds(deps, scope),
     questionsByIds: (ids) => questions.questionsByIds(deps, ids),
+    lessonCheckIds: (id) => questions.lessonCheckIds(deps, id),
     searchQuestions: (s, text, limit, ic) => questions.searchQuestions(deps, s, text, limit, ic),
     createSubject: (name, v) => subjects.createSubject(deps, name, v),
     setSubjectVisibility: (id, v) => subjects.setSubjectVisibility(deps, id, v),

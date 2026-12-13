@@ -6,6 +6,8 @@ import { deleteSession, recordAttempt, saveProgress, toggleConfused, type Record
 import { dismiss, markSaved, undismiss } from "../application/saved-box";
 import { saveNote } from "../application/notes";
 import { exportSavedBox, type SavedExportResult } from "../application/export";
+import { finishCheckRound, recordLessonPage } from "../application/lesson-progress";
+import type { LessonProgress } from "../domain/lesson-progress";
 import { saveExamAnswer, startExamForSet, submitExam } from "../application/exam";
 import type { ExamSittingRow } from "../application/ports";
 
@@ -95,4 +97,18 @@ export async function deleteCollectionAction(id: string): Promise<Result<void>> 
 }
 export async function addToCollectionAction(collectionId: string, questionIds: string[]): Promise<Result<number>> {
   return (await sessionCatalogApi()).addToCollection(collectionId, questionIds);
+}
+
+// ---- 레슨 진도·개념 확인 (학습 모드 15/19). 수료는 DB 함수가 판정한 결과만 돌려준다 ----
+
+/** 읽은 쪽 기록. pageCount 는 서버가 lessonPageCount 로 센 값을 화면이 넘긴다 (DB 가 범위를 다시 검사) */
+export async function recordLessonPageAction(input: { lessonId: string; page: number; pageCount: number }): Promise<Result<LessonProgress | null>> {
+  if (!str(input?.lessonId) || typeof input.page !== "number" || typeof input.pageCount !== "number") return BAD_INPUT;
+  return recordLessonPage(await sessionLearningDeps(), input);
+}
+
+/** 개념 확인 한 바퀴를 마쳤다고 알린다 */
+export async function finishCheckRoundAction(input: { lessonId: string }): Promise<Result<LessonProgress>> {
+  if (!str(input?.lessonId)) return BAD_INPUT;
+  return finishCheckRound(await sessionLearningDeps(), input);
 }

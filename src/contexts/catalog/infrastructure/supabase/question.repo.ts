@@ -77,6 +77,10 @@ export function questionRepo(db: Db): QuestionRepo {
       const rows = await allRows<{ id: string }>((f, to) => kinds(t().select("id").eq("subject_id", subjectId), includeCheck).order("set_id").order("ord").order("id").range(f, to));
       return rows.map((r) => r.id);
     },
+    async idsInLesson(lessonId) {
+      const rows = await allRows<{ id: string }>((f, to) => t().select("id").eq("lesson_id", lessonId).eq("kind", "check").order("ord").order("id").range(f, to));
+      return rows.map((r) => r.id);
+    },
     async search(subjectId, text, limit, includeCheck = false) {
       const pat = `%${text.replace(/[%_]/g, (m) => `\\${m}`)}%`;
       const { data, error } = await kinds(t().select("id, unit_id, ord, prompt, topic").eq("subject_id", subjectId), includeCheck).or(`prompt.ilike.${pat},explanation.ilike.${pat}`).limit(limit);

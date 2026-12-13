@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "@/shared/db/database.types";
 import { collectionRepo } from "@/contexts/catalog/infrastructure/supabase/collection.repo";
 import { questionRepo } from "@/contexts/catalog/infrastructure/supabase/question.repo";
+import { lessonProgressRepo } from "@/contexts/learning/infrastructure/supabase/lesson-progress.repo";
 import { statsReadModel } from "@/contexts/learning/infrastructure/supabase/stats.repo";
 import { serviceDb, tempSubject, userDb } from "../helpers";
 
@@ -129,6 +130,18 @@ describe("개념 확인 문항 구분", () => {
       const all = await boss.schema("catalog").from("questions").select("id").eq("subject_id", subject);
       expect(all.data!.map((r) => r.id)).toContain(cDraft);
       expect((await boss.schema("catalog").from("choices").select("ord").eq("question_id", cDraft)).data).toHaveLength(4);
+    });
+    it("레슨별 조회(idsInLesson): 번호순으로, 초안 레슨은 학습자에게 빈 목록·관리자에게는 보인다", async () => {
+      expect(await questionRepo(user).idsInLesson(lesson)).toEqual([c1, c2]);
+      expect(await questionRepo(user).idsInLesson(draftLesson)).toEqual([]);
+      expect(await questionRepo(boss).idsInLesson(draftLesson)).toEqual([cDraft]);
+      expect(await questionRepo(anon()).idsInLesson(lesson)).toEqual([]);
+    });
+    it("최근에 읽은 레슨(latest): 본인 기록 중 가장 나중 것", async () => {
+      const repo = lessonProgressRepo(user);
+      expect(await repo.latest(userId)).toBeNull();
+      await repo.recordPage(lesson, 1, 1);
+      expect(await repo.latest(userId)).toMatchObject({ lessonId: lesson, subjectId: subject });
     });
     it("anon 에게는 공개 과목이라도 확인 문항이 보이지 않는다", async () => {
       const { data, error } = await anon().schema("catalog").from("questions").select("id, kind").eq("subject_id", subject);

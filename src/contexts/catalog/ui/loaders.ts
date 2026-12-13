@@ -38,6 +38,10 @@ export async function getSubject(id: string): Promise<Subject | null> {
 export async function listCategories(): Promise<Category[]> {
   return (await catalogApi()).listCategories();
 }
+/** 레슨의 개념 확인 문항 id (번호순). 읽을 수 없는 레슨은 빈 목록 */
+export async function listLessonCheckIds(lessonId: string): Promise<string[]> {
+  return (await catalogApi()).lessonCheckIds(lessonId);
+}
 export async function listUnits(subjectId: string): Promise<Unit[]> {
   return (await catalogApi()).listUnits(subjectId);
 }

@@ -4,7 +4,7 @@ import { difficultyLabel, unitPathLabel } from "@/shared/labels";
 import { hashString } from "../domain/shuffle";
 import { capForGuest, GUEST_TRIAL_COOKIE, GUEST_TRIAL_LIMIT, isTrialUsed, quizKeyOf } from "../domain/guest";
 import type { ModeOverview, Subject } from "@/contexts/catalog";
-import { continueLine, continueSubjects, recentSubjects, type ContinueLine } from "./continue-line";
+import { continueLine, continueSubjects, recentSubjects, withLessonActivity, type ContinueLine } from "./continue-line";
 import { parseQuizParams, type QuizSearchParams as DomainQuizSearchParams } from "../domain/quiz";
 import { checkAttemptedCount, checkIdsOf, withCheckScope } from "./check-question";
 import { questionNumbers as numberLabels } from "../domain/runner";
@@ -13,7 +13,7 @@ import { sessionCatalogApi, sessionLearningDeps } from "../infrastructure/sessio
 import { confusedCarryIds, examOnlyBlock, getSession, listUnfinishedSessions as listUnfinished, resolveQuizIds, scopeTitle, EXAM_ONLY_ERROR } from "../application/quiz";
 import { savedBoxSummary as summary, savedIdsFor, visibleSavedIds } from "../application/saved-box";
 import { listNotes, notesFor } from "../application/notes";
-import { listLessonProgress } from "../application/lesson-progress";
+import { latestLesson, listLessonProgress } from "../application/lesson-progress";
 import type { LessonProgress } from "../domain/lesson-progress";
 import { examDefaults, getExamPaper, getExamResult, listExamSittings, type ExamDefaults, type ExamPaperView, type ExamResultView } from "../application/exam";
 import type { ExamSittingRow } from "../application/ports";
@@ -269,7 +269,9 @@ export async function loadContinueLines(overview: ModeOverview, limit = 3): Prom
   const deps = await sessionLearningDeps();
   if (!deps.user) return [];
   try {
-    const recent = recentSubjects(await activity(deps), continueSubjects(overview), limit);
+    // 최근에 읽은 레슨 하나(조회 한 번)를 활동에 합친다. 실패해도 이어서 줄의 나머지는 그린다
+    const [acts, lesson] = await Promise.all([activity(deps), latestLesson(deps).catch(() => null)]);
+    const recent = recentSubjects(withLessonActivity(acts, lesson), continueSubjects(overview), limit);
     const lines = await Promise.all(
       recent.map(async ({ subject, lastAt }) => {
         const [sessions, sittings] = await Promise.all([
@@ -278,7 +280,7 @@ export async function loadContinueLines(overview: ModeOverview, limit = 3): Prom
           subject.inExam ? listExamSittings(deps, { subjectId: subject.id, limit: 1 }) : Promise.resolve(ok([] as ExamSittingRow[])),
         ]);
         const sitting = sittings.ok ? (sittings.data[0] ?? null) : null;
-        return continueLine({ subject, lastAt, session: sessions[0] ?? null, sitting });
+        return continueLine({ subject, lastAt, session: sessions[0] ?? null, sitting, lesson: lesson?.subjectId === subject.id ? lesson : null });
       }),
     );
     return lines.filter((l): l is ContinueLine => l !== null);
@@ -286,6 +288,12 @@ export async function loadContinueLines(overview: ModeOverview, limit = 3): Prom
     console.error("[learning] loadContinueLines 실패:", e instanceof Error ? e.message : e);
     return null; // 실패는 "기록 없음" 과 구분해 화면이 이어서 칸을 숨긴다
   }
+}
+
+/** 레슨 개념 확인 문항 본문(선지 포함, ids 순서). 읽을 수 없는 문항은 빠진다 (RLS) */
+export async function loadCheckQuestions(ids: string[]): Promise<QuizQuestion[]> {
+  if (ids.length === 0) return [];
+  return (await sessionLearningDeps()).catalog.questionsByIds(ids);
 }
 
 /** 로드맵 지도용: 과목의 내 레슨 진도. 게스트·기록 없음은 빈 배열 */

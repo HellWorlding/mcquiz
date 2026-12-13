@@ -33,6 +33,11 @@ export async function questionIds(deps: CatalogDeps, scope: QuestionScope): Prom
   }
 }
 
+/** 레슨의 개념 확인 문항 id (번호순). 읽을 수 없는 레슨은 RLS 로 빈 목록 */
+export async function lessonCheckIds(deps: CatalogDeps, lessonId: string): Promise<string[]> {
+  return deps.questions.idsInLesson(lessonId);
+}
+
 /** 문항 + 선지를 id 순서 그대로 (RLS 적용) */
 export async function questionsByIds(deps: CatalogDeps, ids: string[]): Promise<Question[]> {
   if (ids.length === 0) return [];

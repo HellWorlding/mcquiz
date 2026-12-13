@@ -1,0 +1,219 @@
+"use client";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Markdown, formatOf } from "@/shared/ui/Markdown";
+import { Medal } from "@/shared/ui/Medal";
+import { cleanExplanation } from "@/shared/labels";
+import { useT } from "@/shared/i18n/client";
+import type { QuizQuestion } from "../../domain/types";
+import { roundsLeft, type LessonProgress } from "../../domain/lesson-progress";
+import { checkScore, completionKey, isFullRound, progressErrorKey, wrongIds, type CheckAnswer } from "../../domain/lesson-check";
+import { finishCheckRoundAction, recordAttemptAction } from "../actions";
+
+/**
+ * 레슨 개념 확인 풀이 (학습 모드 15/19): 한 문항씩 풀고 바로 맞고 틀림·해설을 본다. 마지막 문항 뒤 "결과 보기" 가 한 바퀴를 마쳤다고 DB 에 알린다.
+ * 수료는 화면에서 계산하지 않는다 — finishCheckRound 가 돌려준 진도(completedAt)만 쓴다.
+ * 결과 화면: 틀린 것 다시 풀기(그 문항만, 한 바퀴로 세지 않는다) / 처음부터 한 바퀴 더.
+ * 풀이는 기존 attempts 기록 경로(recordAttemptAction)를 그대로 쓴다.
+ */
+export function LessonCheck({ lessonId, questions, initialProgress }: { lessonId: string; questions: QuizQuestion[]; initialProgress: LessonProgress | null }) {
+  const t = useT();
+  const allIds = useMemo(() => questions.map((q) => q.id), [questions]);
+  const byId = useMemo(() => new Map(questions.map((q) => [q.id, q])), [questions]);
+  const [order, setOrder] = useState<string[]>(allIds);
+  const [answers, setAnswers] = useState<Record<string, CheckAnswer>>({});
+  const [idx, setIdx] = useState(0);
+  const [phase, setPhase] = useState<"run" | "result">("run");
+  const [progress, setProgress] = useState<LessonProgress | null>(initialProgress);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const pending = useRef<Promise<unknown>[]>([]);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const q = byId.get(order[idx] ?? "");
+  const a = q ? answers[q.id] : undefined;
+  const last = idx + 1 >= order.length;
+
+  const select = useCallback(
+    (ord: number) => {
+      if (!q || answers[q.id]) return;
+      const graded = q.correct_choice !== null;
+      const correct = graded && ord === q.correct_choice;
+      setAnswers((s) => ({ ...s, [q.id]: { selectedOrd: ord, correct } }));
+      setError(null);
+      const p = recordAttemptAction({ questionId: q.id, selectedOrd: ord, isCorrect: graded ? correct : null, confused: false })
+        .then((r) => {
+          if (!r.ok && mounted.current) setError(t(progressErrorKey(r.error)));
+        })
+        .catch(() => {
+          if (mounted.current) setError(t("lesson.error.generic"));
+        });
+      pending.current.push(p);
+    },
+    [q, answers, t],
+  );
+
+  const finish = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await Promise.all(pending.current); // 풀이 기록이 다 들어간 뒤에 바퀴를 알린다
+      pending.current = [];
+      const r = await finishCheckRoundAction({ lessonId });
+      if (!mounted.current) return;
+      if (r.ok) {
+        setProgress(r.data);
+        setPhase("result");
+      } else setError(t(progressErrorKey(r.error)));
+    } catch {
+      if (mounted.current) setError(t("lesson.error.generic"));
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  }, [lessonId, t]);
+
+  const next = useCallback(() => {
+    if (!a) return;
+    if (last) void finish();
+    else setIdx((i) => i + 1);
+  }, [a, last, finish]);
+
+  const restart = (ids: string[]) => {
+    setOrder(ids);
+    setAnswers({});
+    setIdx(0);
+    setPhase("run");
+    setError(null);
+  };
+
+  // 단축키: 1~9 선지, Enter·→ 다음 (글 입력 중이거나 조합키가 눌렸으면 무시)
+  useEffect(() => {
+    if (phase !== "run") return;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (e.metaKey || e.ctrlKey || e.altKey || el?.closest("input, textarea, select, [contenteditable=true], [role=dialog]")) return;
+      if (/^[1-9]$/.test(e.key) && q && q.choices[Number(e.key) - 1]) select(q.choices[Number(e.key) - 1].ord);
+      else if ((e.key === "Enter" || e.key === "ArrowRight") && a && !busy) {
+        if (el?.closest("button, a") && e.key === "Enter") return; // 버튼 위의 Enter 는 버튼이 처리
+        next();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [phase, q, a, busy, select, next]);
+
+  if (questions.length === 0) return <p className="card text-center text-muted">{t("check.empty")}</p>;
+
+  if (phase === "result") {
+    const { correct, total } = checkScore(order, answers);
+    const wrong = wrongIds(order, answers);
+    const done = !!progress?.completedAt;
+    const left = roundsLeft(progress);
+    return (
+      <section className="card flex flex-col gap-3" aria-live="polite">
+        <h2 className="text-lg font-bold">{t("check.title")}</h2>
+        <p className="text-2xl font-bold">{t("check.score", { correct, total })}</p>
+        {done ? (
+          <div className="flex items-center gap-3 rounded-xl bg-warn-soft p-3">
+            <span className="size-14 shrink-0">
+              <Medal />
+            </span>
+            <div className="min-w-0">
+              <div className="font-bold">{t("check.complete")}</div>
+              <p className="text-sm [overflow-wrap:anywhere]">{t(completionKey(progress?.completedReason ?? null))}</p>
+            </div>
+          </div>
+        ) : (
+          <p className="text-sm text-muted">{t("check.left_hint", { n: left })}</p>
+        )}
+        <p className="text-xs text-muted">{t("check.rounds", { n: progress?.checkRounds ?? 0 })}</p>
+        {error && (
+          <p role="alert" className="text-sm text-bad">
+            {error}
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {wrong.length > 0 && (
+            <button type="button" className="btn-primary" onClick={() => restart(wrong)}>
+              {t("check.retry_wrong")}
+            </button>
+          )}
+          <button type="button" className={wrong.length > 0 ? "btn-secondary" : "btn-primary"} onClick={() => restart(allIds)}>
+            {t("check.retry_all")}
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  if (!q) return null;
+  const partial = !isFullRound(order, allIds);
+  return (
+    <section className="flex flex-col gap-3" aria-label={t("check.title")}>
+      <div className="flex items-center justify-between gap-2 text-sm text-muted">
+        <span className="font-semibold">{t("check.progress", { n: idx + 1, total: order.length })}</span>
+        {partial && <span className="badge">{t("check.retry_label")}</span>}
+      </div>
+      <div className="card">
+        <Markdown text={q.prompt} format={formatOf(q)} className="text-xl font-semibold leading-relaxed [overflow-wrap:anywhere]" />
+        <ul className="mt-4 flex flex-col gap-2">
+          {q.choices.map((c, i) => {
+            const picked = a?.selectedOrd === c.ord;
+            const isAns = q.correct_choice !== null && c.ord === q.correct_choice;
+            let cls = "border-border bg-card";
+            if (a) cls = isAns ? "border-ok bg-ok-soft" : picked ? "border-bad bg-bad-soft" : "border-border opacity-70";
+            return (
+              <li key={c.ord}>
+                <button
+                  type="button"
+                  onClick={() => select(c.ord)}
+                  disabled={!!a}
+                  aria-label={t("check.choice_n", { n: i + 1 })}
+                  className={`w-full min-w-0 rounded-xl border-2 px-4 py-3 text-left text-lg transition ${cls} ${a ? "" : "hover:border-accent active:scale-[0.99]"}`}
+                >
+                  <span className="mr-2 font-bold text-muted">{i + 1}</span>
+                  <Markdown text={c.text} format={formatOf(q)} inline className="[overflow-wrap:anywhere]" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {a && (
+          <div className="mt-3 flex flex-col gap-2">
+            <div className={`text-lg font-bold ${a.correct ? "text-ok" : q.correct_choice === null ? "text-warn" : "text-bad"}`}>{a.correct ? t("quiz.correct") : q.correct_choice === null ? t("quiz.ungraded") : t("quiz.wrong")}</div>
+            {q.explanation && (
+              <div className="rounded-xl bg-background p-3">
+                <Markdown text={q.explanation} format={formatOf(q)} className="text-base [overflow-wrap:anywhere]" />
+              </div>
+            )}
+            {q.choices
+              .filter((c) => c.ord === a.selectedOrd || c.ord === q.correct_choice)
+              .map((c) => ({ c, ex: cleanExplanation(c.explanation) }))
+              .filter((x) => x.ex)
+              .map(({ c, ex }) => (
+                <div key={c.ord} className={`text-sm ${c.ord === q.correct_choice ? "text-ok" : "text-bad"}`}>
+                  <span className="mr-1 font-bold">{q.choices.findIndex((x) => x.ord === c.ord) + 1}</span>
+                  <Markdown text={ex} format={formatOf(q)} inline />
+                </div>
+              ))}
+          </div>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="text-sm text-bad">
+          {error}
+        </p>
+      )}
+      {a && (
+        <button type="button" className="btn-primary" disabled={busy} onClick={next}>
+          {last ? t("check.finish") : t("check.next")}
+        </button>
+      )}
+    </section>
+  );
+}

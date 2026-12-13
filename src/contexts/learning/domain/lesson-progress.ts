@@ -14,6 +14,9 @@ export type LessonProgress = {
   completedReason: CompletionReason | null;
 };
 
+/** 가장 최근에 읽은(진도를 기록한) 레슨 하나. 첫 화면 이어서 줄용 */
+export type LatestLesson = { lessonId: string; subjectId: string; updatedAt: string };
+
 /** 이 바퀴 수 이상 풀면 다 못 맞혀도 수료 (PRD 6절 규칙 2) */
 export const CHECK_ROUNDS_TO_COMPLETE = 5;
 /** 한 레슨의 쪽 수 상한 (DB check 와 같다) */

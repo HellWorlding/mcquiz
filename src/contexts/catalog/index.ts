@@ -29,6 +29,6 @@ export { previewImport, commitImport, importQuestions, authoringGuide, saveQuest
 export { listSubjects, getSubject, createSubject, setSubjectVisibility, setSubjectExamOnly } from "./application/subjects";
 export { modeOverview, listCategories, createCategory, renameCategory, moveCategory, deleteCategory, setSubjectCategory, setSubjectShortName } from "./application/categories";
 export { listUnits, unitTree, expandUnitIds, questionCountsByUnit, createUnit, bulkCreateUnits, renameUnit, moveUnit, deleteUnit, setUnitPriority } from "./application/units";
-export { questionIds, questionsByIds, searchQuestions, listSets, listAllSets, getSet, updateQuestion, updateChoice, deleteQuestion, deleteSet, type UpdateQuestionInput } from "./application/questions";
+export { questionIds, questionsByIds, lessonCheckIds, searchQuestions, listSets, listAllSets, getSet, updateQuestion, updateChoice, deleteQuestion, deleteSet, type UpdateQuestionInput } from "./application/questions";
 export { listCollections, getCollection, questionCountsByCollection, myCollections, createCollection, renameCollection, deleteCollection, addToCollection, removeFromCollection } from "./application/collections";
 export { auditMarkdown, type MarkdownAudit, type MarkdownAuditSubject, type MarkdownFinding, type MarkdownFindingKind } from "./application/audit";

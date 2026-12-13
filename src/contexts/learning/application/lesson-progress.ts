@@ -1,5 +1,5 @@
 import { err, ok, type Result } from "@/shared/result";
-import { isValidPageRecord, type LessonProgress } from "../domain/lesson-progress";
+import { isValidPageRecord, type LatestLesson, type LessonProgress } from "../domain/lesson-progress";
 import type { LearningDeps } from "./ports";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -27,6 +27,12 @@ export async function finishCheckRound(deps: LearningDeps, input: { lessonId: st
   } catch (e) {
     return err(msg(e));
   }
+}
+
+/** 가장 최근에 읽은 레슨 (첫 화면 이어서 줄). 게스트·기록 없음은 null */
+export async function latestLesson(deps: LearningDeps): Promise<LatestLesson | null> {
+  if (!deps.user) return null;
+  return deps.lessonProgress.latest(deps.user.id);
 }
 
 /** 과목의 내 레슨 진도 (로드맵 표시용). 게스트·기록 없음은 빈 배열 */
