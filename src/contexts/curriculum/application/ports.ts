@@ -20,6 +20,8 @@ export type LessonRepo = {
   listMeta(subjectId: string, opts?: { trackId?: TrackId }): Promise<LessonMeta[]>;
   /** 본문 포함 한 편. 읽을 수 없으면 null */
   byId(id: string): Promise<Lesson | null>;
+  /** 과목의 레슨 전부를 본문 포함해 한 번에 (인쇄 화면용). 게시 여부·과목 권한 거름은 RLS 가 한다 */
+  listWithBody(subjectId: string): Promise<Lesson[]>;
 };
 
 export type KeywordSummaryRepo = {

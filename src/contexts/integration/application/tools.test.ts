@@ -517,7 +517,7 @@ describe("import_content · export_content · 안내", () => {
     const exportContent = vi.fn(async () => ({ ok: true as const, data: { kind: "lesson" as const, subjectId: SUBJECT, format: "md" as const, items: [item(1, "x"), item(2, "y"), item(3, "z")] } }));
     const c = ctx({ curriculum: fakeCurriculum({ exportContent }) });
     const r = parse(await tools.export_content.run(c, { kind: "lesson", subject_id: SUBJECT, format: "md", offset: 1, limit: 1 }));
-    expect(r).toMatchObject({ total_items: 3, offset: 1, returned: 1, next_offset: 2, items: [{ id: "l2", unit_path: ["a"], content: "y" }] });
+    expect(r).toMatchObject({ print_url: `https://example.test/learn/roadmap/${SUBJECT}/print`, total_items: 3, offset: 1, returned: 1, next_offset: 2, items: [{ id: "l2", unit_path: ["a"], content: "y" }] });
     const denied = ctx({ curriculum: fakeCurriculum({ exportContent: async () => ({ ok: false as const, error: "권한 없음", code: "forbidden" as const }) }) });
     expect((await tools.export_content.run(denied, { kind: "lesson", subject_id: SUBJECT, format: "md", offset: 0 })).isError).toBe(true);
     const huge = ctx({ curriculum: fakeCurriculum({ exportContent: async () => ({ ok: true as const, data: { kind: "lesson" as const, subjectId: SUBJECT, format: "md" as const, items: [item(1, "가".repeat(700_000)), item(2, "가".repeat(700_000))] } }) }) });

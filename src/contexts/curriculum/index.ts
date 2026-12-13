@@ -24,3 +24,5 @@ export { clampPage } from "./domain/lesson-reader";
 export type { ImageDeps, ImageRepo } from "./application/ports";
 export { lessonPageImages, createImageUpload, type LessonPageImages, type ImageUploadTicket } from "./application/images";
 export { extractImageRefs, imagePathOf, imageRefOf, planImageUpload, IMAGE_BUCKET, IMAGE_REF_PREFIX, IMAGE_MAX_BYTES, IMAGE_MIMES, IMAGE_URL_TTL_SECONDS } from "./domain/lesson-images";
+export { printPath, printPathOfKind, buildPrintLessons, type PrintLesson, type PrintMode } from "./domain/lesson-print";
+export { getLessonPrintView, type LessonPrintView } from "./application/print";

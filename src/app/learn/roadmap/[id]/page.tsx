@@ -1,7 +1,8 @@
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/contexts/access/server";
 import { getSubject, listUnits } from "@/contexts/catalog/ui/loaders";
-import { buildRoadmap } from "@/contexts/curriculum";
+import { buildRoadmap, printPath } from "@/contexts/curriculum";
 import { loadLessonMap } from "@/contexts/curriculum/ui/loaders";
 import { RoadmapMap } from "@/contexts/curriculum/ui/components/RoadmapMap";
 import { LessonImageUpload } from "@/contexts/curriculum/ui/components/LessonImageUpload";
@@ -31,8 +32,14 @@ export default async function RoadmapPage({ params, searchParams }: { params: Pr
     completed: new Set(completedIds),
     includeEmpty: map.canEdit,
   });
+  const t = await getT();
   return (
     <div className="flex flex-col gap-4">
+      {stops.length > 0 && (
+        <Link href={printPath("roadmap", id)} className="btn-secondary btn-sm self-end">
+          {t("print.open")}
+        </Link>
+      )}
       <RoadmapMap subjectId={id} subjectName={subject.name} stops={stops} completedIds={completedIds} options={options} trackId={trackId} />
       {map.canEdit && <TrackAdmin subjectId={id} tracks={map.tracks.data} />}
       {map.canEdit && <LessonImageUpload subjectId={id} />}

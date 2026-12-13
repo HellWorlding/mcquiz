@@ -4,7 +4,7 @@ import type { CurrentUser } from "@/contexts/access";
 import { parseQuestionDoc, unitPathOf, type CatalogApi, type Question, type Unit } from "@/contexts/catalog";
 import { buildSavedExport, exportQuestionJson, questionDocWriter, recordFromStat, LEARNING_FILTERS, type ExportQuestion, type ExportRow, type ExportUnit, type LearningApi, type QuestionStat } from "@/contexts/learning";
 import type { KnowledgeApi } from "@/contexts/knowledge";
-import { LESSON_FORMAT, SUMMARY_FORMAT, type ContentExport, type ContentImportReport, type ContentKind, type ContentResult, type ImportContentInput } from "@/contexts/curriculum";
+import { LESSON_FORMAT, SUMMARY_FORMAT, printPathOfKind, type ContentExport, type ContentImportReport, type ContentKind, type ContentResult, type ImportContentInput } from "@/contexts/curriculum";
 import { byteLength, contentGuide, CONTENT_CALL_MAX_BYTES, CONTENT_IMPORT_MAX_DOCS } from "./content-guide";
 
 /**
@@ -467,7 +467,7 @@ const exportContentTool = defineTool({
   name: "export_content",
   annotations: READ_ONLY,
   title: "레슨·요약 꺼내기",
-  description: `과목의 레슨(kind=lesson) 또는 키워드 요약(kind=summary)을 본문만 꺼낸다 (초안 포함, 그림·풀이 기록 없음). 관리자이거나 자기 개인 과목의 주인만 쓸 수 있고, 그 밖에는 과목이 있든 없든 같은 거부 문구가 나온다. format=md 면 items[].content 가 문서 문자열, json 이면 문서 객체이며 import_content 의 documents 로 그대로 다시 넣을 수 있다. 한 번에 본문 합계 3MB 까지 — 넘으면 거부하니 limit·offset 으로 나눠 받는다. (응답 형식 v2)`,
+  description: `과목의 레슨(kind=lesson) 또는 키워드 요약(kind=summary)을 본문만 꺼낸다 (초안 포함, 그림·풀이 기록 없음). 관리자이거나 자기 개인 과목의 주인만 쓸 수 있고, 그 밖에는 과목이 있든 없든 같은 거부 문구가 나온다. format=md 면 items[].content 가 문서 문자열, json 이면 문서 객체이며 import_content 의 documents 로 그대로 다시 넣을 수 있다. 응답의 print_url 은 브라우저에서 열어 "PDF 로 저장" 하는 인쇄 화면 주소다. 한 번에 본문 합계 3MB 까지 — 넘으면 거부하니 limit·offset 으로 나눠 받는다. (응답 형식 v2)`,
   inputSchema: z.object({
     kind: z.enum(["lesson", "summary"]),
     subject_id: z.string().uuid(),
@@ -487,6 +487,7 @@ const exportContentTool = defineTool({
       kind,
       subject_id,
       format,
+      print_url: `https://${ctx.appHost}${printPathOfKind(kind, subject_id)}`,
       total_items: all.length,
       offset,
       returned: items.length,

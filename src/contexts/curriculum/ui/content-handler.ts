@@ -1,6 +1,7 @@
 import { exportContent, importContent, type ContentFormat, type ContentKind, type ImportMode } from "../application/content";
 import type { ContentDeps } from "../application/ports";
 import { CONTENT_DOC_MAX_BYTES } from "../domain/content-doc";
+import { printPathOfKind } from "../domain/lesson-print";
 
 /**
  * /api/v2/content/import · export 의 처리기 (순수 — deps 를 만드는 일은 content-route.ts).
@@ -52,7 +53,8 @@ export function makeContentHandlers(opts: ContentHandlerOptions) {
       subjectId: q.get("subject_id") ?? "",
       format: (q.get("format") ?? "md") as ContentFormat,
     });
-    return r.ok ? json(200, { ok: true, ...r.data }) : fail(r);
+    // print_url: 브라우저에서 열어 "PDF 로 저장" 할 인쇄 화면 (앱 안 경로, 읽기 권한은 화면이 다시 확인)
+    return r.ok ? json(200, { ok: true, ...r.data, print_url: printPathOfKind(r.data.kind, r.data.subjectId) }) : fail(r);
   }
 
   return { importHandler, exportHandler };
