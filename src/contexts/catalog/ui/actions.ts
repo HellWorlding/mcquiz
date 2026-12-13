@@ -7,12 +7,19 @@ import type { Collection, Visibility } from "../domain/types";
 import type { PreviewQuestion } from "../domain/import/types";
 import { makeCatalogDeps } from "../infrastructure/make-deps";
 import * as subjects from "../application/subjects";
+import * as categories from "../application/categories";
 import * as units from "../application/units";
 import * as questions from "../application/questions";
 import * as collections from "../application/collections";
 import { commitImport, previewImport, type ImportPreview, type SaveSummary } from "../application/import";
 
 export type { ImportPreview, SaveSummary };
+
+/** 과목 시작 화면(문제 풀기·모의고사)의 세트·묶음 목록을 다시 그리게 한다 */
+function revalidateSubjectStart(subjectId: string) {
+  revalidatePath(`/learn/practice/${subjectId}`);
+  revalidatePath(`/learn/exam/${subjectId}`);
+}
 
 async function deps() {
   const [db, user] = await Promise.all([sessionDb(), getCurrentUser()]);
@@ -34,6 +41,51 @@ export async function createSubjectAction(formData: FormData): Promise<Result<vo
 export async function setSubjectVisibilityAction(subjectId: string, visibility: Visibility): Promise<Result<void>> {
   const r = await subjects.setSubjectVisibility(await deps(), subjectId, visibility);
   revalidatePath("/admin");
+  return r;
+}
+
+// ---------------- 대분류 (관리자) ----------------
+
+/** 대분류·배정·짧은 이름이 바뀌면 관리 화면과 홈·모드 목록을 다시 그린다 */
+function revalidateCategories() {
+  revalidatePath("/admin/categories");
+  revalidatePath("/");
+  revalidatePath("/learn/[mode]", "page");
+}
+
+export async function createCategoryAction(input: { name: string }): Promise<Result<void>> {
+  const r = await categories.createCategory(await deps(), input);
+  revalidateCategories();
+  return done(r);
+}
+
+export async function renameCategoryAction(input: { id: string; name: string }): Promise<Result<void>> {
+  const r = await categories.renameCategory(await deps(), input);
+  revalidateCategories();
+  return r;
+}
+
+export async function moveCategoryAction(input: { id: string; direction: "up" | "down" }): Promise<Result<void>> {
+  const r = await categories.moveCategory(await deps(), input);
+  revalidateCategories();
+  return r;
+}
+
+export async function deleteCategoryAction(input: { id: string }): Promise<Result<void>> {
+  const r = await categories.deleteCategory(await deps(), input);
+  revalidateCategories();
+  return r;
+}
+
+export async function setSubjectCategoryAction(input: { subjectId: string; categoryId: string | null }): Promise<Result<void>> {
+  const r = await categories.setSubjectCategory(await deps(), input);
+  revalidateCategories();
+  return r;
+}
+
+export async function setSubjectShortNameAction(input: { subjectId: string; shortName: string | null }): Promise<Result<void>> {
+  const r = await categories.setSubjectShortName(await deps(), input);
+  revalidateCategories();
   return r;
 }
 
@@ -93,7 +145,7 @@ export async function deleteQuestionAction(id: string): Promise<Result<void>> {
 export async function deleteSetAction(setId: string, subjectId: string): Promise<Result<void>> {
   const r = await questions.deleteSet(await deps(), setId);
   revalidatePath("/admin/sets");
-  revalidatePath(`/subjects/${subjectId}`);
+  revalidateSubjectStart(subjectId);
   return r;
 }
 
@@ -101,7 +153,7 @@ export async function deleteSetAction(setId: string, subjectId: string): Promise
 
 export async function createCollectionAction(input: { subjectId: string; parentId: string | null; title: string; scope: "shared" | "private" }): Promise<Result<Collection>> {
   const r = await collections.createCollection(await deps(), input);
-  if (r.ok) revalidatePath(`/subjects/${input.subjectId}`);
+  if (r.ok) revalidateSubjectStart(input.subjectId);
   return r;
 }
 
@@ -149,7 +201,7 @@ export async function saveImportAction(input: { subjectId: string; title: string
   const r = await commitImport(await deps(), input);
   if (!r.ok) return r;
   const { subjectIds, ...summary } = r.data;
-  for (const sid of subjectIds) revalidatePath(`/subjects/${sid}`);
+  for (const sid of subjectIds) revalidateSubjectStart(sid);
   revalidatePath("/admin");
   return { ok: true, data: summary };
 }

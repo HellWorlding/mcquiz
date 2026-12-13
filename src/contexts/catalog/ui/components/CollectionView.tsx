@@ -27,7 +27,7 @@ export function CollectionView({ collection, questions, canEdit }: { collection:
     <section className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <Link href={`/subjects/${collection.subjectId}`} className="text-sm text-muted">
+          <Link href={`/learn/practice/${collection.subjectId}`} className="text-sm text-muted">
             {t("collection.back")}
           </Link>
           <h1 className="text-2xl font-bold">
@@ -61,6 +61,7 @@ export function CollectionView({ collection, questions, canEdit }: { collection:
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex min-w-0 flex-1 gap-1 font-semibold">
                     <span className="shrink-0">{i + 1}.</span>
+                    {q.kind === "check" && <span className="badge shrink-0 self-start border border-accent bg-card text-accent">{t("check.badge")}</span>}
                     <Markdown text={q.prompt} format={formatOf(q)} className="min-w-0 flex-1" />
                   </div>
                   {canEdit && (

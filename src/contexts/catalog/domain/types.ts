@@ -2,7 +2,7 @@
 export type Visibility = "public" | "restricted" | "personal";
 export type CollectionScope = "shared" | "private";
 
-export type Subject = { id: string; name: string; visibility: Visibility; createdAt: string; /** 개인 과목의 소유자(그 외 null) */ ownerId?: string | null; /** 모의고사 전용: 회차(세트)로만 응시, 일반 퀴즈 거부 */ examOnly: boolean };
+export type Subject = { id: string; name: string; visibility: Visibility; createdAt: string; /** 개인 과목의 소유자(그 외 null) */ ownerId?: string | null; /** 모의고사 전용: 회차(세트)로만 응시, 일반 퀴즈 거부 */ examOnly: boolean; /** 대분류 (없으면 화면에서 "기타") */ categoryId?: string | null; /** 화면용 짧은 이름 (없으면 name) */ shortName?: string | null };
 
 export type Unit = {
   id: string;
@@ -28,11 +28,18 @@ export type QuestionFormat = "markdown" | "plain";
 export const QUESTION_FORMATS: readonly QuestionFormat[] = ["markdown", "plain"];
 export const DEFAULT_QUESTION_FORMAT: QuestionFormat = "markdown";
 
+/** 문항 구분: normal = 세트에 든 보통 문항, check = 레슨 끝의 개념 확인 문항 (세트 없음) */
+export type QuestionKind = "normal" | "check";
+
 export type Question = {
   id: string;
   subjectId: string;
   unitId: string | null;
+  /** 개념 확인 문항은 세트가 없다 (null) */
   setId: string | null;
+  kind: QuestionKind;
+  /** 개념 확인 문항이 붙은 레슨. 레슨에서 떼어 냈거나 보통 문항이면 null */
+  lessonId: string | null;
   ord: number;
   prompt: string;
   choices: Choice[];
@@ -72,10 +79,13 @@ export type Collection = {
   createdBy: string;
 };
 
-/** 퀴즈 범위 → 문항 id 목록으로 바꿀 때 쓰는 범위 */
+/**
+ * 퀴즈 범위 → 문항 id 목록으로 바꿀 때 쓰는 범위.
+ * includeCheck: 개념 확인 문항도 넣는다 (기본은 뺀다 — "개념 확인 포함" 거름망). 세트에는 개념 확인 문항이 없다
+ */
 export type QuestionScope =
-  | { kind: "subject"; subjectId: string }
-  | { kind: "units"; subjectId: string; unitIds: string[] }
+  | { kind: "subject"; subjectId: string; includeCheck?: boolean }
+  | { kind: "units"; subjectId: string; unitIds: string[]; includeCheck?: boolean }
   | { kind: "set"; setId: string }
-  | { kind: "collection"; collectionId: string }
+  | { kind: "collection"; collectionId: string; includeCheck?: boolean }
   | { kind: "ids"; ids: string[] };

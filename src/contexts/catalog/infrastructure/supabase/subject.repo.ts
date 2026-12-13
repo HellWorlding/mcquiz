@@ -32,5 +32,12 @@ export function subjectRepo(db: Db): SubjectRepo {
     async setExamOnly(id, on) {
       check(await t().update({ exam_only: on }).eq("id", id));
     },
+    // 바뀐 행을 돌려받아 센다: RLS 에 막힌 쓰기는 오류 없이 0행이므로 여기서 실패로 바꾼다
+    async setCategory(id, categoryId) {
+      if (must(await t().update({ category_id: categoryId }).eq("id", id).select("id")).length === 0) throw new Error("과목을 찾을 수 없습니다.");
+    },
+    async setShortName(id, shortName) {
+      if (must(await t().update({ short_name: shortName }).eq("id", id).select("id")).length === 0) throw new Error("과목을 찾을 수 없습니다.");
+    },
   };
 }

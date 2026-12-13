@@ -74,7 +74,7 @@ export function SourceReader({
   return (
     <article className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Link href={`/subjects/${subjectId}`} className="btn-ghost btn-sm">
+        <Link href={`/learn/practice/${subjectId}`} className="btn-ghost btn-sm">
           {t("source.back")}
         </Link>
         <span className="text-muted">

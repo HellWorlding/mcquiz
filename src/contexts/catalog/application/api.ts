@@ -1,8 +1,10 @@
 import type { Result } from "@/shared/result";
+import type { Category } from "../domain/category";
 import type { Collection, CollectionScope, Question, QuestionScope, QuestionSet, Subject, Unit, Visibility } from "../domain/types";
 import type { TreeNode } from "../domain/tree";
 import type { PreviewQuestion } from "../domain/import/types";
 import * as subjects from "./subjects";
+import * as categories from "./categories";
 import * as units from "./units";
 import * as questions from "./questions";
 import * as collections from "./collections";
@@ -27,11 +29,21 @@ export type CatalogApi = {
   questionCountsByCollection(subjectId: string): Promise<Map<string, number>>;
   questionIds(scope: QuestionScope): Promise<string[]>;
   questionsByIds(ids: string[]): Promise<Question[]>;
-  searchQuestions(subjectId: string, text: string, limit?: number): Promise<Pick<Question, "id" | "unitId" | "ord" | "prompt" | "topic">[]>;
+  /** 레슨의 개념 확인 문항 id (번호순) */
+  lessonCheckIds(lessonId: string): Promise<string[]>;
+  searchQuestions(subjectId: string, text: string, limit?: number, includeCheck?: boolean): Promise<Pick<Question, "id" | "unitId" | "ord" | "prompt" | "topic">[]>;
   // admin
   createSubject(name: string, visibility: Visibility): Promise<Result<Subject>>;
   setSubjectVisibility(id: string, visibility: Visibility): Promise<Result<void>>;
   setSubjectExamOnly(input: { id: string; on: boolean }): Promise<Result<void>>;
+  // 대분류 (쓰기는 관리자)
+  listCategories(): Promise<Category[]>;
+  createCategory(input: { name: string }): Promise<Result<Category>>;
+  renameCategory(input: { id: string; name: string }): Promise<Result<void>>;
+  moveCategory(input: { id: string; direction: "up" | "down" }): Promise<Result<void>>;
+  deleteCategory(input: { id: string }): Promise<Result<void>>;
+  setSubjectCategory(input: { subjectId: string; categoryId: string | null }): Promise<Result<void>>;
+  setSubjectShortName(input: { subjectId: string; shortName: string | null }): Promise<Result<void>>;
   createUnit(input: { subjectId: string; parentId: string | null; title: string; no: number | null }): Promise<Result<Unit>>;
   bulkCreateUnits(input: { subjectId: string; parentId: string | null; prefix: string; from: number; to: number; suffix?: string }): Promise<Result<number>>;
   renameUnit(id: string, title: string): Promise<Result<void>>;
@@ -74,10 +86,18 @@ export function makeApi(deps: CatalogDeps): CatalogApi {
     questionCountsByCollection: (s) => collections.questionCountsByCollection(deps, s),
     questionIds: (scope) => questions.questionIds(deps, scope),
     questionsByIds: (ids) => questions.questionsByIds(deps, ids),
-    searchQuestions: (s, text, limit) => questions.searchQuestions(deps, s, text, limit),
+    lessonCheckIds: (id) => questions.lessonCheckIds(deps, id),
+    searchQuestions: (s, text, limit, ic) => questions.searchQuestions(deps, s, text, limit, ic),
     createSubject: (name, v) => subjects.createSubject(deps, name, v),
     setSubjectVisibility: (id, v) => subjects.setSubjectVisibility(deps, id, v),
     setSubjectExamOnly: (input) => subjects.setSubjectExamOnly(deps, input),
+    listCategories: () => categories.listCategories(deps),
+    createCategory: (input) => categories.createCategory(deps, input),
+    renameCategory: (input) => categories.renameCategory(deps, input),
+    moveCategory: (input) => categories.moveCategory(deps, input),
+    deleteCategory: (input) => categories.deleteCategory(deps, input),
+    setSubjectCategory: (input) => categories.setSubjectCategory(deps, input),
+    setSubjectShortName: (input) => categories.setSubjectShortName(deps, input),
     createUnit: (input) => units.createUnit(deps, input),
     bulkCreateUnits: (input) => units.bulkCreateUnits(deps, input),
     renameUnit: (id, title) => units.renameUnit(deps, id, title),

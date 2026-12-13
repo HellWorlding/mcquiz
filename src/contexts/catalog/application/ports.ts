@@ -2,6 +2,7 @@ import type { Result } from "@/shared/result";
 import type { OptionalField } from "../domain/import/types";
 import type { CurrentUser } from "@/contexts/access";
 import type { Choice, Collection, CollectionScope, Question, QuestionFormat, QuestionSet, Subject, Unit, Visibility } from "../domain/types";
+import type { Category, ModeOverviewRow } from "../domain/category";
 import type { ParsedQuestion, ParseResult } from "../domain/import/types";
 import type { UnitCandidate } from "../domain/import/classify";
 
@@ -13,6 +14,24 @@ export type SubjectRepo = {
   create(name: string, visibility: Visibility): Promise<Subject>;
   setVisibility(id: string, visibility: Visibility): Promise<void>;
   setExamOnly(id: string, on: boolean): Promise<void>;
+  /** 대분류 배정 (null 이면 떼기). 관리자만 — RLS 가 거른다 */
+  setCategory(id: string, categoryId: string | null): Promise<void>;
+  /** 짧은 이름 (null 이면 지우기) */
+  setShortName(id: string, shortName: string | null): Promise<void>;
+};
+
+export type CategoryRepo = {
+  /** 읽을 수 있는 과목이 든 대분류만 (관리자는 전부). sort·이름 순 */
+  list(): Promise<Category[]>;
+  create(name: string, sort: number): Promise<Category>;
+  update(id: string, patch: Partial<Pick<Category, "name" | "sort">>): Promise<void>;
+  /** 지우면 그 대분류의 과목은 대분류 없음이 된다 */
+  delete(id: string): Promise<void>;
+  /**
+   * 홈·모드 목록 읽기 모델 한 번 (catalog.mode_overview). publicOnly(게스트)면 공개 과목만 돌려주는
+   * catalog.guest_mode_overview 를 부른다 — 거르는 일은 SQL 이 한다.
+   */
+  overview(opts: { publicOnly: boolean }): Promise<ModeOverviewRow[]>;
 };
 
 export type UnitInsert = { subjectId: string; parentId: string | null; title: string; no: number | null; sort: number };
@@ -81,14 +100,17 @@ export type QuestionRepo = {
   byIds(ids: string[]): Promise<Question[]>;
   idsBySet(setId: string): Promise<string[]>;
   /** 세트 순서 → 번호 순서로 정렬된 문항 (단원 범위) */
-  idsInUnits(subjectId: string, unitIds: string[]): Promise<{ id: string; unitId: string | null }[]>;
-  idsInSubject(subjectId: string): Promise<string[]>;
-  search(subjectId: string, text: string, limit: number): Promise<Pick<Question, "id" | "unitId" | "ord" | "prompt" | "topic">[]>;
-  /** 과목의 문항 중 질문문이 목록에 있는 것 */
+  /** includeCheck 가 아니면 개념 확인 문항(kind = check)은 뺀다 — idsInSubject·search 도 같다 */
+  idsInUnits(subjectId: string, unitIds: string[], includeCheck?: boolean): Promise<{ id: string; unitId: string | null }[]>;
+  idsInSubject(subjectId: string, includeCheck?: boolean): Promise<string[]>;
+  /** 레슨에 붙은 개념 확인 문항(kind = check) id, 번호(ord)순. 읽기 권한은 RLS 가 정한다 */
+  idsInLesson(lessonId: string): Promise<string[]>;
+  search(subjectId: string, text: string, limit: number, includeCheck?: boolean): Promise<Pick<Question, "id" | "unitId" | "ord" | "prompt" | "topic">[]>;
+  /** 과목의 보통 문항 중 질문문이 목록에 있는 것 (개념 확인 문항은 문항 반입의 중복·덮어쓰기 대상이 아니다) */
   findByPrompts(subjectId: string, prompts: string[]): Promise<{ id: string; unitId: string | null; prompt: string }[]>;
   /** 세트들에 든 문항의 (단원, 번호) */
   findBySets(setIds: string[]): Promise<{ id: string; unitId: string | null; ord: number }[]>;
-  /** 과목의 첫 문항 (출제 안내 예시용) */
+  /** 과목의 첫 보통 문항 (출제 안내 예시용) */
   sampleOf(subjectId: string): Promise<Question | null>;
   update(id: string, patch: QuestionPatch): Promise<void>;
   updateChoice(questionId: string, ord: number, patch: ChoicePatch): Promise<void>;
@@ -123,8 +145,8 @@ export type CollectionRepo = {
   byId(id: string): Promise<Collection | null>;
   /** 하위 묶음 계산용 — 읽을 수 있는 모든 묶음의 (id, parentId) */
   allRefs(): Promise<Pick<Collection, "id" | "parentId">[]>;
-  /** 묶음들의 문항 id (added_at 순, 중복 포함) */
-  itemIds(collectionIds: string[]): Promise<string[]>;
+  /** 묶음들의 문항 id (added_at 순, 중복 포함). includeCheck 가 아니면 개념 확인 문항은 뺀다 */
+  itemIds(collectionIds: string[], includeCheck?: boolean): Promise<string[]>;
   itemCounts(subjectId: string): Promise<Map<string, number>>;
   create(row: { subjectId: string; parentId: string | null; title: string; scope: CollectionScope; createdBy: string }): Promise<Collection>;
   rename(id: string, title: string): Promise<void>;
@@ -145,6 +167,7 @@ export type TextExtractor = (filename: string, bytes: Uint8Array) => Promise<str
 export type CatalogDeps = {
   user: CurrentUser | null;
   subjects: SubjectRepo;
+  categories: CategoryRepo;
   units: UnitRepo;
   questions: QuestionRepo;
   sets: SetRepo;

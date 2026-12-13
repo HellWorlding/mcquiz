@@ -1,7 +1,8 @@
 import type { Row } from "@/shared/db/types";
+import type { Category, ModeOverviewRow } from "../../domain/category";
 import type { Choice, Collection, CollectionScope, Question, QuestionSet, Subject, Unit, Visibility } from "../../domain/types";
 
-export const toSubject = (r: Row<"catalog", "subjects">): Subject => ({ id: r.id, name: r.name, visibility: r.visibility as Visibility, createdAt: r.created_at, ownerId: r.owner_id, examOnly: r.exam_only });
+export const toSubject = (r: Row<"catalog", "subjects">): Subject => ({ id: r.id, name: r.name, visibility: r.visibility as Visibility, createdAt: r.created_at, ownerId: r.owner_id, examOnly: r.exam_only, categoryId: r.category_id, shortName: r.short_name });
 
 export const toUnit = (r: Row<"catalog", "units">): Unit => ({ id: r.id, subjectId: r.subject_id, parentId: r.parent_id, no: r.no, title: r.title, sort: r.sort, priority: r.priority });
 
@@ -12,6 +13,8 @@ export const toQuestion = (r: Row<"catalog", "questions"> & { choices?: Pick<Row
   subjectId: r.subject_id,
   unitId: r.unit_id,
   setId: r.set_id,
+  kind: r.kind === "check" ? "check" : "normal",
+  lessonId: r.lesson_id,
   ord: r.ord,
   prompt: r.prompt,
   choices: [...(r.choices ?? [])].sort((a, b) => a.ord - b.ord).map(toChoice),
@@ -59,3 +62,20 @@ export function must<T>(res: { data: T | null; error: { message: string } | null
 export function check(res: { error: { message: string } | null }): void {
   if (res.error) throw new Error(res.error.message);
 }
+
+export const toCategory = (r: Row<"catalog", "categories">): Category => ({ id: r.id, name: r.name, sort: r.sort, createdAt: r.created_at });
+
+type OverviewRow = { mode: string; category_id: string | null; category_name: string | null; category_sort: number | null; subject_id: string; subject_name: string; short_name: string | null; visibility: string; exam_only: boolean; content_count: number };
+/** 생성된 타입은 함수 결과 열을 전부 non-null 로 적지만, 대분류 없는 과목은 category_* 와 short_name 이 null 이다 */
+export const toModeOverviewRow = (r: OverviewRow): ModeOverviewRow => ({
+  mode: r.mode as ModeOverviewRow["mode"],
+  categoryId: r.category_id,
+  categoryName: r.category_name,
+  categorySort: r.category_sort,
+  subjectId: r.subject_id,
+  subjectName: r.subject_name,
+  shortName: r.short_name,
+  visibility: r.visibility,
+  examOnly: r.exam_only,
+  contentCount: r.content_count,
+});

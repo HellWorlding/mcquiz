@@ -3,6 +3,8 @@ import type { Db } from "@/shared/db/types";
 import { knowledgeApi, type KnowledgeApi } from "../application/api";
 import type { KnowledgeDeps } from "../application/ports";
 import { catalogAdapter, type CatalogApiLike } from "./catalog-adapter";
+import { curriculumAdapter, type CurriculumApiLike } from "./curriculum-adapter";
+import { learningAdapter, type LearningApiLike } from "./learning-adapter";
 import { openaiChat } from "./openai-chat";
 import { openaiEmbeddings } from "./openai-embeddings";
 import { pdfSplitter } from "./pdf-split";
@@ -17,6 +19,10 @@ import { textExtractor } from "./text-extractor";
 export type KnowledgeExtra = {
   /** Catalog 공개 API (makeCatalogApi(db, user)) */
   catalog: CatalogApiLike;
+  /** Learning 공개 API (makeLearningApi(db, user, { catalog })). 챗봇이 진행 중 응시 문항의 정답을 빼는 데 쓴다 */
+  learning: LearningApiLike;
+  /** Curriculum 공개 API (makeCurriculumApi(db, user)). 레슨 문답이 레슨을 RLS 로 읽는 데 쓴다 */
+  curriculum: CurriculumApiLike;
   now?: () => Date;
 };
 
@@ -36,6 +42,8 @@ export function makeKnowledgeDeps(db: Db, user: CurrentUser | null, extra: Knowl
     chatLogs: chatLogRepo(db),
     aiUsage: aiUsageRepo(db),
     catalog: catalogAdapter(extra.catalog),
+    learning: learningAdapter(extra.learning),
+    curriculum: curriculumAdapter(extra.curriculum),
   };
 }
 
