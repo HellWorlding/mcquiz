@@ -14,6 +14,8 @@ import { isKoreanTitle, qNoLabel } from "@/shared/labels";
 import { ReportButton } from "./ReportModal";
 import { groupByExamRound, type RoundSet } from "../../domain/saved-rounds";
 import type { VariantSlot } from "../variant-slot";
+import { checkQuery, exportableIds, showCheckBadge } from "../check-question";
+import { CheckBadge } from "./CheckBadge";
 
 type Subject = { id: string; name: string; examOnly?: boolean };
 
@@ -72,6 +74,8 @@ export function SavedBoxView({
   units,
   roundScores,
   sets = [],
+  checkIds = [],
+  checkAttempted = 0,
   VariantButton,
 }: {
   subject: Subject;
@@ -82,10 +86,15 @@ export function SavedBoxView({
   roundScores: UnitRoundScores;
   /** 모의고사 전용 과목의 회차(세트) 목록. 있으면 단원 대신 회차로 묶는다 */
   sets?: RoundSet[];
+  /** 개념 확인 문항 id: 목록에 배지, 내보내기는 기본 제외 */
+  checkIds?: string[];
+  /** 통계에 든 개념 확인 문항 수 (통계 탭 안내) */
+  checkAttempted?: number;
   /** 고른 문항으로 변형 문항을 만드는 버튼 (src/app 이 꽂는다. 없으면 숨김) */
   VariantButton?: VariantSlot;
 }) {
   const t = useT();
+  const checkSet = new Set(checkIds);
   const [tab, setTab] = useState<"list" | "stats">("list");
   const [filters, setFilters] = useState<Set<Filter>>(new Set());
   const toggleFilter = (f: Filter) =>
@@ -215,7 +224,7 @@ export function SavedBoxView({
         {/* 모의고사 전용 과목은 일반 퀴즈로 풀 수 없어 풀기 버튼을 숨긴다 (목록·해설은 그대로) */}
         {!subject.examOnly && (
           <div className="ml-auto flex flex-wrap gap-2">
-            <Link href={`/quiz?subject=${subject.id}&mode=saved&count=all&order=random`} className="btn-secondary btn-sm">
+            <Link href={`/quiz?subject=${subject.id}&mode=saved&count=all&order=random${checkQuery(checkSet.size > 0)}`} className="btn-secondary btn-sm">
               {t("saved.practice_saved", { n: counts.all })}
             </Link>
             <Link href={`/quiz?subject=${subject.id}&mode=weakmix&count=20`} className="btn-primary btn-sm">
@@ -223,7 +232,7 @@ export function SavedBoxView({
             </Link>
           </div>
         )}
-        {counts.all > 0 && <ExportBar subjectId={subject.id} questionIds={items.map((i) => i.questionId)} filterLabel={filterLabel} />}
+        {counts.all > 0 && <ExportBar subjectId={subject.id} questionIds={items.map((i) => i.questionId)} checkIds={checkSet} filterLabel={filterLabel} />}
       </div>
 
       <div className="flex gap-1 rounded-xl bg-card p-1">
@@ -332,7 +341,7 @@ export function SavedBoxView({
               ))}
             </div>
           )}
-          <SavedList subjectId={subject.id} examOnly={!!subject.examOnly} items={items} groups={visibleGroups} byId={byId} units={units} VariantButton={VariantButton} />
+          <SavedList subjectId={subject.id} examOnly={!!subject.examOnly} items={items} checkIds={checkSet} groups={visibleGroups} byId={byId} units={units} VariantButton={VariantButton} />
         </>
       )}
       {tab === "stats" && (
@@ -341,6 +350,12 @@ export function SavedBoxView({
             {statRoundLabel ? `${statRoundLabel} · ` : ""}
             {t("saved.stats_basis")}
           </p>
+          {checkAttempted > 0 && (
+            <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
+              <CheckBadge />
+              {t("check.stats_note", { n: checkAttempted })}
+            </p>
+          )}
           <StatTable title={t("saved.stat_group")} rows={statSrc.byGroup} />
           <StatTable title={t("saved.stat_unit")} rows={statSrc.byUnit} />
           <StatTable title={t("saved.stat_topic")} rows={statSrc.byTopic.filter((r) => r.weak > 0)} empty={t("saved.no_weak_topic")} />
@@ -389,22 +404,32 @@ function useSavedExport(subjectId: string) {
 }
 
 /** 저장함을 JSON / Markdown 파일로 내려받기. 조건을 고르면 그 목록만, 아니면 이 주제의 저장함 전체 */
-function ExportBar({ subjectId, questionIds, filterLabel }: { subjectId: string; questionIds: string[]; filterLabel: string | null }) {
+function ExportBar({ subjectId, questionIds: listed, checkIds, filterLabel }: { subjectId: string; questionIds: string[]; checkIds: ReadonlySet<string>; filterLabel: string | null }) {
   const t = useT();
   const { busy, error, run: runExport } = useSavedExport(subjectId);
+  // 개념 확인 문항은 기본으로 빼고, 거름망을 켜면 넣는다 (내보내기 응답 모양은 그대로)
+  const [includeCheck, setIncludeCheck] = useState(false);
+  const checkCount = listed.filter((id) => checkIds.has(id)).length;
+  const questionIds = exportableIds(listed, checkIds, includeCheck);
   const run = (kind: ExportKind) => runExport(kind, questionIds, filterLabel);
   return (
     <div className="flex w-full flex-wrap items-center gap-2 border-t border-border pt-3" title={t("saved.export_title")}>
       <span className="text-sm font-semibold">{t("saved.export")}</span>
       <span className="text-xs text-muted">{filterLabel ? t("saved.export_scope", { f: filterLabel, n: questionIds.length }) : t("saved.export_scope_all", { n: questionIds.length })}</span>
       <div className="ml-auto flex gap-2">
-        <button type="button" className="btn-secondary btn-sm" disabled={busy !== null} onClick={() => run("md")}>
+        <button type="button" className="btn-secondary btn-sm" disabled={busy !== null || questionIds.length === 0} onClick={() => run("md")}>
           {busy === "md" ? t("saved.exporting") : t("saved.export_md")}
         </button>
-        <button type="button" className="btn-secondary btn-sm" disabled={busy !== null} onClick={() => run("json")}>
+        <button type="button" className="btn-secondary btn-sm" disabled={busy !== null || questionIds.length === 0} onClick={() => run("json")}>
           {busy === "json" ? t("saved.exporting") : t("saved.export_json")}
         </button>
       </div>
+      {checkCount > 0 && (
+        <label className="flex w-full min-h-11 cursor-pointer items-center gap-2 text-sm">
+          <input type="checkbox" className="h-5 w-5 accent-accent" checked={includeCheck} onChange={(e) => setIncludeCheck(e.target.checked)} />
+          {t("check.export_include", { n: checkCount })}
+        </label>
+      )}
       <p className="w-full text-xs text-muted">{t("saved.export_title")}</p>
       {error && <p className="w-full text-xs text-bad">{t("saved.export_fail", { e: error })}</p>}
     </div>
@@ -415,6 +440,7 @@ function SavedList({
   subjectId,
   examOnly,
   items,
+  checkIds,
   groups,
   byId,
   units,
@@ -423,6 +449,7 @@ function SavedList({
   subjectId: string;
   examOnly: boolean;
   items: SavedItem[];
+  checkIds: ReadonlySet<string>;
   groups: { key: string; label: string; items: SavedItem[] }[];
   byId: Map<string, QuestionWithChoices>;
   units: Unit[];
@@ -555,6 +582,7 @@ function SavedList({
                 )}
               </div>
               <p className="mt-1 flex flex-wrap gap-2 text-xs">
+                {showCheckBadge(q.id, checkIds) && <CheckBadge />}
                 {it.wrongCount > 0 && <span className={`badge ${it.wrongCount >= 2 ? "bg-bad text-white" : "bg-bad-soft text-bad"}`}>{t("saved.wrong_times", { n: it.wrongCount })}</span>}
                 {it.confused && <span className="badge bg-warn-soft text-warn">{t("saved.f_confused")}</span>}
                 {it.saved && <span className="badge bg-accent-soft text-accent">{t("saved.f_saved")}</span>}

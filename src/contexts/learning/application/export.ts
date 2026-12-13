@@ -51,14 +51,14 @@ export async function exportSavedBox(deps: LearningDeps, input: ExportSavedBoxIn
  * 학습 요약 Markdown (출제·분석용): 단원·주제·난이도·함정별 표 + 약한 문항(틀림·헷갈림·저장) 많이 틀린 순 top 개.
  * MCP get_learning_summary 와 CLI 내보내기가 같이 쓴다.
  */
-export async function learningSummary(deps: LearningDeps, subjectId: string, unitId: string | null = null, top = 60): Promise<Result<string>> {
+export async function learningSummary(deps: LearningDeps, subjectId: string, unitId: string | null = null, top = 60, includeCheck = false): Promise<Result<string>> {
   if (!deps.user) return err(LOGIN);
   try {
     const [subject, units, stats, scopeIds] = await Promise.all([
       deps.catalog.getSubject(subjectId),
       deps.catalog.listUnits(subjectId),
       deps.stats.questionStats(subjectId),
-      deps.catalog.questionIds(unitId ? { kind: "units", subjectId, unitIds: [unitId] } : { kind: "subject", subjectId }),
+      deps.catalog.questionIds(unitId ? { kind: "units", subjectId, unitIds: [unitId], includeCheck } : { kind: "subject", subjectId, includeCheck }),
     ]);
     if (!subject) return err("과목을 찾을 수 없거나 볼 권한이 없습니다.");
     const scope = new Set(scopeIds);

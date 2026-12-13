@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { EvidencePanel } from "@/contexts/knowledge/ui";
+import { ChatDock, EvidencePanel, type ChatDockQuestion } from "@/contexts/knowledge/ui";
 import { useT } from "@/shared/i18n/client";
 import { cleanExplanation, unitPathLabel } from "@/shared/labels";
 import { Markdown, formatOf } from "@/shared/ui/Markdown";
@@ -14,6 +14,10 @@ import { ReportButton } from "./ReportModal";
 export type ExamResultUnit = { id: string; parent_id: string | null; no: number | null; title: string };
 
 type Props = { view: ExamResultView; units: ExamResultUnit[] };
+type ResultQuestion = ExamResultItem["question"];
+
+/** AI 채팅에 넘기는 문항 모양 (Knowledge 의 ChatDockQuestion) */
+const toChatQuestion = (q: ResultQuestion): ChatDockQuestion => ({ id: q.id, prompt: q.prompt, explanation: q.explanation, correctChoice: q.correct_choice, choices: q.choices.map((c) => ({ ord: c.ord, text: c.text })), format: formatOf(q) });
 
 function mmss(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -26,6 +30,14 @@ export function ExamResult({ view, units }: Props) {
   const t = useT();
   const { sitting, score, summary, review, rest, missingNumbers, submitReason, elapsedSec } = view;
   const [wrongOnly, setWrongOnly] = useState(false);
+  // 우하단 AI 채팅 모달. 문항의 "AI에게 질문하기" 로 그 문항(chatTarget)을 깔고 연다.
+  // 이 화면은 제출된 응시만 그린다(로더). 같은 문항이 다른 진행 중 응시에 들어 있으면 서버가 정답을 뺀다
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatTarget, setChatTarget] = useState<ResultQuestion | null>(null);
+  const askAbout = (q: ResultQuestion) => {
+    setChatTarget(q);
+    setChatOpen(true);
+  };
   const wrongItems = review.filter((it) => it.status !== "correct");
   const shown = wrongOnly ? wrongItems : review;
   const setId = typeof sitting.paperRef.setId === "string" ? sitting.paperRef.setId : null;
@@ -69,7 +81,7 @@ export function ExamResult({ view, units }: Props) {
               {t("exam.result.wrong_only")} {wrongItems.length}
             </button>
           </div>
-          <ItemList items={shown} units={units} subjectId={sitting.subjectId} />
+          <ItemList items={shown} units={units} subjectId={sitting.subjectId} onAsk={askAbout} />
         </div>
       )}
 
@@ -78,7 +90,7 @@ export function ExamResult({ view, units }: Props) {
           <h2 className="font-bold">
             {t("exam.result.rest")} <span className="tabular-nums">({rest.length})</span>
           </h2>
-          <ItemList items={rest} units={units} subjectId={sitting.subjectId} />
+          <ItemList items={rest} units={units} subjectId={sitting.subjectId} onAsk={askAbout} />
         </div>
       )}
 
@@ -88,25 +100,28 @@ export function ExamResult({ view, units }: Props) {
             {t("exam.result.retake")}
           </Link>
         )}
-        <Link href={`/subjects/${sitting.subjectId}`} className="btn-secondary">
+        <Link href={`/learn/exam/${sitting.subjectId}`} className="btn-secondary">
           {t("exam.result.back")}
         </Link>
       </div>
+      {chatTarget && (
+        <ChatDock key={chatTarget.id} subjectId={sitting.subjectId} subjectName={sitting.title} question={toChatQuestion(chatTarget)} revealed open={chatOpen} onOpenChange={setChatOpen} />
+      )}
     </section>
   );
 }
 
-function ItemList({ items, units, subjectId }: { items: ExamResultItem[]; units: ExamResultUnit[]; subjectId: string }) {
+function ItemList({ items, units, subjectId, onAsk }: { items: ExamResultItem[]; units: ExamResultUnit[]; subjectId: string; onAsk: (q: ResultQuestion) => void }) {
   return (
     <ol className="mt-3 flex flex-col gap-4">
       {items.map((it) => (
-        <ResultItem key={it.question.id} item={it} units={units} subjectId={subjectId} />
+        <ResultItem key={it.question.id} item={it} units={units} subjectId={subjectId} onAsk={onAsk} />
       ))}
     </ol>
   );
 }
 
-function ResultItem({ item, units, subjectId }: { item: ExamResultItem; units: ExamResultUnit[]; subjectId: string }) {
+function ResultItem({ item, units, subjectId, onAsk }: { item: ExamResultItem; units: ExamResultUnit[]; subjectId: string; onAsk: (q: ResultQuestion) => void }) {
   const t = useT();
   const { number, question: q, answer, status } = item;
   const fmt = formatOf(q);
@@ -157,6 +172,9 @@ function ResultItem({ item, units, subjectId }: { item: ExamResultItem; units: E
       </div>
       <div className="mt-2 flex flex-wrap items-start gap-2">
         <EvidencePanel questionId={q.id} subjectId={subjectId} />
+        <button type="button" className="btn-ghost btn-sm" onClick={() => onAsk(q)}>
+          {t("chat.fab")}
+        </button>
         <ReportButton questionId={q.id} />
       </div>
     </li>

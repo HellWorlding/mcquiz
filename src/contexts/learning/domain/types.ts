@@ -7,11 +7,12 @@ export type AttemptId = string;
 export type SessionId = string;
 
 /** 범위: 무엇을 풀지 */
+/** includeCheck: 개념 확인 문항도 넣는다 (기본은 뺀다) */
 export type QuizScope =
-  | { kind: "subject"; subjectId: SubjectId }
-  | { kind: "units"; subjectId: SubjectId; unitIds: UnitId[] }
+  | { kind: "subject"; subjectId: SubjectId; includeCheck?: boolean }
+  | { kind: "units"; subjectId: SubjectId; unitIds: UnitId[]; includeCheck?: boolean }
   | { kind: "set"; setId: string }
-  | { kind: "collection"; collectionId: string }
+  | { kind: "collection"; collectionId: string; includeCheck?: boolean }
   | { kind: "ids"; ids: QuestionId[] };
 
 /** 필터: 풀이 기록 기준 선택 */
@@ -59,6 +60,8 @@ export type QuestionStat = {
   questionId: QuestionId;
   unitId: UnitId | null;
   setId: string | null;
+  /** 개념 확인 문항이면 check (저장함·통계의 배지용). 회독·단원 진행에는 들어가지 않는다 */
+  kind: "normal" | "check";
   tags: string[];
   topic: string | null;
   difficulty: string | null;

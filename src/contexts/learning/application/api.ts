@@ -5,7 +5,9 @@ import { assembleQuiz, deleteSession, getSession, listUnfinishedSessions, record
 import { dismiss, markSaved, savedBox, savedBoxIds, savedBoxSummary, savedIdsFor, undismiss, type SavedBoxOptions, type SavedBoxRow } from "./saved-box";
 import { listNotes, notesFor, saveNote } from "./notes";
 import { questionStats, subjectActivity, unitAttemptCounts, unitProgress, unitRoundScores } from "./stats";
-import { examDefaults, getExamPaper, getExamResult, getExamSitting, listExamSittings, saveExamAnswer, startExam, startExamForSet, submitExam, type ExamDefaults, type ExamDefaultsInput, type ExamPaperView, type ExamResultView, type ExamSittingView, type SaveExamAnswerInput, type StartExamForSetInput, type StartExamInput } from "./exam";
+import { questionInOpenExam, examDefaults, getExamPaper, getExamResult, getExamSitting, listExamSittings, saveExamAnswer, startExam, startExamForSet, submitExam, type ExamDefaults, type ExamDefaultsInput, type ExamPaperView, type ExamResultView, type ExamSittingView, type SaveExamAnswerInput, type StartExamForSetInput, type StartExamInput } from "./exam";
+import { finishCheckRound, listLessonProgress, recordLessonPage } from "./lesson-progress";
+import type { LessonProgress } from "../domain/lesson-progress";
 import { hasRecords } from "./records";
 import { exportSavedBox, learningSummary, type ExportSavedBoxInput, type SavedExportResult } from "./export";
 
@@ -35,7 +37,7 @@ export type LearningApi = {
   savedBoxIds(subjectId: string, filter: LearningFilter, opts?: SavedBoxOptions): Promise<Result<string[]>>;
   savedBoxSummary(subjectId: string): Promise<SavedBoxSummary | null>;
   exportSavedBox(input: ExportSavedBoxInput): Promise<Result<SavedExportResult>>;
-  learningSummary(subjectId: string, unitId?: string | null, top?: number): Promise<Result<string>>;
+  learningSummary(subjectId: string, unitId?: string | null, top?: number, includeCheck?: boolean): Promise<Result<string>>;
   startExam(input: StartExamInput): Promise<Result<{ sittingId: string }>>;
   startExamForSet(input: StartExamForSetInput): Promise<Result<{ sittingId: string }>>;
   examDefaults(input: ExamDefaultsInput): Promise<Result<ExamDefaults>>;
@@ -47,8 +49,16 @@ export type LearningApi = {
   saveExamAnswer(input: SaveExamAnswerInput): Promise<Result<void>>;
   submitExam(input: { sittingId: string }): Promise<Result<{ sitting: ExamSittingRow }>>;
   listExamSittings(input: { subjectId: string; limit?: number }): Promise<Result<ExamSittingRow[]>>;
+  /** 이 문항이 내 진행 중(미제출·마감 전) 모의고사 응시에 들어 있나. 챗봇이 정답 공개를 끄는 데 쓴다 */
+  questionInOpenExam(questionId: string): Promise<Result<boolean>>;
   /** 문항 id → 내 풀이·표시·메모·모의고사 답안이 있는지. 읽기 전용 (재생성이 기록 있는 문항을 건드리지 않게 하는 판단용) */
   hasRecords(questionIds: string[]): Promise<Result<Record<string, boolean>>>;
+  /** 읽은 쪽 기록. 확인 문항 없는 레슨은 마지막 쪽에서 수료. 게스트는 ok(null) */
+  recordLessonPage(input: { lessonId: string; page: number; pageCount: number }): Promise<Result<LessonProgress | null>>;
+  /** 개념 확인 한 바퀴 마침 알림 → 바퀴 수·수료를 DB 가 판정해 돌려준다 */
+  finishCheckRound(input: { lessonId: string }): Promise<Result<LessonProgress>>;
+  /** 과목의 내 레슨 진도 (로드맵용) */
+  listLessonProgress(subjectId: string): Promise<LessonProgress[]>;
 };
 
 export function learningApiFrom(deps: LearningDeps): LearningApi {
@@ -79,7 +89,7 @@ export function learningApiFrom(deps: LearningDeps): LearningApi {
     },
     savedBoxSummary: (s) => savedBoxSummary(deps, s),
     exportSavedBox: (input) => exportSavedBox(deps, input),
-    learningSummary: (s, u, top) => learningSummary(deps, s, u ?? null, top),
+    learningSummary: (s, u, top, ic) => learningSummary(deps, s, u ?? null, top, ic),
     startExam: (input) => startExam(deps, input),
     startExamForSet: (input) => startExamForSet(deps, input),
     examDefaults: (input) => examDefaults(deps, input),
@@ -89,6 +99,10 @@ export function learningApiFrom(deps: LearningDeps): LearningApi {
     saveExamAnswer: (input) => saveExamAnswer(deps, input),
     submitExam: (input) => submitExam(deps, input),
     listExamSittings: (input) => listExamSittings(deps, input),
+    questionInOpenExam: (questionId) => questionInOpenExam(deps, { questionId }),
     hasRecords: (ids) => hasRecords(deps, ids),
+    recordLessonPage: (input) => recordLessonPage(deps, input),
+    finishCheckRound: (input) => finishCheckRound(deps, input),
+    listLessonProgress: (s) => listLessonProgress(deps, s),
   };
 }
