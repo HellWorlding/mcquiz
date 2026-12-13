@@ -372,3 +372,26 @@ pre {
     margin-top: 0.35em;
   }
 }
+
+/* 인쇄(브라우저 "PDF 로 저장"): 내비·꼬리말을 숨기고 본문을 종이 너비로 쓴다. 화면 위 버튼은 print:hidden */
+@media print {
+  :root {
+    --background: #ffffff;
+    --foreground: #16181d;
+    --card: #ffffff;
+    --muted: #4b5563;
+    --border: #d1d5db;
+  }
+  body > header,
+  body > footer {
+    display: none !important;
+  }
+  main {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+  .card {
+    box-shadow: none !important;
+    break-inside: avoid-page;
+  }
+}
