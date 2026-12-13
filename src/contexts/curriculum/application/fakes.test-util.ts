@@ -49,6 +49,10 @@ export function fakeDeps(user: CurrentUser | null, seed: { tracks?: Track[]; les
         if (seed.failLessons) throw new Error("db down");
         return lessons.find((l) => l.id === id) ?? null;
       },
+      async listWithBody(subjectId) {
+        if (seed.failLessons) throw new Error("db down");
+        return lessons.filter((l) => l.subjectId === subjectId);
+      },
     },
     summaries: { list: async (subjectId) => summaries.filter((s) => s.subjectId === subjectId), listGuest: async (subjectId) => summaries.filter((s) => s.subjectId === subjectId && s.status === "published") },
   };

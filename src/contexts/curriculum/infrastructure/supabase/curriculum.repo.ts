@@ -71,6 +71,10 @@ export function lessonRepo(db: Db): LessonRepo {
       const r = must(res, "레슨 조회");
       return r ? { ...toLessonMeta(r), bodyMd: r.body_md, createdBy: r.created_by } : null;
     },
+    async listWithBody(subjectId) {
+      const res = await t().select("*").eq("subject_id", subjectId).order("created_at").order("id");
+      return must(res, "레슨 본문 목록 조회").map((r) => ({ ...toLessonMeta(r), bodyMd: r.body_md, createdBy: r.created_by }));
+    },
   };
 }
 

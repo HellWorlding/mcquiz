@@ -43,7 +43,9 @@ describe("GET /api/v2/content/export", () => {
   it("권한이 있으면 200 (빈 과목은 items 빈 배열), 인자가 틀리면 400", async () => {
     const res = await handlers(learner).exportHandler(get(`kind=lesson&subject_id=${SUBJECT}&format=json`));
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ ok: true, kind: "lesson", format: "json", items: [] });
+    expect(await res.json()).toMatchObject({ ok: true, kind: "lesson", format: "json", items: [], print_url: `/learn/roadmap/${SUBJECT}/print` });
+    const sum = await handlers(learner).exportHandler(get(`kind=summary&subject_id=${SUBJECT}&format=md`));
+    expect(await sum.json()).toMatchObject({ print_url: `/learn/summary/${SUBJECT}/print` });
     expect((await handlers(learner).exportHandler(get(`kind=lesson&subject_id=abc`))).status).toBe(400);
     expect((await handlers(learner).exportHandler(get(`kind=x&subject_id=${SUBJECT}`))).status).toBe(400);
   });

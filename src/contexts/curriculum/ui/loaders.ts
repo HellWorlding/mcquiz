@@ -5,6 +5,7 @@ import type { SummaryUnitRef } from "../domain/summary";
 import { getLesson, listLessonMeta, listTracks } from "../application/lessons";
 import { getGuestSummaryView, getSummaryView } from "../application/summaries";
 import { lessonPageImages } from "../application/images";
+import { getLessonPrintView } from "../application/print";
 import { sessionDeps, sessionImageDeps } from "../infrastructure/session-deps";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -41,4 +42,10 @@ export async function loadLesson(lessonId: string) {
 /** 레슨 한 쪽의 그림 서명 주소(10분)와 막은 주소. 쪽 본문 렌더(조각 15)가 urls 로 mcq-image: 를 바꿔 그린다 */
 export async function loadLessonPageImages(lessonId: string, page: number) {
   return lessonPageImages(await sessionImageDeps(), { lessonId, page });
+}
+
+/** 레슨 인쇄 화면: 과목의 레슨 본문과 그림 서명 주소를 한 번에. 단원 목록(다른 컨텍스트 로더가 준 것)을 기다리는 동안 함께 읽는다 */
+export async function loadLessonPrint(subjectId: string, units: Promise<SummaryUnitRef[]>) {
+  const [deps, unitList] = await Promise.all([sessionImageDeps(), units]);
+  return getLessonPrintView(deps, { subjectId, units: unitList });
 }

@@ -1,5 +1,7 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getSubject, listUnits } from "@/contexts/catalog/ui/loaders";
+import { printPath } from "@/contexts/curriculum";
 import { loadSummaryView } from "@/contexts/curriculum/ui/loaders";
 import { KeywordSummaryView } from "@/contexts/curriculum/ui/components/KeywordSummaryView";
 import { getT } from "@/shared/i18n/server";
@@ -12,9 +14,17 @@ export default async function SummaryPage({ params }: { params: Promise<{ id: st
   const { id } = await params;
   const [subject, view] = await Promise.all([getSubject(id), loadSummaryView(id, listUnits(id))]);
   if (!subject) notFound();
-  if (!view.ok) {
-    const t = await getT();
-    return <p role="alert" className="card text-bad">{t("summary.load_failed")}</p>;
-  }
-  return <KeywordSummaryView subjectName={subject.name} view={view.data} />;
+  const t = await getT();
+  if (!view.ok) return <p role="alert" className="card text-bad">{t("summary.load_failed")}</p>;
+  const hasContent = view.data.conclusion || view.data.wrapUp || view.data.sections.length > 0;
+  return (
+    <div className="flex flex-col gap-4">
+      {hasContent && (
+        <Link href={printPath("summary", id)} className="btn-secondary btn-sm self-end">
+          {t("print.open")}
+        </Link>
+      )}
+      <KeywordSummaryView subjectName={subject.name} view={view.data} />
+    </div>
+  );
 }
