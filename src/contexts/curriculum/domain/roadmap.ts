@@ -67,36 +67,39 @@ export function buildRoadmap(
   return { trackId, stops, options };
 }
 
-export type RoadmapNode = { index: number; x: number; y: number; /** 이름표가 놓이는 쪽 */ side: "left" | "right" };
-export type RoadmapLayout = { width: number; height: number; nodes: RoadmapNode[]; /** SVG path 의 d */ pathD: string };
+export type RoadmapNode = { index: number; x: number; y: number; row: number; col: number; /** 이 줄의 진행 방향 */ dir: "ltr" | "rtl" };
+export type RoadmapLayout = { width: number; height: number; rows: number; nodes: RoadmapNode[]; /** SVG path 의 d */ pathD: string };
 
-export const ROADMAP_WIDTH = 360;
-export const ROADMAP_STEP = 120;
-const TOP = 48;
-const BOTTOM = 80;
-/** 지그재그 x 자리: 왼쪽·오른쪽을 번갈아 */
-const XS = [96, 264] as const;
+/** 한 줄에 놓이는 칸 수: 양 끝 꼭짓점 둘 + 가운데 */
+export const ROADMAP_COLS = 3;
+export const ROADMAP_WIDTH = 412;
+export const ROADMAP_ROW = 136;
+/** 줄 끝 반원의 반지름(줄 간격의 절반) */
+const R = ROADMAP_ROW / 2;
+const TOP = 56;
+const BOTTOM = 84;
+/** 한 줄의 칸 x 자리(왼쪽 → 오른쪽). 양 끝은 반원이 폭 안에 들도록 안쪽으로 */
+const XS = [76, 206, 336] as const;
 
 /**
- * 지그재그 좌표. 레슨 i 는 왼쪽·오른쪽을 번갈아 놓이고 세로 간격은 일정하다.
- * 길은 이어진 점 사이를 S 자 곡선(세로 접선)으로 잇는다. 레슨이 0 이면 빈 길.
+ * 뱀(사행) 좌표. 한 줄에 3칸, 짝수 줄은 왼쪽 → 오른쪽, 홀수 줄은 오른쪽 → 왼쪽으로 놓이고
+ * 줄 끝에서 반원(U 자)으로 꺾여 다음 줄로 이어진다. 길은 굵은 띠 하나(M … L … A … L …). 레슨이 0 이면 빈 길.
  */
 export function roadmapLayout(count: number): RoadmapLayout {
   const n = Math.max(0, Math.floor(count));
+  const rows = Math.ceil(n / ROADMAP_COLS);
   const nodes: RoadmapNode[] = Array.from({ length: n }, (_, i) => {
-    const left = i % 2 === 0;
-    return { index: i, x: left ? XS[0] : XS[1], y: TOP + i * ROADMAP_STEP, side: left ? "left" : "right" };
+    const row = Math.floor(i / ROADMAP_COLS);
+    const col = i % ROADMAP_COLS;
+    const ltr = row % 2 === 0;
+    return { index: i, row, col, dir: ltr ? "ltr" : "rtl", x: ltr ? XS[col] : XS[ROADMAP_COLS - 1 - col], y: TOP + row * ROADMAP_ROW };
   });
-  const height = n === 0 ? 0 : TOP + (n - 1) * ROADMAP_STEP + BOTTOM;
+  const height = n === 0 ? 0 : TOP + (rows - 1) * ROADMAP_ROW + BOTTOM;
   let pathD = "";
   nodes.forEach((p, i) => {
-    if (i === 0) {
-      pathD = `M ${p.x} ${p.y}`;
-      return;
-    }
-    const q = nodes[i - 1];
-    const mid = (q.y + p.y) / 2;
-    pathD += ` C ${q.x} ${mid} ${p.x} ${mid} ${p.x} ${p.y}`;
+    if (i === 0) pathD = `M ${p.x} ${p.y}`;
+    else if (p.row === nodes[i - 1].row) pathD += ` L ${p.x} ${p.y}`;
+    else pathD += ` A ${R} ${R} 0 0 ${nodes[i - 1].dir === "ltr" ? 1 : 0} ${p.x} ${p.y}`; // 줄 끝 → 다음 줄 첫 칸(같은 x)
   });
-  return { width: ROADMAP_WIDTH, height, nodes, pathD };
+  return { width: ROADMAP_WIDTH, height, rows, nodes, pathD };
 }

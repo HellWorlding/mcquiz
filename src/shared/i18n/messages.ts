@@ -629,6 +629,8 @@ const M = {
   "check.left_hint": ["모두 맞히면 수료합니다. 다 맞히지 못해도 {n}바퀴를 더 풀면 수료합니다.", "Answer all correctly to complete — or finish {n} more full rounds."],
   "check.complete": ["수료했습니다", "Completed"],
   "check.choice_n": ["{n}번 선지", "Choice {n}"],
+  // 로드맵 모양·레슨 끝 돌아가기 (학습 모드 후속)
+  "lesson.to_roadmap": ["로드맵으로 돌아가기", "Back to the roadmap"],
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type MsgKey = keyof typeof M;
