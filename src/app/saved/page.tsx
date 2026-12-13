@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { requireUser } from "@/contexts/access/server";
-import { listSubjectsByActivity as listSubjects } from "@/contexts/learning/ui/loaders";
-import { loadSavedBox } from "@/contexts/learning/ui/loaders";
+import { listSolvedSubjects, loadSavedBox } from "@/contexts/learning/ui/loaders";
 import { SavedBoxView } from "@/contexts/learning/ui/components/SavedBoxView";
 import { listSets } from "@/contexts/catalog/ui/loaders";
 import { VariantButton, isVariantEnabled } from "@/contexts/authoring/ui";
@@ -15,9 +14,10 @@ export default async function SavedPage({ searchParams }: { searchParams: Promis
   await requireUser("/saved");
   const t = await getT();
   const { subject } = await searchParams;
-  const [subjects, variantEnabled] = await Promise.all([listSubjects(), isVariantEnabled()]);
+  // 한 문제도 풀지 않은 과목은 선택지에 내지 않는다. 주소로 그런 과목을 열면 첫 과목으로 간다
+  const [subjects, variantEnabled] = await Promise.all([listSolvedSubjects(), isVariantEnabled()]);
   const current = subjects.find((s) => s.id === subject) ?? subjects[0];
-  if (!current) return <p className="card text-muted">{t("saved.no_subject")}</p>;
+  if (!current) return <p className="card text-muted">{t("saved.no_solved_subject")}</p>;
   const [saved, setsR] = await Promise.all([
     loadSavedBox(current.id, { examOnly: !!current.examOnly }),
     // 세트 목록을 못 읽어도 저장함은 떠야 한다(세트는 묶기 방식만 바꾼다) → 단원 묶기로 후퇴

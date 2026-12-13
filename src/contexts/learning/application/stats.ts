@@ -1,5 +1,5 @@
 import { toUnitAttemptCounts, toUnitRoundScores } from "../domain/round-scores";
-import { rankSubjectsByActivity } from "../domain/subject-rank";
+import { rankSubjectsByActivity, solvedSubjectsOnly } from "../domain/subject-rank";
 import type { QuestionStat, RoundScore, SubjectActivity, UnitAttemptCount, UnitAttemptCounts, UnitProgressRow, UnitRoundScores } from "../domain/types";
 import { err, ok, type Result } from "@/shared/result";
 import type { LearningDeps } from "./ports";
@@ -52,6 +52,16 @@ export async function subjectActivity(deps: LearningDeps): Promise<SubjectActivi
 export async function rankSubjects<T extends { id: string; createdAt: string }>(deps: LearningDeps, subjects: T[]): Promise<Result<T[]>> {
   try {
     return ok(rankSubjectsByActivity(subjects, await subjectActivity(deps)));
+  } catch (e) {
+    return err(e instanceof Error ? e.message : "과목 활동을 불러오지 못했습니다");
+  }
+}
+
+/** 저장함 과목 선택지: 최근 활동순으로 정렬하되 한 문제도 풀지 않은(직접 저장도 없는) 과목은 뺀다. 게스트는 활동이 없어 빈 목록 */
+export async function rankSolvedSubjects<T extends { id: string; createdAt: string }>(deps: LearningDeps, subjects: T[]): Promise<Result<T[]>> {
+  try {
+    const act = await subjectActivity(deps);
+    return ok(solvedSubjectsOnly(rankSubjectsByActivity(subjects, act), act));
   } catch (e) {
     return err(e instanceof Error ? e.message : "과목 활동을 불러오지 못했습니다");
   }

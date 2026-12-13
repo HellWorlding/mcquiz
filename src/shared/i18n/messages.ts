@@ -290,6 +290,7 @@ const M = {
   "saved.no_stats": ["아직 기록이 없습니다.", "No records yet."],
   "saved.weak": ["약점 {n}", "weak {n}"],
   "saved.no_subject": ["볼 수 있는 과목이 없습니다.", "No subjects available."],
+  "saved.no_solved_subject": ["아직 푼 과목이 없습니다. 문제를 풀면 그 과목이 여기에 나타납니다.", "No solved subjects yet. Subjects appear here once you answer a question."],
   "saved.export": ["내보내기", "Export"],
   "saved.export_json": ["JSON", "JSON"],
   "saved.export_md": ["Markdown", "Markdown"],

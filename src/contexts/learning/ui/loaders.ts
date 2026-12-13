@@ -18,7 +18,7 @@ import type { LessonProgress } from "../domain/lesson-progress";
 import { examDefaults, getExamPaper, getExamResult, listExamSittings, type ExamDefaults, type ExamPaperView, type ExamResultView } from "../application/exam";
 import type { ExamSittingRow } from "../application/ports";
 import { err, ok, type Result } from "@/shared/result";
-import { attemptCounts, rankSubjects, subjectActivity as activity, unitAttemptCountMap, unitProgress as progress, unitRoundScoreMap } from "../application/stats";
+import { attemptCounts, rankSolvedSubjects, rankSubjects, subjectActivity as activity, unitAttemptCountMap, unitProgress as progress, unitRoundScoreMap } from "../application/stats";
 
 /** 퀴즈 주소 + "개념 확인 포함" 거름망(check=1). 거름망은 화면 규칙이라 로더가 범위에 싣는다 */
 export type QuizSearchParams = DomainQuizSearchParams & { check?: string };
@@ -133,6 +133,14 @@ export async function listSubjectsByActivity(): Promise<Subject[]> {
   const list = await catalog.listSubjects();
   const r = await rankSubjects(deps, list);
   return r.ok ? r.data : list; // 활동 조회가 실패해도 홈이 죽지 않게 만든 순 그대로
+}
+
+/** 저장함 과목 선택지: 최근 활동순 + 한 문제도 풀지 않은 과목 제외. 활동 조회가 실패하면 빼지 않고 만든 순 그대로(저장함이 비지 않게) */
+export async function listSolvedSubjects(): Promise<Subject[]> {
+  const [catalog, deps] = await Promise.all([sessionCatalogApi(), sessionLearningDeps()]);
+  const list = await catalog.listSubjects();
+  const r = await rankSolvedSubjects(deps, list);
+  return r.ok ? r.data : list;
 }
 
 /** 과목 안에서 아직 끝내지 않은 내 퀴즈 (이어서 풀기 목록) */
