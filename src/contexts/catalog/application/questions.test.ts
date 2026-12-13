@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { admin, fakeDeps, unit, user } from "./fakes.test-util";
-import { questionIds, questionsByIds, searchQuestions, updateChoice, updateQuestion } from "./questions";
+import { lessonCheckIds, questionIds, questionsByIds, searchQuestions, updateChoice, updateQuestion } from "./questions";
 import type { Question } from "../domain/types";
 
 const q = (id: string, unitId: string | null, setId: string, ord: number): Question => ({
-  id, subjectId: "s", unitId, setId, ord, prompt: `질문 ${id}`, choices: [{ ord: 1, text: "가", explanation: null }, { ord: 2, text: "나", explanation: "나 해설" }, { ord: 3, text: "다", explanation: null }, { ord: 4, text: "라", explanation: null }],
+  id, subjectId: "s", unitId, setId, kind: "normal", lessonId: null, ord, prompt: `질문 ${id}`, choices: [{ ord: 1, text: "가", explanation: null }, { ord: 2, text: "나", explanation: "나 해설" }, { ord: 3, text: "다", explanation: null }, { ord: 4, text: "라", explanation: null }],
   correctChoice: 2, explanation: "해설", hint: null, topic: null, difficulty: null, trapTypes: [], tags: [], points: null, needsReview: false, unitConfidence: 1, sourceQuote: null, sourcePage: null, format: "markdown",
 });
 const units = [unit("top", "s", null, 1, "T"), unit("a", "s", "top", 1, "A"), unit("b", "s", "top", 2, "B")];
@@ -19,6 +19,25 @@ describe("questions use cases", () => {
     expect(await questionIds(f.deps, { kind: "units", subjectId: "s", unitIds: ["top"] })).toEqual(["q1", "q2", "q3"]);
     expect(await questionIds(f.deps, { kind: "units", subjectId: "s", unitIds: [] })).toEqual([]);
     expect(await questionIds(f.deps, { kind: "ids", ids: ["q4", "q1"] })).toEqual(["q4", "q1"]);
+  });
+  it("lessonCheckIds: 그 레슨의 개념 확인 문항만 번호 순으로 (보통 문항·다른 레슨 제외)", async () => {
+    const c = (id: string, lessonId: string, ord: number): Question => ({ ...q(id, "a", "x", ord), setId: null, kind: "check", lessonId });
+    const f = fakeDeps(user, { units, questions: [...questions, c("c2", "l1", 2), c("c1", "l1", 1), c("d1", "l2", 1)] });
+    expect(await lessonCheckIds(f.deps, "l1")).toEqual(["c1", "c2"]);
+    expect(await lessonCheckIds(f.deps, "l9")).toEqual([]);
+  });
+  it("개념 확인 문항은 기본으로 빠지고 includeCheck 일 때만 들어간다 (과목·단원·묶음·검색). ids 는 그대로", async () => {
+    const check: Question = { ...q("c1", "a", "x", 1), setId: null, kind: "check", lessonId: "l1" };
+    const f = fakeDeps(user, { units, questions: [...questions, check], collections: [{ id: "col", subjectId: "s", parentId: null, title: "묶음", sort: 0, scope: "private", createdBy: "u" }] });
+    await f.deps.collections.addItems("col", ["q1", "c1"]);
+    expect(await questionIds(f.deps, { kind: "subject", subjectId: "s" })).not.toContain("c1");
+    expect(await questionIds(f.deps, { kind: "subject", subjectId: "s", includeCheck: true })).toContain("c1");
+    expect(await questionIds(f.deps, { kind: "units", subjectId: "s", unitIds: ["a"] })).toEqual(["q1", "q2"]);
+    expect((await questionIds(f.deps, { kind: "units", subjectId: "s", unitIds: ["a"], includeCheck: true })).sort()).toEqual(["c1", "q1", "q2"]);
+    expect(await questionIds(f.deps, { kind: "collection", collectionId: "col" })).toEqual(["q1"]);
+    expect(await questionIds(f.deps, { kind: "collection", collectionId: "col", includeCheck: true })).toEqual(["q1", "c1"]);
+    expect(await questionIds(f.deps, { kind: "ids", ids: ["c1"] })).toEqual(["c1"]);
+    expect(await searchQuestions(f.deps, "s", "c1")).toEqual([]);
   });
   it("questionsByIds 는 요청 순서를 지키고 선지를 포함한다", async () => {
     const f = fakeDeps(user, { questions });

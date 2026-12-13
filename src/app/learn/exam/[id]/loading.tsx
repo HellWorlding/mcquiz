@@ -4,7 +4,7 @@ import { getT } from "@/shared/i18n/server";
 export default async function Loading() {
   const t = await getT();
   return (
-    <div className="flex animate-pulse flex-col gap-4" aria-busy="true" aria-label="불러오는 중">
+    <div className="flex animate-pulse flex-col gap-4" aria-busy="true" aria-label={t("common.loading")}>
       <div className="h-8 w-40 rounded-lg bg-border" />
       <div className="flex gap-2">
         <div className="h-8 w-20 rounded-full bg-border" />

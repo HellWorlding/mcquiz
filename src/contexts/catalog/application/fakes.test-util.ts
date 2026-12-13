@@ -1,15 +1,18 @@
 import type { CurrentUser } from "@/contexts/access";
 import type { Collection, Question, QuestionSet, Subject, Unit } from "../domain/types";
+import type { Category, ModeOverviewRow } from "../domain/category";
 import type { CatalogDeps, QuestionInsert } from "./ports";
 
 export const admin: CurrentUser = { id: "admin", email: "a@x", displayName: null, isAdmin: true, aiLimit: null };
 export const user: CurrentUser = { id: "user", email: "u@x", displayName: null, isAdmin: false, aiLimit: null };
 
 /** 인메모리 가짜 포트. 리포지토리 동작을 단순화한 것으로, use case 흐름만 검증한다 */
-export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject[]; units?: Unit[]; questions?: Question[]; sets?: QuestionSet[]; collections?: Collection[] } = {}) {
+export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject[]; units?: Unit[]; questions?: Question[]; sets?: QuestionSet[]; collections?: Collection[]; categories?: Category[] } = {}) {
   let seq = 0;
   const id = (p: string) => `${p}${++seq}`;
   const subjects = [...(seed.subjects ?? [])];
+  const categories = [...(seed.categories ?? [])];
+  const overviewCalls: { publicOnly: boolean }[] = [];
   const units = [...(seed.units ?? [])];
   const questions = [...(seed.questions ?? [])];
   const sets = [...(seed.sets ?? [])];
@@ -20,6 +23,8 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
   const fromInsert = (qid: string, setId: string | null, ord: number, q: QuestionInsert, prevFormat: Question["format"] = "markdown"): Question => ({
     id: qid,
     subjectId: q.subjectId,
+    kind: "normal",
+    lessonId: null,
     unitId: q.unitId,
     setId,
     ord,
@@ -56,6 +61,52 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
       },
       setVisibility: async (sid, v) => void (subjects.find((s) => s.id === sid)!.visibility = v),
       setExamOnly: async (sid, on) => void (subjects.find((s) => s.id === sid)!.examOnly = on),
+      // 실제 리포지토리처럼 바뀐 행이 없으면 실패한다
+      setCategory: async (sid, cid) => {
+        const s = subjects.find((x) => x.id === sid);
+        if (!s) throw new Error("과목을 찾을 수 없습니다.");
+        s.categoryId = cid;
+      },
+      setShortName: async (sid, name) => {
+        const s = subjects.find((x) => x.id === sid);
+        if (!s) throw new Error("과목을 찾을 수 없습니다.");
+        s.shortName = name;
+      },
+    },
+    categories: {
+      list: async () => [...categories].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, "ko")),
+      create: async (name, sort) => {
+        // 실제 DB 처럼 이름 유일 제약 위반이면 실패한다
+        if (categories.some((c) => c.name === name)) throw new Error('duplicate key value violates unique constraint "categories_name_key"');
+        const c: Category = { id: id("c"), name, sort, createdAt: "" };
+        categories.push(c);
+        return c;
+      },
+      update: async (cid, patch) => {
+        const c = categories.find((x) => x.id === cid);
+        if (!c) throw new Error("대분류를 찾을 수 없습니다.");
+        Object.assign(c, patch);
+      },
+      delete: async (cid) => {
+        const i = categories.findIndex((c) => c.id === cid);
+        if (i < 0) throw new Error("대분류를 찾을 수 없습니다.");
+        categories.splice(i, 1);
+        for (const s of subjects) if (s.categoryId === cid) s.categoryId = null;
+      },
+      // 진짜 읽기 모델(SQL)을 흉내 낸다: practice 는 모의고사 전용이 아닌 과목, exam 은 세트가 있는 과목. 게스트는 공개 과목만
+      overview: async (opts) => {
+        overviewCalls.push(opts);
+        const rows: ModeOverviewRow[] = [];
+        for (const s of subjects) {
+          if (opts.publicOnly && s.visibility !== "public") continue;
+          const cat = categories.find((c) => c.id === s.categoryId) ?? null;
+          const base = { categoryId: cat?.id ?? null, categoryName: cat?.name ?? null, categorySort: cat?.sort ?? null, subjectId: s.id, subjectName: s.name, shortName: s.shortName ?? null, visibility: s.visibility, examOnly: s.examOnly };
+          const setCount = sets.filter((x) => x.subjectId === s.id).length;
+          if (!s.examOnly) rows.push({ ...base, mode: "practice", contentCount: questions.filter((q) => q.subjectId === s.id).length });
+          if (setCount > 0) rows.push({ ...base, mode: "exam", contentCount: setCount });
+        }
+        return rows;
+      },
     },
     units: {
       list: async (sid) => units.filter((u) => u.subjectId === sid),
@@ -99,16 +150,17 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
     questions: {
       byIds: async (ids) => questions.filter((q) => ids.includes(q.id)),
       idsBySet: async (setId) => questions.filter((q) => q.setId === setId).sort((a, b) => a.ord - b.ord || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((q) => q.id),
-      idsInUnits: async (sid, unitIds) =>
+      idsInUnits: async (sid, unitIds, includeCheck = false) =>
         questions
-          .filter((q) => q.subjectId === sid && q.unitId && unitIds.includes(q.unitId))
+          .filter((q) => q.subjectId === sid && q.unitId && unitIds.includes(q.unitId) && (includeCheck || q.kind === "normal"))
           .sort((a, b) => (a.setId ?? "").localeCompare(b.setId ?? "") || a.ord - b.ord)
           .map((q) => ({ id: q.id, unitId: q.unitId })),
-      idsInSubject: async (sid) => questions.filter((q) => q.subjectId === sid).sort((a, b) => (a.setId ?? "").localeCompare(b.setId ?? "") || a.ord - b.ord).map((q) => q.id),
-      search: async (sid, text, limit) => questions.filter((q) => q.subjectId === sid && (q.prompt.includes(text) || q.explanation?.includes(text))).slice(0, limit),
-      findByPrompts: async (sid, prompts) => questions.filter((q) => q.subjectId === sid && prompts.includes(q.prompt)).map((q) => ({ id: q.id, unitId: q.unitId, prompt: q.prompt })),
+      idsInLesson: async (lid) => questions.filter((q) => q.lessonId === lid && q.kind === "check").sort((a, b) => a.ord - b.ord).map((q) => q.id),
+      idsInSubject: async (sid, includeCheck = false) => questions.filter((q) => q.subjectId === sid && (includeCheck || q.kind === "normal")).sort((a, b) => (a.setId ?? "").localeCompare(b.setId ?? "") || a.ord - b.ord).map((q) => q.id),
+      search: async (sid, text, limit, includeCheck = false) => questions.filter((q) => q.subjectId === sid && (includeCheck || q.kind === "normal") && (q.prompt.includes(text) || q.explanation?.includes(text))).slice(0, limit),
+      findByPrompts: async (sid, prompts) => questions.filter((q) => q.subjectId === sid && q.kind === "normal" && prompts.includes(q.prompt)).map((q) => ({ id: q.id, unitId: q.unitId, prompt: q.prompt })),
       findBySets: async (setIds) => questions.filter((q) => q.setId && setIds.includes(q.setId)).map((q) => ({ id: q.id, unitId: q.unitId, ord: q.ord })),
-      sampleOf: async (sid) => questions.find((q) => q.subjectId === sid) ?? null,
+      sampleOf: async (sid) => questions.find((q) => q.subjectId === sid && q.kind === "normal") ?? null,
       update: async (qid, patch) => void Object.assign(questions.find((q) => q.id === qid)!, patch),
       updateChoice: async (qid, ord, patch) => void Object.assign(questions.find((q) => q.id === qid)!.choices.find((c) => c.ord === ord)!, patch),
       delete: async (qid) => void questions.splice(questions.findIndex((q) => q.id === qid), 1),
@@ -155,7 +207,8 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
       list: async (sid) => collections.filter((c) => c.subjectId === sid),
       byId: async (cid) => collections.find((c) => c.id === cid) ?? null,
       allRefs: async () => collections.map((c) => ({ id: c.id, parentId: c.parentId })),
-      itemIds: async (ids) => items.filter((i) => ids.includes(i.collectionId)).map((i) => i.questionId),
+      itemIds: async (ids, includeCheck = false) =>
+        items.filter((i) => ids.includes(i.collectionId) && (includeCheck || questions.find((q) => q.id === i.questionId)?.kind !== "check")).map((i) => i.questionId),
       itemCounts: async (sid) => {
         const m = new Map<string, number>();
         for (const i of items) if (collections.find((c) => c.id === i.collectionId)?.subjectId === sid) m.set(i.collectionId, (m.get(i.collectionId) ?? 0) + 1);
@@ -174,7 +227,7 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
       removeItem: async (cid, qid) => void items.splice(items.findIndex((i) => i.collectionId === cid && i.questionId === qid), 1),
     },
   };
-  return { deps, subjects, units, questions, sets, collections, items, classifyScores };
+  return { deps, subjects, categories, overviewCalls, units, questions, sets, collections, items, classifyScores };
 }
 
 export const unit = (id: string, subjectId: string, parentId: string | null, no: number | null, title: string, sort = no ?? 1): Unit => ({ id, subjectId, parentId, no, title, sort, priority: null });

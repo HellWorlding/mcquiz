@@ -52,7 +52,7 @@ export {
 } from "./domain/export";
 export { buildLearningSummary, type LearningSummaryInput } from "./domain/summary";
 
-export type { LearningDeps, AttemptRepo, SessionRepo, MarkRepo, NoteRepo, StatsReadModel, CatalogQuestions, CatalogScope, Clock, Rng, ExamRepo, ExamSittingRow, ExamAnswerRow } from "./application/ports";
+export type { LearningDeps, LessonProgressRepo, AttemptRepo, SessionRepo, MarkRepo, NoteRepo, StatsReadModel, CatalogQuestions, CatalogScope, Clock, Rng, ExamRepo, ExamSittingRow, ExamAnswerRow } from "./application/ports";
 export type { LearningApi } from "./application/api";
 export { learningApiFrom } from "./application/api";
 export { assembleQuiz, resolveQuizIds, scopeTitle, recordAttempt, toggleConfused, saveProgress, deleteSession, listUnfinishedSessions, getSession, type AssembleQuizInput, type RecordAttemptInput, type SaveProgressInput } from "./application/quiz";
@@ -70,6 +70,7 @@ export {
   saveExamAnswer,
   submitExam,
   listExamSittings,
+  questionInOpenExam,
   EXAM_ALREADY_SUBMITTED,
   EXAM_NOT_SUBMITTED,
   type StartExamInput,
@@ -88,3 +89,19 @@ export { examQuestionView, type ExamQuestionView, type ExamScore, type ExamSumma
 
 // 풀이 기록 있음 여부 읽기 (사용자 생성 8/40)
 export { hasRecords } from "./application/records";
+
+// 레슨 진도·수료 (학습 모드 9/19)
+export { recordLessonPage, finishCheckRound, listLessonProgress, LESSON_NOT_FOUND, INVALID_PAGE, NO_CHECK_QUESTIONS, LOGIN_REQUIRED } from "./application/lesson-progress";
+export {
+  CHECK_ROUNDS_TO_COMPLETE,
+  MAX_LESSON_PAGES,
+  isCompleted,
+  isValidPageRecord,
+  resumePage,
+  completedCount,
+  roundsLeft,
+  type LessonProgress,
+  type CompletionReason,
+} from "./domain/lesson-progress";
+// 레슨 개념 확인 풀이 계산 (학습 모드 15/19)
+export { wrongIds, checkScore, isFullRound, progressErrorKey, completionKey, type CheckAnswer } from "./domain/lesson-check";

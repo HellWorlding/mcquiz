@@ -50,6 +50,13 @@
 | 근거 인용 | SourceQuote / SourcePage | 문항이 가리키는 자료 문장·쪽 | source_quote, source_page | Knowledge 와의 연결고리. 이름 유지 |
 | 순위 | Priority | 시작 화면 단원 배지 1~5 | priority | |
 | 문항 수 | QuestionCount | 단원·묶음별 개수 | question_counts_by_unit | |
+| 학습 모드 | LearningMode (`roadmap` `summary` `practice` `exam`) | 첫 화면 2x2 에서 고르는 네 가지: 학습 로드맵·키워드 요약·문제 풀기·모의고사 | LEARNING_MODES | D-049. 로드맵·요약은 내용이 생기기 전까지 "준비 중" |
+| 대분류 | Category | 과목을 묶는 갈래. 권한 칸이 없고, 읽을 수 있는 과목이 든 대분류만 보인다 | catalog.categories, subjects.category_id | D-049. 배정은 관리자 화면·CLI 로만(시드에 넣지 않는다). 대분류 없는 과목은 화면에서 "기타" |
+| 중분류 | = 과목 Subject | 대분류 아래의 과목. 새 이름을 만들지 않는다 | subjects | 화면에는 짧은 이름을 쓴다 |
+| 소분류 | = 단원 Unit | 과목 아래의 단원 트리 그대로 | units | |
+| 짧은 이름 | ShortName | 화면(카드·이어서 줄)에 쓰는 과목의 짧은 이름. 없으면 과목 이름 | subjects.short_name, subjectLabel | 40자까지 |
+| 모드 읽기 모델 | ModeOverview | 모드별로 보이는 대분류·과목·내용 수를 한 번에 주는 조회. 문제 풀기는 모의고사 전용이 아닌 과목(문항 수), 모의고사는 세트가 있는 과목(세트 수), 학습 로드맵은 게시 레슨이 있는 과목(게시 레슨 수), 키워드 요약은 게시 요약이 있는 과목(게시 요약 수) | catalog.mode_overview, guest_mode_overview(게스트: 공개 과목만) | 개인 과목은 원 과목의 대분류를 따른다 |
+| 개념 확인 문항 | CheckQuestion (`questions.kind = 'check'`) | 레슨 끝에 푸는 쉬운 문항. 세트에 속하지 않고(set_id 없음) 레슨에 붙는다(lesson_id). 보통 문항은 `kind = 'normal'` | catalog.questions.kind, lesson_id | D-049. 회독·단원 문항 수·진행률·안 푼 문항·모의고사에서는 빠지고, 통계·저장함에는 들어간다. 문제 풀기에는 "개념 확인 포함" 거름망(includeCheck)으로만. 문항 반입으로는 생기지 않는다 |
 
 ## 3. Learning (학습) — 풀이·회독·저장함·메모
 
@@ -149,6 +156,23 @@
 | 전체 차단기 | GlobalBreaker | 전체 월 상한 도달 또는 멈춤 스위치로 사용자 생성 전체를 닫는 장치 | 설정 행 1개 |
 | 멈춤 스위치 | StopSwitch (`settings.stop_switch`) | 관리자가 새 사용자 생성 작업 접수를 즉시 멈추는 긴급 정지 설정 | 현재 구현은 새 작업 접수만 차단. 진행 중 작업은 막지 않으며 단계 사이 중지는 예정. 전체 차단기가 닫히는 원인 중 하나 |
 | 가리기 | Masking (`maskSensitive`) | 주민번호·전화·이메일·카드/계좌·키/토큰 꼴을 모델·저장 전에 표지로 바꾸는 일. 종류별 개수만 남긴다 (UG14) | 원문은 가린 구간만 바뀜 |
+
+## 6c. Curriculum (교육과정) — 레슨·트랙·요약 (D-049, 2026-12-13)
+
+줄글 교재와 빠른 복습용 요약. 스키마 `curriculum`. 학습자에게는 게시(published)된 것만 보이고, 관리자(관리 가능한 과목)와 개인 과목 주인은 초안(draft)도 보고 쓴다.
+
+| 한국어 | 영어 | 뜻 | 비고 |
+|---|---|---|---|
+| 학습 로드맵 | Roadmap | 과목 하나의 레슨들을 지그재그 길 지도로 보여 주는 화면. 모드 이름은 `roadmap` | 게시 레슨이 하나라도 있는 과목만 모드 목록에 나온다 |
+| 레슨 | Lesson (`curriculum.lessons`) | 단원 하나(트랙이 있으면 단원×트랙)당 한 편인 줄글 교재. 책처럼 쪽을 넘겨 읽는다 | 본문 `body_md` 200KB 까지. 상태 draft/published, 다시 넣으면 version 이 오른다 |
+| 레슨 메타 | LessonMeta | 본문을 뺀 레슨 정보(id·단원·트랙·제목·상태·버전·고친 시각). 목록·지도는 이것만 읽는다 | LESSON_META_COLUMNS |
+| 트랙 | Track (`curriculum.tracks`) | 같은 과목 안의 난이도 단계. 예: 초급·중급·심화·마스터 | 트랙이 없는 과목은 기본 트랙(track_id null) 하나로 본다 |
+| 키워드 요약 | KeywordSummary (`curriculum.summaries`) | 결론, 단원별 키워드와 짧은 설명(★), 원문 보기, 한두 줄 마무리. 모드 이름은 `summary` | unit_id null 은 과목 전체 결론 |
+| 게시 상태 | ContentStatus (`draft` `published`) | 레슨·요약이 학습자에게 보이는지 | RLS 가 거른다 |
+| 콘텐츠 문서 | ContentDoc (`mcquiz-lesson v1` · `mcquiz-summary v1`) | 레슨·요약을 MD 또는 JSON 으로 반입·내보내기하는 문서 형식. 레슨 문서 한 편 = 레슨 한 편(+ 끝의 `## 개념 확인` 절), 요약 문서 한 편 = 과목(트랙) 요약 전체 | 한 편 200KB 까지. 그림은 조각 11 |
+| 콘텐츠 반입 | ContentImport (`importContent`) | 콘텐츠 문서를 검사(check)만 하거나 저장(commit)하는 일. 단원 경로가 없으면 새 단원을 만들지 않고 실패한다 | 문항 반입(Import)과 구분. 관리자·개인 과목 주인만 |
+| 재반입 | Reimport | 이미 있는 레슨(같은 단원×트랙)을 다시 넣는 것. 본문을 바꾸고 version 을 1 올린다. 개념 확인 문항은 풀이 기록이 있으면 지우지 않고 레슨에서만 뗀다 | version 은 재반입 때만 오른다 |
+| 쪽 | Page | 레슨 본문을 읽는 단위. `## ` 제목마다, 또는 `<!-- page -->` 에서 나뉜다 | `lessonPages` |
 
 ## 7. API v2 이름 규칙
 

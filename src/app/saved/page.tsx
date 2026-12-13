@@ -25,7 +25,7 @@ export default async function SavedPage({ searchParams }: { searchParams: Promis
   ]);
   const sets = setsR.ok ? setsR.data : [];
   const loadFailed = !saved.ok;
-  const { summary, questions, units, roundScores } = saved.ok ? saved.data : { summary: null, questions: [], units: [], roundScores: {} as Record<string, never> };
+  const { summary, questions, units, roundScores, checkIds, checkAttempted } = saved.ok ? saved.data : { summary: null, questions: [], units: [], roundScores: {} as Record<string, never>, checkIds: [], checkAttempted: 0 };
   return (
     <section className="flex flex-col gap-4">
       <h1 className="text-2xl font-bold">{t("saved.title")}</h1>
@@ -41,7 +41,7 @@ export default async function SavedPage({ searchParams }: { searchParams: Promis
         ))}
       </div>
       {loadFailed && <p role="alert" className="card text-bad">저장된 문항을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.</p>}
-      {summary && <SavedBoxView key={current.id} subject={current} summary={summary} questions={questions} units={units} roundScores={roundScores} VariantButton={variantEnabled ? VariantButton : undefined} sets={sets.map((x) => ({ id: x.id, title: x.title, createdAt: x.createdAt }))} />}
+      {summary && <SavedBoxView key={current.id} subject={current} summary={summary} questions={questions} units={units} roundScores={roundScores} checkIds={checkIds} checkAttempted={checkAttempted} VariantButton={variantEnabled ? VariantButton : undefined} sets={sets.map((x) => ({ id: x.id, title: x.title, createdAt: x.createdAt }))} />}
     </section>
   );
 }

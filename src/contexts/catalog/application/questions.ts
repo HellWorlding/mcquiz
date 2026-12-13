@@ -5,7 +5,10 @@ import { collectionSubtreeIds } from "../domain/collection";
 import { attempt, requireAdmin } from "./guards";
 import type { CatalogDeps, ChoicePatch } from "./ports";
 
-/** 범위에 해당하는 문항 id 목록 (세트 순서 / 단원 순서대로). "units" 는 하위 단원 포함 */
+/**
+ * 범위에 해당하는 문항 id 목록 (세트 순서 / 단원 순서대로). "units" 는 하위 단원 포함.
+ * 개념 확인 문항은 scope.includeCheck 일 때만 들어간다 ("ids" 는 받은 그대로)
+ */
 export async function questionIds(deps: CatalogDeps, scope: QuestionScope): Promise<string[]> {
   switch (scope.kind) {
     case "set":
@@ -14,20 +17,25 @@ export async function questionIds(deps: CatalogDeps, scope: QuestionScope): Prom
       if (scope.unitIds.length === 0) return [];
       const all = await deps.units.subtree(scope.unitIds);
       if (all.length === 0) return [];
-      const rows = await deps.questions.idsInUnits(scope.subjectId, all);
+      const rows = await deps.questions.idsInUnits(scope.subjectId, all, scope.includeCheck ?? false);
       // 단원 순서(선택 순서 → 하위 순서)대로 정렬. 같은 단원 안에서는 리포지토리의 세트·번호 순서 유지
       const unitOrder = new Map(all.map((id, i) => [id, i]));
       return rows.sort((a, b) => (unitOrder.get(a.unitId ?? "") ?? 0) - (unitOrder.get(b.unitId ?? "") ?? 0)).map((r) => r.id);
     }
     case "collection": {
       const ids = collectionSubtreeIds(await deps.collections.allRefs(), scope.collectionId);
-      return [...new Set(await deps.collections.itemIds(ids))];
+      return [...new Set(await deps.collections.itemIds(ids, scope.includeCheck ?? false))];
     }
     case "subject":
-      return deps.questions.idsInSubject(scope.subjectId);
+      return deps.questions.idsInSubject(scope.subjectId, scope.includeCheck ?? false);
     case "ids":
       return scope.ids;
   }
+}
+
+/** 레슨의 개념 확인 문항 id (번호순). 읽을 수 없는 레슨은 RLS 로 빈 목록 */
+export async function lessonCheckIds(deps: CatalogDeps, lessonId: string): Promise<string[]> {
+  return deps.questions.idsInLesson(lessonId);
 }
 
 /** 문항 + 선지를 id 순서 그대로 (RLS 적용) */
@@ -41,10 +49,10 @@ export async function questionsByIds(deps: CatalogDeps, ids: string[]): Promise<
 }
 
 /** 질문문·해설 글자 검색 (중복 확인용) */
-export async function searchQuestions(deps: CatalogDeps, subjectId: string, text: string, limit = 20) {
+export async function searchQuestions(deps: CatalogDeps, subjectId: string, text: string, limit = 20, includeCheck = false) {
   const q = text.trim();
   if (!q) return [];
-  return deps.questions.search(subjectId, q, limit);
+  return deps.questions.search(subjectId, q, limit, includeCheck);
 }
 
 export async function listSets(deps: CatalogDeps, subjectId: string): Promise<Result<QuestionSet[]>> {

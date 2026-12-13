@@ -1,0 +1,51 @@
+import "server-only";
+import { ok } from "@/shared/result";
+import type { Lesson, TrackId } from "../domain/lesson";
+import type { SummaryUnitRef } from "../domain/summary";
+import { getLesson, listLessonMeta, listTracks } from "../application/lessons";
+import { getGuestSummaryView, getSummaryView } from "../application/summaries";
+import { lessonPageImages } from "../application/images";
+import { getLessonPrintView } from "../application/print";
+import { sessionDeps, sessionImageDeps } from "../infrastructure/session-deps";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 로드맵 지도용: 트랙과 레슨 메타(본문 없음)와 편집 권한을 한 번에 */
+export async function loadLessonMap(subjectId: string, trackId?: TrackId) {
+  const deps = await sessionDeps();
+  const [tracks, lessons, canEdit] = await Promise.all([listTracks(deps, subjectId), listLessonMeta(deps, { subjectId, trackId }), deps.tracks.canEdit(subjectId)]);
+  return { tracks, lessons, canEdit };
+}
+
+/**
+ * 키워드 요약 화면: 단원 목록(다른 컨텍스트 로더가 준 것)을 기다리는 동안 요약 행을 함께 읽는다.
+ * 비로그인(게스트)은 공개 과목의 게시 요약만 주는 DB 함수(guest_summaries)로 읽는다 — 서비스 키·코드 거름 없음
+ */
+export async function loadSummaryView(subjectId: string, units: Promise<SummaryUnitRef[]>) {
+  const [deps, unitList] = await Promise.all([sessionDeps(), units]);
+  if (!deps.user) return getGuestSummaryView(deps, { subjectId, units: unitList });
+  return getSummaryView(deps, { subjectId, units: unitList });
+}
+
+/**
+ * 레슨 책 보기용: 본문 포함 한 편과 편집 권한. 읽을 수 없는 레슨·초안(학습자)은 lesson 이 null.
+ * lessonId 가 uuid 모양이 아니면 DB 를 부르지 않고 null (DB 오류 문구 대신 404)
+ */
+export async function loadLesson(lessonId: string) {
+  const deps = await sessionDeps();
+  if (!UUID.test(lessonId)) return { lesson: ok<Lesson | null>(null), canEdit: false };
+  const lesson = await getLesson(deps, lessonId);
+  const canEdit = lesson.ok && lesson.data ? await deps.tracks.canEdit(lesson.data.subjectId) : false;
+  return { lesson, canEdit };
+}
+
+/** 레슨 한 쪽의 그림 서명 주소(10분)와 막은 주소. 쪽 본문 렌더(조각 15)가 urls 로 mcq-image: 를 바꿔 그린다 */
+export async function loadLessonPageImages(lessonId: string, page: number) {
+  return lessonPageImages(await sessionImageDeps(), { lessonId, page });
+}
+
+/** 레슨 인쇄 화면: 과목의 레슨 본문과 그림 서명 주소를 한 번에. 단원 목록(다른 컨텍스트 로더가 준 것)을 기다리는 동안 함께 읽는다 */
+export async function loadLessonPrint(subjectId: string, units: Promise<SummaryUnitRef[]>) {
+  const [deps, unitList] = await Promise.all([sessionImageDeps(), units]);
+  return getLessonPrintView(deps, { subjectId, units: unitList });
+}

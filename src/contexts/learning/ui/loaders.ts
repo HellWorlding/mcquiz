@@ -3,20 +3,25 @@ import { cookies } from "next/headers";
 import { difficultyLabel, unitPathLabel } from "@/shared/labels";
 import { hashString } from "../domain/shuffle";
 import { capForGuest, GUEST_TRIAL_COOKIE, GUEST_TRIAL_LIMIT, isTrialUsed, quizKeyOf } from "../domain/guest";
-import type { Subject } from "@/contexts/catalog";
-import { parseQuizParams, type QuizSearchParams } from "../domain/quiz";
+import type { ModeOverview, Subject } from "@/contexts/catalog";
+import { continueLine, continueSubjects, recentSubjects, withLessonActivity, type ContinueLine } from "./continue-line";
+import { parseQuizParams, type QuizSearchParams as DomainQuizSearchParams } from "../domain/quiz";
+import { checkAttemptedCount, checkIdsOf, withCheckScope } from "./check-question";
 import { questionNumbers as numberLabels } from "../domain/runner";
 import type { LearningUnit, NoteItem, QuizQuestion, ResumeState, SavedBoxSummary, SubjectActivity, UnfinishedSession, UnitAttemptCounts, UnitProgressRow, UnitRoundScores } from "../domain/types";
 import { sessionCatalogApi, sessionLearningDeps } from "../infrastructure/session-deps";
 import { confusedCarryIds, examOnlyBlock, getSession, listUnfinishedSessions as listUnfinished, resolveQuizIds, scopeTitle, EXAM_ONLY_ERROR } from "../application/quiz";
 import { savedBoxSummary as summary, savedIdsFor, visibleSavedIds } from "../application/saved-box";
 import { listNotes, notesFor } from "../application/notes";
+import { latestLesson, listLessonProgress } from "../application/lesson-progress";
+import type { LessonProgress } from "../domain/lesson-progress";
 import { examDefaults, getExamPaper, getExamResult, listExamSittings, type ExamDefaults, type ExamPaperView, type ExamResultView } from "../application/exam";
 import type { ExamSittingRow } from "../application/ports";
 import { err, ok, type Result } from "@/shared/result";
 import { attemptCounts, rankSubjects, subjectActivity as activity, unitAttemptCountMap, unitProgress as progress, unitRoundScoreMap } from "../application/stats";
 
-export type { QuizSearchParams };
+/** 퀴즈 주소 + "개념 확인 포함" 거름망(check=1). 거름망은 화면 규칙이라 로더가 범위에 싣는다 */
+export type QuizSearchParams = DomainQuizSearchParams & { check?: string };
 
 export type ResolvedQuiz = {
   questions: QuizQuestion[];
@@ -67,7 +72,7 @@ const TITLE: Record<ReturnType<typeof parseQuizParams>["titleKind"], string> = {
 export async function loadQuiz(params: QuizSearchParams): Promise<ResolvedQuiz> {
   const deps = await sessionLearningDeps();
   // 주소에 seed 가 있으면 그것으로 (다시 로드해도 같은 세트·순서, D-026). 없으면 새로 만들고 풀이 화면이 주소에 붙인다
-  const p = parseQuizParams(params, deps.rng.seed());
+  const p = withCheckScope(parseQuizParams(params, deps.rng.seed()), params.check);
   const seed = p.seed;
   const isGuest = !deps.user;
   const guestQuizKey = quizKeyOf(params as Record<string, string | string[] | undefined>);
@@ -155,13 +160,30 @@ export async function savedBoxSummary(subjectId: string): Promise<SavedBoxSummar
   return summary(await sessionLearningDeps(), subjectId);
 }
 
-/** 저장함 페이지에 필요한 것 한 번에: 요약 + 목록 문항 본문 + 단원 + 회독 점수 */
-export async function loadSavedBox(subjectId: string, opts: { examOnly?: boolean } = {}): Promise<Result<{ summary: SavedBoxSummary | null; questions: QuizQuestion[]; units: LearningUnit[]; roundScores: UnitRoundScores }>> {
+export type SavedBoxData = {
+  summary: SavedBoxSummary | null;
+  questions: QuizQuestion[];
+  units: LearningUnit[];
+  roundScores: UnitRoundScores;
+  /** 개념 확인 문항 id (배지·내보내기 거름망용) */
+  checkIds: string[];
+  /** 통계에 든 개념 확인 문항 수 (답을 고른 것) */
+  checkAttempted: number;
+};
+
+/** 저장함 페이지에 필요한 것 한 번에: 요약 + 목록 문항 본문 + 단원 + 회독 점수 + 개념 확인 문항 표시 */
+export async function loadSavedBox(subjectId: string, opts: { examOnly?: boolean } = {}): Promise<Result<SavedBoxData>> {
   try {
     const deps = await sessionLearningDeps();
-    const [s, units, roundScores] = await Promise.all([summary(deps, subjectId, { bySet: !!opts.examOnly }), deps.catalog.listUnits(subjectId), unitRoundScoreMap(deps, subjectId)]);
+    const [s, units, roundScores, stats] = await Promise.all([
+      summary(deps, subjectId, { bySet: !!opts.examOnly }),
+      deps.catalog.listUnits(subjectId),
+      unitRoundScoreMap(deps, subjectId),
+      // 집계의 kind 로 배지를 단다 (저장함 항목은 모두 집계 행이 있다)
+      deps.user ? deps.stats.questionStats(subjectId) : Promise.resolve([]),
+    ]);
     const questions = s ? await deps.catalog.questionsByIds(s.items.map((i) => i.questionId)) : [];
-    return ok({ summary: s, questions, units, roundScores });
+    return ok({ summary: s, questions, units, roundScores, checkIds: checkIdsOf(stats), checkAttempted: checkAttemptedCount(stats) });
   } catch (e) {
     return err(e instanceof Error ? e.message : String(e));
   }
@@ -185,6 +207,18 @@ export async function getNotesFor(questionIds: string[]): Promise<Record<string,
 /** 내 메모 전체 (과목으로 거르기 가능) */
 export async function listMyNotes(subjectId: string | null): Promise<NoteItem[]> {
   return listNotes(await sessionLearningDeps(), subjectId);
+}
+
+/** 주어진 문항 중 개념 확인 문항 id (메모 화면 배지용, RLS 로 읽히는 것만) */
+export async function checkIdsAmong(questionIds: string[]): Promise<string[]> {
+  if (questionIds.length === 0) return [];
+  try {
+    const qs = await (await sessionCatalogApi()).questionsByIds(questionIds);
+    return qs.filter((q) => q.kind === "check").map((q) => q.id);
+  } catch (e) {
+    console.error("[learning] checkIdsAmong 실패:", e instanceof Error ? e.message : e);
+    return []; // 배지만 빠지고 메모 화면은 뜬다
+  }
 }
 
 /** 과목별 내 활동 (시작 화면 정렬용) */
@@ -225,4 +259,44 @@ export async function loadExamResult(id: string): Promise<Result<ExamResultView>
 /** 과목의 지난 모의고사 (최근 순) */
 export async function loadExamHistory(subjectId: string): Promise<Result<ExamSittingRow[]>> {
   return listExamSittings(await sessionLearningDeps(), { subjectId });
+}
+
+/**
+ * 첫 화면 이어서 줄: 최근 활동한 과목(활동 조회 한 번) 중 홈 읽기 모델에 보이는 것만 limit 개.
+ * 과목마다 끝내지 않은 퀴즈 1개·지난 응시 1개로 모드와 주소를 정한다. 게스트는 빈 목록, 조회 실패는 null (홈이 죽지 않게)
+ */
+export async function loadContinueLines(overview: ModeOverview, limit = 3): Promise<ContinueLine[] | null> {
+  const deps = await sessionLearningDeps();
+  if (!deps.user) return [];
+  try {
+    // 최근에 읽은 레슨 하나(조회 한 번)를 활동에 합친다. 실패해도 이어서 줄의 나머지는 그린다
+    const [acts, lesson] = await Promise.all([activity(deps), latestLesson(deps).catch(() => null)]);
+    const recent = recentSubjects(withLessonActivity(acts, lesson), continueSubjects(overview), limit);
+    const lines = await Promise.all(
+      recent.map(async ({ subject, lastAt }) => {
+        const [sessions, sittings] = await Promise.all([
+          // 가장 최근 미완료 퀴즈 하나만 쓴다 (본인 것만, RLS)
+          subject.inPractice ? deps.sessions.listUnfinished(subject.id, 1) : Promise.resolve([]),
+          subject.inExam ? listExamSittings(deps, { subjectId: subject.id, limit: 1 }) : Promise.resolve(ok([] as ExamSittingRow[])),
+        ]);
+        const sitting = sittings.ok ? (sittings.data[0] ?? null) : null;
+        return continueLine({ subject, lastAt, session: sessions[0] ?? null, sitting, lesson: lesson?.subjectId === subject.id ? lesson : null });
+      }),
+    );
+    return lines.filter((l): l is ContinueLine => l !== null);
+  } catch (e) {
+    console.error("[learning] loadContinueLines 실패:", e instanceof Error ? e.message : e);
+    return null; // 실패는 "기록 없음" 과 구분해 화면이 이어서 칸을 숨긴다
+  }
+}
+
+/** 레슨 개념 확인 문항 본문(선지 포함, ids 순서). 읽을 수 없는 문항은 빠진다 (RLS) */
+export async function loadCheckQuestions(ids: string[]): Promise<QuizQuestion[]> {
+  if (ids.length === 0) return [];
+  return (await sessionLearningDeps()).catalog.questionsByIds(ids);
+}
+
+/** 로드맵 지도용: 과목의 내 레슨 진도. 게스트·기록 없음은 빈 배열 */
+export async function loadLessonProgress(subjectId: string): Promise<LessonProgress[]> {
+  return listLessonProgress(await sessionLearningDeps(), subjectId);
 }

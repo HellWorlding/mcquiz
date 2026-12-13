@@ -56,3 +56,27 @@ export const inlineComponents: Components = {
   // 선지 버튼 안에서는 링크를 만들지 않는다 (버튼 클릭이 링크로 새지 않게)
   a: ({ children }) => <span className="md-a">{children}</span>,
 };
+
+const gateCache = new WeakMap<Components, WeakMap<(src: string) => string | null, Components>>();
+
+/**
+ * 그림 src 를 허락 함수로 거른다: 허락 못 받은 그림은 img 대신 대체 글자(alt)만 그린다.
+ * 같은 (base, allow) 에는 같은 components 객체를 돌려준다 — 렌더마다 img 렌더러가 새로 생기면 React 가 그림을 다시 마운트하므로,
+ * 호출하는 쪽은 allow 를 렌더 밖(또는 useCallback)에서 안정적으로 넘긴다
+ */
+export function withImageGate(base: Components, allow: (src: string) => string | null): Components {
+  const byAllow = gateCache.get(base) ?? new WeakMap<(src: string) => string | null, Components>();
+  gateCache.set(base, byAllow);
+  const hit = byAllow.get(allow);
+  if (hit) return hit;
+  const made: Components = {
+    ...base,
+    img: ({ src, alt }) => {
+      const ok = typeof src === "string" && src ? allow(src) : null;
+      // eslint-disable-next-line @next/next/no-img-element -- 서명 URL 만 통과한 레슨 그림
+      return ok ? <img src={ok} alt={alt ?? ""} loading="lazy" /> : <span className="md-a">{alt ?? ""}</span>;
+    },
+  };
+  byAllow.set(allow, made);
+  return made;
+}

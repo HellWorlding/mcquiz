@@ -271,7 +271,21 @@ isOneToOne: false
           }
         },"catalog": {
           Tables: {
-            "choices": {
+            "categories": {
+                  Row: {
+                    "created_at": string,"id": string,"name": string,"sort": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: string,"name": string,"sort"?: number
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"name"?: string,"sort"?: number
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"choices": {
                   Row: {
                     "explanation": string | null,"id": string,"ord": number,"question_id": string,"text": string
                   }
@@ -365,14 +379,14 @@ isOneToOne: false
                   ]
                 },"questions": {
                   Row: {
-                    "choice_count": number,"correct_choice": number | null,"created_at": string,"difficulty": string | null,"explanation": string | null,"format": string,"hint": string | null,"id": string,"needs_review": boolean,"ord": number,"parent_question_id": string | null,"points": number | null,"prompt": string,"set_id": string,"source_page": number | null,"source_quote": string | null,"subject_id": string,"tags": (string)[],"topic": string | null,"trap_types": (string)[],"unit_confidence": number | null,"unit_id": string | null
+                    "choice_count": number,"correct_choice": number | null,"created_at": string,"difficulty": string | null,"explanation": string | null,"format": string,"hint": string | null,"id": string,"kind": string,"lesson_id": string | null,"needs_review": boolean,"ord": number,"parent_question_id": string | null,"points": number | null,"prompt": string,"set_id": string | null,"source_page": number | null,"source_quote": string | null,"subject_id": string,"tags": (string)[],"topic": string | null,"trap_types": (string)[],"unit_confidence": number | null,"unit_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "choice_count"?: number,"correct_choice"?: number | null,"created_at"?: string,"difficulty"?: string | null,"explanation"?: string | null,"format"?: string,"hint"?: string | null,"id"?: string,"needs_review"?: boolean,"ord"?: number,"parent_question_id"?: string | null,"points"?: number | null,"prompt": string,"set_id": string,"source_page"?: number | null,"source_quote"?: string | null,"subject_id": string,"tags"?: (string)[],"topic"?: string | null,"trap_types"?: (string)[],"unit_confidence"?: number | null,"unit_id"?: string | null
+                    "choice_count"?: number,"correct_choice"?: number | null,"created_at"?: string,"difficulty"?: string | null,"explanation"?: string | null,"format"?: string,"hint"?: string | null,"id"?: string,"kind"?: string,"lesson_id"?: string | null,"needs_review"?: boolean,"ord"?: number,"parent_question_id"?: string | null,"points"?: number | null,"prompt": string,"set_id"?: string | null,"source_page"?: number | null,"source_quote"?: string | null,"subject_id": string,"tags"?: (string)[],"topic"?: string | null,"trap_types"?: (string)[],"unit_confidence"?: number | null,"unit_id"?: string | null
                   }
                   Update: {
-                    "choice_count"?: number,"correct_choice"?: number | null,"created_at"?: string,"difficulty"?: string | null,"explanation"?: string | null,"format"?: string,"hint"?: string | null,"id"?: string,"needs_review"?: boolean,"ord"?: number,"parent_question_id"?: string | null,"points"?: number | null,"prompt"?: string,"set_id"?: string,"source_page"?: number | null,"source_quote"?: string | null,"subject_id"?: string,"tags"?: (string)[],"topic"?: string | null,"trap_types"?: (string)[],"unit_confidence"?: number | null,"unit_id"?: string | null
+                    "choice_count"?: number,"correct_choice"?: number | null,"created_at"?: string,"difficulty"?: string | null,"explanation"?: string | null,"format"?: string,"hint"?: string | null,"id"?: string,"kind"?: string,"lesson_id"?: string | null,"needs_review"?: boolean,"ord"?: number,"parent_question_id"?: string | null,"points"?: number | null,"prompt"?: string,"set_id"?: string | null,"source_page"?: number | null,"source_quote"?: string | null,"subject_id"?: string,"tags"?: (string)[],"topic"?: string | null,"trap_types"?: (string)[],"unit_confidence"?: number | null,"unit_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -403,14 +417,14 @@ isOneToOne: false
                   ]
                 },"subjects": {
                   Row: {
-                    "base_subject_id": string | null,"created_at": string,"exam_only": boolean,"id": string,"name": string,"owner_id": string | null,"visibility": string
+                    "base_subject_id": string | null,"category_id": string | null,"created_at": string,"exam_only": boolean,"id": string,"name": string,"owner_id": string | null,"short_name": string | null,"visibility": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "base_subject_id"?: string | null,"created_at"?: string,"exam_only"?: boolean,"id"?: string,"name": string,"owner_id"?: string | null,"visibility"?: string
+                    "base_subject_id"?: string | null,"category_id"?: string | null,"created_at"?: string,"exam_only"?: boolean,"id"?: string,"name": string,"owner_id"?: string | null,"short_name"?: string | null,"visibility"?: string
                   }
                   Update: {
-                    "base_subject_id"?: string | null,"created_at"?: string,"exam_only"?: boolean,"id"?: string,"name"?: string,"owner_id"?: string | null,"visibility"?: string
+                    "base_subject_id"?: string | null,"category_id"?: string | null,"created_at"?: string,"exam_only"?: boolean,"id"?: string,"name"?: string,"owner_id"?: string | null,"short_name"?: string | null,"visibility"?: string
                   }
                   Relationships: [
                     {
@@ -418,6 +432,12 @@ isOneToOne: false
       columns: ["base_subject_id"]
 isOneToOne: false
       referencedRelation: "subjects"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "subjects_category_id_fkey"
+      columns: ["category_id"]
+isOneToOne: false
+      referencedRelation: "categories"
       referencedColumns: ["id"]
     }
                   ]
@@ -475,6 +495,16 @@ isOneToOne: false
                            },
 "ensure_personal_subject":
 { Args: { "p_base": string }; Returns: string
+                           },
+"guest_mode_overview":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "category_id": string,"category_name": string,"category_sort": number,"content_count": number,"exam_only": boolean,"mode": string,"short_name": string,"subject_id": string,"subject_name": string,"visibility": string
+            }[]
+                           },
+"mode_overview":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "category_id": string,"category_name": string,"category_sort": number,"content_count": number,"exam_only": boolean,"mode": string,"short_name": string,"subject_id": string,"subject_name": string,"visibility": string
+            }[]
                            },
 "personal_item_problem":
 { Args: { "v": Json }; Returns: string
@@ -539,6 +569,102 @@ isOneToOne: false
           }
           Functions: {
             [_ in never]: never
+          }
+          Enums: {
+            [_ in never]: never
+          }
+          CompositeTypes: {
+            [_ in never]: never
+          }
+        },"curriculum": {
+          Tables: {
+            "lessons": {
+                  Row: {
+                    "body_md": string,"created_at": string,"created_by": string | null,"id": string,"status": string,"subject_id": string,"title": string,"track_id": string | null,"unit_id": string,"updated_at": string,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "body_md"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"status"?: string,"subject_id": string,"title": string,"track_id"?: string | null,"unit_id": string,"updated_at"?: string,"version"?: number
+                  }
+                  Update: {
+                    "body_md"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"status"?: string,"subject_id"?: string,"title"?: string,"track_id"?: string | null,"unit_id"?: string,"updated_at"?: string,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "lessons_track_fk"
+      columns: ["track_id","subject_id"]
+isOneToOne: false
+      referencedRelation: "tracks"
+      referencedColumns: ["id","subject_id"]
+    }
+                  ]
+                },"summaries": {
+                  Row: {
+                    "body": NonNullable<Json>,"created_at": string,"id": string,"status": string,"subject_id": string,"track_id": string | null,"unit_id": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "body"?: NonNullable<Json>,"created_at"?: string,"id"?: string,"status"?: string,"subject_id": string,"track_id"?: string | null,"unit_id"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "body"?: NonNullable<Json>,"created_at"?: string,"id"?: string,"status"?: string,"subject_id"?: string,"track_id"?: string | null,"unit_id"?: string | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "summaries_track_fk"
+      columns: ["track_id","subject_id"]
+isOneToOne: false
+      referencedRelation: "tracks"
+      referencedColumns: ["id","subject_id"]
+    }
+                  ]
+                },"tracks": {
+                  Row: {
+                    "created_at": string,"id": string,"level": number,"name": string,"sort": number,"subject_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: string,"level"?: number,"name": string,"sort"?: number,"subject_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"level"?: number,"name"?: string,"sort"?: number,"subject_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                }
+          }
+          Views: {
+            [_ in never]: never
+          }
+          Functions: {
+            "check_question_used":
+{ Args: { "p_question": string }; Returns: boolean
+                           },
+"check_signature":
+{ Args: { "p_correct": number,"p_prompt": string,"p_texts": (string)[] }; Returns: string
+                           },
+"editable_subject_ids":
+{ Args: Record<PropertyKey, never>; Returns: string[]
+                           },
+"guest_summaries":
+{ Args: { "p_subject": string }; Returns: {
+              "body": Json,"created_at": string,"id": string,"status": string,"subject_id": string,"track_id": string,"unit_id": string,"updated_at": string
+            }[]
+                           },
+"import_lesson":
+{ Args: { "p_body_md": string,"p_dry_run"?: boolean,"p_page_count": number,"p_questions": Json,"p_status": string,"p_subject": string,"p_title": string,"p_track": string,"p_unit": string }; Returns: Json
+                           },
+"lesson_checks":
+{ Args: { "p_subject": string }; Returns: {
+              "lesson_id": string,"ord": number,"question": Json
+            }[]
+                           },
+"plan_check_import":
+{ Args: { "p_lesson": string,"p_questions": Json }; Returns: {
+              "action": string,"idx": number,"question_id": string
+            }[]
+                           }
           }
           Enums: {
             [_ in never]: never
@@ -703,6 +829,20 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"lesson_progress": {
+                  Row: {
+                    "check_rounds": number,"completed_at": string | null,"completed_reason": string | null,"created_at": string,"last_page": number,"last_round_at": string | null,"lesson_id": string,"max_page": number,"page_count": number,"subject_id": string,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "check_rounds"?: number,"completed_at"?: string | null,"completed_reason"?: string | null,"created_at"?: string,"last_page"?: number,"last_round_at"?: string | null,"lesson_id": string,"max_page"?: number,"page_count"?: number,"subject_id": string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Update: {
+                    "check_rounds"?: number,"completed_at"?: string | null,"completed_reason"?: string | null,"created_at"?: string,"last_page"?: number,"last_round_at"?: string | null,"lesson_id"?: string,"max_page"?: number,"page_count"?: number,"subject_id"?: string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"marks": {
                   Row: {
                     "at": string,"kind": string,"question_id": string,"user_id": string
@@ -806,15 +946,63 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"finish_check_round":
+{ Args: { "p_lesson": string }; Returns: {
+              "check_rounds": number,
+"completed_at": string | null,
+"completed_reason": string | null,
+"created_at": string,
+"last_page": number,
+"last_round_at": string | null,
+"lesson_id": string,
+"max_page": number,
+"page_count": number,
+"subject_id": string,
+"updated_at": string,
+"user_id": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "lesson_progress"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"lesson_subject_for_caller":
+{ Args: { "p_lesson": string }; Returns: string
+                           },
 "question_stats":
 { Args: { "p_subject": string,"p_user"?: string }; Returns: {
-              "attempt_count": number,"confused_after": boolean,"difficulty": string,"last_correct": boolean,"last_graded_at": string,"last_weak_at": string,"question_id": string,"saved": boolean,"set_id": string,"tags": (string)[],"topic": string,"trap_types": (string)[],"unit_id": string,"wrong_after": boolean,"wrong_count": number
+              "attempt_count": number,"confused_after": boolean,"difficulty": string,"kind": string,"last_correct": boolean,"last_graded_at": string,"last_weak_at": string,"question_id": string,"saved": boolean,"set_id": string,"tags": (string)[],"topic": string,"trap_types": (string)[],"unit_id": string,"wrong_after": boolean,"wrong_count": number
             }[]
                            },
+"record_lesson_page":
+{ Args: { "p_lesson": string,"p_page": number,"p_page_count": number }; Returns: {
+              "check_rounds": number,
+"completed_at": string | null,
+"completed_reason": string | null,
+"created_at": string,
+"last_page": number,
+"last_round_at": string | null,
+"lesson_id": string,
+"max_page": number,
+"page_count": number,
+"subject_id": string,
+"updated_at": string,
+"user_id": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "lesson_progress"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "subject_activity":
 { Args: { "p_user"?: string }; Returns: {
               "attempt_count": number,"last_at": string,"subject_id": string,"weak_count": number
             }[]
+                           },
+"trim_lesson_progress":
+{ Args: { "p_lesson": string,"p_page_count": number }; Returns: number
                            },
 "unit_attempt_counts":
 { Args: { "p_subject": string,"p_user"?: string }; Returns: {
@@ -986,6 +1174,10 @@ export const Constants = {
             
           }
         },"community": {
+          Enums: {
+            
+          }
+        },"curriculum": {
           Enums: {
             
           }

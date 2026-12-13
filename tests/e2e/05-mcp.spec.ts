@@ -42,7 +42,7 @@ test.describe("5. MCP 2.0", () => {
     expect(res.status()).toBe(401);
   });
 
-  test("initialize → tools/list 13개 → list_subjects(서버 정보) → search_sources(keyword)", async ({ request }) => {
+  test("initialize → tools/list 15개 → list_subjects(서버 정보) → search_sources(keyword)", async ({ request }) => {
     const s = seed();
     const token = await accessToken(USER_EMAIL);
 
@@ -54,9 +54,9 @@ test.describe("5. MCP 2.0", () => {
     const list = await rpc(request, token, "tools/list", {}, session);
     const tools = (list.body.result?.tools ?? []) as { name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }[];
     expect(tools.map((t) => t.name)).toEqual(TOOL_NAMES);
-    // T-050: 프로토콜 응답에 힌트가 실린다 — 읽기 10개만 readOnlyHint, import_questions 만 destructiveHint
-    expect(tools.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name)).toEqual(TOOL_NAMES.filter((n) => !["import_questions", "create_subject", "grant_member"].includes(n)));
-    expect(tools.filter((t) => t.annotations?.destructiveHint === true).map((t) => t.name)).toEqual(["import_questions"]);
+    // T-050: 프로토콜 응답에 힌트가 실린다 — 읽기 11개만 readOnlyHint, import_questions·import_content 만 destructiveHint
+    expect(tools.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name)).toEqual(TOOL_NAMES.filter((n) => !["import_questions", "create_subject", "grant_member", "import_content"].includes(n)));
+    expect(tools.filter((t) => t.annotations?.destructiveHint === true).map((t) => t.name)).toEqual(["import_questions", "import_content"]);
     expect(tools.map((t) => t.name)).toEqual(expect.arrayContaining(["list_subjects", "search_sources", "get_source", "import_questions"]));
 
     const subjects = toolJson((await rpc(request, token, "tools/call", { name: "list_subjects", arguments: {} }, session)).body) as { server_version: string; tool_count: number; tool_names: string[]; subjects: { id: string }[] };

@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vitest";
+import type { LessonMeta, Track } from "./lesson";
+import { buildRoadmap, pickRoadmapTrack, roadmapTrackOptions, roadmapLayout, ROADMAP_ROW, ROADMAP_WIDTH } from "./roadmap";
+
+const lesson = (id: string, unitId: string, over: Partial<LessonMeta> = {}): LessonMeta => ({
+  id, subjectId: "s", unitId, trackId: null, title: id, status: "published", version: 1, updatedAt: "2026-01-01", ...over,
+});
+const unit = (id: string, sort: number, parentId: string | null = null) => ({ id, parentId, no: null, title: `단원 ${id}`, sort });
+
+describe("roadmapLayout", () => {
+  it("레슨이 없으면 빈 길", () => {
+    expect(roadmapLayout(0)).toMatchObject({ height: 0, nodes: [], pathD: "" });
+  });
+  it.each([
+    [1, 1],
+    [3, 1],
+    [5, 2],
+    [12, 4],
+    [60, 20],
+  ])("레슨 %i 개: %i 줄, 한 줄 3칸, 방향 교대, 폭 안", (n, rows) => {
+    const l = roadmapLayout(n);
+    expect(l.nodes).toHaveLength(n);
+    expect(l.rows).toBe(rows);
+    expect(new Set(l.nodes.map((p) => p.row)).size).toBe(rows);
+    l.nodes.forEach((p, i) => {
+      expect(p.row).toBe(Math.floor(i / 3));
+      expect(p.dir).toBe(p.row % 2 === 0 ? "ltr" : "rtl");
+      expect(p.x).toBeGreaterThan(0);
+      expect(p.x).toBeLessThan(ROADMAP_WIDTH);
+      expect(p.y).toBeLessThan(l.height);
+      if (i > 0 && p.row === l.nodes[i - 1].row) {
+        expect(p.y).toBe(l.nodes[i - 1].y);
+        expect(p.x - l.nodes[i - 1].x).toBe(p.dir === "ltr" ? 130 : -130); // 줄 안은 한 방향으로
+      }
+      if (i > 0 && p.row !== l.nodes[i - 1].row) {
+        expect(p.y - l.nodes[i - 1].y).toBe(ROADMAP_ROW);
+        expect(p.x).toBe(l.nodes[i - 1].x); // 줄 끝에서 U 자로 꺾여 같은 쪽에서 다음 줄이 시작
+      }
+    });
+    // 줄 끝 꼭짓점·중간 꼭짓점이 같은 3자리를 쓴다
+    expect(new Set(l.nodes.map((p) => p.x)).size).toBe(Math.min(n, 3));
+  });
+  it("길이 끊기지 않는다: 첫 M 하나, 칸마다 정확히 한 마디, 마디의 끝이 그 칸", () => {
+    const l = roadmapLayout(12);
+    const segs = l.pathD.match(/[MLA][^MLA]*/g) ?? [];
+    expect(segs).toHaveLength(12);
+    expect(segs.filter((s) => s.startsWith("M"))).toHaveLength(1);
+    expect(segs.filter((s) => s.startsWith("A"))).toHaveLength(3); // 4줄 → 반원 3개
+    segs.forEach((s, i) => {
+      const nums = s.slice(1).trim().split(/\s+/).map(Number);
+      expect([nums[nums.length - 2], nums[nums.length - 1]]).toEqual([l.nodes[i].x, l.nodes[i].y]);
+    });
+    // 반원의 지름 = 줄 간격, 반지름 = 줄 간격 / 2
+    expect(segs.find((s) => s.startsWith("A"))).toContain(`A ${ROADMAP_ROW / 2} ${ROADMAP_ROW / 2} 0 0 1`);
+    expect(segs.filter((s) => s.startsWith("A"))[1]).toContain("0 0 0"); // 왼쪽 끝은 반대 방향 회전
+  });
+});
+
+describe("buildRoadmap", () => {
+  const units = [unit("a", 1), unit("b", 2), unit("a1", 1, "a")];
+  it("단원 트리 순서로 놓고 새 단원 첫 칸을 표시한다", () => {
+    const r = buildRoadmap([lesson("l3", "b"), lesson("l2", "a1"), lesson("l1", "a")], units);
+    expect(r.stops.map((s) => s.lesson.id)).toEqual(["l1", "l2", "l3"]);
+    expect(r.stops.map((s) => s.firstOfUnit)).toEqual([true, true, true]);
+    const same = buildRoadmap([lesson("x", "a"), lesson("y", "a")], units);
+    expect(same.stops.map((s) => s.firstOfUnit)).toEqual([true, false]);
+    expect(r.stops[0].unitTitle).toBe("단원 a");
+  });
+  it("모르는 단원은 뒤", () => {
+    const r = buildRoadmap([lesson("z", "zz"), lesson("l1", "a")], units);
+    expect(r.stops.map((s) => s.lesson.id)).toEqual(["l1", "z"]);
+    expect(r.stops[1].unitTitle).toBeNull();
+  });
+  it("기본 트랙이 있으면 그것만, 없으면 첫 트랙만", () => {
+    const tracks: Track[] = [
+      { id: "t2", subjectId: "s", name: "중급", level: 2, sort: 2 },
+      { id: "t1", subjectId: "s", name: "초급", level: 1, sort: 1 },
+    ];
+    const withDefault = buildRoadmap([lesson("d", "a"), lesson("p", "a", { trackId: "t1" })], units, tracks);
+    expect(withDefault.stops.map((s) => s.lesson.id)).toEqual(["d"]);
+    const noDefault = buildRoadmap([lesson("m", "a", { trackId: "t2" }), lesson("p", "a", { trackId: "t1" })], units, tracks);
+    expect(noDefault.trackId).toBe("t1");
+    expect(noDefault.stops.map((s) => s.lesson.id)).toEqual(["p"]);
+  });
+  it("레슨이 없으면 빈 지도", () => {
+    expect(buildRoadmap([], units).stops).toEqual([]);
+  });
+});
+
+describe("트랙 고르기", () => {
+  const units = [unit("a", 1), unit("b", 2)];
+  const tracks: Track[] = [
+    { id: "t2", subjectId: "s", name: "중급", level: 2, sort: 2 },
+    { id: "t1", subjectId: "s", name: "초급", level: 1, sort: 1 },
+    { id: "t3", subjectId: "s", name: "심화", level: 3, sort: 3 },
+  ];
+  const ls = [
+    lesson("p1", "a", { trackId: "t1" }), lesson("p2", "b", { trackId: "t1" }),
+    lesson("m1", "a", { trackId: "t2" }), lesson("m2", "b", { trackId: "t2", status: "draft" }),
+  ];
+
+  it("트랙이 하나뿐이면 선택지가 하나(화면은 숨김)", () => {
+    expect(roadmapTrackOptions([lesson("x", "a")], [])).toHaveLength(1);
+    expect(roadmapTrackOptions(ls.slice(0, 2), tracks)).toHaveLength(1);
+  });
+
+  it("레슨이 있는 트랙만 순서대로, 진행도는 게시된 레슨만 센다", () => {
+    const opts = roadmapTrackOptions(ls, tracks, new Set(["p1", "m1", "m2"]));
+    expect(opts.map((o) => [o.name, o.done, o.total])).toEqual([["초급", 1, 2], ["중급", 1, 1]]);
+  });
+
+  it("편집자(includeEmpty)에게는 빈 트랙도 보이고 초안 칸이 지도에 들어가지만 분모에는 안 들어간다", () => {
+    const r = buildRoadmap(ls, units, tracks, { wanted: "t2", includeEmpty: true, completed: new Set(["m1"]) });
+    expect(r.options.map((o) => o.name)).toEqual(["초급", "중급", "심화"]);
+    expect(r.trackId).toBe("t2");
+    expect(r.stops.map((s) => s.lesson.id)).toEqual(["m1", "m2"]);
+    expect(r.options.find((o) => o.trackId === "t2")).toMatchObject({ done: 1, total: 1 });
+    expect(r.options.find((o) => o.trackId === "t3")).toMatchObject({ done: 0, total: 0 });
+  });
+
+  it("?track= 값: 기본 트랙은 default, 모르는 값은 첫 선택지", () => {
+    const withDefault = [lesson("d", "a"), ...ls];
+    expect(buildRoadmap(withDefault, units, tracks, { wanted: "t1" }).trackId).toBe("t1");
+    expect(buildRoadmap(withDefault, units, tracks, { wanted: "default" }).trackId).toBeNull();
+    expect(buildRoadmap(withDefault, units, tracks, { wanted: "nope" }).trackId).toBeNull();
+    expect(buildRoadmap(ls, units, tracks, { wanted: "nope" }).trackId).toBe("t1");
+    expect(pickRoadmapTrack([], "t1")).toBeNull();
+  });
+});

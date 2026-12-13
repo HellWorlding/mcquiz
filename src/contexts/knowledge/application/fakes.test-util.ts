@@ -1,7 +1,7 @@
 /** 테스트용 인메모리 포트 구현 (application 테스트 전용) */
 import type { CurrentUser } from "@/contexts/access";
 import type { Chunk, Source } from "../domain/source";
-import type { AiUsageRepo, CatalogPort, ChatLogRepo, ChunkRepo, FileRepo, FileStorage, KnowledgeDeps, NewChunk, PendingChunk, QuestionRef, RawHit, SourceWithContent, SubjectFile, UnitRef } from "./ports";
+import type { AiUsageRepo, CatalogPort, ChatLogRepo, ChunkRepo, DialogueLessonRef, FileRepo, FileStorage, KnowledgeDeps, NewChunk, PendingChunk, QuestionRef, RawHit, SourceWithContent, SubjectFile, UnitRef } from "./ports";
 
 export const admin: CurrentUser = { id: "admin", email: "a@x", displayName: null, isAdmin: true, aiLimit: null };
 export const member: CurrentUser = { id: "u1", email: "u@x", displayName: null, isAdmin: false, aiLimit: null };
@@ -20,6 +20,12 @@ export type FakeState = {
   callOrder: string[];
   units: UnitRef[];
   questions: Map<string, QuestionRef>;
+  /** 진행 중 응시에 든 문항 id (learning 포트 흉내) */
+  openExamQuestions: Set<string>;
+  /** true 면 learning 포트가 예외를 던진다 */
+  learningDown: boolean;
+  /** 현재 사용자가 읽을 수 있는 레슨 (curriculum 포트 흉내: RLS 가 거른 뒤라고 본다) */
+  lessons: Map<string, DialogueLessonRef>;
   hybridCalls: number;
   keywordCalls: number;
   /** 검색 결과를 미리 정해 둔다 (unitIds 가 null 이면 "all") */
@@ -31,7 +37,7 @@ const nextId = (p: string) => `${p}${++seq}`;
 
 export function makeFakeDeps(user: CurrentUser | null, opts: { embeddings?: boolean; chat?: (system: string, ctx: string) => string; stream?: (system: string, ctx: string) => AsyncIterable<string>; now?: Date; hasEmbeddings?: boolean } = {}) {
   const now = opts.now ?? new Date("2026-11-28T12:00:00Z");
-  const st: FakeState = { sources: new Map(), chunks: new Map(), files: new Map(), storage: new Map(), logs: [], logOps: [], usage: [], callOrder: [], units: [], questions: new Map(), hybridCalls: 0, keywordCalls: 0, hitsFor: () => [] };
+  const st: FakeState = { sources: new Map(), chunks: new Map(), files: new Map(), storage: new Map(), logs: [], logOps: [], usage: [], callOrder: [], units: [], questions: new Map(), openExamQuestions: new Set(), learningDown: false, lessons: new Map(), hybridCalls: 0, keywordCalls: 0, hitsFor: () => [] };
   const toChunk = (c: PendingChunk): Chunk => ({ id: c.id, sourceId: c.sourceId, ord: c.ord, page: c.page, heading: c.heading, content: c.content });
   const chunks: ChunkRepo = {
     insertMany: async (rows: NewChunk[]) => rows.forEach((r) => { const id = nextId("c"); st.chunks.set(id, { ...r, id, embedding: null, model: null }); }),
@@ -144,6 +150,13 @@ export function makeFakeDeps(user: CurrentUser | null, opts: { embeddings?: bool
         return { created: fresh.length, skipped: rows.length - fresh.length };
       },
     } satisfies CatalogPort,
+    learning: {
+      questionInOpenExam: async (id) => {
+        if (st.learningDown) throw new Error("응시 확인 실패");
+        return st.openExamQuestions.has(id);
+      },
+    },
+    curriculum: { lessonForDialogue: async (id) => st.lessons.get(id) ?? null },
   };
   return { deps, st };
 }

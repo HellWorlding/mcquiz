@@ -4,6 +4,7 @@ import { ok } from "@/shared/result";
 import { emptyStat } from "../domain/saved-box";
 import { roundScores } from "../domain/round-scores";
 import { examQuestionView } from "../domain/mock-exam";
+import type { LessonProgress } from "../domain/lesson-progress";
 import type { Attempt, LearningUnit, MarkKind, QuestionStat, QuizQuestion, QuizSession } from "../domain/types";
 import type { ExamAnswerRow, ExamSittingRow, LearningDeps, SessionRow } from "./ports";
 
@@ -46,6 +47,8 @@ export type FakeState = {
   sessions: QuizSession[];
   /** question_stats 를 흉내 내는 집계 (SQL 대신 테스트가 직접 지정) */
   stats: QuestionStat[];
+  /** 레슨 진도 (판정은 DB 몫이라 가짜는 저장만 한다. finishResult 로 판정 결과를 지정) */
+  lessonProgress: LessonProgress[];
   /** 모의고사 응시·답안. examKey 는 채점용 정답표(문항 id → 정답 ord, 없으면 오답) */
   exams: ExamSittingRow[];
   examAnswers: (ExamAnswerRow & { sittingId: string })[];
@@ -54,6 +57,8 @@ export type FakeState = {
   collections: { id: string; subjectId: string }[];
   /** 묶음 id → 문항 id (questionIds({kind:"collection"}) 용) */
   collectionItems: Record<string, string[]>;
+  /** 개념 확인 문항 id (questionIds 는 scope.includeCheck 일 때만 돌려준다) */
+  checkIds: string[];
   /** 모의고사 전용 과목 id */
   examOnlySubjects: string[];
   now: string;
@@ -69,12 +74,14 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
     notes: init.notes ?? [],
     sessions: init.sessions ?? [],
     stats: init.stats ?? [],
+    lessonProgress: init.lessonProgress ?? [],
     exams: init.exams ?? [],
     examAnswers: init.examAnswers ?? [],
     examKey: init.examKey ?? {},
     sets: init.sets ?? [{ id: "set1", title: "세트 1" }],
     collections: init.collections ?? [],
     collectionItems: init.collectionItems ?? {},
+    checkIds: init.checkIds ?? [],
     examOnlySubjects: init.examOnlySubjects ?? [],
     now: init.now ?? "2026-11-28T00:00:00.000Z",
     seed: init.seed ?? 7,
@@ -161,6 +168,30 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
         return st.notes.filter((n) => n.userId === userId).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       },
     },
+    lessonProgress: {
+      async recordPage(lessonId, page, pageCount) {
+        let p = st.lessonProgress.find((x) => x.lessonId === lessonId);
+        if (!p) {
+          p = { lessonId, subjectId: "S", lastPage: page, maxPage: page, pageCount, checkRounds: 0, completedAt: null, completedReason: null };
+          st.lessonProgress.push(p);
+        }
+        Object.assign(p, { lastPage: page, maxPage: Math.max(p.maxPage, page), pageCount });
+        return { ...p };
+      },
+      async finishCheckRound(lessonId) {
+        const p = st.lessonProgress.find((x) => x.lessonId === lessonId);
+        if (!p) throw new Error("lesson_not_found");
+        p.checkRounds += 1;
+        return { ...p };
+      },
+      async listBySubject(_userId, subjectId) {
+        return st.lessonProgress.filter((x) => x.subjectId === subjectId);
+      },
+      async latest() {
+        const p = st.lessonProgress.at(-1);
+        return p ? { lessonId: p.lessonId, subjectId: p.subjectId, updatedAt: "2026-12-13T00:00:00Z" } : null;
+      },
+    },
     exams: {
       async start(i) {
         if (!current) throw new Error("로그인이 필요합니다");
@@ -211,6 +242,9 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
         const ref = JSON.stringify(paperRef);
         return (await deps.exams.listBySubject(subjectId, Infinity)).find((x) => x.submittedAt === null && JSON.stringify(x.paperRef) === ref) ?? null;
       },
+      async openContaining(questionId) {
+        return st.exams.filter((x) => x.userId === current?.id && x.submittedAt === null && x.questionIds.includes(questionId)).map((x) => ({ ...x }));
+      },
       async lastDurationFor(subjectId, paperRef) {
         const ref = JSON.stringify(paperRef);
         return (await deps.exams.listBySubject(subjectId, Infinity)).find((x) => JSON.stringify(x.paperRef) === ref)?.durationSec ?? null;
@@ -256,8 +290,9 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
         return (await deps.catalog.questionsByIds(ids)).map(examQuestionView);
       },
       async questionIds(scope) {
-        if (scope.kind === "subject") return st.questions.filter((q) => q.subject_id === scope.subjectId).map((q) => q.id);
-        if (scope.kind === "units") return st.questions.filter((q) => q.subject_id === scope.subjectId && q.unit_id && scope.unitIds.includes(q.unit_id)).map((q) => q.id);
+        const kept = (id: string) => (scope.kind !== "set" && scope.includeCheck) || !st.checkIds.includes(id);
+        if (scope.kind === "subject") return st.questions.filter((q) => q.subject_id === scope.subjectId && kept(q.id)).map((q) => q.id);
+        if (scope.kind === "units") return st.questions.filter((q) => q.subject_id === scope.subjectId && q.unit_id && scope.unitIds.includes(q.unit_id) && kept(q.id)).map((q) => q.id);
         if (scope.kind === "set") return st.questions.filter((q) => q.set_id === scope.setId).map((q) => q.id);
         if (scope.kind === "collection") return st.collectionItems[scope.collectionId] ?? [];
         return [];

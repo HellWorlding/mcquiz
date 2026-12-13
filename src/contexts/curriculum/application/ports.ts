@@ -1,0 +1,107 @@
+import type { CurrentUser } from "@/contexts/access";
+import type { ContentStatus, Lesson, LessonMeta, KeywordSummary, Track, TrackId } from "../domain/lesson";
+import type { SummaryUnitRef } from "../domain/summary";
+
+/** 트랙 목록. RLS 가 읽을 수 있는 과목만 돌려준다 */
+export type TrackRepo = {
+  list(subjectId: string): Promise<Track[]>;
+  /** 이 과목의 트랙·레슨을 쓸 수 있는가 (curriculum.editable_subject_ids). 확인 실패는 false */
+  canEdit(subjectId: string): Promise<boolean>;
+  /** 새 트랙. RLS 가 막아 0행이면 null. 이름 중복·20개 초과는 throw */
+  create(input: { subjectId: string; name: string; level: number; sort: number }): Promise<Track | null>;
+  /** 이름 바꾸기. 0행(권한 없음·없는 트랙)이면 null */
+  rename(subjectId: string, trackId: string, name: string): Promise<Track | null>;
+  /** 순서(sort) 일괄 바꾸기, 한 번의 쓰기. 반영된 행 수를 돌려준다 */
+  setSorts(subjectId: string, changes: { id: string; sort: number }[]): Promise<number>;
+};
+
+export type LessonRepo = {
+  /** 메타만 (본문 body_md 를 읽지 않는다). trackId 를 주면 그 트랙만, undefined 면 전부. 게시 여부 거름은 RLS 가 한다 */
+  listMeta(subjectId: string, opts?: { trackId?: TrackId }): Promise<LessonMeta[]>;
+  /** 본문 포함 한 편. 읽을 수 없으면 null */
+  byId(id: string): Promise<Lesson | null>;
+  /** 과목의 레슨 전부를 본문 포함해 한 번에 (인쇄 화면용). 게시 여부·과목 권한 거름은 RLS 가 한다 */
+  listWithBody(subjectId: string): Promise<Lesson[]>;
+};
+
+export type KeywordSummaryRepo = {
+  list(subjectId: string): Promise<KeywordSummary[]>;
+  /** 게스트(anon)용: 공개 과목의 게시 요약만. 거름은 DB 함수가 한다 */
+  listGuest(subjectId: string): Promise<KeywordSummary[]>;
+};
+
+/** 반입·내보내기 결과: Result 와 같되 실패에 종류(code)를 달 수 있다. forbidden = 쓰기·읽기 권한 없음 (API 가 403 으로 바꾼다) */
+export type ContentResult<T> = { ok: true; data: T } | { ok: false; error: string; code?: "forbidden" };
+
+/** 개념 확인 문항 한 개 (반입 함수 입력). 선지 ord 는 1..n */
+export type CheckQuestionInput = {
+  prompt: string;
+  choices: { ord: number; text: string; explanation: string | null }[];
+  correct_choice: number;
+  explanation: string | null;
+  hint: string | null;
+  topic: string | null;
+  difficulty: string | null;
+  tags: string[];
+  format: string;
+};
+
+export type LessonImportInput = {
+  subjectId: string;
+  unitId: string;
+  trackId: TrackId;
+  title: string;
+  bodyMd: string;
+  status: ContentStatus;
+  pageCount: number;
+  questions: CheckQuestionInput[];
+  /** true 면 아무것도 쓰지 않고 같은 모양의 보고만 (check 모드) */
+  dryRun: boolean;
+};
+export type LessonImportOutcome = {
+  lessonId: string | null;
+  action: "create" | "update";
+  /** 반입 뒤의 version (check 모드면 반입하면 될 값) */
+  version: number;
+  checks: { add: number; keep: number; detach: number; delete: number };
+  /** 새 쪽 수에 맞춰 잘린(될) 진도 행 수 */
+  progressTrimmed: number;
+};
+export type ExportedCheck = { lessonId: string; ord: number; question: Record<string, unknown> };
+
+/** 반입·내보내기 쓰기 포트. 권한은 DB 가 정한다 (canEdit 은 안내용 사전 확인, 쓰기는 함수·RLS 가 다시 막는다) */
+export type ContentRepo = {
+  /** 이 과목에 레슨·요약을 쓸 수 있는가 (관리자의 관리 과목 또는 개인 과목 주인). 없는 과목도 false */
+  canEdit(subjectId: string): Promise<boolean>;
+  /** DB 오류는 사용자에게 보여도 되는 문구로 바꿔 err 로 돌려준다 */
+  importLesson(input: LessonImportInput): Promise<ContentResult<LessonImportOutcome>>;
+  /** 요약 한 문서(과목·트랙당 unit_id null 한 행)를 만들거나 덮어쓴다 */
+  upsertSummary(input: { subjectId: string; trackId: TrackId; status: ContentStatus; body: Record<string, unknown> }): Promise<ContentResult<{ action: "create" | "update"; id: string }>>;
+  /** 내보내기: 본문 포함 레슨 전부 (초안 포함, 편집자만 부른다) */
+  listLessons(subjectId: string): Promise<Lesson[]>;
+  listChecks(subjectId: string): Promise<ExportedCheck[]>;
+};
+
+/** 반입·내보내기 deps: 읽기 deps + 단원 목록(catalog 공개 API 가 채운다) + 쓰기 포트 */
+export type ContentDeps = CurriculumDeps & {
+  units: { list(subjectId: string): Promise<SummaryUnitRef[]> };
+  content: ContentRepo;
+};
+
+export type CurriculumDeps = {
+  user: CurrentUser | null;
+  tracks: TrackRepo;
+  lessons: LessonRepo;
+  summaries: KeywordSummaryRepo;
+};
+
+/** 레슨 그림 저장소 포트(비공개 버킷). 권한은 storage 정책(RLS)이 정한다 */
+export type ImageRepo = {
+  /** 서명 업로드 주소. 편집자가 아니면(정책 거부) null */
+  createUploadUrl(path: string): Promise<{ path: string; token: string } | null>;
+  /** 경로마다 서명 읽기 주소를 한 번에 만든다. 읽을 수 없거나 없는 파일은 결과에서 빠진다 */
+  signedUrls(paths: string[], expiresInSeconds: number): Promise<Record<string, string>>;
+};
+
+/** 그림 deps: 읽기 deps + 그림 저장소 */
+export type ImageDeps = CurriculumDeps & { images: ImageRepo };

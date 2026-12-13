@@ -106,4 +106,23 @@ describe("learning 모의고사 읽기 모델 (ME1)", () => {
     expect(await deps.exams.lastDurationFor(subject.id, ref)).toBe(900);
     expect(await deps.exams.lastDurationFor(subject.id, other)).toBeNull();
   });
+
+  it("questionInOpenExam: 진행 중 응시의 문항만 true, 남의 응시는 RLS 로 안 보이고, 제출하면 false", async () => {
+    const s = await api.startExam({ subjectId: subject.id, setId: paper.setId, durationSec: 900 });
+    if (!s.ok) throw new Error(s.error);
+    expect((await deps.exams.openContaining(paper.ids[0])).map((x) => x.id)).toContain(s.data.sittingId);
+    expect(await api.questionInOpenExam(paper.ids[0])).toEqual({ ok: true, data: true });
+    // 시험지에 없는 문항
+    expect(await api.questionInOpenExam("00000000-0000-0000-0000-000000000000")).toEqual({ ok: true, data: false });
+    // 다른 사용자는 이 응시를 보지 못한다
+    const email = "exam-read-other@test.local";
+    const o = await userDb(email);
+    const other: CurrentUser = { id: o.id, email, displayName: null, isAdmin: false, aiLimit: null };
+    const otherApi = makeLearningApi(o.db, other, { catalog: makeCatalogApi(o.db, other) });
+    expect(await otherApi.questionInOpenExam(paper.ids[0])).toEqual({ ok: true, data: false });
+    // 제출하면 풀린다 (앞 테스트가 남긴 미제출 응시는 같은 시험지라 start 가 이 응시로 이어 준다)
+    expect((await api.submitExam({ sittingId: s.data.sittingId })).ok).toBe(true);
+    expect(await deps.exams.openContaining(paper.ids[0])).toEqual([]);
+    expect(await api.questionInOpenExam(paper.ids[0])).toEqual({ ok: true, data: false });
+  });
 });

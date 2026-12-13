@@ -2,7 +2,7 @@ import { memo } from "react";
 import dynamic from "next/dynamic";
 import ReactMarkdown from "react-markdown";
 import { normalizeLooseTables } from "./markdown-normalize";
-import { blockComponents, inlineComponents, remarkPlugins } from "./markdown-parts";
+import { blockComponents, inlineComponents, remarkPlugins, withImageGate } from "./markdown-parts";
 
 export type TextFormat = "markdown" | "plain";
 
@@ -18,6 +18,8 @@ type Props = {
   /** 선지 버튼·한 줄 안: 문단 여백 없이 span 으로 그린다 (button 안에 링크를 만들지 않는다) */
   inline?: boolean;
   className?: string;
+  /** 주면 그림을 이 함수가 허락한 src 로만 그린다(null 이면 대체 글자). 안 주면 기존 동작 그대로 (레슨 본문이 서명 URL 만 허락하려고 씀) */
+  imageSrc?: (src: string) => string | null;
 };
 
 // KaTeX(gzip 약 87KB) 는 $$ 가 든 글을 그릴 때만 불러온다. 서버 렌더(SSR) 는 그대로 수식까지 그린다
@@ -30,17 +32,18 @@ const MarkdownMath = dynamic(() => import("./MarkdownMath"));
  * - 소프트 줄바꿈은 <br> (whitespace-pre-wrap 과 같은 느낌)
  * - 머리 구분선 없는 파이프 표는 normalizeLooseTables 로 표로 만든다
  */
-export const Markdown = memo(function Markdown({ text, format = "markdown", inline = false, className = "" }: Props) {
+export const Markdown = memo(function Markdown({ text, format = "markdown", inline = false, className = "", imageSrc }: Props) {
   if (!text) return null;
   if (format === "plain") {
     const cls = `whitespace-pre-wrap ${className}`.trim();
     return inline ? <span className={cls}>{text}</span> : <div className={cls}>{text}</div>;
   }
   const src = normalizeLooseTables(text);
+  const comps = imageSrc ? withImageGate(inline ? inlineComponents : blockComponents, imageSrc) : inline ? inlineComponents : blockComponents;
   const body = src.includes("$$") ? (
-    <MarkdownMath text={src} inline={inline} />
+    <MarkdownMath text={src} inline={inline} imageSrc={imageSrc} />
   ) : (
-    <ReactMarkdown remarkPlugins={remarkPlugins} components={inline ? inlineComponents : blockComponents}>
+    <ReactMarkdown remarkPlugins={remarkPlugins} components={comps}>
       {src}
     </ReactMarkdown>
   );
