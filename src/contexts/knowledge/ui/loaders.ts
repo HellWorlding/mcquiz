@@ -118,7 +118,9 @@ export async function loadChatPage(subjectId: string, subjectName: string, quest
   let question: ChatQuestion | null = null;
   let history: Turn[] = [];
   if (questionId) {
-    const [past, q] = await Promise.all([deps.chatLogs.recentForQuestion(deps.user.id, questionId, 6), catalog.questionsByIds([questionId]).then((r) => r[0] ?? null)]);
+    // 응시 중 문항의 지난 대화는 정답·해설을 담았을 수 있어 숨긴다 (D-049)
+    const hidden = await deps.learning.questionInOpenExam(questionId);
+    const [past, q] = await Promise.all([hidden ? Promise.resolve([]) : deps.chatLogs.recentForQuestion(deps.user.id, questionId, 6), catalog.questionsByIds([questionId]).then((r) => r[0] ?? null)]);
     history = past.flatMap((r): Turn[] => (r.answer ? [{ role: "user", content: r.question, saved: true }, { role: "assistant", content: plainText(r.answer), saved: true }] : [{ role: "user", content: r.question, saved: true }]));
     if (q) question = { prompt: q.prompt, explanation: q.explanation, format: q.format, choices: [...q.choices].sort((a, b) => a.ord - b.ord).map((c) => ({ ord: c.ord, text: c.text, correct: c.ord === q.correctChoice })) };
   }

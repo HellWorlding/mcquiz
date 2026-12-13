@@ -96,7 +96,9 @@ export async function chatContext(deps: KnowledgeDeps, subjectId: string, questi
       if (!lesson.ok) return lesson;
     }
     const [quota, mode] = await Promise.all([aiQuota(deps, g.data), aiMode(deps, subjectId)]);
-    const history = questionId ? historyToMessages(await deps.chatLogs.recentForQuestion(g.data.id, questionId, 6), plainText) : [];
+    // 응시 중 문항의 지난 대화에는 응시 전 답변이 정답·해설을 담았을 수 있으므로 보여 주지 않는다 (D-049). 확인 실패는 catch 로 요청 실패
+    const hidden = questionId ? await deps.learning.questionInOpenExam(questionId) : false;
+    const history = questionId && !hidden ? historyToMessages(await deps.chatLogs.recentForQuestion(g.data.id, questionId, 6), plainText) : [];
     return ok({ quota, mode, aiEnabled: deps.chatModel !== null, history });
   } catch (e) {
     return err(message(e));
@@ -143,12 +145,14 @@ export async function prepareChat(deps: KnowledgeDeps, input: ChatInput): Promis
 
     let context = "";
     let unitIds: string[] | null = null;
+    let openExam = false;
     if (input.questionId) {
       const q = await deps.catalog.questionById(input.questionId);
       if (q) {
         // 응시 규칙(D-049): 이 사용자의 진행 중 응시에 든 문항이면 클라이언트가 revealAnswer:true 를 보내도 정답·해설을 넣지 않는다.
         // 확인이 실패하면(예외) 아래 catch 로 요청 전체가 실패한다 — 정답을 넣은 채 진행하지 않는다
-        disclosure = answerDisclosure(input.revealAnswer !== false, await deps.learning.questionInOpenExam(q.id));
+        openExam = await deps.learning.questionInOpenExam(q.id);
+        disclosure = answerDisclosure(input.revealAnswer !== false, openExam);
         context = questionContextText(q, disclosure, input.choiceOrder);
         if (q.unitId) unitIds = [q.unitId];
       }
@@ -164,7 +168,8 @@ export async function prepareChat(deps: KnowledgeDeps, input: ChatInput): Promis
       quota,
       mode,
       sources: hitsToChatSources(hits),
-      modelInput: { system: prompt.system, userContext: prompt.userContext, messages: input.messages.slice(-CHAT_HISTORY_TURNS) },
+      // 응시 중 문항이면 이전 턴(응시 전 답변)을 모델에 다시 보내지 않고 마지막 질문만 보낸다
+      modelInput: { system: prompt.system, userContext: prompt.userContext, messages: openExam ? [last] : input.messages.slice(-CHAT_HISTORY_TURNS) },
     });
   } catch (e) {
     return err(message(e));

@@ -102,6 +102,25 @@ describe("chat", () => {
     }
   });
 
+  it("D-049: 응시 중 문항은 지난 대화를 화면에 주지 않고 모델에도 이전 턴을 보내지 않는다", async () => {
+    const seenMessages: number[] = [];
+    const { deps, st } = makeFakeDeps(member, { chat: () => "답" });
+    deps.chatModel = { complete: async ({ messages }) => { seenMessages.push(messages.length); return "답"; } };
+    st.questions.set("q", { id: "q", subjectId: "S", unitId: null, prompt: "P", topic: null, sourceQuote: null, explanation: "E", correctChoice: 1, choices: [{ ord: 1, text: "a" }] });
+    st.logs.push({ userId: "u1", subjectId: "S", questionId: "q", question: "왜?", answer: "정답은 1번", createdAt: deps.now().toISOString() });
+    const turns = [{ role: "user" as const, content: "왜?" }, { role: "assistant" as const, content: "정답은 1번" }, { role: "user" as const, content: "다시" }];
+    const before = await chatContext(deps, "S", "q");
+    expect(before.ok && before.data.history).toHaveLength(2);
+    await chat(deps, { subjectId: "S", questionId: "q", messages: turns, revealAnswer: true });
+    st.openExamQuestions.add("q");
+    const during = await chatContext(deps, "S", "q");
+    expect(during.ok && during.data.history).toEqual([]);
+    await chat(deps, { subjectId: "S", questionId: "q", messages: turns, revealAnswer: true });
+    expect(seenMessages).toEqual([3, 1]);
+    st.learningDown = true;
+    expect((await chatContext(deps, "S", "q")).ok).toBe(false);
+  });
+
   it("D-049: 응시 확인이 실패하면 모델을 부르지 않고 차감도 기록도 없다", async () => {
     const { deps, st } = makeFakeDeps(member, { chat: () => "답" });
     st.questions.set("q", { id: "q", subjectId: "S", unitId: null, prompt: "P", topic: null, sourceQuote: null, explanation: "E", correctChoice: 1, choices: [{ ord: 1, text: "a" }] });

@@ -39,11 +39,12 @@ export function CollectionView({ collection, questions, canEdit }: { collection:
           <p className="text-sm text-muted">{t("common.count_questions", { n: questions.length })}</p>
         </div>
         {questions.length > 0 && (
+          // 목록이 개념 확인 문항을 포함하므로 풀이에도 같은 정책(check=1)을 싣는다
           <div className="flex gap-2">
-            <Link href={`/quiz?collection=${collection.id}&count=all&order=seq`} className="btn-secondary btn-sm">
+            <Link href={`/quiz?collection=${collection.id}&count=all&order=seq&check=1`} className="btn-secondary btn-sm">
               {t("start.in_order")}
             </Link>
-            <Link href={`/quiz?collection=${collection.id}&count=all&order=random`} className="btn-primary btn-sm">
+            <Link href={`/quiz?collection=${collection.id}&count=all&order=random&check=1`} className="btn-primary btn-sm">
               {t("start.random")}
             </Link>
           </div>

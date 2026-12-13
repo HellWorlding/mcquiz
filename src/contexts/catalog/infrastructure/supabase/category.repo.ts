@@ -6,8 +6,7 @@ export function categoryRepo(db: Db): CategoryRepo {
   const t = () => db.schema("catalog").from("categories");
   return {
     async list() {
-      const { data } = await t().select("*").order("sort").order("name");
-      return (data ?? []).map(toCategory);
+      return must(await t().select("*").order("sort").order("name")).map(toCategory);
     },
     async create(name, sort) {
       const res = await t().insert({ name, sort }).select("*").single();
