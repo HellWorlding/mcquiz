@@ -57,3 +57,17 @@ describe("replaceImages: 줄바꿈·중첩 괄호·참조형 우회", () => {
     expect(replaceImages("![a](u)\n```\n![b](u)\n```\n![c](u)", ph)).toBe("*그림: a*\n```\n![b](u)\n```\n*그림: c*");
   });
 });
+
+describe("replaceImages: 닫히지 않은 그림 문법을 되풀이해도 선형 시간", () => {
+  it("![ 8만 번도 바로 끝난다", () => {
+    const t0 = Date.now();
+    const body = "![".repeat(80_000);
+    expect(replaceImages(body, ph)).toBe(body);
+    expect(replaceImages("![![".repeat(20_000) + "]", ph).length).toBeGreaterThan(0);
+    expect(Date.now() - t0).toBeLessThan(500);
+  });
+  it("정상 그림은 닫히지 않은 앞부분 뒤에서도 바뀐다", () => {
+    expect(replaceImages("![ 앞 ![a](https://evil.test/x.png) 뒤", ph)).not.toContain("evil");
+    expect(replaceImages("![ 앞\n\n![b](https://evil.test/x.png) 뒤", ph)).toBe("![ 앞\n\n*그림: b* 뒤");
+  });
+});

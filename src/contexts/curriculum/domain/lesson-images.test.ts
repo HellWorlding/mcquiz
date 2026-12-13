@@ -70,3 +70,17 @@ describe("planImageUpload", () => {
     expect(planImageUpload({ ...ok, subjectId: "../x" }, () => F).ok).toBe(false);
   });
 });
+
+describe("extractImageRefs: 선형 시간", () => {
+  it("닫히지 않은 그림 문법을 수만 번 되풀이해도 바로 끝난다", () => {
+    const t0 = Date.now();
+    expect(extractImageRefs("![".repeat(80_000)).paths).toEqual([]);
+    expect(extractImageRefs("![](".repeat(40_000)).paths).toEqual([]);
+    expect(extractImageRefs("![![".repeat(20_000) + "]x").blocked).toEqual([]);
+    expect(Date.now() - t0).toBeLessThan(500);
+  });
+  it("앞에 깨진 문법이 있어도 뒤의 정상 그림은 찾는다", () => {
+    const path = "00000000-0000-4000-8000-000000000000/a.png";
+    expect(extractImageRefs(`![ ![x]y ![a](mcq-image:${path})`).paths).toEqual([path]);
+  });
+});

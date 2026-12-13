@@ -13,8 +13,33 @@ export const IMAGE_MIMES = Object.keys(EXT_BY_MIME);
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const PATH = new RegExp(`^(${UUID})/[A-Za-z0-9_-]{1,64}\\.(?:png|jpg|webp|gif)$`);
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
-const MD_IMAGE = /!\[[^\]]*\]\(\s*([^)\s]*)[^)]*\)/g;
+const MD_IMAGE = /!\[[^\]]*\]\(\s*([^)\s]*)[^)]*\)/y;
 const HTML_IMG = /<img\b[^>]*?\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+
+/**
+ * `![` 로 시작하는 그림 문법을 왼쪽부터 찾는다 (선형 시간). `re` 는 sticky(y) 정규식이다.
+ * 정규식을 `![` 마다 새로 훑으면 닫는 `]`·`)` 가 없는 `![` 반복에서 시작점마다 끝까지 다시 읽는다(제곱 시간).
+ * 여기서는 닫는 `]` 가 없으면 멈추고, 한 시작점이 실패하면 같은 `]` 를 쓰는 다음 시작점도 실패하므로 그 `]` 뒤로 건너뛴다.
+ * needParen: 매치가 `)` 를 요구하면 true — 마지막 `)` 뒤의 시작점은 볼 필요가 없다
+ */
+export function scanImages(text: string, re: RegExp, needParen: boolean): RegExpExecArray[] {
+  const out: RegExpExecArray[] = [];
+  const lastParen = needParen ? text.lastIndexOf(")") : Infinity;
+  let pos = 0;
+  for (;;) {
+    const i = text.indexOf("![", pos);
+    if (i < 0) break;
+    const close = text.indexOf("]", i + 2);
+    if (close < 0 || close > lastParen) break;
+    re.lastIndex = i;
+    const m = re.exec(text);
+    if (m) {
+      out.push(m);
+      pos = i + Math.max(m[0].length, 2);
+    } else pos = close + 1;
+  }
+  return out;
+}
 
 /** `mcq-image:<경로>` 에서 경로를 꺼낸다. 형식(과목 id 폴더 한 단계 + 안전한 파일명 + 허용 확장자)이 아니면 null */
 export function imagePathOf(src: string): string | null {
@@ -49,7 +74,7 @@ function stripCode(md: string): string {
 export function extractImageRefs(bodyMd: string): { paths: string[]; blocked: string[] } {
   const text = stripCode(bodyMd);
   const srcs: string[] = [];
-  for (const m of text.matchAll(MD_IMAGE)) srcs.push(m[1]);
+  for (const m of scanImages(text, MD_IMAGE, true)) srcs.push(m[1]);
   for (const m of text.matchAll(HTML_IMG)) srcs.push(m[1] ?? m[2] ?? m[3] ?? "");
   const paths: string[] = [];
   const blocked: string[] = [];
