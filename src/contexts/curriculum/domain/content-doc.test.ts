@@ -86,6 +86,15 @@ describe("내보내기 왕복", () => {
     if (r.ok) expect(r.data).toMatchObject({ ...input, pageCount: 2 });
     if (r.ok) expect(r.data.checkText).toContain("### 1.");
   });
+  it("닫히지 않은 코드 울타리가 있어도 개념 확인 절이 살아남는다", () => {
+    const md = toLessonMd({ ...input, bodyMd: "## 가\n````js\ncode" }, "### 1.\n질문\n- [x] 가\n- [ ] 나\n- [ ] 다\n- [ ] 라");
+    const r = parseLessonMd(md);
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.data.checkText).toContain("### 1.");
+      expect(r.data.bodyMd).toBe("## 가\n````js\ncode\n````");
+    }
+  });
   it("JSON 으로 내보낸 문서를 다시 읽으면 같다", () => {
     const r = parseLessonJson(toLessonJson(input, []));
     expect(r.ok).toBe(true);

@@ -60,6 +60,28 @@ function parseKeywordLine(rest: string): SummaryKeyword | null {
   return term ? { term, desc, star, source: null } : null;
 }
 
+/**
+ * 결론·마무리 같은 자유 글 안의 `#`~`###` 제목처럼 보이는 줄은 문서 구조와 구분하려고 내보낼 때 앞에 `\` 를 하나 붙이고,
+ * 읽을 때 한 겹 벗긴다 (코드 울타리 안은 그대로). 이미 `\## ` 로 시작하는 글도 `\\## ` 로 감싸 되돌릴 수 있다
+ */
+const HEADING_LIKE = /^\\*#{1,3}[ \t]/;
+const unescapeHeading = (line: string): string => (HEADING_LIKE.test(line) ? line.slice(1) : line);
+function escapeFreeText(text: string): string {
+  let fence: string | null = null;
+  return text
+    .split("\n")
+    .map((line) => {
+      const f = FENCE.exec(line);
+      if (f) {
+        if (fence === null) fence = f[1][0];
+        else if (f[1][0] === fence && line.trim().replace(/[`~]/g, "") === "") fence = null;
+        return line;
+      }
+      return fence === null && HEADING_LIKE.test(line) ? `\\${line}` : line;
+    })
+    .join("\n");
+}
+
 /** 요약 MD 문서 읽기 */
 export function parseSummaryMd(raw: string): Result<SummaryDoc> {
   const fm = parseFrontMatter(raw);
@@ -112,9 +134,10 @@ export function parseSummaryMd(raw: string): Result<SummaryDoc> {
         continue;
       }
     }
-    if (mode === "conclusion") { conclusion.push(line); continue; }
-    if (mode === "wrapAll") { wrapAll.push(line); continue; }
-    if (mode === "unitWrap") { cur?.wrapLines.push(line); continue; }
+    const free = inFence ? line : unescapeHeading(line);
+    if (mode === "conclusion") { conclusion.push(free); continue; }
+    if (mode === "wrapAll") { wrapAll.push(free); continue; }
+    if (mode === "unitWrap") { cur?.wrapLines.push(free); continue; }
     if (!line.trim()) { inSource = false; continue; }
     if (mode !== "unit" || !cur) {
       warnings.push(`${at}: 어느 절에도 속하지 않는 줄은 무시했습니다.`);
@@ -257,17 +280,17 @@ const yamlValue = (v: string) => (/^[\s"']|[\s"']$/.test(v) ? JSON.stringify(v) 
 
 export function toSummaryMd(s: SummaryExportInput): string {
   const out: string[] = ["---", `format: ${SUMMARY_FORMAT}`, `subject_id: ${s.subjectId}`, ...(s.track ? [`track: ${yamlValue(s.track)}`] : []), `status: ${s.status}`, "---", ""];
-  if (s.conclusion) out.push("# 결론", "", s.conclusion, "");
+  if (s.conclusion) out.push("# 결론", "", escapeFreeText(s.conclusion), "");
   for (const sec of s.sections) {
     out.push(`## ${unitPathText(sec.path)}`, "");
     for (const k of sec.keywords) {
       out.push(`- ${k.star ? "★ " : ""}${k.term}${k.desc ? ` — ${k.desc.replace(/\n+/g, " ")}` : ""}`);
       if (k.source) out.push(...k.source.split("\n").map((l, i) => (i === 0 ? `  > 원문: ${l}` : `  > ${l}`)));
     }
-    if (sec.wrapUp) out.push("", "### 마무리", "", sec.wrapUp);
+    if (sec.wrapUp) out.push("", "### 마무리", "", escapeFreeText(sec.wrapUp));
     out.push("");
   }
-  if (s.wrapUp) out.push("# 마무리", "", s.wrapUp, "");
+  if (s.wrapUp) out.push("# 마무리", "", escapeFreeText(s.wrapUp), "");
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd() + "\n";
 }
 

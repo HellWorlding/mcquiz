@@ -121,3 +121,18 @@ describe("저장 모양은 요약 화면이 읽는 모양과 같다", () => {
     }
   });
 });
+
+describe("자유 글 안의 제목 모양 줄", () => {
+  it("결론·마무리 안의 # 줄은 내보낼 때 이스케이프되어 구조로 읽히지 않고 왕복한다", () => {
+    const conclusion = "Intro\n## U\n- K\n\\## 이미 백슬래시\n```\n## 코드 안\n```";
+    const input = { subjectId: SUBJECT, track: null, status: "published" as const, conclusion, wrapUp: "# 마무리처럼\n### 마무리", sections: [{ path: ["U"], keywords: [{ term: "T", desc: "d", star: false, source: null }], wrapUp: "## X\n끝" }] };
+    const again = parseSummaryMd(toSummaryMd(input));
+    expect(again.ok).toBe(true);
+    if (!again.ok) return;
+    expect(again.data.conclusion).toBe(conclusion);
+    expect(again.data.wrapUp).toBe("# 마무리처럼\n### 마무리");
+    expect(again.data.units).toHaveLength(1);
+    expect(again.data.units[0].keywords.map((k) => k.term)).toEqual(["T"]);
+    expect(again.data.units[0].wrapUp).toBe("## X\n끝");
+  });
+});

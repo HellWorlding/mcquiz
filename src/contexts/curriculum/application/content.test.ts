@@ -65,6 +65,17 @@ describe("레슨 반입 use case", () => {
     expect(imported.at(-1)!.trackId).toBe("t1");
   });
 
+  it("대소문자만 다른 트랙이 둘이면 정확히 같은 이름을 고른다", async () => {
+    const tracks = [{ id: "t1", subjectId: SUBJECT, name: "Track A", level: 1, sort: 0 }, { id: "t2", subjectId: SUBJECT, name: "track a", level: 2, sort: 1 }];
+    const { deps, imported } = fakeContentDeps(learner, { tracks });
+    expect((await importContent(deps, { kind: "lesson", mode: "commit", text: LESSON_MD({ extra: "track: track a\n" }) })).ok).toBe(true);
+    expect(imported.at(-1)!.trackId).toBe("t2");
+    expect((await importContent(deps, { kind: "lesson", mode: "commit", text: LESSON_MD({ extra: "track: Track A\n" }) })).ok).toBe(true);
+    expect(imported.at(-1)!.trackId).toBe("t1");
+    // 정확히 맞는 것이 없고 정규화로 둘이 맞으면 고르지 않는다
+    expect((await importContent(deps, { kind: "lesson", mode: "commit", text: LESSON_MD({ extra: "track: TRACK A\n" }) })).ok).toBe(false);
+  });
+
   it("개념 확인 문항 오류는 전부 모아 거부한다 (정답 없음·선지 수)", async () => {
     const { deps, imported } = fakeContentDeps(learner);
     const noAnswer = `---\nsubject_id: ${SUBJECT}\nunit_path: 1장 > 가 절\ntitle: t\n---\n## 가\n글\n## 개념 확인\n### 1.\n질문\n- [ ] 가\n- [ ] 나\n- [ ] 다\n- [ ] 라\n`;

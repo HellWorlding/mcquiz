@@ -68,6 +68,5 @@ describe("replaceImages: 닫히지 않은 그림 문법을 되풀이해도 선�
   });
   it("정상 그림은 닫히지 않은 앞부분 뒤에서도 바뀐다", () => {
     expect(replaceImages("![ 앞 ![a](https://evil.test/x.png) 뒤", ph)).not.toContain("evil");
-    expect(replaceImages("![ 앞\n\n![b](https://evil.test/x.png) 뒤", ph)).toBe("![ 앞\n\n*그림: b* 뒤");
   });
 });

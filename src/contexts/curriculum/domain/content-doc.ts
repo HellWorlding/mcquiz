@@ -199,6 +199,18 @@ export type LessonExportInput = {
 
 const yamlValue = (v: string) => (/^[\s"']|[\s"']$|[:#]\s*$/.test(v) || v.includes("\n") ? JSON.stringify(v) : v);
 
+/** 끝까지 닫히지 않은 코드 울타리가 있으면 그것을 닫는 줄을, 없으면 null */
+export function openFence(body: string): string | null {
+  let fence: string | null = null;
+  for (const line of body.split("\n")) {
+    const f = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+    if (!f) continue;
+    if (fence === null) fence = f[1];
+    else if (f[1][0] === fence[0] && f[1].length >= fence.length && line.trim().replace(/[`~]/g, "") === "") fence = null;
+  }
+  return fence;
+}
+
 /** 레슨 MD 문서. checkMd 는 문항 마크다운 문서(catalog toQuestionDoc) 본문, 없으면 null */
 export function toLessonMd(l: LessonExportInput, checkMd: string | null): string {
   const head = [
@@ -212,6 +224,9 @@ export function toLessonMd(l: LessonExportInput, checkMd: string | null): string
     "---",
   ];
   const parts = [head.join("\n"), "", l.bodyMd.trim()];
+  // 본문의 코드 울타리가 닫히지 않았으면 다음 절이 코드 안으로 들어가 개념 확인을 잃는다 → 울타리를 닫아 준다
+  const open = openFence(l.bodyMd);
+  if (open && checkMd && checkMd.trim()) parts.push(open);
   if (checkMd && checkMd.trim()) parts.push("", `## ${CHECK_HEADING}`, "", checkMd.trim());
   return parts.join("\n") + "\n";
 }

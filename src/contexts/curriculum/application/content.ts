@@ -105,8 +105,13 @@ function pickSubject(docSubject: string | null, given: string | null | undefined
 
 function resolveTrack(tracks: Track[], name: string | null): Result<string | null> {
   if (name === null) return ok(null);
-  const want = name.replace(/\s+/g, " ").trim().toLowerCase();
-  const hit = tracks.find((t) => t.name.replace(/\s+/g, " ").trim().toLowerCase() === want);
+  const exact = tracks.find((t) => t.name === name);
+  if (exact) return ok(exact.id);
+  const squash = (v: string) => v.replace(/\s+/g, " ").trim().toLowerCase();
+  const want = squash(name);
+  const hits = tracks.filter((t) => squash(t.name) === want);
+  if (hits.length > 1) return err(`트랙 "${name}" 이(가) 여러 트랙과 맞습니다. 이름을 정확히 적으세요.`);
+  const hit = hits[0];
   return hit ? ok(hit.id) : err(`트랙 "${name}" 이(가) 이 과목에 없습니다. 반입은 트랙을 새로 만들지 않습니다.`);
 }
 
