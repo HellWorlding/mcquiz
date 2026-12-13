@@ -24,3 +24,25 @@ export function progressErrorKey(code: string): ProgressErrorKey {
 }
 
 export const completionKey = (reason: CompletionReason | null): `lesson.completed_${CompletionReason}` => `lesson.completed_${reason ?? "read"}`;
+
+/** 풀이 저장 한 건. promise 는 저장 결과(성공 true) — 실패해도 거부하지 않고 false 로 끝난다 */
+export type PendingSave<P> = { payload: P; promise: Promise<boolean> };
+
+/**
+ * 바퀴를 마치기 전에 풀이 저장을 모두 확인한다. 실패한 저장은 한 번 다시 보내 보고, 그래도 실패한 것이 있으면 false —
+ * 호출한 쪽은 완료 요청을 보내지 않고 오류를 보여야 한다 (저장 안 된 풀이를 두고 바퀴를 세지 않는다).
+ * 성공한 저장은 맵에서 지운다. 실패한 것은 남아 다음 시도에서 다시 보낸다
+ */
+export async function settleSaves<P>(saves: Map<string, PendingSave<P>>, resend: (payload: P) => Promise<boolean>): Promise<boolean> {
+  let allOk = true;
+  for (const [id, entry] of [...saves]) {
+    let ok = await entry.promise;
+    if (!ok) {
+      entry.promise = resend(entry.payload);
+      ok = await entry.promise;
+    }
+    if (ok) saves.delete(id);
+    else allOk = false;
+  }
+  return allOk;
+}

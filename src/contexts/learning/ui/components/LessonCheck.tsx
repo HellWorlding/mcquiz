@@ -7,7 +7,7 @@ import { cleanExplanation } from "@/shared/labels";
 import { useT } from "@/shared/i18n/client";
 import type { QuizQuestion } from "../../domain/types";
 import { roundsLeft, type LessonProgress } from "../../domain/lesson-progress";
-import { checkScore, completionKey, isFullRound, progressErrorKey, wrongIds, type CheckAnswer } from "../../domain/lesson-check";
+import { checkScore, completionKey, isFullRound, progressErrorKey, settleSaves, wrongIds, type CheckAnswer, type PendingSave } from "../../domain/lesson-check";
 import { finishCheckRoundAction, recordAttemptAction } from "../actions";
 
 /**
@@ -27,7 +27,9 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref }: 
   const [progress, setProgress] = useState<LessonProgress | null>(initialProgress);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const pending = useRef<Promise<unknown>[]>([]);
+  type SavePayload = { questionId: string; selectedOrd: number; isCorrect: boolean | null; confused: boolean };
+  // 문항별 풀이 저장. 실패한 저장은 남겨 두었다가 바퀴를 마치기 전에 다시 보낸다
+  const saves = useRef(new Map<string, PendingSave<SavePayload>>());
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -40,6 +42,21 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref }: 
   const a = q ? answers[q.id] : undefined;
   const last = idx + 1 >= order.length;
 
+  /** 저장 한 건. 실패해도 거부하지 않고 false (오류 문구는 화면에 낸다) */
+  const save = useCallback(
+    (payload: SavePayload): Promise<boolean> =>
+      recordAttemptAction(payload)
+        .then((r) => {
+          if (!r.ok && mounted.current) setError(t(progressErrorKey(r.error)));
+          return r.ok;
+        })
+        .catch(() => {
+          if (mounted.current) setError(t("lesson.error.generic"));
+          return false;
+        }),
+    [t],
+  );
+
   const select = useCallback(
     (ord: number) => {
       if (!q || answers[q.id]) return;
@@ -47,24 +64,19 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref }: 
       const correct = graded && ord === q.correct_choice;
       setAnswers((s) => ({ ...s, [q.id]: { selectedOrd: ord, correct } }));
       setError(null);
-      const p = recordAttemptAction({ questionId: q.id, selectedOrd: ord, isCorrect: graded ? correct : null, confused: false })
-        .then((r) => {
-          if (!r.ok && mounted.current) setError(t(progressErrorKey(r.error)));
-        })
-        .catch(() => {
-          if (mounted.current) setError(t("lesson.error.generic"));
-        });
-      pending.current.push(p);
+      const payload: SavePayload = { questionId: q.id, selectedOrd: ord, isCorrect: graded ? correct : null, confused: false };
+      saves.current.set(q.id, { payload, promise: save(payload) });
     },
-    [q, answers, t],
+    [q, answers, save],
   );
 
   const finish = useCallback(async () => {
     setBusy(true);
     setError(null);
     try {
-      await Promise.all(pending.current); // 풀이 기록이 다 들어간 뒤에 바퀴를 알린다
-      pending.current = [];
+      // 풀이 기록이 다 들어간 뒤에 바퀴를 알린다. 저장 안 된 풀이가 있으면 완료 요청을 보내지 않는다 (다시 누르면 다시 보낸다)
+      if (!(await settleSaves(saves.current, save))) return;
+      setError(null);
       const r = await finishCheckRoundAction({ lessonId });
       if (!mounted.current) return;
       if (r.ok) {
@@ -76,7 +88,7 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref }: 
     } finally {
       if (mounted.current) setBusy(false);
     }
-  }, [lessonId, t]);
+  }, [lessonId, t, save]);
 
   const next = useCallback(() => {
     if (!a) return;
