@@ -19,7 +19,8 @@ import { getT } from "@/shared/i18n/server";
 export default async function RoadmapPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ track?: string | string[] }> }) {
   const [{ id }, { track }] = await Promise.all([params, searchParams]);
   const user = await getCurrentUser();
-  if (!user) redirect(`/login?next=${encodeURIComponent(`/learn/roadmap/${id}`)}`);
+  const wanted = Array.isArray(track) ? track[0] : track;
+  if (!user) redirect(`/login?next=${encodeURIComponent(`/learn/roadmap/${id}${wanted ? `?track=${encodeURIComponent(wanted)}` : ""}`)}`);
   const [subject, map, units, progress] = await Promise.all([getSubject(id), loadLessonMap(id), listUnits(id), loadLessonProgress(id).catch(() => [])]);
   if (!subject) notFound();
   if (!map.lessons.ok || !map.tracks.ok) {
@@ -28,7 +29,7 @@ export default async function RoadmapPage({ params, searchParams }: { params: Pr
   }
   const completedIds = progress.filter(isCompleted).map((p) => p.lessonId);
   const { stops, options, trackId } = buildRoadmap(map.lessons.data, units, map.tracks.data, {
-    wanted: Array.isArray(track) ? track[0] : track,
+    wanted,
     completed: new Set(completedIds),
     includeEmpty: map.canEdit,
   });
