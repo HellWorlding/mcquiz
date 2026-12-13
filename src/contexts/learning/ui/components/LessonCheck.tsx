@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Markdown, formatOf } from "@/shared/ui/Markdown";
 import { Medal } from "@/shared/ui/Medal";
@@ -12,10 +13,10 @@ import { finishCheckRoundAction, recordAttemptAction } from "../actions";
 /**
  * 레슨 개념 확인 풀이 (학습 모드 15/19): 한 문항씩 풀고 바로 맞고 틀림·해설을 본다. 마지막 문항 뒤 "결과 보기" 가 한 바퀴를 마쳤다고 DB 에 알린다.
  * 수료는 화면에서 계산하지 않는다 — finishCheckRound 가 돌려준 진도(completedAt)만 쓴다.
- * 결과 화면: 틀린 것 다시 풀기(그 문항만, 한 바퀴로 세지 않는다) / 처음부터 한 바퀴 더.
+ * 결과 화면: 로드맵으로 돌아가기(수료했으면 주 버튼) / 틀린 것 다시 풀기(그 문항만, 한 바퀴로 세지 않는다) / 처음부터 한 바퀴 더.
  * 풀이는 기존 attempts 기록 경로(recordAttemptAction)를 그대로 쓴다.
  */
-export function LessonCheck({ lessonId, questions, initialProgress }: { lessonId: string; questions: QuizQuestion[]; initialProgress: LessonProgress | null }) {
+export function LessonCheck({ lessonId, questions, initialProgress, backHref }: { lessonId: string; questions: QuizQuestion[]; initialProgress: LessonProgress | null; backHref: string }) {
   const t = useT();
   const allIds = useMemo(() => questions.map((q) => q.id), [questions]);
   const byId = useMemo(() => new Map(questions.map((q) => [q.id, q])), [questions]);
@@ -137,13 +138,16 @@ export function LessonCheck({ lessonId, questions, initialProgress }: { lessonId
             {error}
           </p>
         )}
+        <Link href={backHref} className={`${done ? "btn-primary" : "btn-secondary"} w-full py-3 text-lg`}>
+          {t("lesson.to_roadmap")}
+        </Link>
         <div className="flex flex-wrap gap-2">
           {wrong.length > 0 && (
-            <button type="button" className="btn-primary" onClick={() => restart(wrong)}>
+            <button type="button" className={done ? "btn-secondary" : "btn-primary"} onClick={() => restart(wrong)}>
               {t("check.retry_wrong")}
             </button>
           )}
-          <button type="button" className={wrong.length > 0 ? "btn-secondary" : "btn-primary"} onClick={() => restart(allIds)}>
+          <button type="button" className={wrong.length > 0 || done ? "btn-secondary" : "btn-primary"} onClick={() => restart(allIds)}>
             {t("check.retry_all")}
           </button>
         </div>

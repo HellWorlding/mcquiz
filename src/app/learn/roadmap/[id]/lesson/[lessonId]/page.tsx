@@ -56,7 +56,7 @@ export default async function LessonPage({ params, searchParams }: { params: Pro
       isDraft={lesson.status === "draft"}
       backHref={`/learn/roadmap/${id}${query}`}
       checkCount={checks.length}
-      checkPanel={<LessonCheck lessonId={lesson.id} questions={checks} initialProgress={mine} />}
+      checkPanel={<LessonCheck lessonId={lesson.id} questions={checks} initialProgress={mine} backHref={`/learn/roadmap/${id}${query}`} />}
       recordPage={recordLessonPageAction}
       loadImages={lessonPageImagesAction}
     />

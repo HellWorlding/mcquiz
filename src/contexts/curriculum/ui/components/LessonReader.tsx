@@ -185,6 +185,11 @@ export function LessonReader({
               </button>
             )}
           </nav>
+          {atLast && checkCount === 0 && (
+            <Link href={backHref} className={`${done ? "btn-primary" : "btn-secondary"} w-full py-3 text-lg`}>
+              {t("lesson.to_roadmap")}
+            </Link>
+          )}
         </>
       ) : (
         checkPanel
