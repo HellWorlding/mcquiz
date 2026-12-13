@@ -148,6 +148,21 @@ describe("레슨 반입 (curriculum.import_lesson)", () => {
     expect(again.data).toMatchObject({ version: 3, checks: { add: 0, keep: 3, detach: 0, delete: 0 } });
   });
 
+  it("선지 경계만 다른 재반입도 keep 으로 보지 않는다 (선지 글에 '|' 가 있어도 구조로 비교)", async () => {
+    const u3 = await mkUnit(restricted, `경계 단원 ${tag}`);
+    const choices = (texts: string[]) => texts.map((text, i) => ({ ord: i + 1, text, explanation: null }));
+    const mk = (texts: string[]) => ({ ...q("경계 문항"), choices: choices(texts) });
+    const first = await imp(boss.db, { unit: u3, questions: [mk(["A|B", "C", "D", "E"])] });
+    const id = (first.data as { lesson_id: string }).lesson_id;
+    const same = await imp(boss.db, { unit: u3, questions: [mk(["A|B", "C", "D", "E"])], dry: true });
+    expect(same.data).toMatchObject({ checks: { add: 0, keep: 1, detach: 0, delete: 1 - 1 } });
+    const moved = await imp(boss.db, { unit: u3, questions: [mk(["A", "B|C", "D", "E"])] });
+    expect(moved.error).toBeNull();
+    expect(moved.data).toMatchObject({ checks: { add: 1, keep: 0, delete: 1 } });
+    const cs = await admin.schema("catalog").from("choices").select("text, ord, question_id").in("question_id", (await checksOf(id)).map((x) => x.id)).order("ord");
+    expect(cs.data!.map((c) => c.text)).toEqual(["A", "B|C", "D", "E"]);
+  });
+
   it("퀴즈 진행 목록에만 들어 있는 문항도 재반입에서 지워지지 않고 떼기만 한다, 진도 자르기 함수는 로그인 사용자가 못 부른다", async () => {
     const u = await mkUnit(restricted, `세션 단원 ${tag}`);
     const first = await imp(boss.db, { unit: u, questions: [q("세션에만 있는 문항")] });
