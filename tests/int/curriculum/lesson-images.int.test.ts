@@ -95,6 +95,24 @@ describe("레슨 그림 (Storage 정책 + use case)", () => {
     expect((await lessonPageImages(depsFor(member), { lessonId: lessonDraft, page: 1 })).ok).toBe(false);
   });
 
+  it("참조는 정확한 경로 일치다: 게시 본문이 a.png.jpg 만 참조하면 초안 전용 a.png 는 안 열린다", async () => {
+    const base = crypto.randomUUID();
+    const short = `${subject}/${base}.png`; // 참조되지 않음 (접두 일치만)
+    const long = `${subject}/${base}.png.jpg`; // 참조됨
+    const exact = `${subject}/${crypto.randomUUID()}.webp`; // 정확히 참조됨, 대소문자 다른 이름은 별개
+    const upper = `${subject}/${exact.split("/")[1].toUpperCase()}`;
+    for (const p of [short, long, exact, upper]) await put(p);
+    const { data: unit } = await admin.schema("catalog").from("units").insert({ subject_id: subject, title: `단원 다 ${tag}` }).select("id").single();
+    const { error } = await admin.schema("curriculum").from("lessons").insert({ subject_id: subject, unit_id: unit!.id, title: `정확 ${tag}`, status: "published", body_md: `![a](mcq-image:${long})\n![b](mcq-image:${exact})` });
+    if (error) throw error;
+    const open = async (p: string) => (await member.db.storage.from(BUCKET).createSignedUrl(p, 60)).data;
+    expect(await open(long)).not.toBeNull();
+    expect(await open(exact)).not.toBeNull();
+    expect(await open(short)).toBeNull();
+    expect((await member.db.storage.from(BUCKET).download(short)).data).toBeNull();
+    expect(await open(upper)).toBeNull();
+  });
+
   it("외부 그림 주소는 서명 대상이 아니라 blocked 로 나온다", async () => {
     const r = await lessonPageImages(depsFor(member), { lessonId: lessonPub, page: 2 });
     expect(r).toMatchObject({ ok: true, data: { urls: {}, blocked: ["https://evil.example/x.png"], pageCount: 2 } });
