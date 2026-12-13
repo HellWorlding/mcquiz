@@ -26,6 +26,19 @@ function must<T>(res: { data: T | null; error: { message: string } | null }, wha
   return res.data as T;
 }
 
+/** PostgREST 응답 상한(max_rows, 로컬·원격 1000)보다 작은 쪽 크기. 이보다 적게 오면 마지막 쪽이다 */
+export const PAGE_SIZE = 500;
+
+/** 정렬이 고정된 질의를 마지막 쪽까지 읽어 모은다. 어느 쪽이든 실패하면 던진다(일부만 담긴 성공을 돌려주지 않는다) */
+export async function readAll<T>(what: string, page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
+  const all: T[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const rows = must(await page(from, from + PAGE_SIZE - 1), what);
+    all.push(...rows);
+    if (rows.length < PAGE_SIZE) return all;
+  }
+}
+
 export function trackRepo(db: Db): TrackRepo {
   return {
     async list(subjectId) {
@@ -63,8 +76,8 @@ export function lessonRepo(db: Db): LessonRepo {
     async listMeta(subjectId, opts) {
       let q = t().select(LESSON_META_COLUMNS).eq("subject_id", subjectId);
       if (opts?.trackId !== undefined) q = opts.trackId === null ? q.is("track_id", null) : q.eq("track_id", opts.trackId);
-      const res = await q.order("created_at").order("id");
-      return must(res, "레슨 목록 조회").map(toLessonMeta);
+      const rows = await readAll("레슨 목록 조회", (a, b) => q.order("created_at").order("id").range(a, b));
+      return rows.map(toLessonMeta);
     },
     async byId(id) {
       const res = await t().select("*").eq("id", id).maybeSingle();
@@ -72,8 +85,8 @@ export function lessonRepo(db: Db): LessonRepo {
       return r ? { ...toLessonMeta(r), bodyMd: r.body_md, createdBy: r.created_by } : null;
     },
     async listWithBody(subjectId) {
-      const res = await t().select("*").eq("subject_id", subjectId).order("created_at").order("id");
-      return must(res, "레슨 본문 목록 조회").map((r) => ({ ...toLessonMeta(r), bodyMd: r.body_md, createdBy: r.created_by }));
+      const rows = await readAll("레슨 본문 목록 조회", (a, b) => t().select("*").eq("subject_id", subjectId).order("created_at").order("id").range(a, b));
+      return rows.map((r) => ({ ...toLessonMeta(r), bodyMd: r.body_md, createdBy: r.created_by }));
     },
   };
 }
@@ -141,12 +154,12 @@ export function contentRepo(db: Db): ContentRepo {
       return ok({ action: "create" as const, id: ins.data.id });
     },
     async listLessons(subjectId) {
-      const res = await cur().from("lessons").select("*").eq("subject_id", subjectId).order("created_at").order("id");
-      return must(res, "레슨 조회").map((r) => ({ ...toLessonMeta(r), bodyMd: r.body_md, createdBy: r.created_by }));
+      const rows = await readAll("레슨 조회", (a, b) => cur().from("lessons").select("*").eq("subject_id", subjectId).order("created_at").order("id").range(a, b));
+      return rows.map((r) => ({ ...toLessonMeta(r), bodyMd: r.body_md, createdBy: r.created_by }));
     },
     async listChecks(subjectId) {
-      const res = await cur().rpc("lesson_checks", { p_subject: subjectId });
-      return must(res, "확인 문항 조회").map((r) => ({ lessonId: r.lesson_id, ord: r.ord, question: (r.question ?? {}) as Record<string, unknown> }));
+      const rows = await readAll("확인 문항 조회", (a, b) => cur().rpc("lesson_checks", { p_subject: subjectId }).range(a, b));
+      return rows.map((r) => ({ lessonId: r.lesson_id, ord: r.ord, question: (r.question ?? {}) as Record<string, unknown> }));
     },
   };
 }
