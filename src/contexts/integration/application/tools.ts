@@ -21,7 +21,7 @@ export const SERVER_VERSION = "2.6.0";
 export const IMPORT_BATCH_LIMIT = 100;
 
 export const SERVER_INSTRUCTIONS =
-  `mcquiz 는 객관식 퀴즈 앱입니다. 먼저 list_subjects 로 과목 id 를 얻고, list_units / list_questions / get_learning_summary 로 문항과 학습 기록을 읽으세요. 자료가 올라온 과목은 list_sources / search_sources(하이브리드 검색) / get_source 로 원자료 조각을 읽고 근거로 삼으세요. 새 과목이 필요하면 create_subject(관리자, 1시간 5개) 로 만들고 제한 과목은 grant_member 로 사용자를 추가하세요. 새 문항을 만들 때는 get_authoring_guide 를 읽고 import_questions(mode=check) 로 검사한 뒤 commit 하세요. 문항은 JSON(questions) 또는 노션·옵시디언에서 쓴 그대로의 문항 마크다운 문서(markdown + subject_id)로 보낼 수 있고, list_questions·get_question 의 format=markdown 응답이 같은 문서 형식입니다. import_questions 는 한 번에 ${IMPORT_BATCH_LIMIT}문항까지이니 더 많으면 나눠서 check→commit 을 반복하세요. list_subjects 응답의 tool_count·tool_names 가 지금 보이는 도구 목록과 다르면 도구 목록이 낡은 것이니, 사용자에게 커넥터를 제거한 뒤 다시 추가하라고 알리세요. 레슨·키워드 요약은 get_authoring_guide 의 형식을 읽고 import_content(mode=check 먼저) 로 넣고 export_content 로 꺼냅니다 (관리자 또는 자기 개인 과목 주인만 쓸 수 있습니다). 단원(kind=unit)·원자료(kind=source)도 import_content 로 넣습니다(관리자만, check 먼저). 개념 확인 문항은 기본으로 문항 목록·검색·학습 요약에서 빠지며 include_check=true 로 포함합니다. 응답 형식은 v2 (저장함 내보내기 mcquiz-saved-export v2 와 같은 문항 모양) 입니다.`;
+  `mcquiz 는 객관식 퀴즈 앱입니다. 먼저 list_subjects 로 과목 id 를 얻고, list_units / list_questions / get_learning_summary 로 문항과 학습 기록을 읽으세요. 자료가 올라온 과목은 list_sources / search_sources(하이브리드 검색) / get_source 로 원자료 조각을 읽고 근거로 삼으세요. 새 과목이 필요하면 create_subject(관리자, 1시간 5개) 로 만들고 제한 과목은 grant_member 로 사용자를 추가하세요. 새 문항을 만들 때는 get_authoring_guide 를 읽고 import_questions(mode=check) 로 검사한 뒤 commit 하세요. 문항은 JSON(questions) 또는 노션·옵시디언에서 쓴 그대로의 문항 마크다운 문서(markdown + subject_id)로 보낼 수 있고, list_questions·get_question 의 format=markdown 응답이 같은 문서 형식입니다. import_questions 는 한 번에 ${IMPORT_BATCH_LIMIT}문항까지이니 더 많으면 나눠서 check→commit 을 반복하세요. list_subjects 응답의 tool_count·tool_names 가 지금 보이는 도구 목록과 다르면 도구 목록이 낡은 것이니, 사용자에게 다음을 알리세요: 먼저 커넥터 설정에서 도구 목록 새로고침(ChatGPT: Plugins 의 Refresh, Claude: Refresh tools list)을 하고 새 대화를 연다. 그래도 옛 목록이면 그때 커넥터를 제거하고 다시 추가한다. 레슨·키워드 요약은 get_authoring_guide 의 형식을 읽고 import_content(mode=check 먼저) 로 넣고 export_content 로 꺼냅니다 (관리자 또는 자기 개인 과목 주인만 쓸 수 있습니다). 단원(kind=unit)·원자료(kind=source)도 import_content 로 넣습니다(관리자만, check 먼저). 개념 확인 문항은 기본으로 문항 목록·검색·학습 요약에서 빠지며 include_check=true 로 포함합니다. 응답 형식은 v2 (저장함 내보내기 mcquiz-saved-export v2 와 같은 문항 모양) 입니다.`;
 
 /** 도구가 받는 것: 토큰 사용자와 세 컨텍스트의 공개 API. appHost 는 app_link 를 만들 때 쓴다 */
 /** Access 공개 API 중 도구가 쓰는 부분 */
@@ -108,7 +108,7 @@ const listSubjects = defineTool({
   annotations: READ_ONLY,
   title: "과목 목록",
   description:
-    "내가 볼 수 있는 과목과 문항 수(subjects). 다른 도구의 subject_id 는 여기서 얻는다. 서버 정보(server_version, tool_count, tool_names)도 함께 돌려준다 — 지금 보이는 도구 수와 tool_count 가 다르면 커넥터를 다시 연결해야 한다. (응답 형식 v2)",
+    "내가 볼 수 있는 과목과 문항 수(subjects). 다른 도구의 subject_id 는 여기서 얻는다. 서버 정보(server_version, tool_count, tool_names)도 함께 돌려준다 — 지금 보이는 도구 수와 tool_count 가 다르면 도구 목록이 낡은 것이다 — 먼저 커넥터 설정에서 도구 목록 새로고침(ChatGPT: Plugins 의 Refresh, Claude: Refresh tools list)을 하고 새 대화를 연다. 그래도 옛 목록이면 그때 커넥터를 제거하고 다시 추가한다. (응답 형식 v2)",
   inputSchema: z.object({}),
   async run(ctx) {
     const subjects = await ctx.catalog.listSubjects();

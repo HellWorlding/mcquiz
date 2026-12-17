@@ -111,6 +111,8 @@ describe("도구 목록", () => {
     expect(serverInfo()).toEqual({ server_version: SERVER_VERSION, tool_count: TOOL_LIST.length, tool_names: TOOL_LIST.map((t) => t.name) });
     expect(serverInfo().tool_count).toBe(15);
     expect(SERVER_INSTRUCTIONS).toContain("tool_count");
+    expect(SERVER_INSTRUCTIONS).toContain("도구 목록 새로고침");
+    expect(SERVER_INSTRUCTIONS.indexOf("새로고침")).toBeLessThan(SERVER_INSTRUCTIONS.indexOf("제거하고 다시 추가"));
     expect(SERVER_INSTRUCTIONS).toContain(`${IMPORT_BATCH_LIMIT}문항`);
   });
 });
