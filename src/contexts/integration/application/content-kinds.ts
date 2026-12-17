@@ -137,7 +137,7 @@ export async function importSources(ctx: KindCtx, a: KindArgs): Promise<KindOutc
       out.push({ ...results[i], ok: false, error: "시간 제한으로 건너뜀. 이 문서만 다시 보내세요" });
       continue;
     }
-    const r = await ctx.knowledge.registerSource({ subjectId, filename: `${d.title}.md`, bytes: new TextEncoder().encode(registerText(d)), kind: "doc", unitId: unitIds[i], exact: true, embed: false });
+    const r = await ctx.knowledge.registerSource({ subjectId, filename: `${d.title}.md`, bytes: new TextEncoder().encode(registerText(d)), kind: "note", unitId: unitIds[i], exact: true, embed: false });
     if (!r.ok) out.push({ ...results[i], ok: false, error: r.error });
     else if (r.data.status !== "source") out.push({ ...results[i], ok: false, error: r.data.message });
     else out.push({ ...results[i], ok: true, source_id: r.data.sourceId });
