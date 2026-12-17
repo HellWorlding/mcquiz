@@ -23,11 +23,12 @@ type HtmlNode = Node & { type: "html"; value: string };
 const isHtml = (n: Node): n is HtmlNode => n.type === "html" && typeof (n as HtmlNode).value === "string";
 const isParent = (n: Node): n is Parent => Array.isArray((n as Parent).children);
 
-function wrapChildren(children: Node[]): Node[] {
+function wrapChildren(children: Node[], root = false): Node[] {
   const out: Node[] = [];
   for (let i = 0; i < children.length; i++) {
     const n = children[i];
-    if (isHtml(n) && BR.test(n.value.trim())) {
+    // 문단 밖에 홀로 있는 html 블록(<br> 한 줄)은 줄바꿈으로 바꾸지 않는다: 문단·칸 안의 것만
+    if (!root && isHtml(n) && BR.test(n.value.trim())) {
       out.push({ type: "break" });
       continue;
     }
@@ -69,7 +70,6 @@ function wrapChildren(children: Node[]): Node[] {
 /** remark 플러그인: 허용 태그 짝을 inlineHtml 노드로 감싼다. 나머지 html 노드는 그대로(=글자) */
 export function remarkInlineHtml() {
   return (tree: Node) => {
-    // 문단 밖에 홀로 있는 html 블록(<br> 한 줄)은 건드리지 않는다: 문단·칸 안의 것만 바꾼다
-    if (isParent(tree)) for (const block of tree.children) if (isParent(block)) block.children = wrapChildren(block.children) as Parent["children"];
+    if (isParent(tree)) tree.children = wrapChildren(tree.children, true) as Parent["children"];
   };
 }
