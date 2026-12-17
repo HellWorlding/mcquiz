@@ -71,6 +71,17 @@ describe("import_content 종류 표", () => {
     expect(e.isError).toBe(true);
     expect(e.content[0].text).toContain("lesson, summary");
   });
+  it.each([[[123]], [["1장", 123, "2절"]], [["1장", " "]], [[]]])("unit_path 배열 %j 는 unit·source 모두 거부하고 저장 0 (조용히 버리지 않는다)", async (unit_path) => {
+    const f = setup(admin, { titles: ["자료"], unitPaths: ["1장", "1장 > 2절"] });
+    const u = await run(f.c, { kind: "unit", documents: [{ unit_path }], mode: "commit" });
+    const s = await run(f.c, { kind: "source", documents: [{ title: "자료", unit_path, body_md: "본문" }], mode: "commit" });
+    for (const r of [u, s]) {
+      expect(r.isError).toBe(true);
+      expect(parse(r as never).problems[0].error).toContain("unit_path");
+    }
+    expect(f.ensureUnitPaths).not.toHaveBeenCalled();
+    expect(f.registerSource).not.toHaveBeenCalled();
+  });
   it("export_content 에 unit·source 를 주면 list_units·get_source 를 안내하며 거부", async () => {
     const f = setup();
     const u = await tools.export_content.run(f.c, { kind: "unit", subject_id: SUBJECT, format: "md", offset: 0 });

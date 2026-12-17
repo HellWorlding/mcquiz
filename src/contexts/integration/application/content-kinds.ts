@@ -28,6 +28,8 @@ const pathTextOf = (path: string[]) => path.join(" > ");
 function readPath(raw: unknown): { path: string[] } | { error: string } {
   if (raw === undefined || raw === null || raw === "") return { path: [] };
   if (typeof raw !== "string" && !Array.isArray(raw)) return { error: "unit_path 는 '상위 > 하위' 문자열이거나 문자열 배열이어야 합니다." };
+  // readUnitPath 는 모르는 값을 조용히 버리므로, 배열 원소는 여기서 먼저 거른다 (다른 단원에 붙거나 연결이 지워지지 않게)
+  if (Array.isArray(raw) && (raw.length === 0 || raw.some((s) => typeof s !== "string" || !s.trim()))) return { error: "unit_path 배열은 비어 있지 않은 문자열만 담아야 합니다." };
   const path = readUnitPath(raw);
   if (path.some((s) => s.length > SEGMENT_MAX)) return { error: `단원 이름은 ${SEGMENT_MAX}자까지입니다.` };
   return { path };
