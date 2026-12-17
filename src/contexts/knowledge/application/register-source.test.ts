@@ -166,4 +166,14 @@ describe("K2 embedPending", () => {
     deps.embeddings!.embed = async () => { throw new Error("quota"); };
     expect((await embedPending(deps, { sourceId: "s" })).failed).toBe("quota");
   });
+  it("응답이 늦은 요청은 예산에서 끊고, 실패가 아니라 남은 조각으로 돌려준다 (예산이 없으면 신호를 주지 않는다)", async () => {
+    const { deps } = makeFakeDeps(admin, { embeddings: true });
+    await deps.chunks.insertMany([{ sourceId: "s", subjectId: "S", unitId: null, ord: 1, page: null, heading: null, content: "c" }]);
+    deps.embeddings!.embed = (_t, o) => new Promise((_, reject) => o!.signal!.addEventListener("abort", () => reject(new Error("aborted"))));
+    expect(await embedPending(deps, { sourceId: "s" }, { budgetMs: 20 })).toEqual({ total: 1, done: 0, skipped: false, failed: null });
+    let signal: AbortSignal | undefined;
+    deps.embeddings!.embed = async (_t, o) => { signal = o?.signal; throw new Error("x"); };
+    await embedPending(deps, { sourceId: "s" });
+    expect(signal).toBeUndefined();
+  });
 });

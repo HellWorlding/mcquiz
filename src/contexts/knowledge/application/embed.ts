@@ -3,7 +3,7 @@ import type { KnowledgeDeps } from "./ports";
 
 export type EmbedTarget = { subjectId: string } | { sourceId: string };
 export type EmbedOptions = {
-  /** 이 시간을 넘기면 거기까지 하고 돌아온다 (서버 액션 시간 제한). 0 또는 undefined 면 무제한 */
+  /** 이 시간을 넘기면 진행 중인 요청도 끊고 거기까지 하고 돌아온다 (서버 액션·MCP 시간 제한). 0 또는 undefined 면 무제한 */
   budgetMs?: number;
   /** 이미 임베딩된 조각도 다시 */
   force?: boolean;
@@ -27,9 +27,17 @@ export async function embedPending(deps: KnowledgeDeps, target: EmbedTarget, opt
     const titles = await deps.sources.titlesByIds([...new Set(rows.map((r) => r.sourceId))]);
     let done = 0;
     for (let i = 0; i < rows.length; i += BATCH) {
-      if (opts.budgetMs && deps.now().getTime() - t0 > opts.budgetMs) break;
+      const left = opts.budgetMs ? opts.budgetMs - (deps.now().getTime() - t0) : null;
+      if (left !== null && left <= 0) break;
+      const signal = left === null ? undefined : AbortSignal.timeout(Math.ceil(left));
       const batch = rows.slice(i, i + BATCH);
-      const vectors = await provider.embed(batch.map((r) => embeddingInput(titles.get(r.sourceId) ?? "", r.heading, r.content)));
+      let vectors: number[][];
+      try {
+        vectors = await provider.embed(batch.map((r) => embeddingInput(titles.get(r.sourceId) ?? "", r.heading, r.content)), { signal });
+      } catch (e) {
+        if (signal?.aborted) break; // 시간이 다 됐다: 실패가 아니라 남은 조각으로 돌려준다
+        throw e;
+      }
       await deps.chunks.saveEmbeddings(batch, vectors.map(toVectorLiteral), provider.model, deps.now().toISOString());
       done += batch.length;
       opts.onBatch?.({ total, done, skipped: false, failed: null });
