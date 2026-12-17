@@ -56,7 +56,9 @@ function readDoc(d: { text?: string; content?: unknown }, input: KeywordsImportI
 export async function importKeywords(deps: ContentDeps, input: KeywordsImportInput): Promise<ContentResult<KeywordsImportReport>> {
   if (!deps.user) return err(LOGIN);
   if (input.mode !== "check" && input.mode !== "commit") return err("mode 는 check 또는 commit 이어야 합니다.");
-  const sid = pickSubject(null, input.subjectId);
+  const reads = input.documents.map((d) => readDoc(d, input));
+  // 인자가 없으면 문서에 적힌 과목을 쓴다 (여러 문서가 다른 과목을 적었으면 아래 문서별 검사에서 거부)
+  const sid = pickSubject(input.subjectId ? null : (reads.flatMap((x) => (x.ok && x.data.doc.subjectId ? [x.data.doc.subjectId] : []))[0] ?? null), input.subjectId);
   if (!sid.ok) return sid;
   if (!isUuid(sid.data)) return err("subject_id 는 과목 id(uuid)여야 합니다.");
   const subjectId = sid.data;
@@ -67,16 +69,15 @@ export async function importKeywords(deps: ContentDeps, input: KeywordsImportInp
     const warnings: string[] = [];
     const incoming: { unitId: string; path: string[]; keywords: SummaryKeyword[]; wrapUp: string | null; wrapSent: boolean }[] = [];
     let trackName: string | null | undefined;
-    input.documents.forEach((d, i) => {
+    reads.forEach((read, i) => {
       const at = `문서 ${i + 1}`;
-      const read = readDoc(d, input);
       if (!read.ok) {
         problems.push(`${at}: ${read.error}`);
         return;
       }
       const doc = { data: read.data.doc };
       if (read.data.statusGiven) warnings.push(`${at}: status 는 무시했습니다 (kind=keywords 는 status 를 바꾸지 않습니다. 새로 만드는 요약은 draft).`);
-      if (doc.data.subjectId && doc.data.subjectId !== subjectId) problems.push(`${at}: 문서의 subject_id 와 요청의 subject_id 가 다릅니다.`);
+      if (doc.data.subjectId && doc.data.subjectId !== subjectId) problems.push(`${at}: 문서의 subject_id 가 요청이나 다른 문서의 subject_id 와 다릅니다.`);
       if (doc.data.conclusion || doc.data.wrapUp) problems.push(`${at}: 과목 전체 결론·마무리는 kind=keywords 로 고치지 않습니다 (단원 항목만 보내세요).`);
       if (trackName !== undefined && trackName !== doc.data.track) problems.push(`${at}: 문서마다 트랙이 다릅니다.`);
       trackName = doc.data.track;

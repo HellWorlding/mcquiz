@@ -64,6 +64,15 @@ describe("kind=keywords 단원 단위 교체", () => {
     expect(await run(f.deps, [{ content: doc("1장 > 가 절", "a") }])).toMatchObject({ ok: false, code: "forbidden" });
     expect(f.keywordSaves).toHaveLength(0);
   });
+  it("subject_id 인자가 없으면 문서(JSON·MD)에 적힌 과목을 쓰고, 어디에도 없거나 문서끼리 다르면 거부하고 저장 0", async () => {
+    const f = fakeContentDeps(learner, { summaries: [existing] });
+    const go = (documents: { text?: string; content?: unknown }[]) => importKeywords(f.deps, { mode: "commit", subjectId: undefined, documents });
+    expect(await go([{ content: doc("1장", "a") }])).toMatchObject({ ok: false });
+    expect(await go([{ content: { ...doc("1장", "a"), subject_id: SUBJECT } }, { content: { ...doc("1장 > 가 절", "b"), subject_id: OTHER_SUBJECT } }])).toMatchObject({ ok: false });
+    expect(f.keywordSaves).toHaveLength(0);
+    expect(await go([{ content: { ...doc("1장", "a"), subject_id: SUBJECT } }, { content: doc("1장 > 가 절", "b") }])).toMatchObject({ ok: true, data: { subjectId: SUBJECT } });
+    expect(await go([{ text: `---\nsubject_id: ${SUBJECT}\n---\n## 1장\n- 말 — 뜻\n` }])).toMatchObject({ ok: true, data: { subjectId: SUBJECT } });
+  });
   it("wrap_up 을 보내지 않으면 기존 값과 알 수 없는 키를 유지하고, 보내면 바꾸고, null 이면 지운다", async () => {
     const withExtra: KeywordSummary = { ...existing, body: { ...existing.body, units: [{ unit_path: ["1장", "가 절"], keywords: [], wrap_up: "가 마무리", extra: { a: 1 } }] } };
     const f = fakeContentDeps(learner, { summaries: [withExtra] });
