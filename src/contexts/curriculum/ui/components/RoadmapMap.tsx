@@ -5,8 +5,8 @@ import { Medal } from "@/shared/ui/Medal";
 import { TrackPicker } from "./TrackPicker";
 
 /**
- * 로드맵 지도 (/learn/roadmap/[id]): 한 줄 3칸 뱀(사행) 길 위에 레슨 칸이 이어진다(줄 끝에서 U 자로 꺾여 다음 줄은 반대 방향). 잠금 없음 — 어느 칸이든 누르면 그 레슨으로 간다.
- * 수료한 칸은 메달, 아닌 칸은 번호. 단원이 바뀌는 첫 칸에는 단원 이름을 위에 띄운다. 이름표는 칸 아래(2줄까지).
+ * 로드맵 지도 (/learn/roadmap/[id]): 한 줄 3칸, 줄마다 왼쪽 → 오른쪽(1 2 3 / 4 5 6)으로 레슨 칸이 놓이고 길이 지그재그로 잇는다. 잠금 없음 — 어느 칸이든 누르면 그 레슨으로 간다.
+ * 수료한 칸은 메달, 아닌 칸은 번호. 단원이 바뀌는 첫 칸에는 단원 이름을 위에 띄운다(2줄까지, 레슨 제목과 같으면 생략). 이름표는 칸 아래(3줄까지).
  * 받은 값은 이미 정렬·거른 것(buildRoadmap)이고 수료 여부만 id 집합으로 받는다. 본문은 읽지 않는다.
  * 트랙이 둘 이상이면 위에 트랙 고르기(?track=). 초안 칸(편집자에게만 보임)은 점선 + "초안" 표시.
  */
@@ -16,7 +16,7 @@ export async function RoadmapMap({ subjectId, subjectName, stops, completedIds, 
   // 수료 n/N 은 게시된 레슨만 센다(편집자에게 보이는 초안 칸은 분모에 넣지 않는다)
   const progress = options.find((o) => o.trackId === trackId);
   const hasDraft = stops.some((s) => s.lesson.status === "draft");
-  const layout = roadmapLayout(stops.length);
+  const layout = roadmapLayout(stops.map((s) => ({ title: s.lesson.title, label: s.firstOfUnit ? s.unitTitle : null, draft: s.lesson.status === "draft" })));
 
   return (
     <section className="flex flex-col gap-4">
@@ -48,8 +48,10 @@ export async function RoadmapMap({ subjectId, subjectName, stops, completedIds, 
               return (
                 <g key={s.lesson.id}>
                   {s.firstOfUnit && s.unitTitle && (
-                    <foreignObject x={Math.min(Math.max(n.x - 84, 4), ROADMAP_WIDTH - 172)} y={n.y - 48} width={168} height={20}>
-                      <p className="mx-auto w-fit max-w-full truncate rounded-full bg-card px-2 text-center text-xs font-semibold text-accent">{s.unitTitle}</p>
+                    <foreignObject x={n.x - 63} y={n.y - 63} width={126} height={32}>
+                      <div className="flex h-full items-end justify-center">
+                        <p className="line-clamp-2 max-w-full break-keep break-anywhere rounded-lg bg-card px-1 text-center text-xs font-semibold text-accent">{s.unitTitle}</p>
+                      </div>
                     </foreignObject>
                   )}
                   <foreignObject x={n.x - 28} y={n.y - 28} width={56} height={56}>
@@ -63,10 +65,11 @@ export async function RoadmapMap({ subjectId, subjectName, stops, completedIds, 
                       {isDone ? <Medal /> : n.index + 1}
                     </Link>
                   </foreignObject>
-                  <foreignObject x={n.x - 54} y={n.y + 32} width={108} height={44}>
-                    <Link href={href} tabIndex={-1} aria-hidden="true" className="mx-auto line-clamp-2 w-fit max-w-full break-keep break-anywhere rounded-lg bg-card/90 px-1 text-center text-sm font-medium leading-tight hover:text-accent">
+                  <foreignObject x={n.x - 63} y={n.y + 32} width={126} height={54}>
+                    <Link href={href} tabIndex={-1} aria-hidden="true" className="mx-auto line-clamp-3 w-fit max-w-full break-keep break-anywhere px-1 text-center text-sm font-medium leading-tight hover:text-accent">
                       {isDraft && <span className="badge mr-1 bg-warn-soft text-warn">{t("roadmap.draft")}</span>}
-                      {s.lesson.title}
+                      {/* 배경은 글자가 있는 줄에만 — 상자 전체에 깔면 줄바꿈된 제목이 옆 길을 가린다 */}
+                      <span className="rounded bg-card/90 box-decoration-clone">{s.lesson.title}</span>
                     </Link>
                   </foreignObject>
                 </g>
