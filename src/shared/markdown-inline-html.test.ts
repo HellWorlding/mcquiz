@@ -32,6 +32,16 @@ describe("허용 인라인 HTML (u·mark·sub·sup·ins)", () => {
     const md = "| <u>학번</u> | 이름 |\n|---|---|\n| 1 | 김 |";
     expect(flat(tree(md))).toContain("<u>");
   });
+  it("<br>·<br/> 는 줄바꿈(break) 노드가 된다. 속성이 붙으면 글자, 코드 안은 그대로", () => {
+    const kinds = (md: string) => JSON.stringify(tree(md)).match(/"type":"(?:break|html|inlineCode)"/g) ?? [];
+    expect(kinds("| 가<br>나 | **다**<br/>라 |\n|---|---|\n| 1<BR />2 | 3 |")).toEqual(['"type":"break"', '"type":"break"', '"type":"break"']);
+    expect(kinds('가<br class="x">나')).toEqual(['"type":"html"']);
+    expect(kinds("`<br>`")).toEqual(['"type":"inlineCode"']);
+  });
+  it("문단 밖의 허용 태그 짝은 전처럼 감싸고, 홀로 있는 <br> 줄은 글자로 둔다", () => {
+    expect(flat(tree("<u>\n\n내용\n\n</u>"))).toEqual(["<u>", "text:내용", "</u>"]);
+    expect(JSON.stringify(tree("가\n\n<br>\n\n나"))).not.toContain('"type":"break"');
+  });
   it("짝이 없거나 속성이 있거나 허용 밖 태그는 그대로 html(글자) 로 남는다", () => {
     expect(flat(tree("<u>열림만"))).toEqual(["html:<u>", "text:열림만"]);
     expect(flat(tree('<u class="x">a</u>'))).toEqual(['html:<u class="x">', "text:a", "html:</u>"]);
