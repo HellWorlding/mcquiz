@@ -15,7 +15,7 @@ import { importSources, importUnits, type Doc, type KindArgs, type KindOutcome }
  */
 
 /** 도구 집합(이름)이나 응답 모양이 바뀌면 반드시 올린다 (M8 — tools.test.ts 의 스냅숏이 이름 목록과 함께 고정한다) */
-export const SERVER_VERSION = "2.7.0";
+export const SERVER_VERSION = "2.8.0";
 
 /** MCP import_questions 한 번에 받는 문항 수 상한 (D-020). 넘으면 저장하지 않고 나눠 보내라고 안내한다 */
 export const IMPORT_BATCH_LIMIT = 100;
@@ -103,6 +103,15 @@ const statMap = (stats: QuestionStat[]) => new Map(stats.map((s) => [s.questionI
 const sum = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
 
 // ---- 도구 ----
+
+const updateProbe = defineTool({
+  name: "mcp_update_probe",
+  annotations: READ_ONLY,
+  title: "MCP 도구 갱신 시험",
+  description: "MCP 도구 목록 갱신 시험용 읽기 전용 도구. 서버 버전을 반환한다. (응답 형식 v2)",
+  inputSchema: z.object({}),
+  async run() { return json({ server_version: SERVER_VERSION, probe: "mcp_update_probe" }); },
+});
 
 const listSubjects = defineTool({
   name: "list_subjects",
@@ -558,11 +567,12 @@ export const tools = {
   get_source: getSource,
   import_content: importContentTool,
   export_content: exportContentTool,
+  mcp_update_probe: updateProbe,
 };
 
 export type ToolName = keyof typeof tools;
 export const TOOL_NAMES = Object.keys(tools) as ToolName[];
-/** 등록 순서대로 15개 (v1 의 11개 + create_subject, grant_member, import_content, export_content) */
+/** 등록 순서대로 16개 (갱신 시험 도구 포함) */
 export const TOOL_LIST: AnyToolDef[] = Object.values(tools);
 
 /** 서버 정보 (M7): 도구 수·이름은 등록하는 목록(TOOL_LIST) 그대로에서 만든다 */
