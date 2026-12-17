@@ -16,7 +16,7 @@ export async function RoadmapMap({ subjectId, subjectName, stops, completedIds, 
   // 수료 n/N 은 게시된 레슨만 센다(편집자에게 보이는 초안 칸은 분모에 넣지 않는다)
   const progress = options.find((o) => o.trackId === trackId);
   const hasDraft = stops.some((s) => s.lesson.status === "draft");
-  const layout = roadmapLayout(stops.length);
+  const layout = roadmapLayout(stops.map((s) => ({ title: s.lesson.title, label: s.firstOfUnit ? s.unitTitle : null, draft: s.lesson.status === "draft" })));
 
   return (
     <section className="flex flex-col gap-4">
@@ -48,7 +48,7 @@ export async function RoadmapMap({ subjectId, subjectName, stops, completedIds, 
               return (
                 <g key={s.lesson.id}>
                   {s.firstOfUnit && s.unitTitle && (
-                    <foreignObject x={n.x - 63} y={n.y - 66} width={126} height={34}>
+                    <foreignObject x={n.x - 63} y={n.y - 63} width={126} height={32}>
                       <div className="flex h-full items-end justify-center">
                         <p className="line-clamp-2 max-w-full break-keep break-anywhere rounded-lg bg-card px-1 text-center text-xs font-semibold text-accent">{s.unitTitle}</p>
                       </div>

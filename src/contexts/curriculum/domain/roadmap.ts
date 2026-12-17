@@ -88,39 +88,74 @@ export type RoadmapLayout = { width: number; height: number; rows: number; nodes
 /** 한 줄에 놓이는 칸 수 */
 export const ROADMAP_COLS = 3;
 export const ROADMAP_WIDTH = 412;
-/** 줄 간격: 칸(56) + 아래 레슨 제목 3줄 + 되돌아가는 길 + 다음 줄 위 단원 이름 2줄이 겹치지 않는 높이 */
-export const ROADMAP_ROW = 180;
-/** 칸에서 되돌아가는 길까지의 세로 거리 (제목 3줄 아래) */
-export const ROADMAP_LANE = 100;
+/** 레슨 제목 한 줄 높이(text-sm leading-tight)와 최대 줄 수 */
+export const ROADMAP_TITLE_LINE = 18;
+export const ROADMAP_TITLE_MAX_LINES = 3;
+/** 되돌아가는 길에서 다음 줄 칸까지: 단원 이름이 있는 줄 / 없는 줄 */
+export const ROADMAP_DROP = { label: 70, plain: 50 } as const;
 /** 꺾임(반타원)의 가로 반지름. 양 끝 칸 x 에서 이만큼 나가도 폭 안이다 */
 export const ROADMAP_TURN = 62;
 const TOP = 72;
 const BOTTOM = 96;
+/** 칸 중심에서 제목 시작까지, 제목 끝에서 길 중심까지 */
+const TITLE_TOP = 32;
+const TITLE_GAP = 12;
+/** 제목 한 줄에 들어가는 폭 (한글 한 글자 = 1) */
+const TITLE_EM = 9;
 /** 한 줄의 칸 x 자리(왼쪽 → 오른쪽). 양 끝은 꺾임이 폭 안에 들도록 안쪽으로 */
 const XS = [76, 206, 336] as const;
+
+/** 지도 칸 하나에 놓일 글자. label = 칸 위에 띄울 단원 이름(없으면 null), draft 면 제목 앞에 "초안" 표시가 붙는다 */
+export type RoadmapCell = { title: string; label: string | null; draft?: boolean };
+
+const emOf = (s: string): number => [...s].reduce((n, c) => n + (/[\u1100-\uffdc]/.test(c) ? 1 : 0.6), 0);
+
+/** 제목이 차지할 줄 수 어림(1~3). 낱말 단위로 줄을 바꾸고, 한 줄보다 긴 낱말은 쪼갠다 */
+export function titleLines(title: string, draft = false): number {
+  let lines = 1;
+  let used = draft ? 3.6 : 0;
+  for (const word of title.trim().split(/\s+/)) {
+    const w = emOf(word);
+    const gap = used > 0 ? 0.3 : 0;
+    if (used + gap + w <= TITLE_EM) used += gap + w;
+    else {
+      if (used > 0) lines += 1;
+      lines += Math.ceil(w / TITLE_EM) - 1;
+      used = w % TITLE_EM || TITLE_EM;
+    }
+  }
+  return Math.min(lines, ROADMAP_TITLE_MAX_LINES);
+}
 
 /**
  * 지그재그 좌표. 모든 줄이 왼쪽 → 오른쪽(1 2 3 / 4 5 6)이고, 길은 줄 끝에서 오른쪽으로 꺾여
  * 두 줄 사이를 왼쪽으로 되돌아간 뒤 다시 꺾여 다음 줄 첫 칸으로 들어간다. 길은 굵은 띠 하나. 레슨이 0 이면 빈 길.
+ * 줄 간격은 줄마다 다르다: 윗줄 제목이 3줄이거나 아랫줄에 단원 이름이 있을 때만 넓힌다.
  */
-export function roadmapLayout(count: number): RoadmapLayout {
-  const n = Math.max(0, Math.floor(count));
-  const rows = Math.ceil(n / ROADMAP_COLS);
-  const nodes: RoadmapNode[] = Array.from({ length: n }, (_, i) => {
+export function roadmapLayout(cells: RoadmapCell[]): RoadmapLayout {
+  const rows = Math.ceil(cells.length / ROADMAP_COLS);
+  const rowCells = (row: number) => cells.slice(row * ROADMAP_COLS, (row + 1) * ROADMAP_COLS);
+  const ys: number[] = [];
+  const lanes: number[] = []; // lanes[r] = r 번째 줄 아래 되돌아가는 길의 y
+  for (let r = 0; r < rows; r++) {
+    ys.push(r === 0 ? TOP : lanes[r - 1] + (rowCells(r).some((c) => c.label) ? ROADMAP_DROP.label : ROADMAP_DROP.plain));
+    const lines = Math.max(2, ...rowCells(r).map((c) => titleLines(c.title, c.draft))); // 한 줄 제목만 있어도 두 줄 자리를 둬 간격을 고르게
+    lanes.push(ys[r] + TITLE_TOP + lines * ROADMAP_TITLE_LINE + TITLE_GAP);
+  }
+  const nodes: RoadmapNode[] = cells.map((_, i) => {
     const row = Math.floor(i / ROADMAP_COLS);
     const col = i % ROADMAP_COLS;
-    return { index: i, row, col, x: XS[col], y: TOP + row * ROADMAP_ROW };
+    return { index: i, row, col, x: XS[col], y: ys[row] };
   });
-  const height = n === 0 ? 0 : TOP + (rows - 1) * ROADMAP_ROW + BOTTOM;
   let pathD = "";
   nodes.forEach((p, i) => {
     const prev = nodes[i - 1];
     if (!prev) pathD = `M ${p.x} ${p.y}`;
     else if (p.row === prev.row) pathD += ` L ${p.x} ${p.y}`;
     else {
-      const lane = prev.y + ROADMAP_LANE;
-      pathD += ` A ${ROADMAP_TURN} ${ROADMAP_LANE / 2} 0 0 1 ${prev.x} ${lane} L ${p.x} ${lane} A ${ROADMAP_TURN} ${(p.y - lane) / 2} 0 0 0 ${p.x} ${p.y}`;
+      const lane = lanes[prev.row];
+      pathD += ` A ${ROADMAP_TURN} ${(lane - prev.y) / 2} 0 0 1 ${prev.x} ${lane} L ${p.x} ${lane} A ${ROADMAP_TURN} ${(p.y - lane) / 2} 0 0 0 ${p.x} ${p.y}`;
     }
   });
-  return { width: ROADMAP_WIDTH, height, rows, nodes, pathD };
+  return { width: ROADMAP_WIDTH, height: rows === 0 ? 0 : ys[rows - 1] + BOTTOM, rows, nodes, pathD };
 }

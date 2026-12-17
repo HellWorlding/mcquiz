@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { LessonMeta, Track } from "./lesson";
-import { buildRoadmap, pickRoadmapTrack, roadmapTrackOptions, roadmapLayout, ROADMAP_COLS, ROADMAP_LANE, ROADMAP_ROW, ROADMAP_TURN, ROADMAP_WIDTH } from "./roadmap";
+import { buildRoadmap, pickRoadmapTrack, roadmapTrackOptions, roadmapLayout, titleLines, ROADMAP_TURN, ROADMAP_WIDTH, type RoadmapCell } from "./roadmap";
 
 const lesson = (id: string, unitId: string, over: Partial<LessonMeta> = {}): LessonMeta => ({
   id, subjectId: "s", unitId, trackId: null, title: id, status: "published", version: 1, updatedAt: "2026-01-01", ...over,
 });
 const unit = (id: string, sort: number, parentId: string | null = null) => ({ id, parentId, no: null, title: `단원 ${id}`, sort });
 
+const cells = (n: number, over: Partial<RoadmapCell> = {}): RoadmapCell[] => Array.from({ length: n }, () => ({ title: "짧은 제목", label: null, ...over }));
+
 describe("roadmapLayout", () => {
   it("레슨이 없으면 빈 길", () => {
-    expect(roadmapLayout(0)).toMatchObject({ height: 0, nodes: [], pathD: "" });
+    expect(roadmapLayout([])).toMatchObject({ height: 0, nodes: [], pathD: "" });
   });
   it.each([
     [1, 1],
@@ -18,7 +20,7 @@ describe("roadmapLayout", () => {
     [12, 4],
     [60, 20],
   ])("레슨 %i 개: %i 줄, 한 줄 3칸, 늘 왼쪽 → 오른쪽, 폭 안", (n, rows) => {
-    const l = roadmapLayout(n);
+    const l = roadmapLayout(cells(n));
     expect(l.nodes).toHaveLength(n);
     expect(l.rows).toBe(rows);
     expect(new Set(l.nodes.map((p) => p.row)).size).toBe(rows);
@@ -32,7 +34,7 @@ describe("roadmapLayout", () => {
         expect(p.x - l.nodes[i - 1].x).toBe(130); // 줄 안은 왼쪽 → 오른쪽
       }
       if (i > 0 && p.row !== l.nodes[i - 1].row) {
-        expect(p.y - l.nodes[i - 1].y).toBe(ROADMAP_ROW);
+        expect(p.y - l.nodes[i - 1].y).toBe(130); // 짧은 제목·이름표 없는 줄의 간격
         expect(p.x).toBe(l.nodes[0].x); // 다음 줄도 왼쪽 첫 칸부터
       }
     });
@@ -40,7 +42,7 @@ describe("roadmapLayout", () => {
     expect(new Set(l.nodes.map((p) => p.x)).size).toBe(Math.min(n, 3));
   });
   it("길이 끊기지 않는다: 첫 M 하나, 줄 안은 직선, 줄 사이는 꺾임·되돌아가는 길·꺾임, 모든 칸을 순서대로 지난다", () => {
-    const l = roadmapLayout(12);
+    const l = roadmapLayout(cells(12));
     const segs = (l.pathD.match(/[MLA][^MLA]*/g) ?? []).map((s) => ({ cmd: s[0], nums: s.slice(1).trim().split(/\s+/).map(Number) }));
     expect(segs.map((s) => s.cmd).join("")).toBe("MLL" + "ALALL".repeat(3));
     const ends = segs.map((s) => s.nums.slice(-2).join(","));
@@ -53,12 +55,20 @@ describe("roadmapLayout", () => {
     expect(Math.min(...l.nodes.map((p) => p.x)) - ROADMAP_TURN).toBeGreaterThan(7); // 굵은 길(14)의 절반까지 안 잘림
     expect(Math.max(...l.nodes.map((p) => p.x)) + ROADMAP_TURN).toBeLessThan(ROADMAP_WIDTH - 7);
   });
-  it("되돌아가는 길은 윗줄 제목과 아랫줄 단원 이름 사이를 지난다", () => {
-    const l = roadmapLayout(ROADMAP_COLS + 1);
-    const lane = l.nodes[0].y + ROADMAP_LANE;
-    expect(lane - 7).toBeGreaterThanOrEqual(l.nodes[0].y + 32 + 54); // 제목 칸 아래
-    expect(lane + 7).toBeLessThanOrEqual(l.nodes[0].y + ROADMAP_ROW - 66); // 단원 이름 칸 위
+  it("줄 간격은 3줄 제목이 있는 줄 아래와 단원 이름이 있는 줄 위에서만 넓어진다", () => {
+    const gap = (c: RoadmapCell[]) => roadmapLayout(c).nodes[3].y - roadmapLayout(c).nodes[0].y;
+    const plain = gap(cells(4));
+    expect(gap([...cells(3), { title: "짧은 제목", label: "단원" }])).toBe(plain + 20);
+    expect(gap([{ title: "클래스 로딩·링킹·초기화 순서와 위임 모델", label: null }, ...cells(3)])).toBe(plain + 18);
+    expect(gap([{ title: "짧은 제목", label: "단원" }, ...cells(3)])).toBe(plain); // 자기 줄 위 이름표는 아래 간격과 무관
   });
+  it.each([
+    ["런타임 영역", false, 1],
+    ["컴파일러와 인터프리터", false, 2],
+    ["Java 컴파일 과정", true, 2],
+    ["클래스 로딩·링킹·초기화 순서와 위임 모델", false, 3],
+    ["아주 긴 제목이 끝없이 이어져도 세 줄을 넘지 않게 자리를 잡는다 정말로 그렇다", false, 3],
+  ])("제목 줄 수 어림: %s (초안 %s) → %i", (title, draft, n) => expect(titleLines(title, draft)).toBe(n));
 });
 
 describe("buildRoadmap", () => {
