@@ -61,7 +61,7 @@ describe("import_content 종류 표", () => {
     const f = setup();
     const r = await run(f.c, { kind: "lecture", documents: ["x"], mode: "commit" });
     expect(r.isError).toBe(true);
-    expect(r.content[0].text).toContain("lesson, summary, unit, source");
+    expect(r.content[0].text).toContain("lesson, summary, unit, source, keywords");
     expect(f.ensureUnitPaths).not.toHaveBeenCalled();
     expect(f.registerSource).not.toHaveBeenCalled();
     expect(f.c.curriculum.importContent).not.toHaveBeenCalled();
@@ -181,5 +181,32 @@ describe("kind=source", () => {
     const n = setup(user);
     expect((await run(n.c, { kind: "source", documents: [md("a")], mode: "commit" })).isError).toBe(true);
     expect(n.registerSource).not.toHaveBeenCalled();
+  });
+});
+
+describe("kind=keywords 도구 연결", () => {
+  const withKeywords = (importKeywords: ToolContext["curriculum"]["importKeywords"]) => {
+    const f = setup(user);
+    (f.c as { curriculum: unknown }).curriculum = { importKeywords };
+    return f;
+  };
+  it("문서를 합쳐 한 번만 Curriculum 에 넘기고(관리자 여부로 막지 않는다), commit 의 saved 는 단원 수", async () => {
+    const importKeywords = vi.fn(async () => ok({ kind: "keywords" as const, mode: "commit" as const, subjectId: SUBJECT, track: null, action: "update" as const, units: [{ unitId: "u1", unitPath: ["a"], action: "replace" as const, before: 2, after: 1 }], warnings: [] }));
+    const f = withKeywords(importKeywords);
+    const r = parse(await run(f.c, { kind: "keywords", documents: [{ unit_path: "a", keywords: [{ term: "x" }] }, "## b\n- y\n"], mode: "commit" }));
+    expect(importKeywords).toHaveBeenCalledTimes(1);
+    expect((importKeywords.mock.calls as unknown as [unknown][])[0][0]).toMatchObject({ mode: "commit", subjectId: SUBJECT, documents: [{ content: { unit_path: "a" } }, { text: "## b\n- y\n" }] });
+    expect(r).toMatchObject({ saved: 1, units: [{ action: "replace", before: 2, after: 1 }] });
+  });
+  it("오류·충돌은 저장 0 의 오류 응답", async () => {
+    const f = withKeywords(async () => ({ ok: false as const, error: "읽은 뒤 요약이 바뀌었습니다. 다시 check 하세요", code: "conflict" as const }));
+    const r = await run(f.c, { kind: "keywords", documents: ["## b\n- y\n"], mode: "commit" });
+    expect(r.isError).toBe(true);
+    expect(parse(r)).toMatchObject({ saved: 0, conflict: true });
+  });
+  it("export 는 summary 를 안내하며 거부", async () => {
+    const e = await tools.export_content.run(setup().c, { kind: "keywords", subject_id: SUBJECT, format: "md", offset: 0 });
+    expect(e.isError).toBe(true);
+    expect(e.content[0].text).toContain("summary");
   });
 });

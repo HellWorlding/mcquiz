@@ -68,10 +68,11 @@ export const UNITS: SummaryUnitRef[] = [
 ];
 
 /** 쓰기 포트 가짜: 편집 가능한 과목 목록과 호출 기록. 반입은 만든 레슨을 기억해 두 번째부터 update 로 답한다 */
-export function fakeContentDeps(user: CurrentUser | null, seed: { editable?: string[]; tracks?: Track[]; lessons?: Lesson[]; summaries?: KeywordSummary[]; checks?: { lessonId: string; ord: number; question: Record<string, unknown> }[] } = {}) {
+export function fakeContentDeps(user: CurrentUser | null, seed: { editable?: string[]; tracks?: Track[]; lessons?: Lesson[]; summaries?: KeywordSummary[]; checks?: { lessonId: string; ord: number; question: Record<string, unknown> }[]; conflictOnSave?: boolean } = {}) {
   const editable = new Set(seed.editable ?? [SUBJECT]);
   const imported: LessonImportInput[] = [];
   const summarySaves: { subjectId: string; trackId: string | null; status: string; body: Record<string, unknown> }[] = [];
+  const unitSaves: Parameters<ContentRepo["saveUnitSummaries"]>[0][] = [];
   const content: ContentRepo = {
     canEdit: async (id) => editable.has(id),
     importLesson: async (input) => {
@@ -83,9 +84,14 @@ export function fakeContentDeps(user: CurrentUser | null, seed: { editable?: str
       summarySaves.push(input);
       return { ok: true, data: { action: "create", id: "y-new" } };
     },
+    saveUnitSummaries: async (input) => {
+      if (seed.conflictOnSave) return { ok: false, error: "읽은 뒤 요약이 바뀌었습니다. 다시 check 하세요", code: "conflict" };
+      unitSaves.push(input);
+      return { ok: true, data: { saved: input.rows.length } };
+    },
     listLessons: async (subjectId) => (seed.lessons ?? []).filter((l) => l.subjectId === subjectId),
     listChecks: async () => seed.checks ?? [],
   };
   const deps: ContentDeps = { ...fakeDeps(user, seed), units: { list: async () => UNITS }, content };
-  return { deps, imported, summarySaves, editable };
+  return { deps, imported, summarySaves, unitSaves, editable };
 }

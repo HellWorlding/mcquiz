@@ -15,8 +15,12 @@
 
 - **관리자** `import_content` 의 `kind` 에 `unit`(단원 경로로 없는 단원 만들기, 다시 보내도 같음)·`source`(원자료 마크다운 등록, 같은 제목은 교체, 머리말 title·unit_path·url) 추가. 관리자만, `mode=check` 먼저, 하나라도 틀리면 저장 0. 임베딩은 기본 꺼짐이고 `embed=true` 일 때만(본문이 OpenAI 로 나가고 비용 발생, 남은 조각 수를 응답에 적음). 모르는 `kind` 는 지원 목록과 함께 거부. `export_content` 에 unit·source 를 주면 `list_units`·`get_source` 를 안내한다.
 
+- **관리자** `import_content` 의 `kind=keywords`: 단원 단위로 키워드를 고친다. 단원마다 자기 요약 행(단원별 행)에 저장하므로 과목 요약이 커도 행마다 200KB 안에 든다(크기는 jsonb 텍스트 기준으로 잰다). 보낸 단원의 키워드는 통째로 교체되고 wrap_up 은 보냈을 때만 바뀐다(알 수 없는 키·기존 status 는 그대로, 새 행은 문서의 status·기본 published). 과목 요약의 결론·마무리·다른 단원은 건드리지 않고, 같은 단원이 과목 요약에 이미 있으면 거부한다. 한 호출의 단원은 한 번에 모두 저장되거나 모두 안 된다. 읽은 행은 저장 직전에 다시 확인한다(그 사이 아주 짧은 틈과 check~commit 사이의 변경은 막지 못함).
+- **관리자** 키워드 요약에 별 2단계: `★★`(JSON `level: 2`). 요약 MD 는 줄표가 든 키워드를 `**굵게 — 줄표**` 로 쓴다(내보내기도 같다). 빈 `### 마무리` 는 마무리 삭제로 읽는다. 단원별 요약 행이 있는 과목에 `kind=summary` 로 과목 전체를 넣으면 두 번 보이므로 거부한다.
+- **사용자** 키워드 요약·인쇄 화면에서 level 2 키워드는 `★★` 로 보인다(`★만 보기` 에는 둘 다 포함).
+
 ### Changed
-- **관리자** MCP 서버 버전 2.6.0 (도구 이름·개수 15개는 그대로, `import_content`·`export_content` 의 `kind` 가 열린 문자열이 됨). 입력 모양이 바뀌었으므로 먼저 커넥터 설정에서 도구 목록 새로고침(ChatGPT: Plugins 의 Refresh, Claude: Refresh tools list)을 하고 새 대화를 연다. 그래도 옛 목록이면 그때 커넥터를 제거하고 다시 추가한다. (`list_subjects` 의 `tool_count` 가 15 가 아니거나 설명이 옛것이면 낡은 목록이다)
+- **관리자** MCP 서버 버전 2.7.0 (kind=keywords 추가, 도구 15개 그대로). 2.6.0 (도구 이름·개수 15개는 그대로, `import_content`·`export_content` 의 `kind` 가 열린 문자열이 됨). 입력 모양이 바뀌었으므로 먼저 커넥터 설정에서 도구 목록 새로고침(ChatGPT: Plugins 의 Refresh, Claude: Refresh tools list)을 하고 새 대화를 연다. 그래도 옛 목록이면 그때 커넥터를 제거하고 다시 추가한다. (`list_subjects` 의 `tool_count` 가 15 가 아니거나 설명이 옛것이면 낡은 목록이다)
 - **관리자** 이전에는 `list_questions` 의 기본 결과(저장함 기준)에 풀이 기록이 있는 개념 확인 문항이 섞였다. 이제 기본으로 빠진다.
 
 ## 2026-12-10 — 인증 링크 · AI 요청 저장 안 함

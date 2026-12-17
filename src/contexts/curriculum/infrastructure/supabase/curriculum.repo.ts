@@ -153,6 +153,26 @@ export function contentRepo(db: Db): ContentRepo {
       if (ins.error) return failure(ins.error, "요약");
       return ok({ action: "create" as const, id: ins.data.id });
     },
+    async saveUnitSummaries({ subjectId, trackId, rows }) {
+      const TOO_BIG = "합친 요약이 200KB 를 넘습니다. 아무것도 저장하지 않았습니다.";
+      const CONFLICT = "읽은 뒤 요약이 바뀌었습니다. 다시 check 하세요 (아무것도 저장하지 않았습니다).";
+      if (!rows.length) return ok({ saved: 0 });
+      // 저장 직전 재확인: 읽을 때와 같은 행(updated_at)인지, 새 행이 그 사이 생기지 않았는지
+      const q = cur().from("summaries").select("unit_id, updated_at").eq("subject_id", subjectId).in("unit_id", rows.map((r) => r.unitId));
+      const now = await (trackId === null ? q.is("track_id", null) : q.eq("track_id", trackId));
+      if (now.error) return failure(now.error, "요약");
+      const have = new Map((now.data ?? []).map((r) => [r.unit_id, r.updated_at]));
+      if (rows.some((r) => (r.expectedUpdatedAt === null ? have.has(r.unitId) : have.get(r.unitId) !== r.expectedUpdatedAt))) return { ok: false as const, error: CONFLICT, code: "conflict" as const };
+      const up = await cur()
+        .from("summaries")
+        .upsert(rows.map((r) => ({ subject_id: subjectId, unit_id: r.unitId, track_id: trackId, status: r.status, body: r.body as NonNullable<Json> })), { onConflict: "subject_id,unit_id,track_id" })
+        .select("id");
+      if (up.error?.code === "23514") return { ok: false as const, error: TOO_BIG };
+      if (up.error) return failure(up.error, "요약");
+      // RLS 가 막으면 오류 없이 행이 안 돌아온다
+      if ((up.data?.length ?? 0) !== rows.length) return { ok: false as const, error: "이 과목에 요약을 넣을 권한이 없습니다.", code: "forbidden" as const };
+      return ok({ saved: rows.length });
+    },
     async listLessons(subjectId) {
       const rows = await readAll("레슨 조회", (a, b) => cur().from("lessons").select("*").eq("subject_id", subjectId).order("created_at").order("id").range(a, b));
       return rows.map((r) => ({ ...toLessonMeta(r), bodyMd: r.body_md, createdBy: r.created_by }));

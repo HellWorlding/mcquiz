@@ -31,7 +31,7 @@ export type KeywordSummaryRepo = {
 };
 
 /** 반입·내보내기 결과: Result 와 같되 실패에 종류(code)를 달 수 있다. forbidden = 쓰기·읽기 권한 없음 (API 가 403 으로 바꾼다) */
-export type ContentResult<T> = { ok: true; data: T } | { ok: false; error: string; code?: "forbidden" };
+export type ContentResult<T> = { ok: true; data: T } | { ok: false; error: string; code?: "forbidden" | "conflict" };
 
 /** 개념 확인 문항 한 개 (반입 함수 입력). 선지 ord 는 1..n */
 export type CheckQuestionInput = {
@@ -77,6 +77,13 @@ export type ContentRepo = {
   importLesson(input: LessonImportInput): Promise<ContentResult<LessonImportOutcome>>;
   /** 요약 한 문서(과목·트랙당 unit_id null 한 행)를 만들거나 덮어쓴다 */
   upsertSummary(input: { subjectId: string; trackId: TrackId; status: ContentStatus; body: Record<string, unknown> }): Promise<ContentResult<{ action: "create" | "update"; id: string }>>;
+  /**
+   * 단원별 요약 행(unit_id = 그 단원)들을 한 문장 upsert(on conflict subject_id,unit_id,track_id)로 한꺼번에 저장한다: 모두 저장되거나 모두 안 된다.
+   * 저장 직전에 행을 다시 읽어, 읽은 뒤 바뀌었거나(updated_at 다름) 새로 생겼으면 code "conflict" 로 돌려준다 (덮어쓰지 않는다).
+   * 재확인과 upsert 는 별개 요청이라 그 사이(수 ms)의 변경은 못 막는다 — 행마다 updated_at 조건을 걸려면 DB 함수(마이그레이션)가 필요하다.
+   * expectedUpdatedAt null = 새 행(그 사이 생겼으면 conflict). 기존 행의 status 는 읽은 값 그대로 다시 쓴다
+   */
+  saveUnitSummaries(input: { subjectId: string; trackId: TrackId; rows: { unitId: string; expectedUpdatedAt: string | null; status: ContentStatus; body: Record<string, unknown> }[] }): Promise<ContentResult<{ saved: number }>>;
   /** 내보내기: 본문 포함 레슨 전부 (초안 포함, 편집자만 부른다) */
   listLessons(subjectId: string): Promise<Lesson[]>;
   listChecks(subjectId: string): Promise<ExportedCheck[]>;

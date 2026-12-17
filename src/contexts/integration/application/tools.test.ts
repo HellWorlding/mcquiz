@@ -94,7 +94,7 @@ describe("도구 목록", () => {
   });
   it("M8 도구 집합 스냅숏: 이름 목록이 바뀌면 이 테스트가 깨진다 → SERVER_VERSION 을 올리고 여기 둘 다 고친다", () => {
     expect({ version: SERVER_VERSION, names: TOOL_NAMES.join(",") }).toEqual({
-      version: "2.6.0",
+      version: "2.7.0",
       names: "list_subjects,list_units,list_questions,get_question,search_questions,get_learning_summary,get_authoring_guide,import_questions,create_subject,grant_member,list_sources,search_sources,get_source,import_content,export_content",
     });
   });

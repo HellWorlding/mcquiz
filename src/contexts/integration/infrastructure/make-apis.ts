@@ -3,7 +3,7 @@ import type { CurrentUser } from "@/contexts/access";
 import { makeCatalogApi } from "@/contexts/catalog/server";
 import { makeAccessDeps } from "@/contexts/access/server";
 import { grantMember } from "@/contexts/access";
-import { exportContent, importContent } from "@/contexts/curriculum";
+import { exportContent, importContent, importKeywords } from "@/contexts/curriculum";
 import { makeContentDeps, makeCurriculumApi } from "@/contexts/curriculum/server";
 import { makeLearningApi } from "@/contexts/learning/server";
 import { makeKnowledgeApi } from "@/contexts/knowledge/server";
@@ -27,7 +27,7 @@ export function toolContext(db: Db, user: CurrentUser): ToolContext {
     catalog,
     learning,
     knowledge: makeKnowledgeApi(db, user, { catalog, learning, curriculum: makeCurriculumApi(db, user) }),
-    curriculum: { importContent: (i) => importContent(content, i), exportContent: (i) => exportContent(content, i) },
+    curriculum: { importContent: (i) => importContent(content, i), importKeywords: (i) => importKeywords(content, i), exportContent: (i) => exportContent(content, i) },
     appHost: APP_HOST,
   };
 }

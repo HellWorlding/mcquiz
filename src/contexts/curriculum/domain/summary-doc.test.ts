@@ -136,3 +136,56 @@ describe("자유 글 안의 제목 모양 줄", () => {
     expect(again.data.units[0].wrapUp).toBe("## X\n끝");
   });
 });
+
+describe("별 2단계(level)와 굵은 키워드", () => {
+  const MD = `## 1장 > 가 절
+- ★★ 아주 중요 — 설명
+- ★ 중요
+- **가 — 나** — 줄표가 든 키워드
+- ★★ **다 - 라** - 하이픈 구분
+- **굵게만**
+- 평범
+
+### 마무리
+`;
+  const parsed = parseSummaryMd(MD);
+  if (!parsed.ok) throw new Error(parsed.error);
+  const kws = parsed.data.units[0].keywords;
+  it("★★ 는 level 2(star 도 true), ★ 는 level 없음, 굵은 부분 전체가 키워드이고 ** 는 뗀다", () => {
+    expect(kws).toEqual([
+      { term: "아주 중요", desc: "설명", star: true, source: null, level: 2 },
+      { term: "중요", desc: "", star: true, source: null },
+      { term: "가 — 나", desc: "줄표가 든 키워드", star: false, source: null },
+      { term: "다 - 라", desc: "하이픈 구분", star: true, source: null, level: 2 },
+      { term: "굵게만", desc: "", star: false, source: null },
+      { term: "평범", desc: "", star: false, source: null },
+    ]);
+  });
+  it("빈 '### 마무리' 는 wrapGiven 으로 구분된다", () => {
+    expect(parsed.data.units[0]).toMatchObject({ wrapUp: null, wrapGiven: true });
+    const none = parseSummaryMd("## 1장\n- 말\n");
+    expect(none.ok && none.data.units[0].wrapGiven).toBeUndefined();
+  });
+  it("JSON level 은 1·2 만, level 2 는 star 도 true", () => {
+    const r = parseSummaryJson({ units: [{ unit_path: "가", keywords: [{ term: "t", level: 2 }] }] });
+    expect(r).toMatchObject({ ok: true, data: { units: [{ keywords: [{ star: true, level: 2 }] }] } });
+    expect(parseSummaryJson({ units: [{ unit_path: "가", keywords: [{ term: "t", level: 3 }] }] }).ok).toBe(false);
+  });
+  it("MD·JSON 내보내기와 읽기가 왕복한다 (줄표 키워드는 ** 로 감싼다)", () => {
+    const sections = [{ path: ["1장", "가 절"], keywords: kws, wrapUp: null }];
+    const input = { subjectId: SUBJECT, track: null, status: "published" as const, conclusion: null, wrapUp: null, sections };
+    const md = toSummaryMd(input);
+    expect(md).toContain("- ★★ 아주 중요 — 설명");
+    expect(md).toContain("- **가 — 나** — 줄표가 든 키워드");
+    const back = parseSummaryMd(md);
+    expect(back.ok && back.data.units[0].keywords).toEqual(kws);
+    const json = parseSummaryJson(toSummaryJson(input));
+    expect(json.ok && json.data.units[0].keywords).toEqual(kws);
+    // level 1 은 JSON 에 level 키를 쓰지 않는다 (기존 내보내기 모양 그대로)
+    expect(JSON.stringify(toSummaryJson(input))).not.toContain('"level":1');
+  });
+  it("기존 데이터(level 없음)는 그대로 읽히고 화면 모양(assemble)에도 level 이 전달된다", () => {
+    const b = readSummaryBody({ units: [{ unit_path: "가", keywords: [{ term: "a", star: true }, { term: "b", star: true, level: 2 }] }] });
+    expect(b.parts[0].keywords).toEqual([{ term: "a", desc: "", star: true, source: null }, { term: "b", desc: "", star: true, source: null, level: 2 }]);
+  });
+});

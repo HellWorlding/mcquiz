@@ -5,7 +5,8 @@ import { sortTracks, type KeywordSummary, type Track, type TrackId } from "./les
  * 키워드 요약 화면용 읽기 (mcquiz-summary v1 JSON 모양: {conclusion, units:[{unit_path, keywords:[{term, desc, star, source}], wrap_up}], wrap_up?}).
  * 모양 검증은 반입 조각의 몫이다. 여기서는 아는 모양만 꺼내고 모르는 값은 조용히 버린다(예외를 던지지 않는다).
  */
-export type SummaryKeyword = { term: string; desc: string; star: boolean; source: string | null };
+/** level: 별 단계 (1=★, 2=★★). 없으면 1. level 2 는 star 도 true */
+export type SummaryKeyword = { term: string; desc: string; star: boolean; source: string | null; level?: 1 | 2 };
 export type SummarySection = {
   /** 화면 앵커 id (단원이 있으면 unit-<id>) */
   anchor: string;
@@ -37,7 +38,8 @@ function readKeyword(v: unknown): SummaryKeyword | null {
   const o = obj(v);
   const term = o && text(o.term);
   if (!o || !term) return null;
-  return { term, desc: text(o.desc) ?? "", star: o.star === true, source: text(o.source) };
+  const level2 = o.level === 2;
+  return { term, desc: text(o.desc) ?? "", star: o.star === true || level2, source: text(o.source), ...(level2 ? { level: 2 as const } : {}) };
 }
 const readKeywords = (v: unknown): SummaryKeyword[] => list(v).map(readKeyword).filter((k): k is SummaryKeyword => k !== null);
 

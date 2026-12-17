@@ -27,7 +27,8 @@ import { checkDocSize, parseFrontMatter, readCommonMeta, SUMMARY_FORMAT, unitPat
 import type { ContentStatus } from "./lesson";
 import { readUnitPath, type SummaryKeyword, type SummarySection } from "./summary";
 
-export type SummaryDocUnit = { unitPath: string[]; keywords: SummaryKeyword[]; wrapUp: string | null };
+/** wrapGiven: MD 에 '### 마무리' 절이 있었는가 (비어 있어도 true — kind=keywords 가 "마무리를 지우라"는 뜻으로 읽는다) */
+export type SummaryDocUnit = { unitPath: string[]; keywords: SummaryKeyword[]; wrapUp: string | null; wrapGiven?: true };
 export type SummaryDoc = {
   subjectId: string | null;
   track: string | null;
@@ -45,19 +46,24 @@ const SEP = /\s+[—–]\s+|\s+-\s+/;
 
 const blockText = (lines: string[]): string | null => lines.join("\n").trim() || null;
 
-/** `- ★ 키워드 — 설명` 한 줄 */
+/** `- ★ 키워드 — 설명` 한 줄. ★★ 는 level 2. 키워드에 줄표가 있으면 `**굵게 — 줄표**` 로 감싼다 */
 function parseKeywordLine(rest: string): SummaryKeyword | null {
   let s = rest.trim();
   let star = false;
+  let level: 1 | 2 | undefined;
   if (s.startsWith("★")) {
     star = true;
-    s = s.slice(1).trim();
+    if (s.startsWith("★★")) {
+      level = 2;
+      s = s.slice(2).trim();
+    } else s = s.slice(1).trim();
   }
   if (!s) return null;
+  const mk = (term: string, desc: string): SummaryKeyword | null => (term ? { term, desc, star, source: null, ...(level ? { level } : {}) } : null);
+  const bold = /^\*\*(.+?)\*\*(?:\s+[—–]\s+|\s+-\s+|$)(.*)$/.exec(s);
+  if (bold && bold[1].trim()) return mk(bold[1].trim(), bold[2].trim());
   const m = SEP.exec(s);
-  const term = (m ? s.slice(0, m.index) : s).trim();
-  const desc = m ? s.slice(m.index + m[0].length).trim() : "";
-  return term ? { term, desc, star, source: null } : null;
+  return mk((m ? s.slice(0, m.index) : s).trim(), m ? s.slice(m.index + m[0].length).trim() : "");
 }
 
 /**
@@ -128,7 +134,7 @@ export function parseSummaryMd(raw: string): Result<SummaryDoc> {
           mode = "unit";
           continue;
         }
-        if (level === 3 && title === "마무리" && cur) { mode = "unitWrap"; continue; }
+        if (level === 3 && title === "마무리" && cur) { mode = "unitWrap"; cur.wrapGiven = true; continue; }
         warnings.push(`${at}: 알 수 없는 제목 "${line.trim()}" 은(는) 무시했습니다.`);
         mode = "none"; // 알 수 없는 제목 아래 줄은 어느 절에도 속하지 않는다
         continue;
@@ -171,7 +177,7 @@ export function parseSummaryMd(raw: string): Result<SummaryDoc> {
     warnings.push(`${at}: 키워드 줄이 아니어서 무시했습니다: ${line.trim().slice(0, 40)}`);
   }
   if (errors.length) return err(errors.join("\n"));
-  return buildDoc(common.data, blockText(conclusion), blockText(wrapAll), units.map((u) => ({ unitPath: u.unitPath, keywords: u.keywords, wrapUp: blockText(u.wrapLines) })), warnings);
+  return buildDoc(common.data, blockText(conclusion), blockText(wrapAll), units.map((u) => ({ unitPath: u.unitPath, keywords: u.keywords, wrapUp: blockText(u.wrapLines), ...(u.wrapGiven ? { wrapGiven: true as const } : {}) })), warnings);
 }
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
@@ -202,10 +208,12 @@ export function parseSummaryJson(raw: unknown): Result<SummaryDoc> {
       const term = ko ? str(ko.term) : null;
       if (!ko || !term) errors.push(`${at}.keywords[${ki}]: term 이 없습니다.`);
       if (ko && ko.star !== undefined && ko.star !== null && typeof ko.star !== "boolean") errors.push(`${at}.keywords[${ki}]: star 는 true/false 여야 합니다.`);
+      if (ko && ko.level !== undefined && ko.level !== null && ko.level !== 1 && ko.level !== 2) errors.push(`${at}.keywords[${ki}]: level 은 1 또는 2 여야 합니다.`);
       for (const f of ["desc", "source"] as const) {
         if (ko && ko[f] !== undefined && ko[f] !== null && typeof ko[f] !== "string") errors.push(`${at}.keywords[${ki}]: ${f} 는 문자열이어야 합니다.`);
       }
-      return { term: term ?? "", desc: ko ? (str(ko.desc) ?? "") : "", star: ko?.star === true, source: ko ? str(ko.source) : null };
+      const level2 = ko?.level === 2;
+      return { term: term ?? "", desc: ko ? (str(ko.desc) ?? "") : "", star: ko?.star === true || level2, source: ko ? str(ko.source) : null, ...(level2 ? { level: 2 as const } : {}) };
     });
     return { unitPath: path, keywords, wrapUp: str(uo.wrap_up) };
   });
@@ -260,13 +268,16 @@ export function parseSummaryDoc(text: string): Result<SummaryDoc> {
 }
 
 /** 저장 모양 (요약 화면 readSummaryBody 가 읽는 모양). unit_path 는 단원의 정식 경로 라벨(상위 → 하위)로 바꿔 넣는다 */
+/** 저장·내보내기용 키워드 객체 (level 은 2 일 때만 적는다 — 기존 데이터·내보내기 모양은 그대로) */
+export const keywordJson = (k: SummaryKeyword) => ({ term: k.term, desc: k.desc, star: k.star, source: k.source, ...(k.level === 2 ? { level: 2 } : {}) });
+
 export function summaryBodyOf(doc: Pick<SummaryDoc, "conclusion" | "wrapUp" | "units">, paths: string[][]): Record<string, unknown> {
   return {
     conclusion: doc.conclusion,
     wrap_up: doc.wrapUp,
     units: doc.units.map((u, i) => ({
       unit_path: paths[i] ?? u.unitPath,
-      keywords: u.keywords.map((k) => ({ term: k.term, desc: k.desc, star: k.star, source: k.source })),
+      keywords: u.keywords.map(keywordJson),
       wrap_up: u.wrapUp,
     })),
   };
@@ -284,7 +295,7 @@ export function toSummaryMd(s: SummaryExportInput): string {
   for (const sec of s.sections) {
     out.push(`## ${unitPathText(sec.path)}`, "");
     for (const k of sec.keywords) {
-      out.push(`- ${k.star ? "★ " : ""}${k.term}${k.desc ? ` — ${k.desc.replace(/\n+/g, " ")}` : ""}`);
+      out.push(`- ${k.level === 2 ? "★★ " : k.star ? "★ " : ""}${SEP.test(k.term) && !k.term.includes("**") ? `**${k.term}**` : k.term}${k.desc ? ` — ${k.desc.replace(/\n+/g, " ")}` : ""}`);
       if (k.source) out.push(...k.source.split("\n").map((l, i) => (i === 0 ? `  > 원문: ${l}` : `  > ${l}`)));
     }
     if (sec.wrapUp) out.push("", "### 마무리", "", escapeFreeText(sec.wrapUp));
@@ -304,7 +315,7 @@ export function toSummaryJson(s: SummaryExportInput): Record<string, unknown> {
     wrap_up: s.wrapUp,
     units: s.sections.map((sec) => ({
       unit_path: sec.path,
-      keywords: sec.keywords.map((k) => ({ term: k.term, desc: k.desc, star: k.star, source: k.source })),
+      keywords: sec.keywords.map(keywordJson),
       wrap_up: sec.wrapUp,
     })),
   };

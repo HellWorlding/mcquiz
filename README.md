@@ -37,8 +37,8 @@
 
 ### 외부 AI 연결 (MCP)
 - `https://<배포 주소>/api/mcp` 를 Claude·ChatGPT 등의 커넥터로 등록하면, 그 AI 가 내 과목·단원·문항과 풀이 기록을 읽고(관리자는 문항을 넣기도) 합니다.
-- 자료를 올린 과목은 `search_sources` 로 원자료 조각을 찾아 근거로 쓸 수 있습니다 (아래 RAG). 관리자는 `create_subject`(1시간 5개)·`grant_member`·`import_questions` 로 과목을 세우고 문항을 넣습니다. `import_content` 는 레슨·요약·단원(`unit`)·원자료(`source`)를 종류(`kind`)별로 넣습니다. `import_questions` 는 JSON(`questions`) 또는 문항 마크다운 문서(`markdown` + `subject_id`)를 받고 한 번에 100문항까지입니다. `get_question`·`list_questions` 도 같은 마크다운 문서로 돌려줄 수 있습니다.
-- `list_subjects` 가 `server_version`·`tool_count` 를 함께 돌려줍니다. 도구 입력 모양이나 도구 메타데이터가 바뀌는 버전(지금 2.6.0)이 나오면 먼저 커넥터 설정에서 도구 목록 새로고침(ChatGPT: Plugins 의 Refresh, Claude: Refresh tools list)을 하고 새 대화를 연다. 그래도 옛 목록이면 그때 커넥터를 제거하고 다시 추가한다는 순서로 갱신합니다.
+- 자료를 올린 과목은 `search_sources` 로 원자료 조각을 찾아 근거로 쓸 수 있습니다 (아래 RAG). 관리자는 `create_subject`(1시간 5개)·`grant_member`·`import_questions` 로 과목을 세우고 문항을 넣습니다. `import_content` 는 레슨·요약·단원(`unit`)·원자료(`source`)·단원별 키워드(`keywords`)를 종류(`kind`)별로 넣습니다. `import_questions` 는 JSON(`questions`) 또는 문항 마크다운 문서(`markdown` + `subject_id`)를 받고 한 번에 100문항까지입니다. `get_question`·`list_questions` 도 같은 마크다운 문서로 돌려줄 수 있습니다.
+- `list_subjects` 가 `server_version`·`tool_count` 를 함께 돌려줍니다. 도구 입력 모양이나 도구 메타데이터가 바뀌는 버전(지금 2.7.0)이 나오면 먼저 커넥터 설정에서 도구 목록 새로고침(ChatGPT: Plugins 의 Refresh, Claude: Refresh tools list)을 하고 새 대화를 연다. 그래도 옛 목록이면 그때 커넥터를 제거하고 다시 추가한다는 순서로 갱신합니다.
 - 도구마다 MCP 표준 성격 힌트(`readOnlyHint` 등)가 붙어 있습니다. 쓰기 도구는 `import_questions`·`create_subject`·`grant_member` 셋입니다. 2.4.0 에서 힌트가 생겼으므로 도구 목록을 새로고침해야 새 힌트가 반영됩니다 (위 순서).
 - ChatGPT 연결: Settings → Apps/Connectors → 개발자 모드 켜기 → Create → URL `https://mcquiz.site/api/mcp` → OAuth 로그인·동의.
 

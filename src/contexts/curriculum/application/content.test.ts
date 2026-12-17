@@ -215,4 +215,27 @@ describe("내보내기 use case", () => {
     expect(summarySaves[0].body).toEqual(saved.body);
     expect(summarySaves[1].body).toEqual(saved.body);
   });
+  const unitRow = { id: "y-u", subjectId: SUBJECT, unitId: "u-b", trackId: null, body: { keywords: [{ term: "단원별 말", desc: "뜻", star: true, level: 2, source: null }], wrap_up: "단원 마무리" }, status: "published" as const, updatedAt: "" };
+  it("단원별 요약 행이 이미 있으면 kind=summary 반입은 check·commit 모두 거부하고 kind=keywords 를 안내한다", async () => {
+    const { deps, summarySaves } = fakeContentDeps(learner, { summaries: [unitRow] });
+    for (const mode of ["check", "commit"] as const) {
+      expect(await importContent(deps, { kind: "summary", mode, text: SUMMARY_MD })).toMatchObject({ ok: false, error: expect.stringContaining("kind=keywords") });
+    }
+    expect(summarySaves).toHaveLength(0);
+  });
+  it("요약 내보내기(md·json)는 단원별 행까지 합쳐 한 편으로 나오고 별 단계도 담는다", async () => {
+    const subjectRow = { id: "y-s", subjectId: SUBJECT, unitId: null, trackId: null, body: { conclusion: "지어낸 결론", units: [{ unit_path: ["1장", "나 절"], keywords: [{ term: "나 말", desc: "", star: false, source: null }], wrap_up: null }] }, status: "published" as const, updatedAt: "" };
+    const { deps } = fakeContentDeps(learner, { summaries: [subjectRow, unitRow] });
+    const md = await exportContent(deps, { kind: "summary", subjectId: SUBJECT, format: "md" });
+    expect(md.ok && md.data.items).toHaveLength(1);
+    const text = md.ok ? String(md.data.items[0].content) : "";
+    expect(text).toContain("지어낸 결론");
+    expect(text).toContain("- ★★ 단원별 말 — 뜻");
+    expect(text).toContain("- 나 말");
+    expect(text.indexOf("## 1장 > 가 절")).toBeLessThan(text.indexOf("## 1장 > 나 절"));
+    const json = await exportContent(deps, { kind: "summary", subjectId: SUBJECT, format: "json" });
+    const units = json.ok ? (json.data.items[0].content as { units: { unit_path: string[]; keywords: { level?: number }[] }[] }).units : [];
+    expect(units.map((u) => u.unit_path.join(" > "))).toEqual(["1장 > 가 절", "1장 > 나 절"]);
+    expect(units[0].keywords[0].level).toBe(2);
+  });
 });
