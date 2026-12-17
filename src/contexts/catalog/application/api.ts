@@ -10,6 +10,7 @@ import * as questions from "./questions";
 import * as collections from "./collections";
 import * as imp from "./import";
 import * as audit from "./audit";
+import * as unitPaths from "./unit-paths";
 import type { CatalogDeps } from "./ports";
 
 /** 다른 컨텍스트가 쓰는 공개 API (PRD-04 §4 catalog). 모든 메서드는 deps 를 닫아 둔 use case 호출이다 */
@@ -61,6 +62,10 @@ export type CatalogApi = {
   addToCollection(id: string, questionIds: string[]): Promise<Result<number>>;
   removeFromCollection(id: string, questionId: string): Promise<Result<void>>;
   myCollections(subjectId: string): Promise<Result<Collection[]>>;
+  /** 단원 경로가 기존 단원과 맞는지 (읽기 전용) */
+  planUnitPaths(subjectId: string, paths: string[][]): Promise<Result<unitPaths.UnitPathPlan[]>>;
+  /** 경로의 없는 단원만 위에서부터 만든다 (관리자, 다시 보내도 같다) */
+  ensureUnitPaths(subjectId: string, paths: string[][]): Promise<Result<{ created: number; existing: number }>>;
   // 반입
   previewImport(input: imp.PreviewImportInput): Promise<Result<imp.ImportPreview>>;
   commitImport(input: { subjectId: string; title: string; sourceFilename: string | null; questions: PreviewQuestion[] }): Promise<Result<imp.SaveSummary>>;
@@ -114,6 +119,8 @@ export function makeApi(deps: CatalogDeps): CatalogApi {
     addToCollection: (id, ids) => collections.addToCollection(deps, id, ids),
     removeFromCollection: (id, qid) => collections.removeFromCollection(deps, id, qid),
     myCollections: (s) => collections.myCollections(deps, s),
+    planUnitPaths: (s, paths) => unitPaths.planUnitPaths(deps, s, paths),
+    ensureUnitPaths: (s, paths) => unitPaths.ensureUnitPaths(deps, s, paths),
     previewImport: (input) => imp.previewImport(deps, input),
     commitImport: (input) => imp.commitImport(deps, input),
     importQuestions: (input) => imp.importQuestions(deps, input),
