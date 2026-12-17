@@ -13,12 +13,12 @@ describe("registerSource", () => {
 
   it("K1 조각을 ord 연속으로 저장하고 파일명 번호로 단원에 연결, 출처 url 을 떼어낸다", async () => {
     const { deps, st } = makeFakeDeps(admin);
-    st.units.push({ id: "u3", no: 3, title: "교원 연수", parentId: null });
+    st.units.push({ id: "u3", no: 3, title: "응용 연수", parentId: null });
     const r = await registerSource(deps, { subjectId: "S", filename: "3강 연수.md", bytes: bytes("출처: https://ex.com/a\n# 제목\n\n본문입니다."), kind: "doc", embedBudgetMs: 0 });
     expect(r.ok && r.data.status).toBe("source");
     if (!r.ok || r.data.status !== "source") return;
-    expect(r.data.unitTitle).toBe("교원 연수");
-    expect(r.data.message).toContain('단원 "교원 연수" 에 연결');
+    expect(r.data.unitTitle).toBe("응용 연수");
+    expect(r.data.message).toContain('단원 "응용 연수" 에 연결');
     const src = await getSource(deps, r.data.sourceId!);
     expect(src).toMatchObject({ title: "3강 연수", kind: "doc", unitId: "u3", url: "https://ex.com/a" });
     expect(src && "content" in src).toBe(false);
@@ -61,7 +61,7 @@ describe("registerSource", () => {
   it("목차 파일은 단원만 만들고 자료를 넣지 않는다 (중복 no 는 건너뜀)", async () => {
     const { deps, st } = makeFakeDeps(admin);
     st.units.push({ id: "u1", no: 1, title: "있던 단원", parentId: null });
-    const r = await registerSource(deps, { subjectId: "S", filename: "목차.txt", bytes: bytes("차시\t수업명\n1\t학교\n2\t학급"), kind: "script" });
+    const r = await registerSource(deps, { subjectId: "S", filename: "목차.txt", bytes: bytes("차시\t수업명\n1\t기초\n2\t심화"), kind: "script" });
     expect(r).toEqual({ ok: true, data: { filename: "목차.txt", status: "toc", message: "단원 1개 생성, 1개는 이미 있음" } });
     expect(st.units.map((u) => u.no)).toEqual([1, 2]);
     expect(await listSources(deps, "S")).toHaveLength(0);
@@ -100,8 +100,8 @@ describe("registerSource", () => {
 
   it("exact: 목차처럼 보이는 파일명·첫 줄이어도 단원을 만들지 않고, 파일명 번호로 단원을 추정하지도 않는다", async () => {
     const f = makeFakeDeps(admin);
-    f.st.units.push({ id: "u3", no: 3, title: "교원 연수", parentId: null });
-    const r = await registerSource(f.deps, { subjectId: "S", filename: "목차 3.md", bytes: bytes("차시\t수업명\n1\t학교\n2\t학급"), kind: "doc", exact: true });
+    f.st.units.push({ id: "u3", no: 3, title: "응용 연수", parentId: null });
+    const r = await registerSource(f.deps, { subjectId: "S", filename: "목차 3.md", bytes: bytes("차시\t수업명\n1\t기초\n2\t심화"), kind: "doc", exact: true });
     expect(r.ok && r.data).toMatchObject({ status: "source", unitTitle: null });
     expect(f.st.units).toHaveLength(1);
   });
@@ -110,8 +110,8 @@ describe("registerSource", () => {
     const { deps } = makeFakeDeps(admin);
     deps.extractor.extract = async (filename, b) => { if (filename === "bad.txt") throw new Error("깨진 파일"); return { text: new TextDecoder().decode(b), pageRange: null }; };
     const files = [
-      { filename: "2강 학급.txt", bytes: bytes("학급 운영 본문") },
-      { filename: "목차.txt", bytes: bytes("1\t학교\n2\t학급") },
+      { filename: "2강 심화.txt", bytes: bytes("심화 운영 본문") },
+      { filename: "목차.txt", bytes: bytes("1\t기초\n2\t심화") },
       { filename: "bad.txt", bytes: bytes("x") },
     ];
     const sorted = [files[1], files[0], files[2]];
@@ -119,7 +119,7 @@ describe("registerSource", () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.data.map((x) => x.status)).toEqual(["toc", "source", "skipped"]);
-    expect(r.data[1].unitTitle).toBe("학급");
+    expect(r.data[1].unitTitle).toBe("심화");
     expect(r.data[2].message).toBe("깨진 파일");
   });
 

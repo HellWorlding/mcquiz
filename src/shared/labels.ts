@@ -47,13 +47,13 @@ export const difficultyLabel = (d: string | null | undefined, lang: "ko" | "en" 
   d ? ((lang === "en" ? DIFFICULTY_LABELS_EN[d] : DIFFICULTY_LABELS[d]) ?? d) : null;
 export const trapLabel = (t: string, lang: "ko" | "en" = "ko") => (lang === "en" ? TRAP_LABELS_EN[t] : TRAP_LABELS[t]) ?? t;
 
-/** 한글 단원(예: 교직실무)은 "7번" / "1~20번", 영문 단원(TOEIC 등)은 "No. 7" / "No. 1–20" */
+/** 한글 단원(예: 예시 과목)은 "7번" / "1~20번", 영문 단원(TOEIC 등)은 "No. 7" / "No. 1–20" */
 export const isKoreanTitle = (title: string | null | undefined) => /[가-힣]/.test(title ?? "");
 export const qNoLabel = (ord: number, korean: boolean) => (korean ? `${ord}번` : `No. ${ord}`);
 export const rangeLabel = (from: number, to: number, korean: boolean) => (korean ? `${from}~${to}번` : `No. ${from}–${to}`);
 
-/** 단원 표시 이름: 한글 강의 단원은 "1강 - 학교 경영", 번호만 있으면 "1. 제목", 아니면 제목 그대로 */
-/** 단원 경로 라벨: 트리면 "Learning › Unit 1: …", 평면이면 "3강 - 학교 경영". 모르면 null */
+/** 단원 표시 이름: 한글 강의 단원은 "1강 - 기초", 번호만 있으면 "1. 제목", 아니면 제목 그대로 */
+/** 단원 경로 라벨: 트리면 "Learning › Unit 1: …", 평면이면 "3강 - 기초". 모르면 null */
 export function unitPathLabel(units: { id: string; no: number | null; title: string; parent_id: string | null }[], unitId: string | null): string | null {
   const u = units.find((x) => x.id === unitId);
   if (!u) return null;

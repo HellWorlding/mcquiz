@@ -3,9 +3,9 @@ import { chunkText, extractSourceUrl, htmlToText } from "./chunk";
 
 describe("K1 chunkText", () => {
   it("책은 [p.N] 기준 쪽 단위, 머리말은 첫 쪽에 붙는다", () => {
-    const c = chunkText(`# [책] 31강 교원의 연수 (p.235-240)\n\n[p.235]\n첫 쪽 내용\n\n[p.236]\n둘째 쪽 내용\n[p.237]\n`);
+    const c = chunkText(`# [책] 31강 응용 연수 (p.235-240)\n\n[p.235]\n첫 쪽 내용\n\n[p.236]\n둘째 쪽 내용\n[p.237]\n`);
     expect(c.map((x) => x.page)).toEqual([235, 236]);
-    expect(c[0].content).toContain("31강 교원의 연수");
+    expect(c[0].content).toContain("31강 응용 연수");
     expect(c[0].content).toContain("첫 쪽 내용");
     expect(c[1].content).toBe("둘째 쪽 내용");
     expect(c.map((x) => x.ord)).toEqual([1, 2]);

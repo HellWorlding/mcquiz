@@ -60,13 +60,13 @@ describe("복기 메모 형식", () => {
 
   it("단원 머리글 [9강] 이 이후 문항에 적용된다", () => {
     const r = parseQuestionText(`
-[1강] 학교 경영
+[1강] 기초
 1. 가?
 1) a
 2) b
 3) c
 4) d
-[9강] 장학
+[9강] 심화
 2. 나?
 1) a
 2) b
@@ -300,13 +300,13 @@ describe("단원 제목/파일명에서 번호·경로", () => {
   it("예전 한글 이름은 영어 이름으로 정규화한다", async () => {
     const { normalizeUnitTitle, normalizeSubjectName } = await import("./targets");
     expect(normalizeSubjectName("토익")).toBe("TOEIC");
-    expect(normalizeSubjectName("교직실무")).toBe("교직실무");
+    expect(normalizeSubjectName("예시 과목")).toBe("예시 과목");
     expect(normalizeUnitTitle("콜로케이션")).toBe("Collocation");
     expect(normalizeUnitTitle("어휘")).toBe("Vocabulary");
     expect(normalizeUnitTitle("파트3")).toBe("Part 3");
     expect(normalizeUnitTitle("세트07")).toBe("Set 7");
     expect(normalizeUnitTitle("Unit 3")).toBe("Unit 3");
-    expect(normalizeUnitTitle("학교 경영")).toBe("학교 경영");
+    expect(normalizeUnitTitle("기초")).toBe("기초");
   });
 
   it("묶음 주제(TOEIC/English)는 과정별 주제로 나눈다", async () => {
@@ -319,7 +319,7 @@ describe("단원 제목/파일명에서 번호·경로", () => {
       unitPath: ["Passive", "Unit 42: Passive 1"],
     });
     expect(normalizeTarget("TOEIC(English) - Collocation", ["Part 3"])).toEqual({ subject: "TOEIC(English) - Collocation", unitPath: ["Part 3"] });
-    expect(normalizeTarget("교직실무", null)).toEqual({ subject: "교직실무", unitPath: null });
+    expect(normalizeTarget("예시 과목", null)).toEqual({ subject: "예시 과목", unitPath: null });
   });
 });
 
@@ -335,9 +335,9 @@ describe("파일명 단원 추출", () => {
 describe("한 파일에 문제지 + 뒤쪽 정답·해설 블록", () => {
   it("AI 생성 프롬프트 출력 형식을 그대로 읽는다", () => {
     const r = parseQuestionText(`
-[3강] 학교 교육계획
+[3강] 응용 계획
 
-1. 학교 교육계획 수립 절차로 옳은 것은?
+1. 응용 계획 수립 절차로 옳은 것은?
 1) 가
 2) 나
 3) 다

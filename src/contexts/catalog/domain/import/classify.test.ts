@@ -16,7 +16,7 @@ describe("단원 분류 점수", () => {
     expect(confidenceFromScores([100, 0.0001])).toBe(1);
   });
   it("토큰은 질문과 선지에서 뽑고, 후보는 allowed 집합으로 거른다", () => {
-    expect(questionTokens({ prompt: "학교 경영 계획", choices: [{ text: "장학", explanation: null }] })).toEqual(expect.arrayContaining(["학교", "경영", "장학"]));
+    expect(questionTokens({ prompt: "기초 계획", choices: [{ text: "심화", explanation: null }] })).toEqual(expect.arrayContaining(["기초", "계획", "심화"]));
     const cands = [{ unitId: "a", score: 2 }, { unitId: "b", score: 1 }];
     expect(restrictCandidates(cands, new Set(["b"]))).toEqual([{ unitId: "b", score: 1 }]);
     expect(restrictCandidates(cands, null)).toBe(cands);

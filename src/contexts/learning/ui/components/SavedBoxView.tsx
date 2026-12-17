@@ -38,7 +38,7 @@ function matchesOne(it: SavedItem, f: Filter): boolean {
 /** 고른 조건을 모두 만족해야 한다 (AND). 아무것도 안 골랐으면 전체 */
 const matches = (it: SavedItem, fs: Set<Filter>) => [...fs].every((f) => matchesOne(it, f));
 
-/** 단원 라벨: "1강 학교 경영" / "파트3" */
+/** 단원 라벨: "1강 기초" / "파트3" */
 export function unitLabelOf(units: Unit[], unitId: string | null): { key: string; label: string; sort: number; groupKey: string } {
   const u = units.find((x) => x.id === unitId);
   if (!u) return { key: "__none__", label: "단원 미지정", sort: 99999, groupKey: "__none__" };
@@ -185,7 +185,7 @@ export function SavedBoxView({
     saved: countWith("saved"),
   };
   const labelOf: Record<Filter, string> = { wrong: t("saved.f_wrong"), repeat: t("saved.f_repeat"), confused: t("saved.f_confused"), saved: t("saved.f_saved") };
-  // 내보내기 파일에 적을 조건 설명: "틀림 + 2회 이상 틀림 · 3강 학교 경영"
+  // 내보내기 파일에 적을 조건 설명: "틀림 + 2회 이상 틀림 · 3강 기초"
   const filterLabel = (() => {
     const parts: string[] = [];
     if (filters.size) parts.push([...filters].map((f) => labelOf[f]).join(" + "));

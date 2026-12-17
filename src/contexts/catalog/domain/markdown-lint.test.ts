@@ -112,7 +112,7 @@ describe("looksLikeUnfencedCode (D-022 점검 code_unfenced)", () => {
     expect(looksLikeUnfencedCode("x = 1;")).toBe(false);
     expect(looksLikeUnfencedCode("SELECT * FROM t 의 결과는?")).toBe(false);
     expect(looksLikeUnfencedCode("```c\nint main() {\n  return 0;\n}\n```")).toBe(false);
-    expect(looksLikeUnfencedCode("다음 중 옳은 것은?\n학교 경영 계획은 무엇인가")).toBe(false);
+    expect(looksLikeUnfencedCode("다음 중 옳은 것은?\n기초 계획은 무엇인가")).toBe(false);
     expect(looksLikeUnfencedCode("첫 줄;\n\n둘째 줄;")).toBe(false);
     expect(looksLikeUnfencedCode("")).toBe(false);
   });

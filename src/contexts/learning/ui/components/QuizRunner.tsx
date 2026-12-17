@@ -57,7 +57,7 @@ type Props = {
   notes?: Record<string, string>;
   /** 이미 저장함에 직접 넣어 둔 문항 */
   savedIds?: string[];
-  /** unit_id → "3강 - 학교 경영" 같은 단원 라벨 */
+  /** unit_id → "3강 - 기초" 같은 단원 라벨 */
   unitLabels?: Record<string, string>;
   /** 헷갈림을 켠 채로 시작할 문항 (다시 끄기 전까지 유지) */
   confusedIds?: string[];

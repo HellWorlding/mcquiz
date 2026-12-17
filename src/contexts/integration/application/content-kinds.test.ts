@@ -157,12 +157,12 @@ describe("kind=source", () => {
   });
   it("commit: 임베딩 기본 꺼짐, 단원은 직접 정하고 추정·목차 판별을 끈다", async () => {
     const f = setup(admin, { unitPaths: ["04 컴파일"] });
-    const r = parse(await run(f.c, { kind: "source", documents: [md("목차 3", "unit_path: 04 컴파일\nurl: https://example.com/a\n", "차시\t수업명\n1\t학교")], mode: "commit" }));
+    const r = parse(await run(f.c, { kind: "source", documents: [md("목차 3", "unit_path: 04 컴파일\nurl: https://example.com/a\n", "차시\t수업명\n1\t기초")], mode: "commit" }));
     expect(r.saved).toBe(1);
     expect(f.embedPending).not.toHaveBeenCalled();
     const call = f.registerSource.mock.calls[0][0] as unknown as { filename: string; unitId: string; exact: boolean; embed: boolean; bytes: Uint8Array };
     expect(call).toMatchObject({ filename: "목차 3.md", unitId: "unit:04 컴파일", exact: true, embed: false });
-    expect(new TextDecoder().decode(call.bytes)).toBe("---\nurl: https://example.com/a\n---\n차시\t수업명\n1\t학교");
+    expect(new TextDecoder().decode(call.bytes)).toBe("---\nurl: https://example.com/a\n---\n차시\t수업명\n1\t기초");
     expect(f.have.size).toBe(1);
   });
   it("embed=true 면 임베딩하고 남은 조각 수를 적는다", async () => {
