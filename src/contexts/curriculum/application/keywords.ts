@@ -32,6 +32,9 @@ function readDoc(d: { text?: string; content?: unknown }, input: KeywordsImportI
   if (!raw.ok) return raw;
   if ("md" in raw.data) return parseSummaryDoc(raw.data.md);
   const o = asEntry(raw.data.json);
+  // readUnitPath 는 모르는 값을 조용히 버리므로, 배열 원소는 먼저 거른다 (다른 단원에 붙지 않게)
+  const paths = o ? (o.units === undefined ? [o.unit_path] : Array.isArray(o.units) ? o.units.map((u) => asEntry(u)?.unit_path) : []) : [];
+  if (paths.some((p) => Array.isArray(p) && (p.length === 0 || p.some((s) => typeof s !== "string" || !s.trim())))) return err("unit_path 배열은 비어 있지 않은 문자열만 담아야 합니다.");
   // 단원 항목 하나({unit_path, keywords, wrap_up})를 그대로 보내도 된다
   return parseSummaryJson(o && o.unit_path !== undefined && o.units === undefined ? { ...o, units: [{ unit_path: o.unit_path, keywords: o.keywords, wrap_up: o.wrap_up }], unit_path: undefined, keywords: undefined, wrap_up: undefined } : raw.data.json);
 }
@@ -58,7 +61,10 @@ export async function importKeywords(deps: ContentDeps, input: KeywordsImportInp
       if (doc.data.conclusion || doc.data.wrapUp) problems.push(`${at}: 과목 전체 결론·마무리는 kind=keywords 로 고치지 않습니다 (단원 항목만 보내세요).`);
       if (trackName !== undefined && trackName !== doc.data.track) problems.push(`${at}: 문서마다 트랙이 다릅니다.`);
       trackName = doc.data.track;
-      for (const w of doc.data.warnings) (w.includes(SKIPPED) ? problems.push(`${at}: ${w.replace(SKIPPED, "저장하지 않습니다")} 키워드가 빈 단원은 거부합니다 (실수로 지우는 것을 막습니다).`) : warnings.push(`${at}: ${w}`));
+      for (const w of doc.data.warnings) {
+        if (w.includes(SKIPPED)) problems.push(`${at}: ${w.replace(SKIPPED, "저장하지 않습니다")} 키워드가 빈 단원은 거부합니다 (실수로 지우는 것을 막습니다).`);
+        else warnings.push(`${at}: ${w}`);
+      }
       for (const u of doc.data.units) {
         const r = resolveUnitPath(units, u.unitPath);
         if (!r.ok) problems.push(`${at}: ${r.error}`);

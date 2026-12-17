@@ -48,6 +48,8 @@ describe("kind=keywords 단원 단위 교체", () => {
       [{ content: { unit_path: "1장 > 가 절", keywords: [], wrap_up: "마무리만" } }],
       [{ text: "# 결론\n바꾸기\n\n## 1장 > 가 절\n- 말 — 뜻\n" }],
       [{ content: doc("없는 > 단원", "a") }],
+      [{ content: { unit_path: ["1장", 123], keywords: [{ term: "a" }] } }],
+      [{ content: { unit_path: [], keywords: [{ term: "a" }] } }],
       [{ content: doc("1장 > 가 절", "a") }, { content: { unit_path: "1장 > 나 절", keywords: [] } }],
     ];
     for (const docs of bad) expect((await run(f.deps, docs)).ok, JSON.stringify(docs)).toBe(false);

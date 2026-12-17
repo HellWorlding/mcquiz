@@ -195,7 +195,7 @@ describe("kind=keywords 도구 연결", () => {
     const f = withKeywords(importKeywords);
     const r = parse(await run(f.c, { kind: "keywords", documents: [{ unit_path: "a", keywords: [{ term: "x" }] }, "## b\n- y\n"], mode: "commit" }));
     expect(importKeywords).toHaveBeenCalledTimes(1);
-    expect(importKeywords.mock.calls[0][0]).toMatchObject({ mode: "commit", subjectId: SUBJECT, documents: [{ content: { unit_path: "a" } }, { text: "## b\n- y\n" }] });
+    expect((importKeywords.mock.calls as unknown as [unknown][])[0][0]).toMatchObject({ mode: "commit", subjectId: SUBJECT, documents: [{ content: { unit_path: "a" } }, { text: "## b\n- y\n" }] });
     expect(r).toMatchObject({ saved: 1, units: [{ action: "replace", before: 2, after: 1 }] });
   });
   it("오류·충돌은 저장 0 의 오류 응답", async () => {
