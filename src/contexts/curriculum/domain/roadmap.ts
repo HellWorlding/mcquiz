@@ -43,8 +43,17 @@ export function pickRoadmapTrack(options: RoadmapTrackOption[], wanted?: string 
   return options[0]?.trackId ?? null;
 }
 
-/** 번호 머리("3강 - ", "04 ", "1.2 ")와 공백을 뺀 이름. 단원 이름과 레슨 제목이 사실상 같은지 볼 때만 쓴다 */
-const bareName = (s: string): string => s.replace(/^\s*\d+(?:\.\d+)*\s*(?:강|장|절|과|단원)?\s*[-–—.):]?\s*/, "").replace(/\s+/g, "");
+/** 번호 머리("3강 - ", "04 ", "1.2 ")와 나머지 이름. 숫자가 이름에 붙어 있으면("2진수", "3D") 번호로 보지 않는다 */
+function splitNumber(s: string): { no: string | null; name: string } {
+  const m = /^\s*(\d+(?:\.\d+)*)(?:\s*(?:강|장|절|과|단원)(?=[\s\-–—.):]|$)\s*[-–—.):]?|\s*[-–—.):]|(?=\s))\s*/.exec(s);
+  return { no: m ? m[1].replace(/^0+(?=\d)/, "") : null, name: s.slice(m ? m[0].length : 0).replace(/\s+/g, "") };
+}
+/** 단원 이름과 레슨 제목이 사실상 같은가. 둘 다 번호가 있으면 번호도 같아야 한다 */
+function sameName(a: string, b: string): boolean {
+  const x = splitNumber(a);
+  const y = splitNumber(b);
+  return x.name === y.name && (x.no === null || y.no === null || x.no === y.no);
+}
 
 /**
  * 지도에 그릴 레슨을 고르고 순서를 정한다. 트랙은 wanted(?track=)가 있으면 그것, 아니면 기본 트랙 우선·없으면 순서상 첫 트랙.
@@ -75,7 +84,7 @@ export function buildRoadmap(
     const prev = i === 0 ? null : mine[i - 1].unitId;
     return {
       lesson,
-      unitTitle: group && bareName(group.title) !== bareName(lesson.title) ? group.title : null,
+      unitTitle: group && !sameName(group.title, lesson.title) ? group.title : null,
       firstOfUnit: prev === null || (groupOf(prev)?.id ?? prev) !== (group?.id ?? lesson.unitId),
     };
   });
@@ -100,8 +109,8 @@ const BOTTOM = 96;
 /** 칸 중심에서 제목 시작까지, 제목 끝에서 길 중심까지 */
 const TITLE_TOP = 32;
 const TITLE_GAP = 12;
-/** 제목 한 줄에 들어가는 폭 (한글 한 글자 = 1) */
-const TITLE_EM = 9;
+/** 제목 한 줄에 들어가는 폭: 글자 자리 118px ÷ 14px (한글 한 글자 = 1) */
+const TITLE_EM = 8.4;
 /** 한 줄의 칸 x 자리(왼쪽 → 오른쪽). 양 끝은 꺾임이 폭 안에 들도록 안쪽으로 */
 const XS = [76, 206, 336] as const;
 

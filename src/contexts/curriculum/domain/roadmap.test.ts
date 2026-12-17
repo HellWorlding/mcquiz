@@ -90,6 +90,11 @@ describe("buildRoadmap", () => {
     ["3강 - 교육 과정", "교육과정", null],
     ["04 클래스 파일", "클래스 파일", null],
     ["04 클래스 파일", "바이트코드", "04 클래스 파일"],
+    ["2진수", "16진수", "2진수"],
+    ["10 진법", "16 진법", "10 진법"],
+    ["3D 그래픽", "그래픽", "3D 그래픽"],
+    ["1강", "2강", "1강"],
+    ["04 클래스 파일", "4. 클래스 파일", null],
   ])("단원 %s · 제목 %s → 위 이름표 %s", (unitTitle, title, shown) => {
     const r = buildRoadmap([lesson("l", "u", { title })], [{ ...unit("u", 1), title: unitTitle }]);
     expect(r.stops[0].unitTitle).toBe(shown);
