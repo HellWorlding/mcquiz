@@ -48,7 +48,7 @@ describe("MCP import_content kind=unit · kind=source", () => {
 
   it("관리자의 kind=unit commit 은 상위·하위 단원을 만들고, 같은 입력을 다시 보내면 단원 수가 그대로다", async () => {
     const first = await run(boss, true, { kind: "unit", documents: paths });
-    expect(first.isError).toBeUndefined();
+    expect(first.isError, first.content[0].text).toBeUndefined();
     expect(parse(first).created).toBe(3);
     expect(await unitCount()).toBe(3);
     const again = parse(await run(boss, true, { kind: "unit", documents: paths }));
@@ -59,7 +59,7 @@ describe("MCP import_content kind=unit · kind=source", () => {
   it("관리자의 kind=source 를 같은 제목으로 두 번 commit 하면 자료 1개, 내용·조각이 새것이다", async () => {
     const doc = (body: string) => `---\ntitle: 원자료 ${tag}\nunit_path: 상위 ${tag} > 하위 하나\n---\n${body}`;
     const a = await run(boss, true, { kind: "source", documents: [doc(`# 첫 판\n\n옛 내용 ${tag}`)] });
-    expect(a.isError).toBeUndefined();
+    expect(a.isError, a.content[0].text).toBeUndefined();
     const b = parse(await run(boss, true, { kind: "source", documents: [doc(`# 둘째 판\n\n새 내용 ${tag}`)] }));
     expect(b.saved).toBe(1);
     const rows = await sourceRows();
