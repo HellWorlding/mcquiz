@@ -13,7 +13,7 @@ export type ContentHandlerOptions = { getDeps: () => Promise<ContentDeps> };
 const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 
-const fail = (r: { error: string; code?: "forbidden" }): Response => json(r.code === "forbidden" ? 403 : 400, { ok: false, error: r.error });
+const fail = (r: { error: string; code?: "forbidden" | "conflict" }): Response => json(r.code === "forbidden" ? 403 : r.code === "conflict" ? 409 : 400, { ok: false, error: r.error });
 
 /** 요청 본문 상한: 문서 200KB + JSON 이스케이프 여유 */
 export const IMPORT_BODY_MAX_BYTES = CONTENT_DOC_MAX_BYTES * 3;

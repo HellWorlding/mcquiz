@@ -153,6 +153,19 @@ export function contentRepo(db: Db): ContentRepo {
       if (ins.error) return failure(ins.error, "요약");
       return ok({ action: "create" as const, id: ins.data.id });
     },
+    async saveSummaryBody({ subjectId, trackId, id, expectedUpdatedAt, body }) {
+      const CONFLICT = "읽은 뒤 요약이 바뀌었습니다. 다시 check 하세요 (아무것도 저장하지 않았습니다).";
+      if (id && expectedUpdatedAt) {
+        const upd = await cur().from("summaries").update({ body: body as NonNullable<Json> }).eq("id", id).eq("updated_at", expectedUpdatedAt).select("id").maybeSingle();
+        if (upd.error) return failure(upd.error, "요약");
+        // 쓰기 권한은 앞에서 확인했으므로 0행은 그 사이 다른 저장이 끼었다는 뜻이다
+        return upd.data ? ok({ action: "update" as const, id: upd.data.id }) : { ok: false as const, error: CONFLICT, code: "conflict" as const };
+      }
+      const ins = await cur().from("summaries").insert({ subject_id: subjectId, track_id: trackId, unit_id: null, body: body as NonNullable<Json>, status: "draft" }).select("id").single();
+      if (ins.error?.code === "23505") return { ok: false as const, error: CONFLICT, code: "conflict" as const };
+      if (ins.error) return failure(ins.error, "요약");
+      return ok({ action: "create" as const, id: ins.data.id });
+    },
     async listLessons(subjectId) {
       const rows = await readAll("레슨 조회", (a, b) => cur().from("lessons").select("*").eq("subject_id", subjectId).order("created_at").order("id").range(a, b));
       return rows.map((r) => ({ ...toLessonMeta(r), bodyMd: r.body_md, createdBy: r.created_by }));

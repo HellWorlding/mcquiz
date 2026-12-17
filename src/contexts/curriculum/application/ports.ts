@@ -31,7 +31,7 @@ export type KeywordSummaryRepo = {
 };
 
 /** 반입·내보내기 결과: Result 와 같되 실패에 종류(code)를 달 수 있다. forbidden = 쓰기·읽기 권한 없음 (API 가 403 으로 바꾼다) */
-export type ContentResult<T> = { ok: true; data: T } | { ok: false; error: string; code?: "forbidden" };
+export type ContentResult<T> = { ok: true; data: T } | { ok: false; error: string; code?: "forbidden" | "conflict" };
 
 /** 개념 확인 문항 한 개 (반입 함수 입력). 선지 ord 는 1..n */
 export type CheckQuestionInput = {
@@ -77,6 +77,11 @@ export type ContentRepo = {
   importLesson(input: LessonImportInput): Promise<ContentResult<LessonImportOutcome>>;
   /** 요약 한 문서(과목·트랙당 unit_id null 한 행)를 만들거나 덮어쓴다 */
   upsertSummary(input: { subjectId: string; trackId: TrackId; status: ContentStatus; body: Record<string, unknown> }): Promise<ContentResult<{ action: "create" | "update"; id: string }>>;
+  /**
+   * 기본 트랙·트랙의 요약 본문만 바꾼다 (status 는 그대로, 행이 없으면 draft 로 만든다). 읽은 updated_at(expectedUpdatedAt)이 그대로일 때만 저장하고,
+   * 달라졌거나 그 사이 같은 행이 생겼으면 code "conflict" 로 돌려준다 (덮어쓰지 않는다). id·expectedUpdatedAt 이 null 이면 새로 만든다
+   */
+  saveSummaryBody(input: { subjectId: string; trackId: TrackId; id: string | null; expectedUpdatedAt: string | null; body: Record<string, unknown> }): Promise<ContentResult<{ action: "create" | "update"; id: string }>>;
   /** 내보내기: 본문 포함 레슨 전부 (초안 포함, 편집자만 부른다) */
   listLessons(subjectId: string): Promise<Lesson[]>;
   listChecks(subjectId: string): Promise<ExportedCheck[]>;

@@ -16,6 +16,8 @@ export { createTrack, renameTrack, moveTrack } from "./application/tracks";
 export { getSummaryView, getGuestSummaryView } from "./application/summaries";
 export type { ContentDeps, ContentRepo, ContentResult, LessonImportInput, LessonImportOutcome, CheckQuestionInput } from "./application/ports";
 export type { ContentKind, ImportMode, ContentFormat, ImportContentInput, ContentImportReport, LessonImportReport, SummaryImportReport, ContentExport, ExportedItem } from "./application/content";
+export type { KeywordsImportInput, KeywordsImportReport } from "./application/keywords";
+export { importKeywords } from "./application/keywords";
 export { importContent, exportContent, CHECK_RECOMMENDED, CHECK_MAX } from "./application/content";
 export { LESSON_FORMAT, SUMMARY_FORMAT, CONTENT_DOC_MAX_BYTES, resolveUnitPath, parseLessonMd, parseLessonJson } from "./domain/content-doc";
 export { parseSummaryDoc } from "./domain/summary-doc";

@@ -16,9 +16,9 @@ export type ContentFormat = "md" | "json";
 export const CHECK_RECOMMENDED = { min: 3, max: 5 } as const;
 export const CHECK_MAX = 30;
 
-const LOGIN = "로그인이 필요합니다.";
-const forbidden = (error: string): ContentResult<never> => ({ ok: false, error, code: "forbidden" });
-const FORBIDDEN = "이 과목에 레슨·요약을 넣을 권한이 없습니다. 관리자이거나 자기 개인 과목이어야 합니다.";
+export const LOGIN = "로그인이 필요합니다.";
+export const forbidden = (error: string): ContentResult<never> => ({ ok: false, error, code: "forbidden" });
+export const FORBIDDEN = "이 과목에 레슨·요약을 넣을 권한이 없습니다. 관리자이거나 자기 개인 과목이어야 합니다.";
 
 export type ImportContentInput = {
   kind: ContentKind;
@@ -61,7 +61,7 @@ export type SummaryImportReport = {
 };
 export type ContentImportReport = LessonImportReport | SummaryImportReport;
 
-async function attempt<T>(run: () => Promise<ContentResult<T>>): Promise<ContentResult<T>> {
+export async function attempt<T>(run: () => Promise<ContentResult<T>>): Promise<ContentResult<T>> {
   try {
     return await run();
   } catch {
@@ -70,7 +70,7 @@ async function attempt<T>(run: () => Promise<ContentResult<T>>): Promise<Content
 }
 
 /** 입력(text 또는 content)을 JSON 값 또는 MD 문자열로 */
-function readInput(input: ImportContentInput): Result<{ json: unknown } | { md: string }> {
+export function readInput(input: ImportContentInput): Result<{ json: unknown } | { md: string }> {
   if (input.content !== undefined && input.content !== null) {
     if (typeof input.content === "string") return readInput({ ...input, content: undefined, text: input.content });
     let text: string;
@@ -95,7 +95,7 @@ function readInput(input: ImportContentInput): Result<{ json: unknown } | { md: 
   return ok({ md: input.text });
 }
 
-function pickSubject(docSubject: string | null, given: string | null | undefined): Result<string> {
+export function pickSubject(docSubject: string | null, given: string | null | undefined): Result<string> {
   const arg = given ? given.trim().toLowerCase() : null;
   if (arg !== null && !isUuid(arg)) return err("subject_id 는 과목 id(uuid)여야 합니다.");
   if (docSubject && arg && docSubject !== arg) return err("문서의 subject_id 와 요청의 subject_id 가 다릅니다.");
@@ -103,7 +103,7 @@ function pickSubject(docSubject: string | null, given: string | null | undefined
   return id ? ok(id) : err("과목을 알 수 없습니다. 문서에 subject_id 를 적거나 subject_id 를 함께 보내세요.");
 }
 
-function resolveTrack(tracks: Track[], name: string | null): Result<string | null> {
+export function resolveTrack(tracks: Track[], name: string | null): Result<string | null> {
   if (name === null) return ok(null);
   const exact = tracks.find((t) => t.name === name);
   if (exact) return ok(exact.id);

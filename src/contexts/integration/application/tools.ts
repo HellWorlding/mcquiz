@@ -4,7 +4,7 @@ import type { CurrentUser } from "@/contexts/access";
 import { parseQuestionDoc, unitPathOf, type CatalogApi, type Question, type Unit } from "@/contexts/catalog";
 import { buildSavedExport, exportQuestionJson, questionDocWriter, recordFromStat, LEARNING_FILTERS, type ExportQuestion, type ExportRow, type ExportUnit, type LearningApi, type QuestionStat } from "@/contexts/learning";
 import type { KnowledgeApi } from "@/contexts/knowledge";
-import { LESSON_FORMAT, SUMMARY_FORMAT, printPathOfKind, type ContentExport, type ContentImportReport, type ContentKind, type ContentResult, type ImportContentInput } from "@/contexts/curriculum";
+import { LESSON_FORMAT, SUMMARY_FORMAT, printPathOfKind, type ContentExport, type ContentImportReport, type ContentKind, type ContentResult, type ImportContentInput, type KeywordsImportInput, type KeywordsImportReport } from "@/contexts/curriculum";
 import { byteLength, contentGuide, CONTENT_CALL_MAX_BYTES, CONTENT_IMPORT_MAX_DOCS } from "./content-guide";
 import { importSources, importUnits, type Doc, type KindArgs, type KindOutcome } from "./content-kinds";
 
@@ -15,7 +15,7 @@ import { importSources, importUnits, type Doc, type KindArgs, type KindOutcome }
  */
 
 /** 도구 집합(이름)이나 응답 모양이 바뀌면 반드시 올린다 (M8 — tools.test.ts 의 스냅숏이 이름 목록과 함께 고정한다) */
-export const SERVER_VERSION = "2.6.0";
+export const SERVER_VERSION = "2.7.0";
 
 /** MCP import_questions 한 번에 받는 문항 수 상한 (D-020). 넘으면 저장하지 않고 나눠 보내라고 안내한다 */
 export const IMPORT_BATCH_LIMIT = 100;
@@ -30,6 +30,7 @@ export type AccessTools = { grantMember(subjectId: string, email: string): Promi
 /** Curriculum 공개 API 중 도구가 쓰는 부분 (레슨·요약 반입·내보내기). 권한은 DB 가 판정한다 */
 export type ContentTools = {
   importContent(input: ImportContentInput): Promise<ContentResult<ContentImportReport>>;
+  importKeywords(input: KeywordsImportInput): Promise<ContentResult<KeywordsImportReport>>;
   exportContent(input: { kind: ContentKind; subjectId: string; format: "md" | "json" }): Promise<ContentResult<ContentExport>>;
 };
 
@@ -458,14 +459,23 @@ const curriculumImport = (kind: ContentKind) => async (ctx: ToolContext, a: Kind
 };
 
 type ImportHandler = (ctx: ToolContext, a: KindArgs) => Promise<ToolResult>;
+/** keywords: 단원 단위 키워드 교체. 여러 문서를 합쳐 한 번에 저장한다 (Curriculum 이 합치고 updated_at 으로 동시 수정을 막는다) */
+const keywordsImport: ImportHandler = async (ctx, a) => {
+  const r = await ctx.curriculum.importKeywords({ mode: a.mode, subjectId: a.subjectId, documents: a.documents.map((d) => (typeof d === "string" ? { text: d } : { content: d })) });
+  if (!r.ok) return { ...json({ mode: a.mode, saved: 0, problems: r.error.split("\n"), ...(r.code === "conflict" ? { conflict: true } : {}), note: "아무것도 저장하지 않았습니다." }), isError: true };
+  return json({ mode: a.mode, saved: a.mode === "commit" ? r.data.units.length : 0, ...(toSnake(r.data) as object) });
+};
+
 const IMPORT_KINDS: Record<string, ImportHandler> = {
   lesson: curriculumImport("lesson"),
   summary: curriculumImport("summary"),
   unit: async (ctx, a) => outcomeOf(await importUnits(ctx, a)),
   source: async (ctx, a) => outcomeOf(await importSources(ctx, a)),
+  keywords: keywordsImport,
 };
 /** export_content 에서 레슨·요약 말고는 꺼내지 않는다 — 안내만 돌려준다 */
 const EXPORT_REDIRECT: Record<string, string> = {
+  keywords: "kind=keywords 는 꺼내지 않습니다. 키워드는 export_content 의 kind=summary 로 읽으세요.",
   unit: "kind=unit 은 꺼내지 않습니다. 단원은 list_units(path 포함)로 읽으세요.",
   source: "kind=source 는 꺼내지 않습니다. 자료는 list_sources 로 목록을, get_source 로 조각 원문을 읽으세요.",
 };
@@ -479,7 +489,7 @@ const importContentTool = defineTool({
   name: "import_content",
   annotations: WRITE({ destructive: true, idempotent: false }),
   title: "레슨·요약·단원·원자료 넣기",
-  description: `학습 내용을 종류(kind)별로 넣는다. 지원 kind: ${kindList(IMPORT_KIND_NAMES)}. 모르는 kind 는 아무것도 하지 않고 목록과 함께 거부한다. lesson(레슨)·summary(키워드 요약) 형식은 get_authoring_guide 끝에 있고, 관리자이거나 자기 개인 과목의 주인만 쓸 수 있다(권한은 DB 가 판정하며 다른 사람 과목은 존재 여부와 상관없이 같은 거부 문구). unit(단원 만들기)·source(원자료 등록)는 관리자만 쓴다. documents = 문서 목록(각각 마크다운 문자열 또는 JSON 객체, 최대 ${CONTENT_IMPORT_MAX_DOCS}편, 합계 3MB, 레슨·요약은 한 편 200KB). 문서에 subject_id 가 없으면 subject_id 인자를 쓴다(unit·source 는 인자 필수). mode=check 는 검사만 하고 아무것도 바꾸지 않는다. mode=commit 은 먼저 전부 검사해 하나라도 틀리면 아무것도 저장하지 않고, 통과하면 저장한다. 항상 check 를 먼저 하라. lesson·summary 는 단원을 새로 만들지 않고 문서마다 따로(각자 한 트랜잭션) 저장하며, 일부만 실패하면 실패한 문서만 다시 보내라(이미 저장된 문서를 다시 보내면 version 이 오르고 학습자 진도가 잘릴 수 있다). 같은 단원·트랙의 레슨을 다시 넣으면 갱신된다(version 증가). 요약은 과목·트랙당 한 편을 덮어쓴다. 그림은 지원하지 않는다. kind=unit: 문서 = { unit_path: "04 컴파일 > 01 컴파일러" 또는 배열 } 또는 그 경로 문자열. 경로의 없는 단원만 위에서부터 만들고 있으면 그대로 둔다(다시 보내도 결과가 같다). 순서는 보낸 순서(번호가 있으면 번호). kind=source: 문서 = 마크다운 원자료, 머리말에 title(필수)·unit_path(선택, 기존 단원과 맞아야 함)·url(선택). 같은 과목·같은 제목은 기존 자료를 교체한다(check 응답의 action 이 create/replace). 본문에 목차처럼 보이는 줄이 있어도 단원은 만들어지지 않는다. 원자료는 한 번에 10편 이하를 권한다(시간 제한을 넘으면 남은 문서는 건너뛰고 failed 로 알린다). embed=true 일 때만 본문을 임베딩한다(본문이 외부 OpenAI 로 나가고 비용이 든다, 기본 false). 시간 제한 안에서 하고 남은 조각 수를 응답(remaining_chunks)에 적는다. (응답 형식 v2)`,
+  description: `학습 내용을 종류(kind)별로 넣는다. 지원 kind: ${kindList(IMPORT_KIND_NAMES)}. 모르는 kind 는 아무것도 하지 않고 목록과 함께 거부한다. lesson(레슨)·summary(키워드 요약) 형식은 get_authoring_guide 끝에 있고, 관리자이거나 자기 개인 과목의 주인만 쓸 수 있다(권한은 DB 가 판정하며 다른 사람 과목은 존재 여부와 상관없이 같은 거부 문구). unit(단원 만들기)·source(원자료 등록)는 관리자만 쓴다. keywords 는 lesson·summary 와 같은 권한이다. documents = 문서 목록(각각 마크다운 문자열 또는 JSON 객체, 최대 ${CONTENT_IMPORT_MAX_DOCS}편, 합계 3MB, 레슨·요약은 한 편 200KB). 문서에 subject_id 가 없으면 subject_id 인자를 쓴다(unit·source 는 인자 필수). mode=check 는 검사만 하고 아무것도 바꾸지 않는다. mode=commit 은 먼저 전부 검사해 하나라도 틀리면 아무것도 저장하지 않고, 통과하면 저장한다. 항상 check 를 먼저 하라. lesson·summary 는 단원을 새로 만들지 않고 문서마다 따로(각자 한 트랜잭션) 저장하며, 일부만 실패하면 실패한 문서만 다시 보내라(이미 저장된 문서를 다시 보내면 version 이 오르고 학습자 진도가 잘릴 수 있다). 같은 단원·트랙의 레슨을 다시 넣으면 갱신된다(version 증가). 요약은 과목·트랙당 한 편을 덮어쓴다. 그림은 지원하지 않는다. kind=keywords: 단원 키워드만 고친다. 문서 한 편 = 단원 하나 이상 (요약 units 항목 모양 { unit_path, keywords: [{term, desc, star, source}], wrap_up } 또는 '## 단원 경로' 로 시작하는 요약 마크다운). 보낸 단원만 교체하고 나머지 단원·결론·마무리·status 는 그대로 두며, 요약이 없으면 draft 로 만든다. 한 호출의 문서는 합쳐 한 번에 저장하고, 같은 단원이 두 번 나오거나 키워드가 빈 단원이 있으면 거부한다. check 는 단원별 create/replace 와 전후 키워드 수(before/after)를 알려 준다. 읽은 뒤 다른 저장이 끼면 "다시 check 하세요" 오류. kind=unit: 문서 = { unit_path: "04 컴파일 > 01 컴파일러" 또는 배열 } 또는 그 경로 문자열. 경로의 없는 단원만 위에서부터 만들고 있으면 그대로 둔다(다시 보내도 결과가 같다). 순서는 보낸 순서(번호가 있으면 번호). kind=source: 문서 = 마크다운 원자료, 머리말에 title(필수)·unit_path(선택, 기존 단원과 맞아야 함)·url(선택). 같은 과목·같은 제목은 기존 자료를 교체한다(check 응답의 action 이 create/replace). 본문에 목차처럼 보이는 줄이 있어도 단원은 만들어지지 않는다. 원자료는 한 번에 10편 이하를 권한다(시간 제한을 넘으면 남은 문서는 건너뛰고 failed 로 알린다). embed=true 일 때만 본문을 임베딩한다(본문이 외부 OpenAI 로 나가고 비용이 든다, 기본 false). 시간 제한 안에서 하고 남은 조각 수를 응답(remaining_chunks)에 적는다. (응답 형식 v2)`,
   inputSchema: z.object({
     kind: z.string().min(1).max(60).describe(`종류. 지원: ${kindList(IMPORT_KIND_NAMES)}`),
     documents: z.array(z.union([z.string().min(1), z.record(z.string(), z.unknown())])).min(1).max(CONTENT_IMPORT_MAX_DOCS),

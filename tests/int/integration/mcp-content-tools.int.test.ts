@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { tools, type ToolContext } from "@/contexts/integration";
 import { makeCatalogApi } from "@/contexts/catalog/server";
 import { makeLearningApi } from "@/contexts/learning/server";
-import { exportContent, importContent } from "@/contexts/curriculum";
+import { exportContent, importContent, importKeywords } from "@/contexts/curriculum";
 import { makeContentDeps } from "@/contexts/curriculum/server";
 import type { CurrentUser } from "@/contexts/access";
 import { serviceDb, tempSubject, userDb } from "../helpers";
@@ -21,7 +21,7 @@ const ctxFor = (u: U, isAdmin: boolean): ToolContext => {
   const content = makeContentDeps(u.db, user, { listUnits: (s) => catalog.listUnits(s) });
   return {
     user, access: {} as ToolContext["access"], catalog, learning: makeLearningApi(u.db, user, { catalog }), knowledge: {} as ToolContext["knowledge"],
-    curriculum: { importContent: (i) => importContent(content, i), exportContent: (i) => exportContent(content, i) }, appHost: "example.test",
+    curriculum: { importContent: (i) => importContent(content, i), importKeywords: (i) => importKeywords(content, i), exportContent: (i) => exportContent(content, i) }, appHost: "example.test",
   };
 };
 const parse = (r: { content: { text: string }[] }) => JSON.parse(r.content[0].text);
