@@ -87,20 +87,23 @@ function ctx(f: Fakes = {}): ToolContext {
 const parse = (r: { content: { text: string }[] }) => JSON.parse(r.content[0].text);
 
 describe("도구 목록", () => {
-  it("도구 이름 15개 (v1 11개 + create_subject, grant_member, import_content, export_content)", () => {
-    expect(TOOL_NAMES).toEqual(["list_subjects", "list_units", "list_questions", "get_question", "search_questions", "get_learning_summary", "get_authoring_guide", "import_questions", "create_subject", "grant_member", "list_sources", "search_sources", "get_source", "import_content", "export_content"]);
+  it("갱신 시험 도구는 서버 버전을 반환한다", async () => {
+    expect(parse(await tools.mcp_update_probe.run(ctx(), {}))).toEqual({ server_version: SERVER_VERSION, probe: "mcp_update_probe" });
+  });
+  it("도구 이름 16개", () => {
+    expect(TOOL_NAMES).toEqual(["list_subjects", "list_units", "list_questions", "get_question", "search_questions", "get_learning_summary", "get_authoring_guide", "import_questions", "create_subject", "grant_member", "list_sources", "search_sources", "get_source", "import_content", "export_content", "mcp_update_probe"]);
     expect(TOOL_LIST.map((t) => t.name)).toEqual(TOOL_NAMES);
     for (const t of TOOL_LIST) expect(t.description).toContain("v2");
   });
   it("M8 도구 집합 스냅숏: 이름 목록이 바뀌면 이 테스트가 깨진다 → SERVER_VERSION 을 올리고 여기 둘 다 고친다", () => {
     expect({ version: SERVER_VERSION, names: TOOL_NAMES.join(",") }).toEqual({
-      version: "2.7.0",
-      names: "list_subjects,list_units,list_questions,get_question,search_questions,get_learning_summary,get_authoring_guide,import_questions,create_subject,grant_member,list_sources,search_sources,get_source,import_content,export_content",
+      version: "2.8.0",
+      names: "list_subjects,list_units,list_questions,get_question,search_questions,get_learning_summary,get_authoring_guide,import_questions,create_subject,grant_member,list_sources,search_sources,get_source,import_content,export_content,mcp_update_probe",
     });
   });
   it("도구 힌트: 읽기 도구 11개는 readOnlyHint, 쓰기 도구 4개는 아니다 · import_questions·import_content 만 destructive (ChatGPT 가 읽기/쓰기를 가르는 기준)", () => {
     const readOnly = TOOL_LIST.filter((t) => t.annotations.readOnlyHint).map((t) => t.name);
-    expect(readOnly).toEqual(["list_subjects", "list_units", "list_questions", "get_question", "search_questions", "get_learning_summary", "get_authoring_guide", "list_sources", "search_sources", "get_source", "export_content"]);
+    expect(readOnly).toEqual(["list_subjects", "list_units", "list_questions", "get_question", "search_questions", "get_learning_summary", "get_authoring_guide", "list_sources", "search_sources", "get_source", "export_content", "mcp_update_probe"]);
     const writes = TOOL_LIST.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name);
     expect(writes).toEqual(["import_questions", "create_subject", "grant_member", "import_content"]);
     expect(TOOL_LIST.filter((t) => t.annotations.destructiveHint).map((t) => t.name)).toEqual(["import_questions", "import_content"]);
@@ -109,7 +112,7 @@ describe("도구 목록", () => {
   });
   it("M7 서버 정보는 등록 목록(TOOL_LIST)에서 만든다", () => {
     expect(serverInfo()).toEqual({ server_version: SERVER_VERSION, tool_count: TOOL_LIST.length, tool_names: TOOL_LIST.map((t) => t.name) });
-    expect(serverInfo().tool_count).toBe(15);
+    expect(serverInfo().tool_count).toBe(16);
     expect(SERVER_INSTRUCTIONS).toContain("tool_count");
     expect(SERVER_INSTRUCTIONS).toContain("도구 목록 새로고침");
     expect(SERVER_INSTRUCTIONS.indexOf("새로고침")).toBeLessThan(SERVER_INSTRUCTIONS.indexOf("제거하고 다시 추가"));
@@ -395,7 +398,7 @@ describe("list_subjects / get_source", () => {
     });
     expect(parse(await tools.list_subjects.run(c, {}))).toEqual({
       server_version: SERVER_VERSION,
-      tool_count: 15,
+      tool_count: 16,
       tool_names: TOOL_NAMES,
       subjects: [
         { id: "s1", name: "가", visibility: "public", question_count: 5 },

@@ -56,8 +56,8 @@ function setup(u: CurrentUser = admin, opts: { titles?: string[]; unitPaths?: st
 const run = (c: ToolContext, a: Record<string, unknown>) => tools.import_content.run(c, { documents: [], subject_id: SUBJECT, mode: "check", ...a } as never);
 
 describe("import_content 종류 표", () => {
-  it("도구는 15개 그대로, 모르는 kind 는 아무것도 하지 않고 지원 목록과 거부", async () => {
-    expect(TOOL_LIST).toHaveLength(15);
+  it("도구는 16개, 모르는 kind 는 아무것도 하지 않고 지원 목록과 거부", async () => {
+    expect(TOOL_LIST).toHaveLength(16);
     const f = setup();
     const r = await run(f.c, { kind: "lecture", documents: ["x"], mode: "commit" });
     expect(r.isError).toBe(true);
