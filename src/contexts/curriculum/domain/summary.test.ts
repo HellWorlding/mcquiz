@@ -115,3 +115,11 @@ describe("starredOnly", () => {
     expect(s[0].keywords.map((k) => k.term)).toEqual(["환기"]);
   });
 });
+
+describe("starredOnly 와 별 2단계", () => {
+  it("★★(level 2)도 ★ 만 보기에 남는다", () => {
+    const kw = (term: string, star: boolean, level?: 2) => ({ term, desc: "", star, source: null, ...(level ? { level } : {}) });
+    const sections = [{ anchor: "a", unitId: null, path: ["가"], keywords: [kw("x", false), kw("y", true), kw("z", true, 2)], wrapUp: null }];
+    expect(starredOnly(sections)[0].keywords.map((k) => k.term)).toEqual(["y", "z"]);
+  });
+});

@@ -91,8 +91,8 @@ export async function SummaryPrintSheet({ subjectName, view, backHref }: { subje
                 <li key={`${i}-${k.term}`} className="flex flex-col gap-1 py-2">
                   <p className="min-w-0 break-anywhere">
                     {k.star && (
-                      <span className="mr-1 text-warn" role="img" aria-label={t("summary.starred")}>
-                        ★
+                      <span className="mr-1 text-warn" role="img" aria-label={k.level === 2 ? `${t("summary.starred")} 2` : t("summary.starred")}>
+                        {k.level === 2 ? "★★" : "★"}
                       </span>
                     )}
                     <strong className="font-semibold">{k.term}</strong>
