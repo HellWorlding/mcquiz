@@ -106,7 +106,7 @@ export type PdfSplitter = {
 export type EmbeddingProvider = {
   model: string;
   /** 결과 순서는 입력 순서와 같다 */
-  embed(texts: string[]): Promise<number[][]>;
+  embed(texts: string[], opts?: { /** 오면 요청을 끊는다 (시간 예산) */ signal?: AbortSignal }): Promise<number[][]>;
 };
 
 export type ChatModelInput = {

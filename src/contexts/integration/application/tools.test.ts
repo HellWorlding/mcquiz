@@ -94,7 +94,7 @@ describe("도구 목록", () => {
   });
   it("M8 도구 집합 스냅숏: 이름 목록이 바뀌면 이 테스트가 깨진다 → SERVER_VERSION 을 올리고 여기 둘 다 고친다", () => {
     expect({ version: SERVER_VERSION, names: TOOL_NAMES.join(",") }).toEqual({
-      version: "2.5.0",
+      version: "2.6.0",
       names: "list_subjects,list_units,list_questions,get_question,search_questions,get_learning_summary,get_authoring_guide,import_questions,create_subject,grant_member,list_sources,search_sources,get_source,import_content,export_content",
     });
   });
@@ -111,6 +111,8 @@ describe("도구 목록", () => {
     expect(serverInfo()).toEqual({ server_version: SERVER_VERSION, tool_count: TOOL_LIST.length, tool_names: TOOL_LIST.map((t) => t.name) });
     expect(serverInfo().tool_count).toBe(15);
     expect(SERVER_INSTRUCTIONS).toContain("tool_count");
+    expect(SERVER_INSTRUCTIONS).toContain("도구 목록 새로고침");
+    expect(SERVER_INSTRUCTIONS.indexOf("새로고침")).toBeLessThan(SERVER_INSTRUCTIONS.indexOf("제거하고 다시 추가"));
     expect(SERVER_INSTRUCTIONS).toContain(`${IMPORT_BATCH_LIMIT}문항`);
   });
 });

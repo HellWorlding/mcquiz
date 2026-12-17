@@ -26,7 +26,7 @@ async function timed(name: string, fn: () => Promise<ToolResult>): Promise<ToolR
 let loggedRegistration = false;
 
 /**
- * MCP 서버에 도구 15개(TOOL_LIST)를 등록한다. v1 의 11개 + create_subject, grant_member, import_content, export_content. 응답 형식은 v2.
+ * MCP 서버에 도구 15개(TOOL_LIST)를 등록한다. v1 의 11개 + create_subject, grant_member, import_content, export_content (종류 kind 는 tools.ts 의 표로 늘린다 — 이름·개수는 그대로). 응답 형식은 v2.
  * 모든 조회는 사용자 토큰 클라이언트로 하므로 RLS 가 그대로 적용된다 (볼 수 없는 과목은 애초에 안 나온다).
  * 프로세스(서버 인스턴스)마다 처음 한 번 `[mcp] tools registered: 15` 을 남긴다 — 런타임 로그에서 배포된 도구 수를 확인하려고 (F7).
  */

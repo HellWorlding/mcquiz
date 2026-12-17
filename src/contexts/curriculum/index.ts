@@ -8,6 +8,7 @@ export type { CurriculumDeps, TrackRepo, LessonRepo, KeywordSummaryRepo } from "
 export { listTracks, listLessonMeta, lessonForDialogue, type DialogueLesson } from "./application/lessons";
 export type { CurriculumApi } from "./application/api";
 export type { SummaryKeyword, SummarySection, SummaryView, SummaryUnitRef } from "./domain/summary";
+export { parseFrontMatter } from "./domain/content-doc";
 export { readSummaryBody, readUnitPath, orderUnits, pickSummaryTrack, assembleSummaryView, starredOnly } from "./domain/summary";
 export type { RoadmapStop, RoadmapNode, RoadmapLayout, RoadmapTrackOption } from "./domain/roadmap";
 export { buildRoadmap, roadmapLayout, roadmapTrackOptions, pickRoadmapTrack, trackParam, DEFAULT_TRACK_PARAM } from "./domain/roadmap";

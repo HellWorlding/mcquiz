@@ -90,6 +90,22 @@ describe("registerSource", () => {
     expect(r2.ok && r2.data.message).not.toContain("임베딩");
   });
 
+  it("embed:false 면 임베딩 제공자가 있어도 임베딩하지 않는다 (기본은 한다)", async () => {
+    const f = makeFakeDeps(admin, { embeddings: true });
+    const r = await registerSource(f.deps, { subjectId: "S", filename: "a.md", bytes: bytes("본문"), kind: "doc", embed: false });
+    expect(r.ok && r.data.message).not.toContain("임베딩");
+    expect([...f.st.chunks.values()][0]).not.toMatchObject({ model: "fake-model" });
+    expect(await embedPending(f.deps, { sourceId: r.ok ? r.data.sourceId! : "" })).toMatchObject({ total: 1, done: 1 });
+  });
+
+  it("exact: 목차처럼 보이는 파일명·첫 줄이어도 단원을 만들지 않고, 파일명 번호로 단원을 추정하지도 않는다", async () => {
+    const f = makeFakeDeps(admin);
+    f.st.units.push({ id: "u3", no: 3, title: "교원 연수", parentId: null });
+    const r = await registerSource(f.deps, { subjectId: "S", filename: "목차 3.md", bytes: bytes("차시\t수업명\n1\t학교\n2\t학급"), kind: "doc", exact: true });
+    expect(r.ok && r.data).toMatchObject({ status: "source", unitTitle: null });
+    expect(f.st.units).toHaveLength(1);
+  });
+
   it("registerSources 는 목차를 먼저 처리한 뒤 나머지 파일을 그 단원에 연결하고, 파일 하나의 실패는 그 파일만 skipped", async () => {
     const { deps } = makeFakeDeps(admin);
     deps.extractor.extract = async (filename, b) => { if (filename === "bad.txt") throw new Error("깨진 파일"); return { text: new TextDecoder().decode(b), pageRange: null }; };
@@ -149,5 +165,15 @@ describe("K2 embedPending", () => {
     expect(p.done % 64).toBe(0);
     deps.embeddings!.embed = async () => { throw new Error("quota"); };
     expect((await embedPending(deps, { sourceId: "s" })).failed).toBe("quota");
+  });
+  it("응답이 늦은 요청은 예산에서 끊고, 실패가 아니라 남은 조각으로 돌려준다 (예산이 없으면 신호를 주지 않는다)", async () => {
+    const { deps } = makeFakeDeps(admin, { embeddings: true });
+    await deps.chunks.insertMany([{ sourceId: "s", subjectId: "S", unitId: null, ord: 1, page: null, heading: null, content: "c" }]);
+    deps.embeddings!.embed = (_t, o) => new Promise((_, reject) => o!.signal!.addEventListener("abort", () => reject(new Error("aborted"))));
+    expect(await embedPending(deps, { sourceId: "s" }, { budgetMs: 20 })).toEqual({ total: 1, done: 0, skipped: false, failed: null });
+    let signal: AbortSignal | undefined;
+    deps.embeddings!.embed = async (_t, o) => { signal = o?.signal; throw new Error("x"); };
+    await embedPending(deps, { sourceId: "s" });
+    expect(signal).toBeUndefined();
   });
 });

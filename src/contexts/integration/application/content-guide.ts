@@ -14,7 +14,7 @@ export const byteLength = (s: string): number => new TextEncoder().encode(s).len
 export function contentGuide(formats: { lesson: string; summary: string }): string {
   return `
 
-# 레슨·키워드 요약 문서 형식 (import_content / export_content)
+# 레슨·키워드 요약·단원·원자료 문서 형식 (import_content / export_content)
 
 문항이 아니라 학습 글(레슨)과 키워드 요약을 넣는 형식이다. 문서는 마크다운(앞머리 --- 와 본문) 또는 JSON 으로 보낸다. 그림은 아직 지원하지 않는다(본문 글만).
 쓰기 권한은 관리자 또는 자기 개인 과목의 주인이다 (DB 가 판정한다). 단원은 새로 만들지 않는다: unit_path 가 기존 단원과 맞지 않으면 실패하니 list_units 의 path 를 그대로 쓴다.
@@ -61,6 +61,13 @@ status: published              (선택)
 \`\`\`
 '## ' 줄은 단원 경로이고 ★ 는 중요 표시이다. 키워드와 설명은 ' — ' 로 가른다.
 JSON 은 { format, subject_id, track, status, conclusion, wrap_up, units: [{ unit_path, keywords: [{ term, desc, star, source }], wrap_up }] }.
+
+## 단원(kind=unit)·원자료(kind=source) — 관리자만
+- kind=unit: documents 의 각 문서는 \`{ "unit_path": "04 컴파일 > 01 컴파일러" }\`(문자열 또는 배열) 또는 그 경로 문자열. 경로에서 없는 단원만 위에서부터 만들고 있으면 그대로 둔다(다시 보내도 같다). 순서는 보낸 순서(제목 앞 번호가 있으면 번호). subject_id 인자가 필요하다.
+- kind=source: 원자료 마크다운. 머리말에 title(필수)·unit_path(선택, 이미 있는 단원과 맞아야 한다 — 없으면 먼저 kind=unit)·url(선택). 같은 과목·같은 제목은 기존 자료를 교체한다(check 응답의 action: create/replace). 본문에 목차처럼 보이는 줄이 있어도 단원은 만들어지지 않는다.
+- 임베딩은 기본으로 하지 않는다. embed=true 일 때만 본문을 OpenAI 로 보내 임베딩하며(비용 발생) 시간 제한 안에서 하고 남은 조각 수를 remaining_chunks 로 알린다.
+- 하나라도 틀리면 commit 도 아무것도 저장하지 않는다. 종류가 더 늘면 도구 이름·개수는 그대로이고 kind 만 는다. 모르는 kind 는 지원 목록과 함께 거부된다.
+- export_content 는 lesson·summary 만 꺼낸다. 단원은 list_units, 자료는 list_sources·get_source.
 
 ## 내보내기
 export_content(kind, subject_id, format=md|json) 의 items[].content 는 위 형식 그대로라, 고친 뒤 import_content 의 documents 에 다시 넣을 수 있다. 본문만 나오며 풀이 기록은 없다.

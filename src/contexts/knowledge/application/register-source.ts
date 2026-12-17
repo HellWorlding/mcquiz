@@ -18,6 +18,10 @@ export type RegisterInput = {
   parentUnitId?: string | null;
   /** 임베딩에 쓸 시간 상한 (기본 40초). 0 이면 무제한 */
   embedBudgetMs?: number;
+  /** false 면 임베딩하지 않는다 (본문이 외부 임베딩 제공자로 나가지 않는다). 기본 true */
+  embed?: boolean;
+  /** true 면 파일명·본문으로 목차를 가려내거나 단원을 추정하지 않는다 (MCP 처럼 호출자가 단원을 직접 정할 때) */
+  exact?: boolean;
 };
 
 export type RegisterResult = {
@@ -43,7 +47,7 @@ export async function registerSource(deps: KnowledgeDeps, input: RegisterInput):
     const { url, text } = extractSourceUrl(extracted.text);
     if (!text.trim()) return ok({ filename: input.filename, status: "skipped", message: "내용이 비어 있습니다." });
 
-    if (looksLikeToc(input.filename, text)) {
+    if (!input.exact && looksLikeToc(input.filename, text)) {
       const rows = parseToc(text);
       if (rows.length === 0) return ok({ filename: input.filename, status: "skipped", message: "목차 형식을 읽지 못했습니다." });
       const r = await deps.catalog.ensureUnits(input.subjectId, rows, input.parentUnitId ?? null);
@@ -53,7 +57,7 @@ export async function registerSource(deps: KnowledgeDeps, input: RegisterInput):
     const units = await deps.catalog.listUnits(input.subjectId);
     let unitId = input.unitId ?? null;
     let unitTitle: string | null = null;
-    if (!unitId) {
+    if (!unitId && !input.exact) {
       const u = resolveUnitByFilename(input.filename, units, input.parentUnitId ?? null);
       if (u) {
         unitId = u.id;
@@ -81,7 +85,7 @@ export async function registerSource(deps: KnowledgeDeps, input: RegisterInput):
     const old = dup.filter((id) => id !== sourceId);
     if (old.length) await deps.sources.deleteMany(old);
     const budget = input.embedBudgetMs ?? DEFAULT_EMBED_BUDGET_MS;
-    const progress = await embedPending(deps, { sourceId }, { budgetMs: budget > 0 ? budget : undefined });
+    const progress = input.embed === false ? { total: 0, done: 0, skipped: true, failed: null } : await embedPending(deps, { sourceId }, { budgetMs: budget > 0 ? budget : undefined });
     const pageNote = pages.length ? ` (p.${Math.min(...pages)}-${Math.max(...pages)})` : "";
     return ok({
       filename: input.filename,

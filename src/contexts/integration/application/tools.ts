@@ -6,6 +6,7 @@ import { buildSavedExport, exportQuestionJson, questionDocWriter, recordFromStat
 import type { KnowledgeApi } from "@/contexts/knowledge";
 import { LESSON_FORMAT, SUMMARY_FORMAT, printPathOfKind, type ContentExport, type ContentImportReport, type ContentKind, type ContentResult, type ImportContentInput } from "@/contexts/curriculum";
 import { byteLength, contentGuide, CONTENT_CALL_MAX_BYTES, CONTENT_IMPORT_MAX_DOCS } from "./content-guide";
+import { importSources, importUnits, type Doc, type KindArgs, type KindOutcome } from "./content-kinds";
 
 /**
  * MCP 도구 정의 (Integration). 도구는 규칙을 갖지 않는다 — 각 컨텍스트의 공개 API 를 부르고 결과를 JSON/Markdown 으로 바꾸기만 한다.
@@ -14,13 +15,13 @@ import { byteLength, contentGuide, CONTENT_CALL_MAX_BYTES, CONTENT_IMPORT_MAX_DO
  */
 
 /** 도구 집합(이름)이나 응답 모양이 바뀌면 반드시 올린다 (M8 — tools.test.ts 의 스냅숏이 이름 목록과 함께 고정한다) */
-export const SERVER_VERSION = "2.5.0";
+export const SERVER_VERSION = "2.6.0";
 
 /** MCP import_questions 한 번에 받는 문항 수 상한 (D-020). 넘으면 저장하지 않고 나눠 보내라고 안내한다 */
 export const IMPORT_BATCH_LIMIT = 100;
 
 export const SERVER_INSTRUCTIONS =
-  `mcquiz 는 객관식 퀴즈 앱입니다. 먼저 list_subjects 로 과목 id 를 얻고, list_units / list_questions / get_learning_summary 로 문항과 학습 기록을 읽으세요. 자료가 올라온 과목은 list_sources / search_sources(하이브리드 검색) / get_source 로 원자료 조각을 읽고 근거로 삼으세요. 새 과목이 필요하면 create_subject(관리자, 1시간 5개) 로 만들고 제한 과목은 grant_member 로 사용자를 추가하세요. 새 문항을 만들 때는 get_authoring_guide 를 읽고 import_questions(mode=check) 로 검사한 뒤 commit 하세요. 문항은 JSON(questions) 또는 노션·옵시디언에서 쓴 그대로의 문항 마크다운 문서(markdown + subject_id)로 보낼 수 있고, list_questions·get_question 의 format=markdown 응답이 같은 문서 형식입니다. import_questions 는 한 번에 ${IMPORT_BATCH_LIMIT}문항까지이니 더 많으면 나눠서 check→commit 을 반복하세요. list_subjects 응답의 tool_count·tool_names 가 지금 보이는 도구 목록과 다르면 도구 목록이 낡은 것이니, 사용자에게 커넥터를 제거한 뒤 다시 추가하라고 알리세요. 레슨·키워드 요약은 get_authoring_guide 의 형식을 읽고 import_content(mode=check 먼저) 로 넣고 export_content 로 꺼냅니다 (관리자 또는 자기 개인 과목 주인만 쓸 수 있습니다). 개념 확인 문항은 기본으로 문항 목록·검색·학습 요약에서 빠지며 include_check=true 로 포함합니다. 응답 형식은 v2 (저장함 내보내기 mcquiz-saved-export v2 와 같은 문항 모양) 입니다.`;
+  `mcquiz 는 객관식 퀴즈 앱입니다. 먼저 list_subjects 로 과목 id 를 얻고, list_units / list_questions / get_learning_summary 로 문항과 학습 기록을 읽으세요. 자료가 올라온 과목은 list_sources / search_sources(하이브리드 검색) / get_source 로 원자료 조각을 읽고 근거로 삼으세요. 새 과목이 필요하면 create_subject(관리자, 1시간 5개) 로 만들고 제한 과목은 grant_member 로 사용자를 추가하세요. 새 문항을 만들 때는 get_authoring_guide 를 읽고 import_questions(mode=check) 로 검사한 뒤 commit 하세요. 문항은 JSON(questions) 또는 노션·옵시디언에서 쓴 그대로의 문항 마크다운 문서(markdown + subject_id)로 보낼 수 있고, list_questions·get_question 의 format=markdown 응답이 같은 문서 형식입니다. import_questions 는 한 번에 ${IMPORT_BATCH_LIMIT}문항까지이니 더 많으면 나눠서 check→commit 을 반복하세요. list_subjects 응답의 tool_count·tool_names 가 지금 보이는 도구 목록과 다르면 도구 목록이 낡은 것이니, 사용자에게 다음을 알리세요: 먼저 커넥터 설정에서 도구 목록 새로고침(ChatGPT: Plugins 의 Refresh, Claude: Refresh tools list)을 하고 새 대화를 연다. 그래도 옛 목록이면 그때 커넥터를 제거하고 다시 추가한다. 레슨·키워드 요약은 get_authoring_guide 의 형식을 읽고 import_content(mode=check 먼저) 로 넣고 export_content 로 꺼냅니다 (관리자 또는 자기 개인 과목 주인만 쓸 수 있습니다). 단원(kind=unit)·원자료(kind=source)도 import_content 로 넣습니다(관리자만, check 먼저). 개념 확인 문항은 기본으로 문항 목록·검색·학습 요약에서 빠지며 include_check=true 로 포함합니다. 응답 형식은 v2 (저장함 내보내기 mcquiz-saved-export v2 와 같은 문항 모양) 입니다.`;
 
 /** 도구가 받는 것: 토큰 사용자와 세 컨텍스트의 공개 API. appHost 는 app_link 를 만들 때 쓴다 */
 /** Access 공개 API 중 도구가 쓰는 부분 */
@@ -107,7 +108,7 @@ const listSubjects = defineTool({
   annotations: READ_ONLY,
   title: "과목 목록",
   description:
-    "내가 볼 수 있는 과목과 문항 수(subjects). 다른 도구의 subject_id 는 여기서 얻는다. 서버 정보(server_version, tool_count, tool_names)도 함께 돌려준다 — 지금 보이는 도구 수와 tool_count 가 다르면 커넥터를 다시 연결해야 한다. (응답 형식 v2)",
+    "내가 볼 수 있는 과목과 문항 수(subjects). 다른 도구의 subject_id 는 여기서 얻는다. 서버 정보(server_version, tool_count, tool_names)도 함께 돌려준다 — 지금 보이는 도구 수와 tool_count 가 다르면 도구 목록이 낡은 것이다 — 먼저 커넥터 설정에서 도구 목록 새로고침(ChatGPT: Plugins 의 Refresh, Claude: Refresh tools list)을 하고 새 대화를 연다. 그래도 옛 목록이면 그때 커넥터를 제거하고 다시 추가한다. (응답 형식 v2)",
   inputSchema: z.object({}),
   async run(ctx) {
     const subjects = await ctx.catalog.listSubjects();
@@ -430,36 +431,67 @@ const docSize = (d: string | Record<string, unknown>): number => {
 const CHECK_CONCURRENCY = 4;
 const PARTIAL_NOTE = "일부 문서가 실패했습니다. 실패한 문서만 고쳐 다시 보내세요 (이미 저장된 문서를 다시 보내면 version 이 오르고 학습자 진도가 잘릴 수 있습니다).";
 
+// ---- 종류(kind)별 처리표: 종류를 더하려면 여기에 한 줄 (이름·개수는 그대로, 서버 배포만) ----
+
+const outcomeOf = (o: KindOutcome): ToolResult =>
+  o.ok ? (o.partial ? { ...json(o.body), isError: true } : json(o.body)) : o.body !== undefined ? { ...json({ ...(o.body as object), note: o.error }), isError: true } : fail(o.error);
+
+/** lesson·summary: Curriculum 에 위임 (기존 동작 그대로) */
+const curriculumImport = (kind: ContentKind) => async (ctx: ToolContext, a: KindArgs): Promise<ToolResult> => {
+  const { documents, subjectId: subject_id, mode } = a;
+  const one = (d: Doc, m: "check" | "commit"): Promise<ContentResult<ContentImportReport>> =>
+    ctx.curriculum.importContent({ kind, mode: m, subjectId: subject_id ?? null, ...(typeof d === "string" ? { text: d } : { content: d }) });
+  // 문서마다 DB 를 여러 번 부르므로 한꺼번에 쏘지 않고 4편씩 묶어 돌린다
+  const checked: ContentResult<ContentImportReport>[] = [];
+  for (let i = 0; i < documents.length; i += CHECK_CONCURRENCY) checked.push(...(await Promise.all(documents.slice(i, i + CHECK_CONCURRENCY).map((d) => one(d, "check")))));
+  const bad = checked.flatMap((r, i) => (r.ok ? [] : [{ index: i + 1, error: r.error }]));
+  if (bad.length) return { ...json({ mode, saved: 0, problems: bad, note: "검사에서 틀린 문서가 있어 아무것도 저장하지 않았습니다." }), isError: true };
+  if (mode === "check") return json({ mode, saved: 0, results: checked.map((r, i) => ({ index: i + 1, report: r.ok ? toSnake(r.data) : null })) });
+  const results: { index: number; ok: boolean; report?: unknown; error?: string }[] = [];
+  for (let i = 0; i < documents.length; i++) {
+    const r = await one(documents[i], "commit");
+    results.push(r.ok ? { index: i + 1, ok: true, report: toSnake(r.data) } : { index: i + 1, ok: false, error: r.error });
+  }
+  const saved = results.filter((r) => r.ok).length;
+  const out = json({ mode, saved, failed: results.length - saved, ...(saved < results.length ? { note: PARTIAL_NOTE } : {}), results });
+  return saved === results.length ? out : { ...out, isError: true };
+};
+
+type ImportHandler = (ctx: ToolContext, a: KindArgs) => Promise<ToolResult>;
+const IMPORT_KINDS: Record<string, ImportHandler> = {
+  lesson: curriculumImport("lesson"),
+  summary: curriculumImport("summary"),
+  unit: async (ctx, a) => outcomeOf(await importUnits(ctx, a)),
+  source: async (ctx, a) => outcomeOf(await importSources(ctx, a)),
+};
+/** export_content 에서 레슨·요약 말고는 꺼내지 않는다 — 안내만 돌려준다 */
+const EXPORT_REDIRECT: Record<string, string> = {
+  unit: "kind=unit 은 꺼내지 않습니다. 단원은 list_units(path 포함)로 읽으세요.",
+  source: "kind=source 는 꺼내지 않습니다. 자료는 list_sources 로 목록을, get_source 로 조각 원문을 읽으세요.",
+};
+const CURRICULUM_KINDS = ["lesson", "summary"] as const;
+const IMPORT_KIND_NAMES = Object.keys(IMPORT_KINDS);
+const kindList = (names: string[]) => names.join(", ");
+const unknownKind = (kind: string, names: string[]) => fail(`지원하지 않는 kind ${JSON.stringify(kind.slice(0, 40))} 입니다. 지원하는 kind: ${kindList(names)}. 아무것도 하지 않았습니다.`);
+const isOwn = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+
 const importContentTool = defineTool({
   name: "import_content",
   annotations: WRITE({ destructive: true, idempotent: false }),
-  title: "레슨·요약 넣기",
-  description: `레슨(kind=lesson)이나 키워드 요약(kind=summary) 문서를 넣는다. 형식은 get_authoring_guide 끝에 있다. 관리자이거나 자기 개인 과목의 주인만 쓸 수 있고(권한은 DB 가 판정), 다른 사람 과목은 존재 여부와 상관없이 같은 거부 문구가 나온다. documents = 문서 목록(각각 마크다운 문자열 또는 JSON 객체, 최대 ${CONTENT_IMPORT_MAX_DOCS}편, 합계 3MB, 한 편 200KB). 문서에 subject_id 가 없으면 subject_id 인자를 쓴다. mode=check 는 검사만 하고 아무것도 바꾸지 않는다. mode=commit 은 먼저 전부 검사해 하나라도 틀리면 아무것도 저장하지 않고, 통과하면 문서마다 따로(각자 한 트랜잭션) 저장한다. 일부 문서만 실패하면 실패한 문서만 다시 보내라(이미 저장된 문서를 다시 보내면 version 이 오르고 학습자 진도가 잘릴 수 있다). 항상 check 를 먼저 하라. 단원은 새로 만들지 않는다. 같은 단원·트랙의 레슨을 다시 넣으면 갱신된다(version 증가). 요약은 과목·트랙당 한 편을 덮어쓴다. 그림은 지원하지 않는다. (응답 형식 v2)`,
+  title: "레슨·요약·단원·원자료 넣기",
+  description: `학습 내용을 종류(kind)별로 넣는다. 지원 kind: ${kindList(IMPORT_KIND_NAMES)}. 모르는 kind 는 아무것도 하지 않고 목록과 함께 거부한다. lesson(레슨)·summary(키워드 요약) 형식은 get_authoring_guide 끝에 있고, 관리자이거나 자기 개인 과목의 주인만 쓸 수 있다(권한은 DB 가 판정하며 다른 사람 과목은 존재 여부와 상관없이 같은 거부 문구). unit(단원 만들기)·source(원자료 등록)는 관리자만 쓴다. documents = 문서 목록(각각 마크다운 문자열 또는 JSON 객체, 최대 ${CONTENT_IMPORT_MAX_DOCS}편, 합계 3MB, 레슨·요약은 한 편 200KB). 문서에 subject_id 가 없으면 subject_id 인자를 쓴다(unit·source 는 인자 필수). mode=check 는 검사만 하고 아무것도 바꾸지 않는다. mode=commit 은 먼저 전부 검사해 하나라도 틀리면 아무것도 저장하지 않고, 통과하면 저장한다. 항상 check 를 먼저 하라. lesson·summary 는 단원을 새로 만들지 않고 문서마다 따로(각자 한 트랜잭션) 저장하며, 일부만 실패하면 실패한 문서만 다시 보내라(이미 저장된 문서를 다시 보내면 version 이 오르고 학습자 진도가 잘릴 수 있다). 같은 단원·트랙의 레슨을 다시 넣으면 갱신된다(version 증가). 요약은 과목·트랙당 한 편을 덮어쓴다. 그림은 지원하지 않는다. kind=unit: 문서 = { unit_path: "04 컴파일 > 01 컴파일러" 또는 배열 } 또는 그 경로 문자열. 경로의 없는 단원만 위에서부터 만들고 있으면 그대로 둔다(다시 보내도 결과가 같다). 순서는 보낸 순서(번호가 있으면 번호). kind=source: 문서 = 마크다운 원자료, 머리말에 title(필수)·unit_path(선택, 기존 단원과 맞아야 함)·url(선택). 같은 과목·같은 제목은 기존 자료를 교체한다(check 응답의 action 이 create/replace). 본문에 목차처럼 보이는 줄이 있어도 단원은 만들어지지 않는다. 원자료는 한 번에 10편 이하를 권한다(시간 제한을 넘으면 남은 문서는 건너뛰고 failed 로 알린다). embed=true 일 때만 본문을 임베딩한다(본문이 외부 OpenAI 로 나가고 비용이 든다, 기본 false). 시간 제한 안에서 하고 남은 조각 수를 응답(remaining_chunks)에 적는다. (응답 형식 v2)`,
   inputSchema: z.object({
-    kind: z.enum(["lesson", "summary"]),
+    kind: z.string().min(1).max(60).describe(`종류. 지원: ${kindList(IMPORT_KIND_NAMES)}`),
     documents: z.array(z.union([z.string().min(1), z.record(z.string(), z.unknown())])).min(1).max(CONTENT_IMPORT_MAX_DOCS),
-    subject_id: z.string().uuid().optional().describe("문서에 subject_id 가 없을 때 쓸 과목 id (list_subjects)"),
+    subject_id: z.string().uuid().optional().describe("문서에 subject_id 가 없을 때 쓸 과목 id (list_subjects). kind=unit·source 는 필수"),
     mode: z.enum(["check", "commit"]).default("check"),
+    embed: z.boolean().optional().describe("kind=source 에서만: true 면 등록 뒤 임베딩(본문이 OpenAI 로 나가고 비용이 듦). 기본 false"),
   }),
-  async run(ctx, { kind, documents, subject_id, mode }) {
+  async run(ctx, { kind, documents, subject_id, mode, embed }) {
+    if (!isOwn(IMPORT_KINDS, kind)) return unknownKind(kind, IMPORT_KIND_NAMES);
     const total = documents.reduce((n, d) => n + docSize(d), 0);
     if (total > CONTENT_CALL_MAX_BYTES) return fail(`문서 합계가 3MB 를 넘습니다 (지금 ${Math.ceil(total / 1024)}KB). 나눠 보내세요. 아무것도 저장하지 않았습니다.`);
-    const one = (d: string | Record<string, unknown>, m: "check" | "commit"): Promise<ContentResult<ContentImportReport>> =>
-      ctx.curriculum.importContent({ kind, mode: m, subjectId: subject_id ?? null, ...(typeof d === "string" ? { text: d } : { content: d }) });
-    // 문서마다 DB 를 여러 번 부르므로 한꺼번에 쏘지 않고 4편씩 묶어 돌린다
-    const checked: ContentResult<ContentImportReport>[] = [];
-    for (let i = 0; i < documents.length; i += CHECK_CONCURRENCY) checked.push(...(await Promise.all(documents.slice(i, i + CHECK_CONCURRENCY).map((d) => one(d, "check")))));
-    const bad = checked.flatMap((r, i) => (r.ok ? [] : [{ index: i + 1, error: r.error }]));
-    if (bad.length) return { ...json({ mode, saved: 0, problems: bad, note: "검사에서 틀린 문서가 있어 아무것도 저장하지 않았습니다." }), isError: true };
-    if (mode === "check") return json({ mode, saved: 0, results: checked.map((r, i) => ({ index: i + 1, report: r.ok ? toSnake(r.data) : null })) });
-    const results: { index: number; ok: boolean; report?: unknown; error?: string }[] = [];
-    for (let i = 0; i < documents.length; i++) {
-      const r = await one(documents[i], "commit");
-      results.push(r.ok ? { index: i + 1, ok: true, report: toSnake(r.data) } : { index: i + 1, ok: false, error: r.error });
-    }
-    const saved = results.filter((r) => r.ok).length;
-    const out = json({ mode, saved, failed: results.length - saved, ...(saved < results.length ? { note: PARTIAL_NOTE } : {}), results });
-    return saved === results.length ? out : { ...out, isError: true };
+    return IMPORT_KINDS[kind](ctx, { documents, subjectId: subject_id, mode, embed: embed === true });
   },
 });
 
@@ -467,15 +499,18 @@ const exportContentTool = defineTool({
   name: "export_content",
   annotations: READ_ONLY,
   title: "레슨·요약 꺼내기",
-  description: `과목의 레슨(kind=lesson) 또는 키워드 요약(kind=summary)을 본문만 꺼낸다 (초안 포함, 그림·풀이 기록 없음). 관리자이거나 자기 개인 과목의 주인만 쓸 수 있고, 그 밖에는 과목이 있든 없든 같은 거부 문구가 나온다. format=md 면 items[].content 가 문서 문자열, json 이면 문서 객체이며 import_content 의 documents 로 그대로 다시 넣을 수 있다. 응답의 print_url 은 브라우저에서 열어 "PDF 로 저장" 하는 인쇄 화면 주소다. 한 번에 본문 합계 3MB 까지 — 넘으면 거부하니 limit·offset 으로 나눠 받는다. (응답 형식 v2)`,
+  description: `과목의 레슨(kind=lesson) 또는 키워드 요약(kind=summary)을 본문만 꺼낸다 (초안 포함, 그림·풀이 기록 없음). 지원 kind: ${kindList([...CURRICULUM_KINDS])}. unit·source 는 꺼내지 않고 list_units·get_source 를 쓰라고 안내하며, 모르는 kind 는 목록과 함께 거부한다. 관리자이거나 자기 개인 과목의 주인만 쓸 수 있고, 그 밖에는 과목이 있든 없든 같은 거부 문구가 나온다. format=md 면 items[].content 가 문서 문자열, json 이면 문서 객체이며 import_content 의 documents 로 그대로 다시 넣을 수 있다. 응답의 print_url 은 브라우저에서 열어 "PDF 로 저장" 하는 인쇄 화면 주소다. 한 번에 본문 합계 3MB 까지 — 넘으면 거부하니 limit·offset 으로 나눠 받는다. (응답 형식 v2)`,
   inputSchema: z.object({
-    kind: z.enum(["lesson", "summary"]),
+    kind: z.string().min(1).max(60).describe(`종류. 지원: ${kindList([...CURRICULUM_KINDS])}`),
     subject_id: z.string().uuid(),
     format: z.enum(["md", "json"]).default("md"),
     offset: z.number().int().min(0).default(0),
     limit: z.number().int().min(1).max(200).optional(),
   }),
-  async run(ctx, { kind, subject_id, format, offset, limit }) {
+  async run(ctx, { kind: rawKind, subject_id, format, offset, limit }) {
+    if (isOwn(EXPORT_REDIRECT, rawKind)) return fail(EXPORT_REDIRECT[rawKind]);
+    if (!(CURRICULUM_KINDS as readonly string[]).includes(rawKind)) return unknownKind(rawKind, [...CURRICULUM_KINDS]);
+    const kind = rawKind as ContentKind;
     const r = await ctx.curriculum.exportContent({ kind, subjectId: subject_id, format });
     if (!r.ok) return fail(r.error);
     const all = r.data.items;

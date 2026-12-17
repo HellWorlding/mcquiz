@@ -4,7 +4,7 @@
  * 배포 뒤 운영 MCP 를 실제 사용자 토큰으로 짧게 확인한다 (D-020 ③, PRD-mcp-reliability G5). **쓰기는 하지 않는다.**
  *   1. .env.local 의 MCP_SMOKE_EMAIL / MCP_SMOKE_PASSWORD 로 Supabase 비밀번호 로그인 → 액세스 토큰
  *      (NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY 의 프로젝트. 토큰·비밀번호는 출력하지 않는다)
- *   2. MCP_SMOKE_URL(기본 https://mcquiz.site/api/mcp) 에 initialize → tools/list (도구 수·이름, 13개가 아니면 실패)
+ *   2. MCP_SMOKE_URL(기본 https://mcquiz.site/api/mcp) 에 initialize → tools/list (도구 수·이름, 코드의 TOOL_NAMES 와 다르면 실패)
  *   3. tools/call list_subjects → server_version · tool_count (tools/list 수와 다르면 실패)
  *   4. (--import) import_questions mode=check 로 SQL 문장이 든 샘플 2문항 검사. 비관리자 계정이면 거부되는 것이 정상(M10)
  * 하나라도 실패하면 종료 코드 1.
@@ -19,7 +19,7 @@ const USAGE = `사용법:
     .env.local: MCP_SMOKE_EMAIL, MCP_SMOKE_PASSWORD (테스트 계정), MCP_SMOKE_URL (선택, 기본 https://mcquiz.site/api/mcp)`;
 
 const DEFAULT_URL = "https://mcquiz.site/api/mcp";
-const EXPECTED_TOOLS = TOOL_NAMES.length; // 13
+const EXPECTED_TOOLS = TOOL_NAMES.length; // 15
 const STEP_TIMEOUT_MS = 30_000;
 
 type RpcResponse = { jsonrpc: "2.0"; id?: number; result?: Record<string, unknown>; error?: { code: number; message: string } };
