@@ -98,6 +98,10 @@ export async function importKeywords(deps: ContentDeps, input: KeywordsImportInp
     const track = resolveTrack(tracks, trackName ?? null);
     if (!track.ok) return track;
 
+    // 단원별 행(unit_id 있음)의 키워드는 화면에서 과목 요약과 합쳐 보인다. 여기서는 과목 요약만 고치므로, 겹치면 옛 키워드가 남는다 → 거부
+    const separate = incoming.filter((u) => rows.some((r) => r.unitId === u.unitId && r.trackId === track.data));
+    if (separate.length) return err(separate.map((u) => `단원 "${unitPathText(u.path)}" 의 키워드는 단원별 요약으로 따로 저장돼 있어 kind=keywords 로 바꿀 수 없습니다. 바꾸면 옛 키워드가 함께 보입니다.`).join("\n"));
+
     const existing = rows.find((r) => r.unitId === null && r.trackId === track.data) ?? null;
     const body = existing ? { ...existing.body } : {};
     const ordered = orderUnits(units);
