@@ -11,7 +11,7 @@ import type { CurrentUser } from "@/contexts/access";
 
 export type Doc = string | Record<string, unknown>;
 export type KindArgs = { documents: Doc[]; subjectId: string | undefined; mode: "check" | "commit"; embed: boolean };
-export type KindCtx = { user: CurrentUser; catalog: Pick<CatalogApi, "getSubject" | "planUnitPaths" | "ensureUnitPaths">; knowledge: Pick<KnowledgeApi, "listSources" | "registerSource" | "embedPending"> };
+export type KindCtx = { user: CurrentUser; catalog: Pick<CatalogApi, "getSubject" | "planUnitPaths" | "ensureUnitPaths">; knowledge: Pick<KnowledgeApi, "listSources" | "registerSource" | "embedPending">; /** 시계 (테스트용, 기본 Date.now) */ now?: () => number };
 export type KindOutcome = { ok: true; body: unknown; partial?: boolean } | { ok: false; error: string; body?: unknown };
 
 const SUBJECT_MISSING = "과목을 찾을 수 없거나 볼 권한이 없습니다.";
@@ -96,7 +96,8 @@ function readSourceDoc(d: Doc, subjectId: string): { doc: SourceDoc } | { error:
 const registerText = (d: SourceDoc) => `---\n${d.url ? `url: ${d.url}\n` : "\n"}---\n${d.body}`;
 
 export async function importSources(ctx: KindCtx, a: KindArgs): Promise<KindOutcome> {
-  const t0 = Date.now();
+  const now = ctx.now ?? Date.now;
+  const t0 = now();
   if (!ctx.user.isAdmin) return { ok: false, error: ADMIN_ONLY("원자료 등록") };
   if (!a.subjectId) return { ok: false, error: "kind=source 는 subject_id 가 필요합니다 (list_subjects)." };
   const subjectId = a.subjectId;
@@ -131,6 +132,11 @@ export async function importSources(ctx: KindCtx, a: KindArgs): Promise<KindOutc
   const out: (Record<string, unknown> & { source_id?: string })[] = [];
   for (let i = 0; i < docs.length; i++) {
     const d = docs[i];
+    // 도구 전체 제한(45초)을 넘기면 타임아웃 뒤에도 등록이 이어져 몇 편이 저장됐는지 알 수 없다 → 예산을 넘기면 남은 문서는 등록하지 않는다
+    if (now() - t0 > EMBED_TOTAL_BUDGET_MS) {
+      out.push({ ...results[i], ok: false, error: "시간 제한으로 건너뜀. 이 문서만 다시 보내세요" });
+      continue;
+    }
     const r = await ctx.knowledge.registerSource({ subjectId, filename: `${d.title}.md`, bytes: new TextEncoder().encode(registerText(d)), kind: "doc", unitId: unitIds[i], exact: true, embed: false });
     if (!r.ok) out.push({ ...results[i], ok: false, error: r.error });
     else if (r.data.status !== "source") out.push({ ...results[i], ok: false, error: r.data.message });
@@ -139,7 +145,7 @@ export async function importSources(ctx: KindCtx, a: KindArgs): Promise<KindOutc
   if (a.embed) {
     for (const o of out) {
       if (!o.source_id) continue;
-      const left = EMBED_TOTAL_BUDGET_MS - (Date.now() - t0);
+      const left = EMBED_TOTAL_BUDGET_MS - (now() - t0);
       if (left < MIN_EMBED_SLICE_MS) {
         o.embedded = 0;
         o.remaining_chunks = o.chunks;

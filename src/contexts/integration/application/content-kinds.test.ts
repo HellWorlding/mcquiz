@@ -114,6 +114,26 @@ describe("kind=unit", () => {
   });
 });
 
+describe("kind=source 시간 제한", () => {
+  it("중간에 예산을 넘기면 앞 문서만 저장되고 나머지는 registerSource 를 부르지 않는다 (임베딩도 시작하지 않는다)", async () => {
+    const f = setup(admin);
+    let t = 0;
+    f.registerSource.mockImplementation(async (i: { filename: string }) => {
+      t += 20_000;
+      return ok({ filename: i.filename, status: "source" as const, sourceId: `src:${i.filename}`, message: "" });
+    });
+    (f.c as unknown as { now: () => number }).now = () => t;
+    const doc = (n: string) => `---\ntitle: ${n}\n---\n본문`;
+    const r = await run(f.c, { kind: "source", documents: [doc("a"), doc("b"), doc("c")], mode: "commit", embed: true });
+    const body = parse(r);
+    expect(f.registerSource).toHaveBeenCalledTimes(2);
+    expect([body.saved, body.failed]).toEqual([2, 1]);
+    expect(body.results[2]).toMatchObject({ ok: false, error: expect.stringContaining("시간 제한으로 건너뜀") });
+    expect(f.embedPending).not.toHaveBeenCalled();
+    expect(body.remaining_chunks).toBeGreaterThan(0);
+  });
+});
+
 describe("kind=source", () => {
   const md = (title: string, extra = "", body = "본문입니다.") => `---\ntitle: ${title}\n${extra}---\n${body}`;
   it("check 는 create/replace 를 알려 주고 저장·임베딩을 하지 않는다", async () => {
