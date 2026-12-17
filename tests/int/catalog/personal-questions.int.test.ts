@@ -38,14 +38,14 @@ async function setup(tag: string) {
   };
   return { base, a, b, aSub: await mk(a), bSub: await mk(b) };
 }
-const add = (u: { db: ReturnType<typeof anonDb> }, sub: string, items: unknown[], path: string[] = ["1강 - 학교 경영"], title = "세트") =>
+const add = (u: { db: ReturnType<typeof anonDb> }, sub: string, items: unknown[], path: string[] = ["1강 - 기초"], title = "세트") =>
   u.db.schema("catalog").rpc("add_personal_questions", { p_subject: sub, p_set_title: title, p_unit_path: path, p_items: items as never });
 
 describe("개인 문항 쓰기 (add_personal_questions, UG7·UG31~34)", () => {
   it("(a) 소유자가 넣으면 세트·단원·문항·선지가 생기고 반환 모양이 맞다", async () => {
     const { base, a, aSub } = await setup("a");
     try {
-      const r = await add(a, aSub, [item(1), item(2)], ["1강 - 학교 경영", "2) 세부"]);
+      const r = await add(a, aSub, [item(1), item(2)], ["1강 - 기초", "2) 세부"]);
       expect(r.error).toBeNull();
       const d = r.data as { set_id: string; inserted: string[]; skipped: unknown[] };
       expect(d.inserted).toHaveLength(2);
@@ -53,7 +53,7 @@ describe("개인 문항 쓰기 (add_personal_questions, UG7·UG31~34)", () => {
       const set = await a.db.schema("catalog").from("question_sets").select("subject_id, title, source_filename, created_by").eq("id", d.set_id).single();
       expect(set.data).toEqual({ subject_id: aSub, title: "세트", source_filename: null, created_by: a.id });
       const units = await a.db.schema("catalog").from("units").select("id, parent_id, no, title").eq("subject_id", aSub).order("sort");
-      expect(units.data?.map((u) => [u.no, u.title])).toEqual([[1, "1강 - 학교 경영"], [2, "2) 세부"]]);
+      expect(units.data?.map((u) => [u.no, u.title])).toEqual([[1, "1강 - 기초"], [2, "2) 세부"]]);
       expect(units.data?.[1].parent_id).toBe(units.data?.[0].id);
       const qs = await a.db.schema("catalog").from("questions").select("*, choices(ord, text, explanation)").eq("subject_id", aSub).order("ord");
       expect(qs.data).toHaveLength(2);

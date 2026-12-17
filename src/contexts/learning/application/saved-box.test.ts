@@ -111,13 +111,13 @@ describe("메모", () => {
   it("listNotes: 과목으로 거르고 단원 라벨·번호 라벨을 붙인다", async () => {
     const { deps } = fakeDeps(user, {
       questions: [...qs, makeQuestion("z9", { subject_id: "T", unit_id: null, format: "plain" })],
-      units: [{ id: "unitA", parent_id: null, no: 1, title: "학교 경영", sort: 0, priority: null }],
+      units: [{ id: "unitA", parent_id: null, no: 1, title: "기초", sort: 0, priority: null }],
     });
     await saveNote(deps, "q2", "둘");
     await saveNote(deps, "z9", "다른 과목");
     const mine = await listNotes(deps, "S");
     expect(mine).toHaveLength(1);
-    expect(mine[0]).toMatchObject({ questionId: "q2", unitLabel: "1강 - 학교 경영", noLabel: "1강 2번", correctText: "가", groupId: null });
+    expect(mine[0]).toMatchObject({ questionId: "q2", unitLabel: "1강 - 기초", noLabel: "1강 2번", correctText: "가", groupId: null });
     expect((await listNotes(deps, null)).map((n) => n.questionId).sort()).toEqual(["q2", "z9"]);
     expect((await listNotes(deps, null)).find((n) => n.questionId === "z9")?.unitLabel).toBe("단원 없음");
     // D-022 본문 형식이 메모 항목에 실린다

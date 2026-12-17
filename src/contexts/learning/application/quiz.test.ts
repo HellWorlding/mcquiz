@@ -114,9 +114,9 @@ describe("assembleQuiz (옛 resolveQuiz)", () => {
     expect((await assembleQuiz(deps, { scope: { kind: "set", setId: "x" }, filter: "all", weakMix: true, order: { kind: "random", seed: 1 }, count: 5 })).ok).toBe(false);
   });
   it("단원 제목", async () => {
-    const { deps } = fakeDeps(user, { units: [{ id: "unitA", parent_id: null, no: 3, title: "학교 경영", sort: 0, priority: null }, { id: "unitB", parent_id: null, no: 4, title: "교무", sort: 1, priority: null }] });
-    expect(await scopeTitle(deps, { kind: "units", subjectId: "S", unitIds: ["unitA"] }, "단원")).toBe("3강 - 학교 경영");
-    expect(await scopeTitle(deps, { kind: "units", subjectId: "S", unitIds: ["unitB", "unitA"] }, "단원")).toBe("3강 - 학교 경영 외 1개");
+    const { deps } = fakeDeps(user, { units: [{ id: "unitA", parent_id: null, no: 3, title: "기초", sort: 0, priority: null }, { id: "unitB", parent_id: null, no: 4, title: "교무", sort: 1, priority: null }] });
+    expect(await scopeTitle(deps, { kind: "units", subjectId: "S", unitIds: ["unitA"] }, "단원")).toBe("3강 - 기초");
+    expect(await scopeTitle(deps, { kind: "units", subjectId: "S", unitIds: ["unitB", "unitA"] }, "단원")).toBe("3강 - 기초 외 1개");
     expect(await scopeTitle(deps, { kind: "set", setId: "x" }, "세트")).toBe("세트");
   });
 });

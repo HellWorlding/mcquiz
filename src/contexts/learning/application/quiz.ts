@@ -116,7 +116,7 @@ export async function assembleQuiz(deps: LearningDeps, input: AssembleQuizInput)
   return r.ok ? ok(r.data.ids) : r;
 }
 
-/** 범위 제목: 단원이면 "3강 - 학교 경영" / "… 외 2개" */
+/** 범위 제목: 단원이면 "3강 - 기초" / "… 외 2개" */
 export async function scopeTitle(deps: LearningDeps, scope: QuizScope, fallback: string): Promise<string> {
   if (scope.kind !== "units") return fallback;
   const units = await deps.catalog.listUnits(scope.subjectId);

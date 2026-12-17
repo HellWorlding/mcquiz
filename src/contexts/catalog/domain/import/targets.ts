@@ -49,7 +49,7 @@ export function unitNoFromTitle(title: string): number | null {
   return null;
 }
 
-/** 표시 라벨 접두: `1강 - 학교 경영` · `2. Appearance` (shared unitLabel 이 붙이는 모양) */
+/** 표시 라벨 접두: `1강 - 기초` · `2. Appearance` (shared unitLabel 이 붙이는 모양) */
 const LABEL_PREFIX = /^(\d{1,3})(?:[ \t]*강[ \t]*-[ \t]+|\.[ \t]+)(\S.*)$/;
 
 /** 제목이 정확히 같은 단원이 없을 때: 라벨 접두를 뗀 제목으로 찾는다 (같은 제목이 여럿이면 번호가 같은 것) */
@@ -63,7 +63,7 @@ function byLabel(siblings: Unit[], title: string): Unit | undefined {
 /**
  * 단원 경로를 기존 단원 목록에서 따라간다 (순수). 찾은 마지막 단원 id 와, 없어서 만들어야 하는 나머지 경로를 돌려준다.
  *   전부 있으면 missing = [] · 중간부터 없으면 parentId = 마지막으로 찾은 단원, missing = 그 아래 만들 제목들
- * 단계마다 제목이 글자까지 같은 단원을 먼저 찾고, 없으면 내보내기 표시 라벨(`1강 - 학교 경영` · `2. Appearance`)의 접두를 뗀 제목으로 찾는다 (T-041).
+ * 단계마다 제목이 글자까지 같은 단원을 먼저 찾고, 없으면 내보내기 표시 라벨(`1강 - 기초` · `2. Appearance`)의 접두를 뗀 제목으로 찾는다 (T-041).
  */
 export function walkUnitPath(units: Unit[], subjectId: string, path: string[]): { parentId: string | null; missing: string[] } {
   let parentId: string | null = null;

@@ -7,18 +7,18 @@ import { embedNote, embeddingInput, estimateTokens, toVectorLiteral } from "./em
 describe("목차·파일명", () => {
   it("looksLikeToc: 파일명 또는 첫 줄 형식", () => {
     expect(looksLikeToc("목차.txt", "아무 글")).toBe(true);
-    expect(looksLikeToc("a.txt", "차시\t수업명\n1\t학교")).toBe(true);
+    expect(looksLikeToc("a.txt", "차시\t수업명\n1\t기초")).toBe(true);
     expect(looksLikeToc("a.txt", "본문")).toBe(false);
   });
   it("parseToc: 탭 구분과 'N강 제목' 둘 다", () => {
-    expect(parseToc("차시\t수업명\n1\t학교 경영\n2\t학급 운영\n제3강. 교원 연수")).toEqual([
-      { no: 1, title: "학교 경영" },
-      { no: 2, title: "학급 운영" },
-      { no: 3, title: "교원 연수" },
+    expect(parseToc("차시\t수업명\n1\t기초\n2\t심화 운영\n제3강. 응용 연수")).toEqual([
+      { no: 1, title: "기초" },
+      { no: 2, title: "심화 운영" },
+      { no: 3, title: "응용 연수" },
     ]);
   });
   it("unitNoFromFilename", () => {
-    expect(unitNoFromFilename("31강 교원의 연수.txt")).toBe(31);
+    expect(unitNoFromFilename("31강 응용 연수.txt")).toBe(31);
     expect(unitNoFromFilename("part3.md")).toBe(3);
     expect(unitNoFromFilename("lecture-07.txt")).toBe(7);
     expect(unitNoFromFilename("2024 1강.txt")).toBe(1);

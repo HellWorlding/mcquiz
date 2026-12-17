@@ -4,7 +4,7 @@ import { bulkUnitRows, descendantIds, findUnitByNo, moveSibling, nextSort, sortS
 import type { Unit } from "./types";
 
 const u = (id: string, parentId: string | null, no: number | null, sort: number, title = id): Unit => ({ id, subjectId: "s", parentId, no, title, sort, priority: null });
-const units: Unit[] = [u("b", null, 2, 2, "학교 경영"), u("a", null, 1, 1, "교직"), u("a2", "a", 2, 2, "Unit 2"), u("a1", "a", 1, 1, "Unit 1"), u("a1x", "a1", null, 1, "x")];
+const units: Unit[] = [u("b", null, 2, 2, "기초"), u("a", null, 1, 1, "기본"), u("a2", "a", 2, 2, "Unit 2"), u("a1", "a", 1, 1, "Unit 1"), u("a1x", "a1", null, 1, "x")];
 
 describe("C3 단원 no 중복", () => {
   it("같은 부모 아래 같은 번호가 있으면 그 단원 id", () => {
@@ -63,7 +63,7 @@ describe("단원 찾기·경로", () => {
     expect(descendantIds(units, "a")).toEqual(["a", "a2", "a1", "a1x"]);
   });
   it("unitPathOf 는 최상위부터 라벨", () => {
-    expect(unitPathOf(units, "a1x")).toEqual(["1강 - 교직", "Unit 1", "x"]);
+    expect(unitPathOf(units, "a1x")).toEqual(["1강 - 기본", "Unit 1", "x"]);
     expect(unitPathOf(units, null)).toEqual([]);
   });
 });

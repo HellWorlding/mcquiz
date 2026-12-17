@@ -4,18 +4,18 @@ import { authoringGuide, classifyQuestion, commitImport, importQuestions, previe
 import { questionIds, questionsByIds, deleteSet } from "./questions";
 import { emptyQuestion } from "../domain/import/types";
 
-const subjectA = { id: "s", name: "교직실무", visibility: "public" as const, createdAt: "", examOnly: false };
-const units = [unit("u1", "s", null, 1, "학교 경영"), unit("u9", "s", null, 9, "장학")];
+const subjectA = { id: "s", name: "예시 과목", visibility: "public" as const, createdAt: "", examOnly: false };
+const units = [unit("u1", "s", null, 1, "기초"), unit("u9", "s", null, 9, "심화")];
 const TEXT = `
-[1강] 학교 경영
-1. 학교 경영 계획으로 옳은 것은?
+[1강] 기초
+1. 기초 계획으로 옳은 것은?
 1) 가
 2) 나
 3) 다
 4) 라
 정답: 2
 
-2. 장학의 종류가 아닌 것은? [9강]
+2. 심화의 종류가 아닌 것은? [9강]
 1) a
 2) b
 3) c
@@ -45,13 +45,13 @@ describe("import use cases", () => {
     const r = await previewImport(f.deps, {
       subjectId: "s",
       files: [
-        { name: "교직_3강.txt", bytes: enc("1. 질문?\n1) 가\n2) 나\n3) 다\n4) 라") },
+        { name: "샘플_3강.txt", bytes: enc("1. 질문?\n1) 가\n2) 나\n3) 다\n4) 라") },
         { name: "정답.txt", bytes: enc("1. 정답: 3번") },
       ],
     });
     expect(r.ok && r.data.questions[0]).toMatchObject({ correct: 3, unitHint: 3 });
-    expect(r.ok && r.data.sourceFilename).toBe("교직_3강.txt");
-    expect(r.ok && r.data.suggestedTitle).toBe("교직_3강");
+    expect(r.ok && r.data.sourceFilename).toBe("샘플_3강.txt");
+    expect(r.ok && r.data.suggestedTitle).toBe("샘플_3강");
   });
   it("previewImport: manual 모드는 모두 지정 단원으로, auto+상위 단원은 후보를 제한", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units: [...units, unit("u1a", "s", "u1", null, "소단원", 1)] });
@@ -77,7 +77,7 @@ describe("import use cases", () => {
   });
   it("classifyQuestion: 힌트 → 키워드(LOW_CONFIDENCE 이상) → 없으면 후보 1위 유지", async () => {
     const f = fakeDeps(admin, { units });
-    const q = { ...emptyQuestion(1), prompt: "학교 경영 계획", choices: [{ text: "가", explanation: null }] };
+    const q = { ...emptyQuestion(1), prompt: "기초 계획", choices: [{ text: "가", explanation: null }] };
     f.classifyScores.set("s", [{ unitId: "u1", score: 4 }, { unitId: "u9", score: 1 }]);
     expect(await classifyQuestion(f.deps, "s", units, q)).toMatchObject({ unitId: "u1", method: "keyword" });
     f.classifyScores.set("s", [{ unitId: "u1", score: 1 }, { unitId: "u9", score: 1 }]);
@@ -89,7 +89,7 @@ describe("import use cases", () => {
     // A(u1) 아래에는 7번이 없고, 바깥 B(u9) 아래에만 7번이 있다
     const tree = [...units, unit("a3", "s", "u1", 3, "A-3"), unit("b7", "s", "u9", 7, "B-7")];
     const f = fakeDeps(admin, { units: tree });
-    const q = { ...emptyQuestion(1), prompt: "학교 경영 계획", choices: [{ text: "가", explanation: null }] };
+    const q = { ...emptyQuestion(1), prompt: "기초 계획", choices: [{ text: "가", explanation: null }] };
     f.classifyScores.set("s", [{ unitId: "b7", score: 5 }]);
     const r = await classifyQuestion(f.deps, "s", tree, { ...q, unitHint: 7 }, { preferParent: "u1", useAI: false });
     expect(r.unitId).not.toBe("b7");
@@ -150,7 +150,7 @@ describe("import use cases", () => {
   });
   it("importQuestions(MCP): check 는 바꾸지 않고 문제·중복을 보고, commit 은 단원을 만들고 저장", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });
-    const good = { subject: "교직실무", unit_path: ["학교 경영"], prompt: "새 질문?", correct_choice: 1, choices: ["a", "b", "c", "d"] };
+    const good = { subject: "예시 과목", unit_path: ["기초"], prompt: "새 질문?", correct_choice: 1, choices: ["a", "b", "c", "d"] };
     const r = await importQuestions(f.deps, {
       mode: "check",
       questions: [
@@ -171,8 +171,8 @@ describe("import use cases", () => {
     expect(r.data.problems[4]).toContain("범위");
     expect(f.units).toHaveLength(2);
     expect(f.questions).toHaveLength(0);
-    const c = await importQuestions(f.deps, { mode: "commit", questions: [good, { ...good, prompt: "둘째?", unit_path: ["장학", "새 소단원"] }], setTitle: "MCP 세트" });
-    expect(c.ok && c.data.results).toEqual([{ subject: "교직실무", inserted: 2, updated: 0 }]);
+    const c = await importQuestions(f.deps, { mode: "commit", questions: [good, { ...good, prompt: "둘째?", unit_path: ["심화", "새 소단원"] }], setTitle: "MCP 세트" });
+    expect(c.ok && c.data.results).toEqual([{ subject: "예시 과목", inserted: 2, updated: 0 }]);
     expect(f.units.find((u) => u.title === "새 소단원")?.parentId).toBe("u9");
     expect(f.sets[0].title).toBe("MCP 세트");
     // 중복 보고 (같은 과목에 같은 질문문)
@@ -182,14 +182,14 @@ describe("import use cases", () => {
   });
   it("M6 importQuestions(MCP) commit: JSON 의 needs_review: true 는 정답이 있어도 검토 필요로 저장, 없으면 false", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });
-    const base = { subject: "교직실무", unit_path: ["학교 경영"], correct_choice: 1, choices: ["a", "b", "c", "d"] };
+    const base = { subject: "예시 과목", unit_path: ["기초"], correct_choice: 1, choices: ["a", "b", "c", "d"] };
     const c = await importQuestions(f.deps, { mode: "commit", questions: [{ ...base, prompt: "표시", needs_review: true }, { ...base, prompt: "표시 없음" }, { ...base, prompt: "false", needs_review: false }] });
     expect(c.ok).toBe(true);
     expect(f.questions.map((q) => [q.prompt, q.needsReview])).toEqual([["표시", true], ["표시 없음", false], ["false", false]]);
   });
   it("C9 importQuestions(MCP) check: 마크다운 경고는 problems 에 싣되 저장은 막지 않는다 · plain 문항은 보지 않는다", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });
-    const base = { subject: "교직실무", unit_path: ["학교 경영"], correct_choice: 1, choices: ["a", "b", "c", "d"] };
+    const base = { subject: "예시 과목", unit_path: ["기초"], correct_choice: 1, choices: ["a", "b", "c", "d"] };
     const qs = [
       { ...base, prompt: "| a | b |\n| c | d |" },
       { ...base, prompt: "SELECT * FROM t", format: "plain" },
@@ -202,13 +202,13 @@ describe("import use cases", () => {
     expect(r.data.valid).toBe(3);
     expect(r.data.next).toContain("저장을 막지 않습니다");
     const c = await importQuestions(f.deps, { mode: "commit", questions: qs });
-    expect(c.ok && c.data.results).toEqual([{ subject: "교직실무", inserted: 3, updated: 0 }]);
+    expect(c.ok && c.data.results).toEqual([{ subject: "예시 과목", inserted: 3, updated: 0 }]);
   });
   it("D-023 importQuestions(markdown): subjectId 로 과목, ## 로 단원, 문서 오류는 #번호·줄 번호로 problems", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA, { id: "s2", name: "English", visibility: "public", createdAt: "", examOnly: false }], units });
     const doc = [
       "# 다른 과목 이름은 무시",
-      "## 학교 경영",
+      "## 기초",
       "### 1.",
       "질문 하나?",
       "- [x] a",
@@ -228,40 +228,40 @@ describe("import use cases", () => {
     expect(r.data).toMatchObject({ received: 2, valid: 1, failed: 1 });
     expect(r.data.problems).toEqual([expect.stringMatching(/^#2: 정답/), "#2: 12번째 줄: 정답 표시 [x] 가 2개입니다. 하나만 체크하세요."]);
     const c = await importQuestions(f.deps, { mode: "commit", markdown: doc, subjectId: "s", setTitle: "문서" });
-    expect(c.ok && c.data.results).toEqual([{ subject: "교직실무", inserted: 1, updated: 0 }]);
+    expect(c.ok && c.data.results).toEqual([{ subject: "예시 과목", inserted: 1, updated: 0 }]);
     expect(f.questions[0]).toMatchObject({ unitId: "u1", prompt: "질문 하나?", correctChoice: 1, format: "markdown", needsReview: false });
     // 다시 넣으면 덮어쓰기
     const again = await importQuestions(f.deps, { mode: "commit", markdown: doc, subjectId: "s" });
-    expect(again.ok && again.data.results).toEqual([{ subject: "교직실무", inserted: 0, updated: 1 }]);
+    expect(again.ok && again.data.results).toEqual([{ subject: "예시 과목", inserted: 0, updated: 1 }]);
     // 묶음 과목(English)이어도 과목 이름을 합치지 않는다
     const e = await importQuestions(f.deps, { mode: "check", markdown: "## Unit 3\n### 1.\nq\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d", subjectId: "s2" });
     expect(e.ok && e.data.problems).toEqual(['#1: 단원 ["Unit 3"] 은 새로 만들어집니다 (기존 단원이면 이름을 글자까지 맞추세요).']);
   });
   it("C10 덮어쓰기는 보낸 열만 바꾼다: JSON 에 키가 없으면 유지, null 이면 지움 · 문서는 메타에 없는 열 유지", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });
-    const base = { subject: "교직실무", unit_path: ["학교 경영"], prompt: "같은 질문", correct_choice: 1, choices: ["a", "b", "c", "d"] };
+    const base = { subject: "예시 과목", unit_path: ["기초"], prompt: "같은 질문", correct_choice: 1, choices: ["a", "b", "c", "d"] };
     await importQuestions(f.deps, { mode: "commit", questions: [{ ...base, hint: "힌트", topic: "주제", source_page: 7, trap_types: ["reversal"], difficulty: "hard" }] });
     await importQuestions(f.deps, { mode: "commit", questions: [{ ...base, explanation: "새 해설" }] });
     expect(f.questions[0]).toMatchObject({ hint: "힌트", topic: "주제", sourcePage: 7, trapTypes: ["reversal"], difficulty: "hard", explanation: "새 해설" });
     await importQuestions(f.deps, { mode: "commit", questions: [{ ...base, hint: null, trap_types: [] }] });
     expect(f.questions[0]).toMatchObject({ hint: null, trapTypes: [], topic: "주제", explanation: null });
-    const doc = "## 학교 경영\n### 1.\n같은 질문\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n> 메타: 주제 바뀐 주제";
+    const doc = "## 기초\n### 1.\n같은 질문\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n> 메타: 주제 바뀐 주제";
     const r = await importQuestions(f.deps, { mode: "commit", markdown: doc, subjectId: "s" });
-    expect(r.ok && r.data.results).toEqual([{ subject: "교직실무", inserted: 0, updated: 1 }]);
+    expect(r.ok && r.data.results).toEqual([{ subject: "예시 과목", inserted: 0, updated: 1 }]);
     expect(f.questions[0]).toMatchObject({ topic: "바뀐 주제", sourcePage: 7, difficulty: "hard" });
   });
   it("I3 문서 덮어쓰기: 메타에 format 이 없으면 기존 plain 유지, 새 문항은 markdown", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });
-    const base = { subject: "교직실무", unit_path: ["학교 경영"], prompt: "형식 유지", correct_choice: 1, choices: ["a", "b", "c", "d"] };
+    const base = { subject: "예시 과목", unit_path: ["기초"], prompt: "형식 유지", correct_choice: 1, choices: ["a", "b", "c", "d"] };
     await importQuestions(f.deps, { mode: "commit", questions: [{ ...base, format: "plain" }] });
-    const doc = "## 학교 경영\n### 1.\n형식 유지\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n\n### 2.\n새 문항\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d";
+    const doc = "## 기초\n### 1.\n형식 유지\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n\n### 2.\n새 문항\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d";
     const r = await importQuestions(f.deps, { mode: "commit", markdown: doc, subjectId: "s" });
-    expect(r.ok && r.data.results).toEqual([{ subject: "교직실무", inserted: 1, updated: 1 }]);
+    expect(r.ok && r.data.results).toEqual([{ subject: "예시 과목", inserted: 1, updated: 1 }]);
     expect(f.questions.map((q) => [q.prompt, q.format])).toEqual([["형식 유지", "plain"], ["새 문항", "markdown"]]);
   });
   it("S11 questions(JSON) 와 subjectId 를 같이 보내면 problems 에 경고 (과목은 문항의 subject)", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });
-    const good = { subject: "교직실무", unit_path: ["학교 경영"], prompt: "새 질문?", correct_choice: 1, choices: ["a", "b", "c", "d"] };
+    const good = { subject: "예시 과목", unit_path: ["기초"], prompt: "새 질문?", correct_choice: 1, choices: ["a", "b", "c", "d"] };
     const r = await importQuestions(f.deps, { mode: "check", questions: [good], subjectId: "s" });
     expect(r.ok && r.data.problems).toEqual(["subject_id 는 markdown 에서만 쓰입니다 — questions(JSON) 는 문항마다 subject 로 과목을 정합니다 (subject_id 무시)."]);
   });
@@ -269,7 +269,7 @@ describe("import use cases", () => {
     const parseQuestions = vi.fn(async () => null);
     const f = fakeDeps(admin, { subjects: [subjectA], units });
     const deps = { ...f.deps, ai: { parseQuestions } as unknown as NonNullable<typeof f.deps.ai> };
-    const doc = "## 학교 경영\n" + "###\n질문\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n".repeat(501);
+    const doc = "## 기초\n" + "###\n질문\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n".repeat(501);
     const r = await importQuestions(deps, { mode: "check", markdown: doc, subjectId: "s" });
     expect(r).toEqual({ ok: false, error: "문항이 500개를 넘습니다. 나눠 보내세요. 아무것도 저장하지 않았습니다." });
     const p = await previewImport(deps, { subjectId: "s", text: doc });
@@ -289,7 +289,7 @@ describe("import use cases", () => {
   });
   it("2차 리뷰: 과목을 못 찾거나 단원이 없어 건너뛴 문항도 failed 에 센다 (received = valid + failed, 중복은 valid 의 일부)", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });
-    const base = { subject: "교직실무", unit_path: ["학교 경영"], correct_choice: 1, choices: ["a", "b", "c", "d"] };
+    const base = { subject: "예시 과목", unit_path: ["기초"], correct_choice: 1, choices: ["a", "b", "c", "d"] };
     await importQuestions(f.deps, { mode: "commit", questions: [{ ...base, prompt: "이미 있음" }] });
     const qs = [{ ...base, prompt: "좋음" }, { ...base, prompt: "이미 있음" }, { ...base, subject: "없는 과목", prompt: "과목 없음" }, { ...base, unit_path: null, prompt: "단원 없음" }, { ...base, prompt: "정답 없음", correct_choice: null }];
     const r = await importQuestions(f.deps, { mode: "check", questions: qs });
@@ -297,14 +297,14 @@ describe("import use cases", () => {
     if (!r.ok) return;
     expect(r.data).toMatchObject({ received: 5, valid: 2, failed: 3, duplicates_with_existing: 1 });
     expect(r.data.received).toBe(r.data.valid + r.data.failed);
-    const doc = "### 1.\n단원 없음\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n## 학교 경영\n### 2.\n있음\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d";
+    const doc = "### 1.\n단원 없음\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n## 기초\n### 2.\n있음\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d";
     const d = await importQuestions(f.deps, { mode: "check", markdown: doc, subjectId: "s" });
     expect(d.ok && d.data).toMatchObject({ received: 2, valid: 1, failed: 1 });
   });
   it("2차 리뷰: 단원 없는 문항이 기존 문항(같은 질문문)을 덮어쓰면 건너뛰지 않고 기존 단원 유지 · 새 문항이면 문제 · 여러 단원에 있으면 문제", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });
-    const base = { subject: "교직실무", unit_path: ["학교 경영"], correct_choice: 1, choices: ["a", "b", "c", "d"] };
-    await importQuestions(f.deps, { mode: "commit", questions: [{ ...base, prompt: "단원 있던 문항" }, { ...base, prompt: "두 곳" }, { ...base, unit_path: ["장학"], prompt: "두 곳" }] });
+    const base = { subject: "예시 과목", unit_path: ["기초"], correct_choice: 1, choices: ["a", "b", "c", "d"] };
+    await importQuestions(f.deps, { mode: "commit", questions: [{ ...base, prompt: "단원 있던 문항" }, { ...base, prompt: "두 곳" }, { ...base, unit_path: ["심화"], prompt: "두 곳" }] });
     const q4 = (p: string, mark = "x") => `###\n${p}\n- [${mark}] a\n- [ ] b\n- [ ] c\n- [ ] d\n`;
     const doc = "##\n" + q4("단원 있던 문항", " ").replace("- [ ] b", "- [x] b") + q4("새 문항") + q4("두 곳");
     const check = await importQuestions(f.deps, { mode: "check", markdown: doc, subjectId: "s" });
@@ -316,27 +316,27 @@ describe("import use cases", () => {
       "#3: 단원이 없고, 같은 질문문의 기존 문항이 여러 단원에 있어 어느 것을 덮어쓸지 정할 수 없습니다. 문항 위에 `## 단원 > 소단원` 줄을 두세요.",
     ]);
     const c = await importQuestions(f.deps, { mode: "commit", markdown: doc, subjectId: "s" });
-    expect(c.ok && c.data.results).toEqual([{ subject: "교직실무", inserted: 0, updated: 1 }]);
+    expect(c.ok && c.data.results).toEqual([{ subject: "예시 과목", inserted: 0, updated: 1 }]);
     expect(f.questions.find((q) => q.prompt === "단원 있던 문항")).toMatchObject({ unitId: "u1", correctChoice: 2 });
     expect(f.questions).toHaveLength(3);
     // 저장 문항의 단원이 null 이어도 같은 질문문이면 덮어쓴다 (단원 없음 유지)
     f.questions.find((q) => q.prompt === "단원 있던 문항")!.unitId = null;
     const n = await importQuestions(f.deps, { mode: "commit", markdown: q4("단원 있던 문항"), subjectId: "s" });
-    expect(n.ok && n.data.results).toEqual([{ subject: "교직실무", inserted: 0, updated: 1 }]);
+    expect(n.ok && n.data.results).toEqual([{ subject: "예시 과목", inserted: 0, updated: 1 }]);
     expect(f.questions.find((q) => q.prompt === "단원 있던 문항")).toMatchObject({ unitId: null, correctChoice: 1 });
   });
   it("D-023 previewImport: 붙여 넣은 문서는 자동 감지(형식 markdown), # 과목 은 무시하고 화면에서 고른 과목", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });
-    const r = await previewImport(f.deps, { subjectId: "s", text: "# 엉뚱한 과목\n## 장학\n### 3.\n질문\n- [ ] a\n- [x] b\n- [ ] c\n- [ ] d\n> 메타: 난이도 2" });
+    const r = await previewImport(f.deps, { subjectId: "s", text: "# 엉뚱한 과목\n## 심화\n### 3.\n질문\n- [ ] a\n- [x] b\n- [ ] c\n- [ ] d\n> 메타: 난이도 2" });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.data.format).toBe("markdown");
     expect(r.data.subjectOverrides).toEqual({});
-    expect(r.data.questions[0]).toMatchObject({ subjectId: "s", no: 3, correct: 2, difficulty: "medium", unitPath: ["장학"] });
+    expect(r.data.questions[0]).toMatchObject({ subjectId: "s", no: 3, correct: 2, difficulty: "medium", unitPath: ["심화"] });
   });
   it("C8 반입 format: 지정한 값으로 저장, 없으면 새 문항은 markdown · 덮어쓰기는 기존 값 유지", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });
-    const base = { subject: "교직실무", unit_path: ["학교 경영"], correct_choice: 1, choices: ["a", "b", "c", "d"] };
+    const base = { subject: "예시 과목", unit_path: ["기초"], correct_choice: 1, choices: ["a", "b", "c", "d"] };
     await importQuestions(f.deps, { mode: "commit", questions: [{ ...base, prompt: "가", format: "plain" }, { ...base, prompt: "나" }] });
     expect(f.questions.map((q) => [q.prompt, q.format])).toEqual([["가", "plain"], ["나", "markdown"]]);
     // 다시 반입(같은 단원·같은 질문 → 덮어쓰기): format 이 없으면 plain 이 유지되고, 주면 바뀐다
@@ -345,7 +345,7 @@ describe("import use cases", () => {
   });
   it("S-10 importQuestions check: 마크다운 경고는 문항당 2줄·전체 20줄, 넘친 것은 \"… 외 N건\" 한 줄", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });
-    const base = { subject: "교직실무", unit_path: ["학교 경영"], correct_choice: 1, choices: ["a", "b", "c", "d"] };
+    const base = { subject: "예시 과목", unit_path: ["기초"], correct_choice: 1, choices: ["a", "b", "c", "d"] };
     // 문항마다 경고 3개 (질문 #, 해설 #, 힌트 #) × 12문항 = 36건 → 문항당 2 → 최대 24 → 전체 20
     const qs = Array.from({ length: 12 }, (_, i) => ({ ...base, prompt: `# 질문 ${i}`, explanation: "# 해설", hint: "# 힌트" }));
     const r = await importQuestions(f.deps, { mode: "check", questions: qs });
@@ -359,7 +359,7 @@ describe("import use cases", () => {
   });
   it("S-10 상한은 마크다운 경고에만 — 다른 문제는 모두 싣고, 넘친 게 없으면 \"외\" 줄도 없다", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });
-    const base = { subject: "교직실무", unit_path: ["학교 경영"], correct_choice: 1, choices: ["a", "b", "c", "d"] };
+    const base = { subject: "예시 과목", unit_path: ["기초"], correct_choice: 1, choices: ["a", "b", "c", "d"] };
     const r = await importQuestions(f.deps, { mode: "check", questions: [{ ...base, prompt: "# 가", explanation: "# 나" }, { ...base, subject: "없는 과목", prompt: "다" }] });
     if (!r.ok) throw new Error(r.error);
     expect(r.data.problems.some((p) => p.includes("없는 과목"))).toBe(true);
@@ -428,9 +428,9 @@ describe("import use cases", () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });
     expect(await authoringGuide(f.deps)).toContain("# mcquiz 출제 형식 안내");
     const g = await authoringGuide(f.deps, "s");
-    expect(g).toContain('["1강 - 학교 경영"]');
+    expect(g).toContain('["1강 - 기초"]');
     expect(g).not.toContain("실제 문항 예시");
-    await importQuestions(f.deps, { mode: "commit", questions: [{ subject: "교직실무", unit_path: ["학교 경영"], prompt: "q", correct_choice: 1, choices: ["a", "b", "c", "d"] }] });
+    await importQuestions(f.deps, { mode: "commit", questions: [{ subject: "예시 과목", unit_path: ["기초"], prompt: "q", correct_choice: 1, choices: ["a", "b", "c", "d"] }] });
     expect(await authoringGuide(f.deps, "s")).toContain("실제 문항 예시");
   });
 });

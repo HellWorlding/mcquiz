@@ -3,7 +3,7 @@ import { admin, fakeDeps, unit, user } from "./fakes.test-util";
 import { bulkCreateUnits, createUnit, deleteUnit, expandUnitIds, moveUnit, questionCountsByUnit, setUnitPriority, unitTree } from "./units";
 import { questionIds } from "./questions";
 
-const seedUnits = [unit("top", "s", null, 1, "교직"), unit("a", "s", "top", 1, "1강"), unit("b", "s", "top", 2, "2강"), unit("c", "s", "top", 3, "3강")];
+const seedUnits = [unit("top", "s", null, 1, "기본"), unit("a", "s", "top", 1, "1강"), unit("b", "s", "top", 2, "2강"), unit("c", "s", "top", 3, "3강")];
 
 describe("units use cases", () => {
   it("관리자가 아니면 거부, 비로그인은 로그인 요구", async () => {

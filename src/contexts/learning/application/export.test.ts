@@ -56,7 +56,7 @@ describe("learningSummary", () => {
     expect(r.data).toContain("# 학습 기록 분석 자료: 과목 S");
     expect(r.data).toContain("문항 3개 중 3개를 풀었고, 안 푼 문항 0개. 채점 4회 중 오답 3회 (오답률 75%). 최근 풀이 기준 정답 1/3.");
     expect(r.data).toContain("약한 문항(틀림·헷갈림·직접 저장) 2개. 이 중 2회 이상 틀림 1개. 아래에는 많이 틀린 순으로 1개만 실었습니다.");
-    expect(r.data).toContain("### 1강 - 학교 경영 · 1번");
+    expect(r.data).toContain("### 1강 - 기초 · 1번");
     expect(r.data).not.toContain("· 2번");
   });
   it("단원 범위와 게스트", async () => {

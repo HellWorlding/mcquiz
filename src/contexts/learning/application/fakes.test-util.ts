@@ -68,7 +68,7 @@ export type FakeState = {
 export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> = {}) {
   const st: FakeState = {
     questions: init.questions ?? [],
-    units: init.units ?? [{ id: "unitA", parent_id: null, no: 1, title: "학교 경영", sort: 0, priority: null }],
+    units: init.units ?? [{ id: "unitA", parent_id: null, no: 1, title: "기초", sort: 0, priority: null }],
     attempts: init.attempts ?? [],
     marks: init.marks ?? [],
     notes: init.notes ?? [],

@@ -21,7 +21,7 @@ const admin: CurrentUser = { ...user, isAdmin: true };
 
 const units: Unit[] = [
   { id: UNIT_A, subjectId: SUBJECT, parentId: null, no: null, title: "Learning", sort: 1, priority: null },
-  { id: UNIT_A1, subjectId: SUBJECT, parentId: UNIT_A, no: 1, title: "학교 경영", sort: 1, priority: 1 },
+  { id: UNIT_A1, subjectId: SUBJECT, parentId: UNIT_A, no: 1, title: "기초", sort: 1, priority: 1 },
 ];
 
 const question = (n: number, patch: Partial<Question> = {}): Question => ({
@@ -169,7 +169,7 @@ describe("list_questions", () => {
     const first = out.questions[0];
     expect(first).toMatchObject({
       subject: "과목",
-      unit_path: ["Learning", "1강 - 학교 경영"],
+      unit_path: ["Learning", "1강 - 기초"],
       no: 1,
       prompt: "문제 1",
       correct_choice: 1,
@@ -192,11 +192,11 @@ describe("list_questions", () => {
     expect(md).toContain("조건: wrong.");
     // D-023 문항 마크다운 문서 + 끝의 풀이 기록 절 — 그대로 다시 읽힌다
     // T-041 문서의 단원 줄은 저장된 제목 그대로 (번호 라벨은 풀이 기록 절에만)
-    expect(md).toContain("## Learning > 학교 경영\n\n### 1.\n\n문제 1\n\n- [x] 선지 1\n- [ ] 선지 2");
-    expect(md).toContain("- Learning › 1강 - 학교 경영 · 1번");
+    expect(md).toContain("## Learning > 기초\n\n### 1.\n\n문제 1\n\n- [x] 선지 1\n- [ ] 선지 2");
+    expect(md).toContain("- Learning › 1강 - 기초 · 1번");
     expect(md).toContain("\n## 풀이 기록\n");
     const back = parseQuestionDoc(md);
-    expect(back.questions.map((x) => [x.no, x.prompt, x.correct, x.unitPath, x.difficulty])).toEqual([1, 2, 3].map((n) => [n, `문제 ${n}`, 1, ["Learning", "학교 경영"], "medium"]));
+    expect(back.questions.map((x) => [x.no, x.prompt, x.correct, x.unitPath, x.difficulty])).toEqual([1, 2, 3].map((n) => [n, `문제 ${n}`, 1, ["Learning", "기초"], "medium"]));
     expect(back.questions[0].choices[0].explanation).toBe("정답 해설");
     expect(back.questions.every((x) => x.warnings.length === 0)).toBe(true);
     const none = ctx({ catalog: { getSubject: async () => null, listUnits: async () => [] }, learning: { savedBoxIds: async () => ({ ok: true as const, data: [] as string[] }), questionStats: async () => [] } });
@@ -213,7 +213,7 @@ describe("get_question", () => {
     });
     expect(tools.get_question.inputSchema.parse({ question_id: qid(1) })).toEqual({ question_id: qid(1), format: "json" });
     const out = parse(await tools.get_question.run(c, { question_id: qid(1), format: "json" }));
-    expect(out).toMatchObject({ id: qid(1), subject: "과목", unit_path: ["Learning", "1강 - 학교 경영"], format: "plain", my_record: { attempts: 1, last_result: "correct", note: "메모" } });
+    expect(out).toMatchObject({ id: qid(1), subject: "과목", unit_path: ["Learning", "1강 - 기초"], format: "plain", my_record: { attempts: 1, last_result: "correct", note: "메모" } });
     expect(out).not.toHaveProperty("needs_review"); // JSON 모양은 그대로
     expect((await tools.get_question.run(c, { question_id: qid(9), format: "json" })).isError).toBe(true);
     // D-023 markdown: 문항 마크다운 문서 한 문항 + 풀이 기록
@@ -250,10 +250,10 @@ describe("search_sources", () => {
   it("knowledge.searchSources 에 unit_id 를 unitIds 배열로 넘기고, 응답은 mode + results[snake_case + app_link]", async () => {
     const searchSources = vi.fn(async () => [hit()]);
     const c = ctx({ knowledge: { searchSources }, catalog: { listUnits: async () => units } });
-    const args = tools.search_sources.inputSchema.parse({ subject_id: SUBJECT, query: "학교 경영", unit_id: UNIT_A1 });
+    const args = tools.search_sources.inputSchema.parse({ subject_id: SUBJECT, query: "기초", unit_id: UNIT_A1 });
     expect(args.limit).toBe(8);
     const out = parse(await tools.search_sources.run(c, args));
-    expect(searchSources).toHaveBeenCalledWith({ subjectId: SUBJECT, query: "학교 경영", unitIds: [UNIT_A1], limit: 8 });
+    expect(searchSources).toHaveBeenCalledWith({ subjectId: SUBJECT, query: "기초", unitIds: [UNIT_A1], limit: 8 });
     expect(out.mode).toBe("hybrid");
     expect(out.results).toEqual([
       {
@@ -262,7 +262,7 @@ describe("search_sources", () => {
         source_title: "교재",
         kind: "book",
         url: "https://origin.example/doc",
-        unit_path: ["Learning", "1강 - 학교 경영"],
+        unit_path: ["Learning", "1강 - 기초"],
         page: 12,
         heading: "1장",
         label: "책 p.12",
@@ -286,7 +286,7 @@ describe("search_sources", () => {
 
 describe("import_questions", () => {
   const report = { mode: "check" as const, received: 1, valid: 1, failed: 0, duplicates_with_existing: 0, problems: [], duplicates: [] };
-  const q = { subject: "과목", unit_path: ["Learning", "1강 - 학교 경영"], prompt: "문제", correct_choice: 1, choices: ["a", "b", "c", "d"] };
+  const q = { subject: "과목", unit_path: ["Learning", "1강 - 기초"], prompt: "문제", correct_choice: 1, choices: ["a", "b", "c", "d"] };
 
   it("관리자가 아니면 거부하고 catalog 를 부르지 않는다", async () => {
     const importQuestions = vi.fn();
@@ -335,7 +335,7 @@ describe("import_questions", () => {
     expect(tools.import_questions.description).toContain(`${IMPORT_BATCH_LIMIT}문항까지`);
   });
 
-  const doc = (n: number) => Array.from({ length: n }, (_, i) => `## Learning > 1강 - 학교 경영\n### ${i + 1}.\n문제 ${i}\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n`).join("\n");
+  const doc = (n: number) => Array.from({ length: n }, (_, i) => `## Learning > 1강 - 기초\n### ${i + 1}.\n문제 ${i}\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n`).join("\n");
 
   it("D-023 markdown: 문서 + subject_id 를 catalog.importQuestions 에 넘긴다 (도구 수·이름 불변)", async () => {
     const importQuestions = vi.fn(async () => ({ ok: true as const, data: report }));
@@ -413,7 +413,7 @@ describe("list_subjects / get_source", () => {
     const out = parse(await tools.get_source.run(c, { source_id: "s1", from_ord: 21, count: 1 }));
     expect(readChunks).toHaveBeenCalledWith("s1", 21, 1);
     expect(out).toEqual({
-      source: { id: "s1", title: "스크립트", kind: "script", url: null, unit_path: ["Learning", "1강 - 학교 경영"], page_range: null, total_chunks: 50 },
+      source: { id: "s1", title: "스크립트", kind: "script", url: null, unit_path: ["Learning", "1강 - 기초"], page_range: null, total_chunks: 50 },
       from_ord: 21,
       next_ord: 22,
       chunks: [{ ord: 21, page: null, heading: "2장", content: "내용" }],

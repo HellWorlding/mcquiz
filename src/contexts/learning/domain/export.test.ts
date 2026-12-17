@@ -14,7 +14,7 @@ const writer: QuestionDocWriter = {
 const units = [
   { id: "top", no: null, title: "작업형 3유형 통계 검정", parent_id: null },
   { id: "leaf", no: null, title: "핵심 개념 정리", parent_id: "top" },
-  { id: "k1", no: 1, title: "학교 경영", parent_id: null },
+  { id: "k1", no: 1, title: "기초", parent_id: null },
 ];
 
 const q = (over: Partial<ExportQuestion> = {}): ExportQuestion => ({
@@ -55,7 +55,7 @@ describe("unitPathOf", () => {
     expect(unitPathOf(units, "leaf")).toEqual(["작업형 3유형 통계 검정", "핵심 개념 정리"]);
   });
   it("번호가 있으면 N강 식으로", () => {
-    expect(unitPathOf(units, "k1")).toEqual(["1강 - 학교 경영"]);
+    expect(unitPathOf(units, "k1")).toEqual(["1강 - 기초"]);
   });
   it("모르는 단원은 빈 경로", () => {
     expect(unitPathOf(units, null)).toEqual([]);
@@ -100,7 +100,7 @@ describe("내보내기 형식 v2 (buildSavedExport)", () => {
     expect(md).toMatch(/^# 빅데이터분석기사 실기\n\nmcquiz 저장함 내보내기 · 기준 2026\.11\.27\.? \(KST\) · 문항 2개 · 조건: 틀림\. /);
     // 문서는 출력기에 맡기고 과목 이름은 넘기지 않는다 (# 과목 줄은 내보내기가 머리말과 함께 쓴다)
     const docQs = seen[seen.length - 1];
-    expect(docQs.map((x) => x.no)).toEqual([1, 3]); // 1강 - 학교 경영 < 작업형… (단원 경로 순)
+    expect(docQs.map((x) => x.no)).toEqual([1, 3]); // 1강 - 기초 < 작업형… (단원 경로 순)
     const iDoc = md.indexOf("### 1.");
     const iRecord = md.indexOf("\n## 풀이 기록\n");
     expect(iDoc).toBeGreaterThan(0);
@@ -125,11 +125,11 @@ describe("내보내기 형식 v2 (buildSavedExport)", () => {
     expect(docQuestionOf(units, q({ correct_choice: null })).correct).toBeNull();
   });
   it("T-041 docQuestionOf 의 단원 경로는 저장된 제목 그대로 (번호 라벨 `1강 - ` 을 붙이지 않는다 — 재반입 때 같은 단원), 풀이 기록 절은 라벨", () => {
-    expect(docQuestionOf(units, q({ unit_id: "k1" })).unitPath).toEqual(["학교 경영"]);
+    expect(docQuestionOf(units, q({ unit_id: "k1" })).unitPath).toEqual(["기초"]);
     expect(unitTitlePathOf(units, "leaf")).toEqual(["작업형 3유형 통계 검정", "핵심 개념 정리"]);
     const md = buildSavedExport({ subjectName: "과목", exportedAt: "2026-11-27T01:02:03Z", filterLabel: null, units, rows: [{ q: q({ unit_id: "k1" }), r: r() }] }, writer).markdown;
-    expect(seen[seen.length - 1][0].unitPath).toEqual(["학교 경영"]);
-    expect(md).toContain("- 1강 - 학교 경영 · 3번");
+    expect(seen[seen.length - 1][0].unitPath).toEqual(["기초"]);
+    expect(md).toContain("- 1강 - 기초 · 3번");
   });
   it("파일 이름은 과목과 날짜로", () => {
     expect(exportFileBase("English - Oxford Word Skills", "2026-11-27T01:02:03Z")).toBe("mcquiz_English_-_Oxford_Word_Skills_saved_2026-11-27");
