@@ -206,6 +206,10 @@ async function importSummary(deps: ContentDeps, doc: SummaryDoc, input: ImportCo
   if (problems.length) return err(problems.join("\n"));
   const dup = resolved.find((r, i) => resolved.findIndex((x) => x.unitId === r.unitId) !== i);
   if (dup) return err(`같은 단원이 서로 다른 경로로 두 번 나옵니다: ${unitPathText(dup.path)}`);
+  // 단원별 행(unit_id 있음)이 이미 있으면 과목 전체 요약을 넣을 때 같은 단원이 화면에 두 번 나온다 → 거부하고 kind=keywords 를 안내한다
+  if (rows.some((r) => r.unitId !== null && r.trackId === track.data)) {
+    return err("이 과목(트랙)에는 단원별로 따로 저장된 키워드 요약이 있어, 과목 전체 요약(kind=summary)을 넣으면 같은 단원이 화면에 두 번 나옵니다. 단원별로 고치려면 kind=keywords 를 쓰세요. 아무것도 저장하지 않았습니다.");
+  }
   const existing = rows.find((r) => r.unitId === null && r.trackId === track.data);
   const report: SummaryImportReport = {
     kind: "summary", mode: input.mode, subjectId: subject.data, track: doc.track, status: doc.status, action: existing ? "update" : "create",
