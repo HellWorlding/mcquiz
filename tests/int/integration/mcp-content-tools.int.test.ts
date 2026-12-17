@@ -187,7 +187,7 @@ describe("MCP import_content · export_content (토큰 사용자 권한)", () =>
     const guide = (await tools.get_authoring_guide.run(c, {})).content[0].text;
     expect(guide).toContain("mcquiz-lesson v1");
     const info = parse(await tools.list_subjects.run(c, {}));
-    expect(info.tool_count).toBe(15);
-    expect(info.tool_names).toEqual(expect.arrayContaining(["import_content", "export_content"]));
+    expect(info.tool_count).toBe(16);
+    expect(info.tool_names).toEqual(expect.arrayContaining(["import_content", "export_content", "mcp_update_probe"]));
   });
 });
