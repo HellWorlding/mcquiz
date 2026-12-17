@@ -167,7 +167,7 @@
 | 레슨 | Lesson (`curriculum.lessons`) | 단원 하나(트랙이 있으면 단원×트랙)당 한 편인 줄글 교재. 책처럼 쪽을 넘겨 읽는다 | 본문 `body_md` 200KB 까지. 상태 draft/published, 다시 넣으면 version 이 오른다 |
 | 레슨 메타 | LessonMeta | 본문을 뺀 레슨 정보(id·단원·트랙·제목·상태·버전·고친 시각). 목록·지도는 이것만 읽는다 | LESSON_META_COLUMNS |
 | 트랙 | Track (`curriculum.tracks`) | 같은 과목 안의 난이도 단계. 예: 초급·중급·심화·마스터 | 트랙이 없는 과목은 기본 트랙(track_id null) 하나로 본다 |
-| 키워드 요약 | KeywordSummary (`curriculum.summaries`) | 결론, 단원별 키워드와 짧은 설명(★), 원문 보기, 한두 줄 마무리. 모드 이름은 `summary` | unit_id null 은 과목 전체 결론 |
+| 키워드 요약 | KeywordSummary (`curriculum.summaries`) | 결론, 단원별 키워드와 짧은 설명(★ 또는 ★★ = level 2), 원문 보기. 단원별 행(`unit_id`)과 과목 행(`unit_id` null)이 화면에서 합쳐진다. `import_content kind=keywords` 는 단원별 행에 쓴다, 한두 줄 마무리. 모드 이름은 `summary` | unit_id null 은 과목 전체 결론 |
 | 게시 상태 | ContentStatus (`draft` `published`) | 레슨·요약이 학습자에게 보이는지 | RLS 가 거른다 |
 | 콘텐츠 문서 | ContentDoc (`mcquiz-lesson v1` · `mcquiz-summary v1`) | 레슨·요약을 MD 또는 JSON 으로 반입·내보내기하는 문서 형식. 레슨 문서 한 편 = 레슨 한 편(+ 끝의 `## 개념 확인` 절), 요약 문서 한 편 = 과목(트랙) 요약 전체 | 한 편 200KB 까지. 그림은 조각 11 |
 | 콘텐츠 반입 | ContentImport (`importContent`) | 콘텐츠 문서를 검사(check)만 하거나 저장(commit)하는 일. 단원 경로가 없으면 새 단원을 만들지 않고 실패한다 | 문항 반입(Import)과 구분. 관리자·개인 과목 주인만 |

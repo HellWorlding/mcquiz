@@ -3,7 +3,7 @@ import { parseFrontMatter } from "../domain/content-doc";
 import { CONTENT_DOC_MAX_BYTES, isUuid, resolveUnitPath, unitPathText } from "../domain/content-doc";
 import type { ContentStatus } from "../domain/lesson";
 import { jsonbTextBytes } from "../domain/jsonb-size";
-import { readSummaryBody, readUnitPath, type SummaryKeyword } from "../domain/summary";
+import { readSummaryBody, type SummaryKeyword } from "../domain/summary";
 import { keywordJson, parseSummaryDoc, parseSummaryJson, type SummaryDoc } from "../domain/summary-doc";
 import { attempt, FORBIDDEN, forbidden, LOGIN, pickSubject, readInput, resolveTrack, type ImportMode } from "./content";
 import type { ContentDeps, ContentResult } from "./ports";
