@@ -1,7 +1,10 @@
 import { orderUnits, type SummaryUnitRef } from "./summary";
 import { sortTracks, type LessonMeta, type Track, type TrackId } from "./lesson";
 
-/** 지도에 놓이는 레슨 한 칸: 레슨 메타 + 그 단원 이름 + 새 단원의 첫 칸인지 */
+/**
+ * 지도에 놓이는 레슨 한 칸: 레슨 메타 + 칸 위에 띄울 단원 이름 + 새 단원의 첫 칸인지.
+ * 소단원 레슨은 상위 단원으로 묶는다(단원 > 개념 5개면 이름은 첫 개념 위에 한 번). 이름이 레슨 제목과 같으면 null(두 번 쓰지 않는다)
+ */
 export type RoadmapStop = { lesson: LessonMeta; unitTitle: string | null; firstOfUnit: boolean };
 
 /** 트랙 고르기 칩 하나. trackId null = 기본 트랙(name null). 진행도는 게시된 레슨만 센다 */
@@ -40,6 +43,9 @@ export function pickRoadmapTrack(options: RoadmapTrackOption[], wanted?: string 
   return options[0]?.trackId ?? null;
 }
 
+/** 번호 머리("3강 - ", "04 ", "1.2 ")와 공백을 뺀 이름. 단원 이름과 레슨 제목이 사실상 같은지 볼 때만 쓴다 */
+const bareName = (s: string): string => s.replace(/^\s*\d+(?:\.\d+)*\s*(?:강|장|절|과|단원)?\s*[-–—.):]?\s*/, "").replace(/\s+/g, "");
+
 /**
  * 지도에 그릴 레슨을 고르고 순서를 정한다. 트랙은 wanted(?track=)가 있으면 그것, 아니면 기본 트랙 우선·없으면 순서상 첫 트랙.
  * 순서는 단원 트리 순서 → 같은 단원 안은 제목·id. 단원을 못 찾은 레슨은 뒤. 편집자(includeEmpty)에게는 초안 칸도 들어가지만
@@ -55,15 +61,24 @@ export function buildRoadmap(
   const trackId = pickRoadmapTrack(options, opts.wanted);
   const ordered = orderUnits(units);
   const rank = new Map(ordered.map((u, i) => [u.id, i]));
-  const title = new Map(units.map((u) => [u.id, u.title]));
+  const byId = new Map(units.map((u) => [u.id, u]));
+  // 소단원이면 상위 단원이 묶음, 최상위 단원이면 자기 자신이 묶음
+  const groupOf = (unitId: string) => {
+    const u = byId.get(unitId);
+    return (u?.parentId ? byId.get(u.parentId) : undefined) ?? u ?? null;
+  };
   const mine = lessons
     .filter((l) => l.trackId === trackId)
     .sort((a, b) => (rank.get(a.unitId) ?? Infinity) - (rank.get(b.unitId) ?? Infinity) || a.title.localeCompare(b.title, "ko") || a.id.localeCompare(b.id));
-  const stops = mine.map((lesson, i) => ({
-    lesson,
-    unitTitle: title.get(lesson.unitId) ?? null,
-    firstOfUnit: i === 0 || mine[i - 1].unitId !== lesson.unitId,
-  }));
+  const stops = mine.map((lesson, i) => {
+    const group = groupOf(lesson.unitId);
+    const prev = i === 0 ? null : mine[i - 1].unitId;
+    return {
+      lesson,
+      unitTitle: group && bareName(group.title) !== bareName(lesson.title) ? group.title : null,
+      firstOfUnit: prev === null || (groupOf(prev)?.id ?? prev) !== (group?.id ?? lesson.unitId),
+    };
+  });
   return { trackId, stops, options };
 }
 
@@ -73,17 +88,19 @@ export type RoadmapLayout = { width: number; height: number; rows: number; nodes
 /** 한 줄에 놓이는 칸 수: 양 끝 꼭짓점 둘 + 가운데 */
 export const ROADMAP_COLS = 3;
 export const ROADMAP_WIDTH = 412;
-export const ROADMAP_ROW = 136;
-/** 줄 끝 반원의 반지름(줄 간격의 절반) */
-const R = ROADMAP_ROW / 2;
-const TOP = 56;
-const BOTTOM = 84;
-/** 한 줄의 칸 x 자리(왼쪽 → 오른쪽). 양 끝은 반원이 폭 안에 들도록 안쪽으로 */
+/** 줄 간격: 칸(56) + 위 단원 이름 2줄 + 아래 레슨 제목 4줄이 겹치지 않는 높이 */
+export const ROADMAP_ROW = 172;
+/** 줄 끝 꺾임(반타원)의 가로 반지름. 양 끝 칸 x 에서 이만큼 나가도 폭 안이다 */
+export const ROADMAP_TURN = 64;
+const RY = ROADMAP_ROW / 2;
+const TOP = 72;
+const BOTTOM = 112;
+/** 한 줄의 칸 x 자리(왼쪽 → 오른쪽). 양 끝은 꺾임이 폭 안에 들도록 안쪽으로 */
 const XS = [76, 206, 336] as const;
 
 /**
  * 뱀(사행) 좌표. 한 줄에 3칸, 짝수 줄은 왼쪽 → 오른쪽, 홀수 줄은 오른쪽 → 왼쪽으로 놓이고
- * 줄 끝에서 반원(U 자)으로 꺾여 다음 줄로 이어진다. 길은 굵은 띠 하나(M … L … A … L …). 레슨이 0 이면 빈 길.
+ * 줄 끝에서 반타원(U 자)으로 꺾여 다음 줄로 이어진다. 길은 굵은 띠 하나(M … L … A … L …). 레슨이 0 이면 빈 길.
  */
 export function roadmapLayout(count: number): RoadmapLayout {
   const n = Math.max(0, Math.floor(count));
@@ -99,7 +116,7 @@ export function roadmapLayout(count: number): RoadmapLayout {
   nodes.forEach((p, i) => {
     if (i === 0) pathD = `M ${p.x} ${p.y}`;
     else if (p.row === nodes[i - 1].row) pathD += ` L ${p.x} ${p.y}`;
-    else pathD += ` A ${R} ${R} 0 0 ${nodes[i - 1].dir === "ltr" ? 1 : 0} ${p.x} ${p.y}`; // 줄 끝 → 다음 줄 첫 칸(같은 x)
+    else pathD += ` A ${ROADMAP_TURN} ${RY} 0 0 ${nodes[i - 1].dir === "ltr" ? 1 : 0} ${p.x} ${p.y}`; // 줄 끝 → 다음 줄 첫 칸(같은 x)
   });
   return { width: ROADMAP_WIDTH, height, rows, nodes, pathD };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LessonMeta, Track } from "./lesson";
-import { buildRoadmap, pickRoadmapTrack, roadmapTrackOptions, roadmapLayout, ROADMAP_ROW, ROADMAP_WIDTH } from "./roadmap";
+import { buildRoadmap, pickRoadmapTrack, roadmapTrackOptions, roadmapLayout, ROADMAP_ROW, ROADMAP_TURN, ROADMAP_WIDTH } from "./roadmap";
 
 const lesson = (id: string, unitId: string, over: Partial<LessonMeta> = {}): LessonMeta => ({
   id, subjectId: "s", unitId, trackId: null, title: id, status: "published", version: 1, updatedAt: "2026-01-01", ...over,
@@ -50,8 +50,10 @@ describe("roadmapLayout", () => {
       const nums = s.slice(1).trim().split(/\s+/).map(Number);
       expect([nums[nums.length - 2], nums[nums.length - 1]]).toEqual([l.nodes[i].x, l.nodes[i].y]);
     });
-    // 반원의 지름 = 줄 간격, 반지름 = 줄 간격 / 2
-    expect(segs.find((s) => s.startsWith("A"))).toContain(`A ${ROADMAP_ROW / 2} ${ROADMAP_ROW / 2} 0 0 1`);
+    // 세로 지름 = 줄 간격, 가로로 나간 만큼도 폭 안
+    expect(segs.find((s) => s.startsWith("A"))).toContain(`A ${ROADMAP_TURN} ${ROADMAP_ROW / 2} 0 0 1`);
+    expect(Math.min(...l.nodes.map((p) => p.x)) - ROADMAP_TURN).toBeGreaterThan(7); // 굵은 길(14)의 절반까지 안 잘림
+    expect(Math.max(...l.nodes.map((p) => p.x)) + ROADMAP_TURN).toBeLessThan(ROADMAP_WIDTH - 7);
     expect(segs.filter((s) => s.startsWith("A"))[1]).toContain("0 0 0"); // 왼쪽 끝은 반대 방향 회전
   });
 });
@@ -61,10 +63,23 @@ describe("buildRoadmap", () => {
   it("단원 트리 순서로 놓고 새 단원 첫 칸을 표시한다", () => {
     const r = buildRoadmap([lesson("l3", "b"), lesson("l2", "a1"), lesson("l1", "a")], units);
     expect(r.stops.map((s) => s.lesson.id)).toEqual(["l1", "l2", "l3"]);
-    expect(r.stops.map((s) => s.firstOfUnit)).toEqual([true, true, true]);
+    expect(r.stops.map((s) => s.firstOfUnit)).toEqual([true, false, true]); // 소단원 a1 은 상위 단원 a 묶음
     const same = buildRoadmap([lesson("x", "a"), lesson("y", "a")], units);
     expect(same.stops.map((s) => s.firstOfUnit)).toEqual([true, false]);
     expect(r.stops[0].unitTitle).toBe("단원 a");
+  });
+  it("단원 > 개념 여러 개: 상위 단원 이름을 첫 개념 위에 한 번만", () => {
+    const nested = [unit("p", 1), unit("p1", 1, "p"), unit("p2", 2, "p"), unit("q", 2), unit("q1", 1, "q")];
+    const r = buildRoadmap([lesson("x1", "p1"), lesson("x2", "p2"), lesson("y1", "q1")], nested);
+    expect(r.stops.map((s) => (s.firstOfUnit ? s.unitTitle : null))).toEqual(["단원 p", null, "단원 q"]);
+  });
+  it.each([
+    ["3강 - 교육 과정", "교육과정", null],
+    ["04 클래스 파일", "클래스 파일", null],
+    ["04 클래스 파일", "바이트코드", "04 클래스 파일"],
+  ])("단원 %s · 제목 %s → 위 이름표 %s", (unitTitle, title, shown) => {
+    const r = buildRoadmap([lesson("l", "u", { title })], [{ ...unit("u", 1), title: unitTitle }]);
+    expect(r.stops[0].unitTitle).toBe(shown);
   });
   it("모르는 단원은 뒤", () => {
     const r = buildRoadmap([lesson("z", "zz"), lesson("l1", "a")], units);
