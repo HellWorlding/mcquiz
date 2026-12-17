@@ -64,4 +64,34 @@ describe("kind=keywords 단원 단위 교체", () => {
     expect(await run(f.deps, [{ content: doc("1장 > 가 절", "a") }])).toMatchObject({ ok: false, code: "forbidden" });
     expect(f.keywordSaves).toHaveLength(0);
   });
+  it("wrap_up 을 보내지 않으면 기존 값과 알 수 없는 키를 유지하고, 보내면 바꾸고, null 이면 지운다", async () => {
+    const withExtra: KeywordSummary = { ...existing, body: { ...existing.body, units: [{ unit_path: ["1장", "가 절"], keywords: [], wrap_up: "가 마무리", extra: { a: 1 } }] } };
+    const f = fakeContentDeps(learner, { summaries: [withExtra] });
+    const unitOf = () => (f.keywordSaves.at(-1)!.body.units as Record<string, unknown>[])[0];
+    await run(f.deps, [{ content: doc("1장 > 가 절", "새") }]);
+    expect(unitOf()).toMatchObject({ wrap_up: "가 마무리", extra: { a: 1 }, keywords: [{ term: "새" }] });
+    await run(f.deps, [{ content: { ...doc("1장 > 가 절", "새"), wrap_up: "바뀐 마무리" } }]);
+    expect(unitOf()).toMatchObject({ wrap_up: "바뀐 마무리", extra: { a: 1 } });
+    await run(f.deps, [{ content: { ...doc("1장 > 가 절", "새"), wrap_up: null } }]);
+    expect(unitOf()).toMatchObject({ wrap_up: null, extra: { a: 1 } });
+  });
+  it("합친 본문이 200KB 를 넘으면 check·commit 모두 거부하고 저장 0", async () => {
+    const f = fakeContentDeps(learner);
+    // 문서 한 편은 200KB 미만이지만 합치면 넘는다
+    const big = (path: string) => ({ content: { unit_path: path, keywords: Array.from({ length: 30 }, (_, i) => ({ term: `k${i}`, desc: "가".repeat(1500) })) } });
+    for (const mode of ["check", "commit"] as const) expect(await run(f.deps, [big("1장 > 가 절"), big("1장 > 나 절")], mode)).toMatchObject({ ok: false, error: expect.stringMatching(/합친 요약이 200KB 를 넘습니다\(지금 \d+KB\)/) });
+    expect(f.keywordSaves).toHaveLength(0);
+  });
+  it("문서의 status 는 무시하고 경고한다 (JSON·MD)", async () => {
+    const f = fakeContentDeps(learner);
+    const r = await run(f.deps, [{ content: { ...doc("1장 > 가 절", "a"), status: "published" } }, { text: "---\nstatus: published\n---\n## 1장 > 나 절\n- b\n" }], "check");
+    expect(r).toMatchObject({ ok: true });
+    expect(r.ok && r.data.warnings.filter((w) => w.includes("status"))).toHaveLength(2);
+  });
+  it("문서마다 트랙이 다르면 거부", async () => {
+    const f = fakeContentDeps(learner);
+    const r = await run(f.deps, [{ content: { ...doc("1장 > 가 절", "a"), track: "초급" } }, { content: doc("1장 > 나 절", "b") }]);
+    expect(r).toMatchObject({ ok: false, error: expect.stringContaining("트랙이 다릅니다") });
+    expect(f.keywordSaves).toHaveLength(0);
+  });
 });

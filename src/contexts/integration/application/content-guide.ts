@@ -64,8 +64,8 @@ JSON 은 { format, subject_id, track, status, conclusion, wrap_up, units: [{ uni
 
 ## 키워드 단위 교체 (kind=keywords)
 - 단원 하나의 키워드만 고칠 때 쓴다(kind=summary 는 과목 요약 한 편을 통째로 덮어쓴다). 문서 한 편 = 단원 하나 이상: JSON \`{ "unit_path": "3장 > 2절", "keywords": [{ "term", "desc", "star", "source" }], "wrap_up": "…" }\`(또는 \`{ "units": [ … ] }\`) 또는 '## 3장 > 2절' 로 시작하는 요약 마크다운(키워드 줄 형식은 위와 같다).
-- 보낸 단원만 교체하고 나머지 단원·과목 결론·마무리·status 는 그대로다. 요약이 아직 없으면 draft 로 만든다. 단원 경로는 기존 단원과 맞아야 한다.
-- 같은 호출 안의 문서는 합쳐 한 번에 저장한다. 같은 단원이 두 번 나오거나 키워드가 빈 단원이 있으면 거부(실수로 지우는 것 방지). check 는 단원별 create/replace 와 before/after 키워드 수를 알려 주고, 읽은 뒤 다른 저장이 끼면 commit 이 "다시 check 하세요" 로 거부된다.
+- 보낸 단원의 키워드 목록은 통째로 교체된다(보내지 않은 키워드는 사라진다). 단원의 wrap_up 은 보냈을 때만 바뀌고(JSON 에서 null 이면 지움) 나머지 단원·과목 결론·마무리·status 는 그대로다. 문서의 status 는 무시한다. 합친 요약은 200KB 까지. 요약이 아직 없으면 draft 로 만든다. 단원 경로는 기존 단원과 맞아야 한다.
+- 같은 호출 안의 문서는 합쳐 한 번에 저장한다. 같은 단원이 두 번 나오거나 키워드가 빈 단원이 있으면 거부(실수로 지우는 것 방지). check 는 단원별 create/replace 와 before/after 키워드 수를 알려 주고, commit 이 읽고 쓰는 사이에 다른 저장이 끼면 "다시 check 하세요" 로 거부된다(check 와 commit 사이의 변경까지 막지는 않는다).
 
 ## 단원(kind=unit)·원자료(kind=source) — 관리자만
 - kind=unit: documents 의 각 문서는 \`{ "unit_path": "04 컴파일 > 01 컴파일러" }\`(문자열 또는 배열) 또는 그 경로 문자열. 경로에서 없는 단원만 위에서부터 만들고 있으면 그대로 둔다(다시 보내도 같다). 순서는 보낸 순서(제목 앞 번호가 있으면 번호). subject_id 인자가 필요하다.

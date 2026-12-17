@@ -15,7 +15,7 @@
 
 - **관리자** `import_content` 의 `kind` 에 `unit`(단원 경로로 없는 단원 만들기, 다시 보내도 같음)·`source`(원자료 마크다운 등록, 같은 제목은 교체, 머리말 title·unit_path·url) 추가. 관리자만, `mode=check` 먼저, 하나라도 틀리면 저장 0. 임베딩은 기본 꺼짐이고 `embed=true` 일 때만(본문이 OpenAI 로 나가고 비용 발생, 남은 조각 수를 응답에 적음). 모르는 `kind` 는 지원 목록과 함께 거부. `export_content` 에 unit·source 를 주면 `list_units`·`get_source` 를 안내한다.
 
-- **관리자** `import_content` 의 `kind=keywords`: 단원 단위로 키워드를 고친다(`kind=summary` 는 과목 요약 한 편을 통째로 덮어쓴다). 보낸 단원만 교체하고 나머지 단원·과목 결론·마무리·status 는 그대로, 요약이 없으면 draft 로 만든다. 같은 단원 중복·키워드가 빈 단원은 거부, check 는 단원별 create/replace 와 전후 키워드 수를 알려 준다. 읽은 뒤 다른 저장이 끼면 "다시 check 하세요" 로 거부(updated_at 조건 저장).
+- **관리자** `import_content` 의 `kind=keywords`: 단원 단위로 키워드를 고친다(`kind=summary` 는 과목 요약 한 편을 통째로 덮어쓴다). 보낸 단원만 교체하고 나머지 단원·과목 결론·마무리·status 는 그대로, 요약이 없으면 draft 로 만든다. 같은 단원 중복·키워드가 빈 단원은 거부, check 는 단원별 create/replace 와 전후 키워드 수를 알려 준다. 보낸 단원의 키워드는 통째로 교체되고 wrap_up 은 보냈을 때만 바뀐다. commit 안에서 읽고 쓰는 사이 다른 저장이 끼면 "다시 check 하세요" 로 거부(updated_at 조건 저장, check 와 commit 사이의 변경은 막지 않음). 합친 요약 200KB 초과는 거부.
 
 ### Changed
 - **관리자** MCP 서버 버전 2.7.0 (kind=keywords 추가, 도구 15개 그대로). 2.6.0 (도구 이름·개수 15개는 그대로, `import_content`·`export_content` 의 `kind` 가 열린 문자열이 됨). 입력 모양이 바뀌었으므로 먼저 커넥터 설정에서 도구 목록 새로고침(ChatGPT: Plugins 의 Refresh, Claude: Refresh tools list)을 하고 새 대화를 연다. 그래도 옛 목록이면 그때 커넥터를 제거하고 다시 추가한다. (`list_subjects` 의 `tool_count` 가 15 가 아니거나 설명이 옛것이면 낡은 목록이다)
