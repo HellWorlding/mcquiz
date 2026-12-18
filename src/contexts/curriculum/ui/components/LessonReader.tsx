@@ -35,6 +35,7 @@ export function LessonReader({
   initialDone,
   isDraft,
   backHref,
+  next,
   checkCount,
   checkPanel,
   recordPage,
@@ -50,6 +51,7 @@ export function LessonReader({
   initialDone: boolean;
   isDraft: boolean;
   backHref: string;
+  next: { href: string; title: string } | null;
   checkCount: number;
   checkPanel: ReactNode;
   recordPage: RecordPage;
@@ -186,9 +188,17 @@ export function LessonReader({
             )}
           </nav>
           {atLast && checkCount === 0 && (
-            <Link href={backHref} className={`${done ? "btn-primary" : "btn-secondary"} w-full py-3 text-lg`}>
-              {t("lesson.to_roadmap")}
-            </Link>
+            <div className="flex flex-col gap-2">
+              {next && (
+                <Link href={next.href} className={`${done ? "btn-primary" : "btn-secondary"} w-full py-3 text-lg`}>
+                  <span className="shrink-0">{t("lesson.next_lesson")}</span>
+                  <span className="min-w-0 truncate text-sm font-normal">{next.title}</span>
+                </Link>
+              )}
+              <Link href={backHref} className={`${done && !next ? "btn-primary" : "btn-secondary"} w-full py-3 text-lg`}>
+                {t("lesson.to_roadmap")}
+              </Link>
+            </div>
           )}
         </>
       ) : (

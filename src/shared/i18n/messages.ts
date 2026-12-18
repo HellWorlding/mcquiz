@@ -623,6 +623,7 @@ const M = {
   "check.retry_label": ["틀린 것 다시 풀기 중", "Retrying the ones you missed"],
   "check.next": ["다음 문항 ›", "Next question ›"],
   "check.finish": ["결과 보기", "See result"],
+  "check.finish_hint": ["마지막 문항까지 풀면 결과를 볼 수 있어요", "Answer the last question to see your result"],
   "check.score": ["{correct} / {total} 정답", "{correct} / {total} correct"],
   "check.retry_wrong": ["틀린 것 다시 풀기", "Retry the ones I missed"],
   "check.retry_all": ["처음부터 한 바퀴 더", "Another full round"],
@@ -631,6 +632,7 @@ const M = {
   "check.complete": ["수료했습니다", "Completed"],
   "check.choice_n": ["{n}번 선지", "Choice {n}"],
   // 로드맵 모양·레슨 끝 돌아가기 (학습 모드 후속)
+  "lesson.next_lesson": ["다음 레슨 ›", "Next lesson ›"],
   "lesson.to_roadmap": ["로드맵으로 돌아가기", "Back to the roadmap"],
 } as const satisfies Record<string, readonly [string, string]>;
 
