@@ -2,6 +2,7 @@ import "server-only";
 import { ok } from "@/shared/result";
 import type { Lesson, TrackId } from "../domain/lesson";
 import type { SummaryUnitRef } from "../domain/summary";
+import { buildRoadmap, nextLessonOf, type NextLesson } from "../domain/roadmap";
 import { getLesson, listLessonMeta, listTracks } from "../application/lessons";
 import { getGuestSummaryView, getSummaryView } from "../application/summaries";
 import { lessonPageImages } from "../application/images";
@@ -48,4 +49,15 @@ export async function loadLessonPageImages(lessonId: string, page: number) {
 export async function loadLessonPrint(subjectId: string, units: Promise<SummaryUnitRef[]>) {
   const [deps, unitList] = await Promise.all([sessionImageDeps(), units]);
   return getLessonPrintView(deps, { subjectId, units: unitList });
+}
+
+/**
+ * 지금 레슨의 다음 레슨(로드맵과 같은 순서·같은 트랙, 게시된 것만). 레슨 메타와 단원만 읽는다(본문 없음).
+ * 읽기에 실패하면 null — 다음 버튼이 없을 뿐 레슨 화면은 그대로 열린다
+ */
+export async function loadNextLesson(subjectId: string, lessonId: string, units: Promise<SummaryUnitRef[]>, wanted?: string | null): Promise<NextLesson | null> {
+  const [map, unitList] = await Promise.all([loadLessonMap(subjectId), units.catch(() => null)]);
+  if (!map.lessons.ok || !map.tracks.ok || !unitList) return null;
+  const { stops } = buildRoadmap(map.lessons.data, unitList, map.tracks.data, { wanted });
+  return nextLessonOf(stops, lessonId);
 }

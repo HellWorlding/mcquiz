@@ -57,6 +57,7 @@ export async function RoadmapMap({ subjectId, subjectName, stops, completedIds, 
                   <foreignObject x={n.x - 28} y={n.y - 28} width={56} height={56}>
                     <Link
                       href={href}
+                      prefetch={false}
                       aria-label={`${n.index + 1}. ${s.lesson.title}${isDraft ? ` (${t("roadmap.draft")})` : ""}${isDone ? ` (${t("roadmap.done")})` : ""}`}
                       className={`flex size-14 items-center justify-center rounded-full text-lg font-bold ${
                         isDone ? "bg-transparent" : isDraft ? "border-4 border-dashed border-muted bg-card text-muted" : "border-4 border-accent bg-card text-accent hover:bg-accent-soft"
@@ -66,7 +67,7 @@ export async function RoadmapMap({ subjectId, subjectName, stops, completedIds, 
                     </Link>
                   </foreignObject>
                   <foreignObject x={n.x - 63} y={n.y + 32} width={126} height={54}>
-                    <Link href={href} tabIndex={-1} aria-hidden="true" className="mx-auto line-clamp-3 w-fit max-w-full break-keep break-anywhere px-1 text-center text-sm font-medium leading-tight hover:text-accent">
+                    <Link href={href} prefetch={false} tabIndex={-1} aria-hidden="true" className="mx-auto line-clamp-3 w-fit max-w-full break-keep break-anywhere px-1 text-center text-sm font-medium leading-tight hover:text-accent">
                       {isDraft && <span className="badge mr-1 bg-warn-soft text-warn">{t("roadmap.draft")}</span>}
                       {/* 배경은 글자가 있는 줄에만 — 상자 전체에 깔면 줄바꿈된 제목이 옆 길을 가린다 */}
                       <span className="rounded bg-card/90 box-decoration-clone">{s.lesson.title}</span>
