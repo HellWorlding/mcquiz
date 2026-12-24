@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/contexts/access/server";
 import { getSubject, listUnits } from "@/contexts/catalog/ui/loaders";
 import { loadLessonPrint } from "@/contexts/curriculum/ui/loaders";
 import { LessonPrintSheet } from "@/contexts/curriculum/ui/components/PrintSheet";
+import { loadHiddenUnitIds } from "@/contexts/learning/ui/loaders";
 import { getT } from "@/shared/i18n/server";
 
 export const metadata = { title: "레슨 인쇄" };
@@ -15,7 +16,9 @@ export default async function RoadmapPrintPage({ params }: { params: Promise<{ i
   const { id } = await params;
   const user = await getCurrentUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(`/learn/roadmap/${id}/print`)}`);
-  const [subject, view] = await Promise.all([getSubject(id), loadLessonPrint(id, listUnits(id))]);
+  // 숨긴 단원(하위 포함)의 레슨은 인쇄에서 뺀다 — 로드맵 지도와 같은 규칙 (D-053)
+  const units = listUnits(id);
+  const [subject, view] = await Promise.all([getSubject(id), loadLessonPrint(id, units, units.then((u) => loadHiddenUnitIds(u)))]);
   if (!subject) notFound();
   if (!view.ok) {
     const t = await getT();
