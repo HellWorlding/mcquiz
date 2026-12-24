@@ -94,7 +94,7 @@ describe("도구 목록", () => {
   });
   it("M8 도구 집합 스냅숏: 이름 목록이 바뀌면 이 테스트가 깨진다 → SERVER_VERSION 을 올리고 여기 둘 다 고친다", () => {
     expect({ version: SERVER_VERSION, names: TOOL_NAMES.join(",") }).toEqual({
-      version: "2.7.0",
+      version: "2.8.0",
       names: "list_subjects,list_units,list_questions,get_question,search_questions,get_learning_summary,get_authoring_guide,import_questions,create_subject,grant_member,list_sources,search_sources,get_source,import_content,export_content",
     });
   });
@@ -146,7 +146,7 @@ describe("list_questions", () => {
   });
 
   it("입력 기본값: filter all, limit 50, offset 0, format json", () => {
-    expect(tools.list_questions.inputSchema.parse({ subject_id: SUBJECT })).toEqual({ subject_id: SUBJECT, filter: "all", limit: 50, offset: 0, format: "json", include_check: false });
+    expect(tools.list_questions.inputSchema.parse({ subject_id: SUBJECT })).toEqual({ subject_id: SUBJECT, filter: "all", limit: 50, offset: 0, format: "json", include_check: true });
     expect(() => tools.list_questions.inputSchema.parse({ subject_id: SUBJECT, filter: "unknown" })).toThrow();
   });
 
@@ -452,8 +452,8 @@ describe("list_subjects / get_source", () => {
   });
 });
 
-describe("개념 확인 문항 포함 인자 (include_check, 기본 false)", () => {
-  it("기본은 빼고, 켜면 학습 요약·검색·문항 목록에 그대로 넘긴다", async () => {
+describe("개념 확인 문항 포함 인자 (include_check, 기본 true, D-054)", () => {
+  it("기본은 넣고, 끄면 학습 요약·검색·문항 목록에 그대로 넘긴다", async () => {
     const learningSummary = vi.fn<LearningApi["learningSummary"]>(async () => ({ ok: true as const, data: "요약" }));
     const searchQuestions = vi.fn<CatalogApi["searchQuestions"]>(async () => []);
     const savedBoxIds = vi.fn(async () => ({ ok: true as const, data: [] as string[] }));
@@ -462,14 +462,14 @@ describe("개념 확인 문항 포함 인자 (include_check, 기본 false)", () 
       learning: { learningSummary, savedBoxIds, questionStats: async () => [], notesFor: async () => new Map() },
     });
     await tools.get_learning_summary.run(c, tools.get_learning_summary.inputSchema.parse({ subject_id: SUBJECT }));
-    await tools.get_learning_summary.run(c, tools.get_learning_summary.inputSchema.parse({ subject_id: SUBJECT, include_check: true }));
-    expect(learningSummary.mock.calls.map((a) => a[3])).toEqual([false, true]);
+    await tools.get_learning_summary.run(c, tools.get_learning_summary.inputSchema.parse({ subject_id: SUBJECT, include_check: false }));
+    expect(learningSummary.mock.calls.map((a) => a[3])).toEqual([true, false]);
     await tools.search_questions.run(c, tools.search_questions.inputSchema.parse({ subject_id: SUBJECT, query: "학교" }));
-    await tools.search_questions.run(c, tools.search_questions.inputSchema.parse({ subject_id: SUBJECT, query: "학교", include_check: true }));
-    expect(searchQuestions.mock.calls.map((a) => a[3])).toEqual([false, true]);
+    await tools.search_questions.run(c, tools.search_questions.inputSchema.parse({ subject_id: SUBJECT, query: "학교", include_check: false }));
+    expect(searchQuestions.mock.calls.map((a) => a[3])).toEqual([true, false]);
     await tools.list_questions.run(c, tools.list_questions.inputSchema.parse({ subject_id: SUBJECT }));
-    await tools.list_questions.run(c, tools.list_questions.inputSchema.parse({ subject_id: SUBJECT, include_check: true }));
-    expect((savedBoxIds.mock.calls as unknown[][]).map((a) => (a[2] as { includeCheck: boolean }).includeCheck)).toEqual([false, true]);
+    await tools.list_questions.run(c, tools.list_questions.inputSchema.parse({ subject_id: SUBJECT, include_check: false }));
+    expect((savedBoxIds.mock.calls as unknown[][]).map((a) => (a[2] as { includeCheck: boolean }).includeCheck)).toEqual([true, false]);
   });
 });
 

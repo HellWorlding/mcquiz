@@ -68,7 +68,7 @@ export async function savedIdsFor(deps: LearningDeps, questionIds: string[]): Pr
 export type SavedBoxOptions = {
   /** 이 단원(하위 포함)만 */
   unitId?: string | null;
-  /** 개념 확인 문항 기록도 담는가 (기본 true = 저장함 화면. MCP 는 기본 false 로 부른다) */
+  /** 개념 확인 문항 기록도 담는가 (기본 true, D-054. false 로 끄면 어느 필터에서도 뺀다) */
   includeCheck?: boolean;
 };
 
@@ -94,8 +94,9 @@ async function loadSavedBoxIds(deps: LearningDeps, subjectId: string, filter: Le
   const inScope = (id: string) => !scope || scope.has(id);
   let ids: string[];
   if (filter === "all") {
-    // 전체 = 보통 문항 전부 + 기록(풀이·저장)이 있는 개념 확인 문항. 안 푼 개념 확인 문항은 넣지 않는다
-    const normal = await deps.catalog.questionIds(opts.unitId ? { kind: "units", subjectId, unitIds: [opts.unitId] } : { kind: "subject", subjectId });
+    // 전체 = 보통 문항 전부 + 개념 확인 문항(기본 포함, D-054 — includeCheck=false 면 보통 문항만)
+    const includeCheck = opts.includeCheck !== false;
+    const normal = await deps.catalog.questionIds(opts.unitId ? { kind: "units", subjectId, unitIds: [opts.unitId], includeCheck } : { kind: "subject", subjectId, includeCheck });
     const seen = new Set(normal);
     ids = [...normal, ...stats.filter((s) => s.kind === "check" && inScope(s.questionId) && !seen.has(s.questionId)).map((s) => s.questionId)];
     ids.sort((a, b) => (statById.get(b)?.wrongCount ?? 0) - (statById.get(a)?.wrongCount ?? 0));

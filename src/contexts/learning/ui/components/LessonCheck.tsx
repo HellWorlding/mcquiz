@@ -8,7 +8,7 @@ import { useT } from "@/shared/i18n/client";
 import type { QuizQuestion } from "../../domain/types";
 import { roundsLeft, type LessonProgress } from "../../domain/lesson-progress";
 import { checkScore, completionKey, isFullRound, progressErrorKey, settleSaves, wrongIds, type CheckAnswer, type PendingSave } from "../../domain/lesson-check";
-import { finishCheckRoundAction, recordAttemptAction } from "../actions";
+import { finishCheckRoundAction, recordAttemptAction, setConfusedAction } from "../actions";
 
 /**
  * 레슨 개념 확인 풀이 (학습 모드 15/19): 한 문항씩 풀고 바로 맞고 틀림·해설을 본다. 마지막 문항 뒤 "결과 보기" 가 한 바퀴를 마쳤다고 DB 에 알린다.
@@ -30,6 +30,9 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref }: 
   type SavePayload = { questionId: string; selectedOrd: number; isCorrect: boolean | null; confused: boolean };
   // 문항별 풀이 저장. 실패한 저장은 남겨 두었다가 바퀴를 마치기 전에 다시 보낸다
   const saves = useRef(new Map<string, PendingSave<SavePayload>>());
+  // 문항별 풀이 기록 id (헷갈림 토글이 이 기록의 confused 를 바꾼다) · 이번 화면에서 헷갈림을 켠 문항
+  const attemptIds = useRef(new Map<string, string>());
+  const [confused, setConfused] = useState<Record<string, boolean>>({});
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -48,6 +51,7 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref }: 
       recordAttemptAction(payload)
         .then((r) => {
           if (!r.ok && mounted.current) setError(t(progressErrorKey(r.error)));
+          if (r.ok && r.data) attemptIds.current.set(payload.questionId, r.data);
           return r.ok;
         })
         .catch(() => {
@@ -64,11 +68,37 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref }: 
       const correct = graded && ord === q.correct_choice;
       setAnswers((s) => ({ ...s, [q.id]: { selectedOrd: ord, correct } }));
       setError(null);
-      const payload: SavePayload = { questionId: q.id, selectedOrd: ord, isCorrect: graded ? correct : null, confused: false };
+      const payload: SavePayload = { questionId: q.id, selectedOrd: ord, isCorrect: graded ? correct : null, confused: !!confused[q.id] };
       saves.current.set(q.id, { payload, promise: save(payload) });
     },
-    [q, answers, save],
+    [q, answers, save, confused],
   );
+
+  /** 헷갈림 토글: 풀이 기록이 저장된 뒤 그 기록의 confused 를 바꾼다 (문제 풀기 화면과 같은 setConfusedAction). 다시 보내야 할 저장이 있으면 그 값도 같이 바꾼다 */
+  const toggleConfused = useCallback(async () => {
+    if (!q || !answers[q.id]) return;
+    const qid = q.id;
+    const nextVal = !confused[qid];
+    setConfused((s) => ({ ...s, [qid]: nextVal }));
+    setError(null);
+    const pending = saves.current.get(qid);
+    if (pending) pending.payload.confused = nextVal;
+    const saved = pending ? await pending.promise : true;
+    const attemptId = attemptIds.current.get(qid);
+    if (!saved || !attemptId) return; // 저장이 실패했으면 완료 전에 다시 보낼 때 payload 의 값이 들어간다
+    try {
+      const r = await setConfusedAction(attemptId, nextVal);
+      if (!r.ok && mounted.current) {
+        setConfused((s) => ({ ...s, [qid]: !nextVal }));
+        setError(t(progressErrorKey(r.error)));
+      }
+    } catch {
+      if (mounted.current) {
+        setConfused((s) => ({ ...s, [qid]: !nextVal }));
+        setError(t("lesson.error.generic"));
+      }
+    }
+  }, [q, answers, confused, t]);
 
   const finish = useCallback(async () => {
     setBusy(true);
@@ -99,6 +129,8 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref }: 
   const restart = (ids: string[]) => {
     setOrder(ids);
     setAnswers({});
+    setConfused({});
+    attemptIds.current.clear();
     setIdx(0);
     setPhase("run");
     setError(null);
@@ -226,9 +258,19 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref }: 
         </p>
       )}
       {a && (
-        <button type="button" className="btn-primary" disabled={busy} onClick={next}>
-          {last ? t("check.finish") : t("check.next")}
-        </button>
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            className={`btn-sm rounded-xl border px-3 py-2 font-semibold ${confused[q.id] ? "border-warn bg-warn-soft text-warn" : "border-border"}`}
+            aria-pressed={!!confused[q.id]}
+            onClick={() => void toggleConfused()}
+          >
+            {confused[q.id] ? t("quiz.confused_on") : t("quiz.confused")}
+          </button>
+          <button type="button" className="btn-primary" disabled={busy} onClick={next}>
+            {last ? t("check.finish") : t("check.next")}
+          </button>
+        </div>
       )}
     </section>
   );

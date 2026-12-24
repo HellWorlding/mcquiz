@@ -113,7 +113,7 @@ describe("MCP import_content · export_content (토큰 사용자 권한)", () =>
     expect((await tools.import_content.run(ctxFor(outsider, false), { kind: "lesson", documents: [doc], mode: "commit" })).isError).toBe(true);
   });
 
-  it("include_check: 기본(false)이면 개념 확인 문항이 목록·검색·학습 요약에서 빠지고, true 면 들어간다", async () => {
+  it("include_check: 기본(true)이면 개념 확인 문항이 목록·검색·학습 요약에 들어가고, false 면 빠진다 (D-054)", async () => {
     // 앞 테스트에서 주인이 레슨(개념 확인 3문항)을 넣어 두었다. 일반 문항 하나를 더하고 둘 다 틀린 기록을 남긴다
     const c = ctxFor(owner, false);
     const normalPrompt = `일반 문항 ${tag}`;
@@ -128,6 +128,9 @@ describe("MCP import_content · export_content (토큰 사용자 권한)", () =>
     const listed = async (include_check: boolean) => (parse(await tools.list_questions.run(c, tools.list_questions.inputSchema.parse({ subject_id: personal, filter: "weak", include_check }))).questions as { prompt: string }[]).map((q) => q.prompt);
     expect(await listed(false)).toEqual([normalPrompt]);
     expect(await listed(true)).toEqual(expect.arrayContaining([normalPrompt, checkPrompt]));
+    // 인자를 안 주면 포함이 기본
+    const dflt = (parse(await tools.list_questions.run(c, tools.list_questions.inputSchema.parse({ subject_id: personal, filter: "weak" }))).questions as { prompt: string }[]).map((q) => q.prompt);
+    expect(dflt).toEqual(expect.arrayContaining([normalPrompt, checkPrompt]));
     const found = async (include_check: boolean) => parse(await tools.search_questions.run(c, tools.search_questions.inputSchema.parse({ subject_id: personal, query: checkPrompt.slice(0, 30), include_check }))) as unknown[];
     expect(await found(false)).toHaveLength(0);
     expect((await found(true)).length).toBeGreaterThan(0);
