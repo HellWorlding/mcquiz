@@ -5,6 +5,7 @@ import { emptyStat } from "../domain/saved-box";
 import { roundScores } from "../domain/round-scores";
 import { examQuestionView } from "../domain/mock-exam";
 import type { LessonProgress } from "../domain/lesson-progress";
+import type { HiddenKind } from "../domain/hidden";
 import type { Attempt, LearningUnit, MarkKind, QuestionStat, QuizQuestion, QuizSession } from "../domain/types";
 import type { ExamAnswerRow, ExamSittingRow, LearningDeps, SessionRow } from "./ports";
 
@@ -44,6 +45,7 @@ export type FakeState = {
   attempts: Attempt[];
   marks: { userId: string; questionId: string; kind: MarkKind; at: string }[];
   notes: { userId: string; questionId: string; content: string; updatedAt: string }[];
+  hidden: { userId: string; kind: HiddenKind; targetId: string; createdAt: string }[];
   sessions: QuizSession[];
   /** question_stats 를 흉내 내는 집계 (SQL 대신 테스트가 직접 지정) */
   stats: QuestionStat[];
@@ -72,6 +74,7 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
     attempts: init.attempts ?? [],
     marks: init.marks ?? [],
     notes: init.notes ?? [],
+    hidden: init.hidden ?? [],
     sessions: init.sessions ?? [],
     stats: init.stats ?? [],
     lessonProgress: init.lessonProgress ?? [],
@@ -166,6 +169,17 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
       },
       async listAll(userId) {
         return st.notes.filter((n) => n.userId === userId).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      },
+    },
+    hidden: {
+      async list(userId) {
+        return st.hidden.filter((h) => h.userId === userId).map(({ kind, targetId, createdAt }) => ({ kind, targetId, createdAt }));
+      },
+      async add(userId, kind, targetId, at) {
+        if (!st.hidden.some((h) => h.userId === userId && h.kind === kind && h.targetId === targetId)) st.hidden.push({ userId, kind, targetId, createdAt: at });
+      },
+      async remove(userId, kind, targetId) {
+        st.hidden = st.hidden.filter((h) => !(h.userId === userId && h.kind === kind && h.targetId === targetId));
       },
     },
     lessonProgress: {

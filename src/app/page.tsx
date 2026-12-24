@@ -3,7 +3,7 @@ import { getCurrentUser } from "@/contexts/access/server";
 import { LEARNING_MODES, modeHasContent } from "@/contexts/catalog";
 import { loadModeOverview } from "@/contexts/catalog/ui/loaders";
 import { ModeGrid } from "@/contexts/catalog/ui/components/ModeGrid";
-import { loadContinueLines } from "@/contexts/learning/ui/loaders";
+import { loadContinueLines, loadHidden } from "@/contexts/learning/ui/loaders";
 import { ContinueLines } from "@/contexts/learning/ui/components/ContinueLines";
 import { env } from "@/shared/env";
 import { getT } from "@/shared/i18n/server";
@@ -28,7 +28,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       </section>
     );
   }
-  const overview = await loadModeOverview();
+  // 내가 숨긴 대분류·과목은 첫 화면·이어서 줄에서 뺀다 (D-053). 게스트는 숨김이 없다
+  const hidden = user ? await loadHidden() : undefined;
+  const overview = await loadModeOverview(hidden);
   // 읽기 모델·이어서 조회가 실패하면 이어서 칸을 그리지 않는다 ("기록 없음" 으로 보이지 않게)
   const lines = !overview.ok ? null : user ? await loadContinueLines(overview.data) : [];
   return (
@@ -47,6 +49,11 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         </p>
       )}
       {lines && <ContinueLines lines={lines} loggedIn={!!user} />}
+      {user && (
+        <Link href="/learn/hidden" className="self-start text-sm text-muted hover:text-accent">
+          {hidden && hidden.categoryIds.length + hidden.subjectIds.length + hidden.unitIds.length > 0 ? t("hide.link", { n: hidden.categoryIds.length + hidden.subjectIds.length + hidden.unitIds.length }) : t("hide.link_none")}
+        </Link>
+      )}
     </section>
   );
 }

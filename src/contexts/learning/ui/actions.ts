@@ -8,6 +8,7 @@ import { saveNote } from "../application/notes";
 import { exportSavedBox, type SavedExportResult } from "../application/export";
 import { finishCheckRound, recordLessonPage } from "../application/lesson-progress";
 import type { LessonProgress } from "../domain/lesson-progress";
+import { hideItem, unhideItem, type HiddenInput } from "../application/hidden";
 import { saveExamAnswer, startExamForSet, submitExam } from "../application/exam";
 import type { ExamSittingRow } from "../application/ports";
 
@@ -111,4 +112,14 @@ export async function recordLessonPageAction(input: { lessonId: string; page: nu
 export async function finishCheckRoundAction(input: { lessonId: string }): Promise<Result<LessonProgress>> {
   if (!str(input?.lessonId)) return BAD_INPUT;
   return finishCheckRound(await sessionLearningDeps(), input);
+}
+
+/** 숨기기 (D-053). 내 화면에서만 사라지고 기록·저장함은 그대로 */
+export async function hideItemAction(input: HiddenInput): Promise<Result<void>> {
+  return hideItem(await sessionLearningDeps(), { kind: input?.kind, targetId: input?.targetId });
+}
+
+/** 다시 보이기 */
+export async function unhideItemAction(input: HiddenInput): Promise<Result<void>> {
+  return unhideItem(await sessionLearningDeps(), { kind: input?.kind, targetId: input?.targetId });
 }

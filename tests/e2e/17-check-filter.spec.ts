@@ -32,8 +32,8 @@ test.describe("17. 개념 확인 포함 거름망", () => {
         await page.goto(`/learn/practice/${subject.id}`);
         await page.getByRole("checkbox", { name: /거름망 단원/ }).check();
         const filter = page.getByRole("checkbox", { name: /개념 확인 포함/ });
-        await expect(filter).not.toBeChecked(); // 기본은 끔
-        if (includeCheck) await filter.check();
+        await expect(filter).toBeChecked(); // 기본은 켬 (D-054)
+        if (!includeCheck) await filter.uncheck();
         await page.getByRole("button", { name: "시작", exact: true }).click();
         await page.waitForURL(/\/quiz\?/);
       };

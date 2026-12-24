@@ -18,6 +18,8 @@ import type { LessonProgress } from "../domain/lesson-progress";
 import { examDefaults, getExamPaper, getExamResult, listExamSittings, type ExamDefaults, type ExamPaperView, type ExamResultView } from "../application/exam";
 import type { ExamSittingRow } from "../application/ports";
 import { err, ok, type Result } from "@/shared/result";
+import { hiddenSets, hiddenUnitIdsFor, listHidden } from "../application/hidden";
+import { expandHiddenUnits, EMPTY_HIDDEN, type HiddenItem, type HiddenSets } from "../domain/hidden";
 import { buildWorksheet, type Worksheet } from "../application/worksheet";
 import { parseUnitIds, parseWorksheetMode, type QueryValue, type WorksheetMode } from "../domain/worksheet";
 import { attemptCounts, rankSolvedSubjects, rankSubjects, subjectActivity as activity, unitAttemptCountMap, unitProgress as progress, unitRoundScoreMap } from "../application/stats";
@@ -315,7 +317,32 @@ export async function loadLessonProgress(subjectId: string): Promise<LessonProgr
 
 /** 문제지 인쇄 (D-052): 고른 단원(하위 포함, 비우면 과목 전체)의 일반 문항. 필요한 열만 읽고, 권한은 catalog 의 RLS */
 export async function loadWorksheet(subjectId: string, unitIds: string[]): Promise<Result<Worksheet>> {
-  return buildWorksheet(await sessionCatalogApi(), { subjectId, unitIds });
+  const deps = await sessionLearningDeps();
+  // 내가 숨긴 단원은 인쇄에서도 뺀다 (D-053). 조회가 실패해도 인쇄는 된다
+  const hiddenUnitIds = await hiddenUnitIdsFor(deps, subjectId).catch(() => []);
+  return buildWorksheet(await sessionCatalogApi(), { subjectId, unitIds, hiddenUnitIds });
+}
+
+/** 내가 숨긴 대분류·과목·단원 id (D-053). 게스트·조회 실패는 빈 값 */
+export async function loadHidden(): Promise<HiddenSets> {
+  try {
+    return await hiddenSets(await sessionLearningDeps());
+  } catch (e) {
+    console.error("[learning] loadHidden 실패:", e instanceof Error ? e.message : e);
+    return EMPTY_HIDDEN;
+  }
+}
+
+/** 이 단원 목록에서 내가 숨긴 단원 id (하위 포함). 단원 목록은 호출한 쪽(catalog 로더)이 준다 */
+export async function loadHiddenUnitIds(units: readonly { id: string; parentId: string | null }[]): Promise<Set<string>> {
+  const { unitIds } = await loadHidden();
+  return expandHiddenUnits(units, unitIds);
+}
+
+/** 숨긴 항목 화면용 원본 목록 (최근 순). 실패는 null */
+export async function loadHiddenItems(): Promise<HiddenItem[] | null> {
+  const r = await listHidden(await sessionLearningDeps());
+  return r.ok ? r.data : null;
 }
 
 /** 문제지 주소(?units=…&mode=…) → 단원 id 목록·모드 */

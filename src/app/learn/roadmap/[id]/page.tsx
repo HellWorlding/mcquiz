@@ -8,7 +8,7 @@ import { RoadmapMap } from "@/contexts/curriculum/ui/components/RoadmapMap";
 import { LessonImageUpload } from "@/contexts/curriculum/ui/components/LessonImageUpload";
 import { TrackAdmin } from "@/contexts/curriculum/ui/components/TrackAdmin";
 import { isCompleted } from "@/contexts/learning";
-import { loadLessonProgress } from "@/contexts/learning/ui/loaders";
+import { loadHiddenUnitIds, loadLessonProgress } from "@/contexts/learning/ui/loaders";
 import { getT } from "@/shared/i18n/server";
 
 /**
@@ -27,8 +27,11 @@ export default async function RoadmapPage({ params, searchParams }: { params: Pr
     const t = await getT();
     return <p role="alert" className="card text-bad">{t("roadmap.load_failed")}</p>;
   }
+  // 숨긴 단원(하위 포함)의 레슨은 지도에서 뺀다 (D-053)
+  const hiddenUnits = await loadHiddenUnitIds(units);
+  const lessons = map.lessons.data.filter((l) => !hiddenUnits.has(l.unitId));
   const completedIds = progress.filter(isCompleted).map((p) => p.lessonId);
-  const { stops, options, trackId } = buildRoadmap(map.lessons.data, units, map.tracks.data, {
+  const { stops, options, trackId } = buildRoadmap(lessons, units, map.tracks.data, {
     wanted,
     completed: new Set(completedIds),
     includeEmpty: map.canEdit,

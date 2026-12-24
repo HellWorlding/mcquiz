@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 import { getSubject, listUnits } from "@/contexts/catalog/ui/loaders";
 import { loadSummaryView } from "@/contexts/curriculum/ui/loaders";
 import { SummaryPrintSheet } from "@/contexts/curriculum/ui/components/PrintSheet";
+import { withoutHiddenSections } from "@/contexts/learning";
+import { loadHiddenUnitIds } from "@/contexts/learning/ui/loaders";
 import { getT } from "@/shared/i18n/server";
 
 export const metadata = { title: "요약 인쇄" };
@@ -12,11 +14,12 @@ export const metadata = { title: "요약 인쇄" };
  */
 export default async function SummaryPrintPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [subject, view] = await Promise.all([getSubject(id), loadSummaryView(id, listUnits(id))]);
+  const units = listUnits(id);
+  const [subject, view, unitList] = await Promise.all([getSubject(id), loadSummaryView(id, units), units]);
   if (!subject) notFound();
   if (!view.ok) {
     const t = await getT();
     return <p role="alert" className="card text-bad">{t("print.load_failed")}</p>;
   }
-  return <SummaryPrintSheet subjectName={subject.name} view={view.data} backHref={`/learn/summary/${id}`} />;
+  return <SummaryPrintSheet subjectName={subject.name} view={withoutHiddenSections(view.data, await loadHiddenUnitIds(unitList))} backHref={`/learn/summary/${id}`} />;
 }

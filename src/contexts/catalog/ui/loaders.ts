@@ -9,7 +9,7 @@ import type { Category } from "../domain/category";
 import type { TreeNode } from "../domain/tree";
 import type { LearningMode, ModeOverview } from "../domain/category";
 import { resolveModeStep, type ModeStep } from "../domain/mode-step";
-import { visibleOverview } from "../domain/visible-overview";
+import { hideInOverview, visibleOverview, type HiddenInOverview } from "../domain/visible-overview";
 import { makeApi } from "../application/api";
 import { modeOverview } from "../application/categories";
 import { makeCatalogDeps } from "../infrastructure/make-deps";
@@ -101,12 +101,15 @@ const visibleModeOverview = cache(async (): Promise<ModeOverview> => {
   return visibleOverview(await modeOverview(deps), { showEmpty: !!deps.user?.isAdmin });
 });
 
-/** 첫 화면 학습 모드 칸·이어서 줄용 */
-export async function loadModeOverview(): Promise<Result<ModeOverview>> {
-  return guarded(visibleModeOverview);
+/** 첫 화면 학습 모드 칸·이어서 줄용. hidden: 내가 숨긴 대분류·과목 (D-053, 학습 컨텍스트가 준다) */
+export async function loadModeOverview(hidden?: HiddenInOverview): Promise<Result<ModeOverview>> {
+  return guarded(async () => (hidden ? hideInOverview(await visibleModeOverview(), hidden) : visibleModeOverview()));
 }
 
 /** 모드 목록(/learn/[mode]) 단계. 이미 거른 읽기 모델에서 단계만 고른다 (showEmpty: true = 다시 거르지 않음) */
-export async function loadModeStep(mode: LearningMode, cat?: string | null): Promise<Result<ModeStep>> {
-  return guarded(async () => resolveModeStep((await visibleModeOverview())[mode], cat, { showEmpty: true }));
+export async function loadModeStep(mode: LearningMode, cat?: string | null, hidden?: HiddenInOverview): Promise<Result<ModeStep>> {
+  return guarded(async () => {
+    const overview = await visibleModeOverview();
+    return resolveModeStep((hidden ? hideInOverview(overview, hidden) : overview)[mode], cat, { showEmpty: true });
+  });
 }

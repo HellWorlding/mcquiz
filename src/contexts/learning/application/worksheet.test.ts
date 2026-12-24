@@ -35,6 +35,13 @@ describe("buildWorksheet", () => {
     const r = await buildWorksheet(fake(), { subjectId: "S", unitIds: ["u1"] });
     expect(r.ok && r.data.questions.map((q) => q.id)).toEqual(["q3", "q2"]);
   });
+  it("숨긴 단원(하위 포함)은 과목 전체·고른 단원 모두에서 빠진다 (D-053)", async () => {
+    const all = await buildWorksheet(fake(), { subjectId: "S", unitIds: [], hiddenUnitIds: ["u1"] });
+    expect(all.ok && all.data.questions.map((q) => q.id)).toEqual(["q1"]);
+    expect(all.ok && all.data.units.map((u) => u.id)).toEqual(["u2"]);
+    const part = await buildWorksheet(fake(), { subjectId: "S", unitIds: ["u1"], hiddenUnitIds: ["u1a"] });
+    expect(part.ok && part.data.questions.map((q) => q.id)).toEqual(["q3"]);
+  });
   it("이 과목 것이 아닌 단원 id 만 고르면 빈 문제지 (과목 전체가 아님)", async () => {
     const r = await buildWorksheet(fake(), { subjectId: "S", unitIds: ["other"] });
     expect(r.ok && r.data.questions).toEqual([]);

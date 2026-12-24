@@ -15,13 +15,13 @@ import { importSources, importUnits, type Doc, type KindArgs, type KindOutcome }
  */
 
 /** 도구 집합(이름)이나 응답 모양이 바뀌면 반드시 올린다 (M8 — tools.test.ts 의 스냅숏이 이름 목록과 함께 고정한다) */
-export const SERVER_VERSION = "2.7.0";
+export const SERVER_VERSION = "2.8.0";
 
 /** MCP import_questions 한 번에 받는 문항 수 상한 (D-020). 넘으면 저장하지 않고 나눠 보내라고 안내한다 */
 export const IMPORT_BATCH_LIMIT = 100;
 
 export const SERVER_INSTRUCTIONS =
-  `mcquiz 는 객관식 퀴즈 앱입니다. 먼저 list_subjects 로 과목 id 를 얻고, list_units / list_questions / get_learning_summary 로 문항과 학습 기록을 읽으세요. 자료가 올라온 과목은 list_sources / search_sources(하이브리드 검색) / get_source 로 원자료 조각을 읽고 근거로 삼으세요. 새 과목이 필요하면 create_subject(관리자, 1시간 5개) 로 만들고 제한 과목은 grant_member 로 사용자를 추가하세요. 새 문항을 만들 때는 get_authoring_guide 를 읽고 import_questions(mode=check) 로 검사한 뒤 commit 하세요. 문항은 JSON(questions) 또는 노션·옵시디언에서 쓴 그대로의 문항 마크다운 문서(markdown + subject_id)로 보낼 수 있고, list_questions·get_question 의 format=markdown 응답이 같은 문서 형식입니다. import_questions 는 한 번에 ${IMPORT_BATCH_LIMIT}문항까지이니 더 많으면 나눠서 check→commit 을 반복하세요. list_subjects 응답의 tool_count·tool_names 가 지금 보이는 도구 목록과 다르면 도구 목록이 낡은 것이니, 사용자에게 다음을 알리세요: 먼저 커넥터 설정에서 도구 목록 새로고침(ChatGPT: Plugins 의 Refresh, Claude: Refresh tools list)을 하고 새 대화를 연다. 그래도 옛 목록이면 그때 커넥터를 제거하고 다시 추가한다. 레슨·키워드 요약은 get_authoring_guide 의 형식을 읽고 import_content(mode=check 먼저) 로 넣고 export_content 로 꺼냅니다 (관리자 또는 자기 개인 과목 주인만 쓸 수 있습니다). 단원(kind=unit)·원자료(kind=source)도 import_content 로 넣습니다(관리자만, check 먼저). 개념 확인 문항은 기본으로 문항 목록·검색·학습 요약에서 빠지며 include_check=true 로 포함합니다. 응답 형식은 v2 (저장함 내보내기 mcquiz-saved-export v2 와 같은 문항 모양) 입니다.`;
+  `mcquiz 는 객관식 퀴즈 앱입니다. 먼저 list_subjects 로 과목 id 를 얻고, list_units / list_questions / get_learning_summary 로 문항과 학습 기록을 읽으세요. 자료가 올라온 과목은 list_sources / search_sources(하이브리드 검색) / get_source 로 원자료 조각을 읽고 근거로 삼으세요. 새 과목이 필요하면 create_subject(관리자, 1시간 5개) 로 만들고 제한 과목은 grant_member 로 사용자를 추가하세요. 새 문항을 만들 때는 get_authoring_guide 를 읽고 import_questions(mode=check) 로 검사한 뒤 commit 하세요. 문항은 JSON(questions) 또는 노션·옵시디언에서 쓴 그대로의 문항 마크다운 문서(markdown + subject_id)로 보낼 수 있고, list_questions·get_question 의 format=markdown 응답이 같은 문서 형식입니다. import_questions 는 한 번에 ${IMPORT_BATCH_LIMIT}문항까지이니 더 많으면 나눠서 check→commit 을 반복하세요. list_subjects 응답의 tool_count·tool_names 가 지금 보이는 도구 목록과 다르면 도구 목록이 낡은 것이니, 사용자에게 다음을 알리세요: 먼저 커넥터 설정에서 도구 목록 새로고침(ChatGPT: Plugins 의 Refresh, Claude: Refresh tools list)을 하고 새 대화를 연다. 그래도 옛 목록이면 그때 커넥터를 제거하고 다시 추가한다. 레슨·키워드 요약은 get_authoring_guide 의 형식을 읽고 import_content(mode=check 먼저) 로 넣고 export_content 로 꺼냅니다 (관리자 또는 자기 개인 과목 주인만 쓸 수 있습니다). 단원(kind=unit)·원자료(kind=source)도 import_content 로 넣습니다(관리자만, check 먼저). 개념 확인 문항도 기본으로 문항 목록·검색·학습 요약에 포함되며 include_check=false 로 뺍니다. 응답 형식은 v2 (저장함 내보내기 mcquiz-saved-export v2 와 같은 문항 모양) 입니다.`;
 
 /** 도구가 받는 것: 토큰 사용자와 세 컨텍스트의 공개 API. appHost 는 app_link 를 만들 때 쓴다 */
 /** Access 공개 API 중 도구가 쓰는 부분 */
@@ -155,7 +155,7 @@ const listQuestions = defineTool({
   annotations: READ_ONLY,
   title: "문항 목록",
   description:
-    "문항 원문(질문·선지·정답·해설·근거)과 내 기록(my_record). filter: all | unsolved(안 푼 것) | wrong(틀림) | repeat(2회 이상 틀림) | confused(헷갈림) | saved(직접 저장) | weak(틀림·헷갈림·저장 중 하나). unit_id 를 주면 그 단원과 하위 단원만. 많이 틀린 순. 개념 확인 문항(레슨 안 확인용)은 기본으로 빠지고 include_check=true 면 기록이 있는 것이 들어온다. format=markdown 은 문항 마크다운 문서(고쳐서 import_questions 의 markdown 으로 그대로 다시 넣을 수 있다) + 끝에 '## 풀이 기록' 절. (응답 형식 v2: 저장함 내보내기와 같은 문항 모양)",
+    "문항 원문(질문·선지·정답·해설·근거)과 내 기록(my_record). filter: all | unsolved(안 푼 것) | wrong(틀림) | repeat(2회 이상 틀림) | confused(헷갈림) | saved(직접 저장) | weak(틀림·헷갈림·저장 중 하나). unit_id 를 주면 그 단원과 하위 단원만. 많이 틀린 순. 개념 확인 문항(레슨 안 확인용)도 기본으로 들어가고 include_check=false 면 뺀다. format=markdown 은 문항 마크다운 문서(고쳐서 import_questions 의 markdown 으로 그대로 다시 넣을 수 있다) + 끝에 '## 풀이 기록' 절. (응답 형식 v2: 저장함 내보내기와 같은 문항 모양)",
   inputSchema: z.object({
     subject_id: z.string().uuid(),
     unit_id: z.string().uuid().optional(),
@@ -163,7 +163,7 @@ const listQuestions = defineTool({
     limit: z.number().int().min(1).max(200).default(50),
     offset: z.number().int().min(0).default(0),
     format: z.enum(["json", "markdown"]).default("json"),
-    include_check: z.boolean().default(false).describe("개념 확인 문항 기록도 포함 (기본 false)"),
+    include_check: z.boolean().default(true).describe("개념 확인 문항도 포함 (기본 true, false 면 뺌)"),
   }),
   async run(ctx, { subject_id, unit_id, filter, limit, offset, format, include_check }) {
     // 조회 오류(allRows 가 던진다)를 예외로 올리지 않고 도구 오류로 돌려준다
@@ -213,8 +213,8 @@ const searchQuestions = defineTool({
   name: "search_questions",
   annotations: READ_ONLY,
   title: "문항 검색",
-  description: "질문문·해설에서 글자 검색. 새 문항을 내기 전 중복 확인용. 개념 확인 문항은 기본으로 빠지고 include_check=true 면 포함. (응답 형식 v2)",
-  inputSchema: z.object({ subject_id: z.string().uuid(), query: z.string().min(2).max(200), limit: z.number().int().min(1).max(50).default(20), include_check: z.boolean().default(false) }),
+  description: "질문문·해설에서 글자 검색. 새 문항을 내기 전 중복 확인용. 개념 확인 문항도 기본으로 포함하고 include_check=false 면 뺀다. (응답 형식 v2)",
+  inputSchema: z.object({ subject_id: z.string().uuid(), query: z.string().min(2).max(200), limit: z.number().int().min(1).max(50).default(20), include_check: z.boolean().default(true) }),
   async run(ctx, { subject_id, query, limit, include_check }) {
     const [hits, units] = await Promise.all([ctx.catalog.searchQuestions(subject_id, query, limit, include_check), ctx.catalog.listUnits(subject_id)]);
     return json(hits.map((q) => ({ id: q.id, unit_path: unitPathOf(units, q.unitId), no: q.ord, prompt: q.prompt, topic: q.topic })));
@@ -225,8 +225,8 @@ const getLearningSummary = defineTool({
   name: "get_learning_summary",
   annotations: READ_ONLY,
   title: "학습 기록 분석 자료",
-  description: "출제·분석용 Markdown. 단원별 오답 표와 약한 문항(틀림·헷갈림·저장)을 많이 틀린 순으로 담는다. 앱의 '저장함 내보내기'와 같은 내용. 개념 확인 문항은 기본으로 빠지고 include_check=true 면 범위·약한 문항에 포함. (응답 형식 v2)",
-  inputSchema: z.object({ subject_id: z.string().uuid(), unit_id: z.string().uuid().optional(), top: z.number().int().min(1).max(300).default(60), include_check: z.boolean().default(false) }),
+  description: "출제·분석용 Markdown. 단원별 오답 표와 약한 문항(틀림·헷갈림·저장)을 많이 틀린 순으로 담는다. 앱의 '저장함 내보내기'와 같은 내용. 개념 확인 문항도 기본으로 범위·약한 문항에 포함하고 include_check=false 면 뺀다. (응답 형식 v2)",
+  inputSchema: z.object({ subject_id: z.string().uuid(), unit_id: z.string().uuid().optional(), top: z.number().int().min(1).max(300).default(60), include_check: z.boolean().default(true) }),
   async run(ctx, { subject_id, unit_id, top, include_check }) {
     const r = await ctx.learning.learningSummary(subject_id, unit_id ?? null, top, include_check);
     return r.ok ? text(r.data) : fail(r.error);

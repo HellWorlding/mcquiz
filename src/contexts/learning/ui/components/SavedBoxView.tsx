@@ -406,8 +406,8 @@ function useSavedExport(subjectId: string) {
 function ExportBar({ subjectId, questionIds: listed, checkIds, filterLabel }: { subjectId: string; questionIds: string[]; checkIds: ReadonlySet<string>; filterLabel: string | null }) {
   const t = useT();
   const { busy, error, run: runExport } = useSavedExport(subjectId);
-  // 개념 확인 문항은 기본으로 빼고, 거름망을 켜면 넣는다 (내보내기 응답 모양은 그대로)
-  const [includeCheck, setIncludeCheck] = useState(false);
+  // 개념 확인 문항은 기본으로 넣고(D-054), 거름망을 끄면 뺀다 (내보내기 응답 모양은 그대로)
+  const [includeCheck, setIncludeCheck] = useState(true);
   const checkCount = listed.filter((id) => checkIds.has(id)).length;
   const questionIds = exportableIds(listed, checkIds, includeCheck);
   const run = (kind: ExportKind) => runExport(kind, questionIds, filterLabel);
