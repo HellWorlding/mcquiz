@@ -58,6 +58,7 @@ describe("선지를 섞어도 정답 표시·해설이 선지와 함께 이동 (
 describe("반입 정답 표기 · 검사 보고 줄", () => {
   it("answerList: 번호 하나·목록·없음 → 목록, multiAnswerSummary: 복수 정답 문항 수와 정답 수별 개수", () => {
     expect([answerList(2), answerList([1, 3]), answerList(null), answerList(undefined)]).toEqual([[2], [1, 3], [], []]);
-    expect(multiAnswerSummary([{ correct: [1] }, { correct: [] }])).toBeNull(); expect(multiAnswerSummary([{ correct: [1, 3] }, { correct: 2 }, { correct: [2, 4, 5] }, { correct: [1, 2] }])).toBe("복수 정답 3문항(2개 2 · 3개 1)");
+    expect(multiAnswerSummary([{ correct: [1] }, { correct: [] }])).toBeNull();
+    expect(multiAnswerSummary([{ correct: [1, 3] }, { correct: 2 }, { correct: [2, 4, 5] }, { correct: [1, 2] }])).toBe("복수 정답 3문항(2개 2 · 3개 1)");
   });
 });

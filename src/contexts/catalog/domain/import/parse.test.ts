@@ -195,7 +195,8 @@ describe("JSON: 복수 정답 (format-multi-answer §B)", () => {
   const read = (extra: object, n = 5) => parseJsonQuestions(JSON.stringify([{ prompt: "모두 고르시오", choices: Array.from({ length: n }, (_, i) => `선지${i + 1}`), ...extra }])).questions[0];
   it("correct_choices 목록 · 단일 correct_choice(MA21) · 선지 2~10개를 채우거나 자르지 않는다", () => {
     expect(read({ correct_choices: [1, 3] })).toMatchObject({ correct: [1, 3], warnings: [] });
-    expect([read({ correct_choice: 2 }).correct, read({ correct_choices: [2] }).correct]).toEqual([[2], [2]]);
+    expect(read({ correct_choice: 2 }).correct).toEqual([2]);
+    expect(read({ correct_choices: [2] }).correct).toEqual([2]);
     expect(read({ correct_choices: [10, 2] }, 10)).toMatchObject({ correct: [10, 2], warnings: [] });
     expect(read({ correct_choice: 1 }, 2).choices).toHaveLength(2);
     expect(read({ correct_choices: [1, 6] }).correct).toEqual([]); // 범위 밖은 예전처럼 경고 + 정답 없음

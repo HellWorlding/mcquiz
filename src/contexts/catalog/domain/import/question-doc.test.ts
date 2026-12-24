@@ -246,7 +246,8 @@ describe("복수 정답 문서 (format-multi-answer §A)", () => {
     expect(q.choices[1].explanation).toBe("순서를 보장한다.");
     // 출력은 정답 선지마다 [x], 정답수는 적지 않는다(개수는 [x] 로 센다)
     const out = toQuestionDoc(null, [q]);
-    expect([out.match(/^- \[x\]/gm)?.length, out.includes("정답수")]).toEqual([2, false]);
+    expect(out.match(/^- \[x\]/gm)).toHaveLength(2);
+    expect(out).not.toContain("정답수");
     expect(parseQuestionDoc(out).questions[0].correct).toEqual([1, 3]);
   });
   it("공백만 있는 줄은 질문문·해설·선지 해설 모두 글자 그대로 왕복한다 — 같은 문항 판정이 글자 비교 (리뷰 PR #159 B1)", () => {
@@ -321,6 +322,7 @@ const CASES: [string, QuestionDocItem[]][] = [
   ["표·코드 속 가짜 마커·수식", [item({ prompt: `다음 표와 코드를 보라.\n\n${TABLE}\n\n${CODE_WITH_MARKERS}\n\n${MATH}`, explanation: `${CODE_WITH_MARKERS}\n\n인라인 $$x^2$$ 도`, correct: 3 })]],
   ["5지선다", [item({ choices: ["1", "2", "3", "4", "5"].map((text) => ({ text, explanation: null })), correct: 5 })]],
   ["복수 정답 7지 (MA20)", [item({ choices: ["1", "2", "3", "4", "5", "6", "7"].map((text) => ({ text, explanation: null })), correct: [2, 5, 7] })]],
+  ["2지 단일 정답", [item({ choices: ["참", "거짓"].map((text) => ({ text, explanation: null })), correct: [2] })]],
   ["정답 없음", [item({ correct: null })]],
   ["해설 없음, 선지 해설만", [item({ choices: [1, 2, 3, 4].map((n) => ({ text: `선지 ${n}`, explanation: n % 2 ? `${n}번 해설\n\n둘째 문단` : null })) })]],
   ["메타 전부", [item({ difficulty: "very_hard", tags: ["정규화", "조인"], needsReview: true, format: "plain", topic: "제2정규형", trapTypes: ["scope_change", "reversal"], hint: "부분 함수 종속을 떠올려라", points: 2.5 })]],

@@ -125,7 +125,8 @@ describe("assembleVariant", () => {
   });
 
   it("질문문·해설에 공백만 있는 줄이 있어도 왕복 검사를 통과한다 (리뷰 PR #159 B1)", () => {
-    const r = assembleVariant(input(gen({ prompt: "a\n \nb", explanation: "해설\n \n둘째" }))); expect(r.ok ? r.data.prompt : r.error).toBe("a\n \nb");
+    const r = assembleVariant(input(gen({ prompt: "a\n \nb", explanation: "해설\n \n둘째" })));
+    expect(r.ok ? r.data.prompt : r.error).toBe("a\n \nb");
   });
 
   it("단원 없음·선택 필드 없음도 조립된다", () => {

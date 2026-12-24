@@ -61,7 +61,9 @@ describe("레슨·요약 반입 (use case + DB)", () => {
   });
 
   it("복수 정답 확인 문항: MD 반입 → 선지 정답 표시 → MD·JSON 내보내기 → 재반입 keep (리뷰 PR #159 I3)", async () => {
-    const own = await tempSubject("public"); cleanups.push(own.cleanup); // 다른 케이스의 "과목 레슨 1개" 가정을 건드리지 않게
+    // 다른 케이스의 "과목 레슨 1개" 가정을 건드리지 않게 따로 과목을 만든다
+    const own = await tempSubject("public");
+    cleanups.push(own.cleanup);
     const subject = own.id;
     await admin.schema("catalog").from("units").insert({ subject_id: subject, title: `복수 ${tag}` });
     const title = `복수 레슨 ${tag}`;
