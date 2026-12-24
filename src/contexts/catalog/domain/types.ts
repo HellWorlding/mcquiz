@@ -89,3 +89,14 @@ export type QuestionScope =
   | { kind: "set"; setId: string }
   | { kind: "collection"; collectionId: string; includeCheck?: boolean }
   | { kind: "ids"; ids: string[] };
+
+/** 문제지 인쇄용으로 읽는 최소 열: 질문·선지·정답·해설만 (D-052). 선지 해설은 선지 객체에 붙어 있다 */
+export type PrintQuestion = {
+  id: string;
+  unitId: string | null;
+  prompt: string;
+  format: QuestionFormat;
+  choices: Choice[];
+  correctChoice: number | null;
+  explanation: string | null;
+};

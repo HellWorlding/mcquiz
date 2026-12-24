@@ -1,6 +1,6 @@
 import type { Result } from "@/shared/result";
 import type { Category } from "../domain/category";
-import type { Collection, CollectionScope, Question, QuestionScope, QuestionSet, Subject, Unit, Visibility } from "../domain/types";
+import type { Collection, CollectionScope, PrintQuestion, Question, QuestionScope, QuestionSet, Subject, Unit, Visibility } from "../domain/types";
 import type { TreeNode } from "../domain/tree";
 import type { PreviewQuestion } from "../domain/import/types";
 import * as subjects from "./subjects";
@@ -30,6 +30,8 @@ export type CatalogApi = {
   questionCountsByCollection(subjectId: string): Promise<Map<string, number>>;
   questionIds(scope: QuestionScope): Promise<string[]>;
   questionsByIds(ids: string[]): Promise<Question[]>;
+  /** 문제지 인쇄용: 필요한 열만, id 순서 그대로 */
+  printQuestionsByIds(ids: string[]): Promise<PrintQuestion[]>;
   /** 레슨의 개념 확인 문항 id (번호순) */
   lessonCheckIds(lessonId: string): Promise<string[]>;
   searchQuestions(subjectId: string, text: string, limit?: number, includeCheck?: boolean): Promise<Pick<Question, "id" | "unitId" | "ord" | "prompt" | "topic">[]>;
@@ -91,6 +93,7 @@ export function makeApi(deps: CatalogDeps): CatalogApi {
     questionCountsByCollection: (s) => collections.questionCountsByCollection(deps, s),
     questionIds: (scope) => questions.questionIds(deps, scope),
     questionsByIds: (ids) => questions.questionsByIds(deps, ids),
+    printQuestionsByIds: (ids) => questions.printQuestionsByIds(deps, ids),
     lessonCheckIds: (id) => questions.lessonCheckIds(deps, id),
     searchQuestions: (s, text, limit, ic) => questions.searchQuestions(deps, s, text, limit, ic),
     createSubject: (name, v) => subjects.createSubject(deps, name, v),

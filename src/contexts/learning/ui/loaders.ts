@@ -18,6 +18,8 @@ import type { LessonProgress } from "../domain/lesson-progress";
 import { examDefaults, getExamPaper, getExamResult, listExamSittings, type ExamDefaults, type ExamPaperView, type ExamResultView } from "../application/exam";
 import type { ExamSittingRow } from "../application/ports";
 import { err, ok, type Result } from "@/shared/result";
+import { buildWorksheet, type Worksheet } from "../application/worksheet";
+import { parseUnitIds, parseWorksheetMode, type WorksheetMode } from "../domain/worksheet";
 import { attemptCounts, rankSolvedSubjects, rankSubjects, subjectActivity as activity, unitAttemptCountMap, unitProgress as progress, unitRoundScoreMap } from "../application/stats";
 
 /** 퀴즈 주소 + "개념 확인 포함" 거름망(check=1). 거름망은 화면 규칙이라 로더가 범위에 싣는다 */
@@ -307,4 +309,14 @@ export async function loadCheckQuestions(ids: string[]): Promise<QuizQuestion[]>
 /** 로드맵 지도용: 과목의 내 레슨 진도. 게스트·기록 없음은 빈 배열 */
 export async function loadLessonProgress(subjectId: string): Promise<LessonProgress[]> {
   return listLessonProgress(await sessionLearningDeps(), subjectId);
+}
+
+/** 문제지 인쇄 (D-052): 고른 단원(하위 포함, 비우면 과목 전체)의 일반 문항. 필요한 열만 읽고, 권한은 catalog 의 RLS */
+export async function loadWorksheet(subjectId: string, unitIds: string[]): Promise<Result<Worksheet>> {
+  return buildWorksheet(await sessionCatalogApi(), { subjectId, unitIds });
+}
+
+/** 문제지 주소(?units=…&mode=…) → 단원 id 목록·모드 */
+export function parseWorksheetParams(sp: { units?: string; mode?: string }): { unitIds: string[]; mode: WorksheetMode } {
+  return { unitIds: parseUnitIds(sp.units), mode: parseWorksheetMode(sp.mode) };
 }

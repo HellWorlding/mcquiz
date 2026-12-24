@@ -1,7 +1,7 @@
 import type { Result } from "@/shared/result";
 import type { OptionalField } from "../domain/import/types";
 import type { CurrentUser } from "@/contexts/access";
-import type { Choice, Collection, CollectionScope, Question, QuestionFormat, QuestionSet, Subject, Unit, Visibility } from "../domain/types";
+import type { Choice, Collection, CollectionScope, PrintQuestion, Question, QuestionFormat, QuestionSet, Subject, Unit, Visibility } from "../domain/types";
 import type { Category, ModeOverviewRow } from "../domain/category";
 import type { ParsedQuestion, ParseResult } from "../domain/import/types";
 import type { UnitCandidate } from "../domain/import/classify";
@@ -99,6 +99,8 @@ export type QuestionRepo = {
   /** 선지 포함, ord 순 정렬. 순서는 호출자가 맞춘다 */
   byIds(ids: string[]): Promise<Question[]>;
   idsBySet(setId: string): Promise<string[]>;
+  /** 문제지 인쇄용: 필요한 열만(질문·선지·정답·해설). 순서는 호출자가 맞춘다 */
+  printRowsByIds(ids: string[]): Promise<PrintQuestion[]>;
   /** 세트 순서 → 번호 순서로 정렬된 문항 (단원 범위) */
   /** includeCheck 가 아니면 개념 확인 문항(kind = check)은 뺀다 — idsInSubject·search 도 같다 */
   idsInUnits(subjectId: string, unitIds: string[], includeCheck?: boolean): Promise<{ id: string; unitId: string | null }[]>;
