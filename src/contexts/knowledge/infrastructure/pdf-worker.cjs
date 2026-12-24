@@ -25,7 +25,7 @@ const { parentPort, workerData } = require("node:worker_threads");
       parts.push(t);
     }
     result = { kind: "ok", pages: total, parts };
-  } catch (e) {
+  } catch {
     result = { kind: "broken" };
   } finally {
     await parser.destroy().catch(() => {});
