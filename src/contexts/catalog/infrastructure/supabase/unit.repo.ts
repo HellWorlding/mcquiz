@@ -8,7 +8,8 @@ export function unitRepo(db: Db): UnitRepo {
   const t = () => db.schema("catalog").from("units");
   return {
     async list(subjectId) {
-      const { data } = await t().select("*").eq("subject_id", subjectId).order("sort").order("no", { nullsFirst: false });
+      const { data, error } = await t().select("*").eq("subject_id", subjectId).order("sort").order("no", { nullsFirst: false });
+      if (error) throw new Error(error.message);
       return (data ?? []).map(toUnit);
     },
     async byId(id) {
@@ -28,7 +29,8 @@ export function unitRepo(db: Db): UnitRepo {
       check(await t().delete().eq("id", id));
     },
     async subtree(rootIds) {
-      const { data } = await db.schema("catalog").rpc("unit_subtree", { root_ids: rootIds });
+      const { data, error } = await db.schema("catalog").rpc("unit_subtree", { root_ids: rootIds });
+      if (error) throw new Error(error.message);
       return (data ?? []) as string[];
     },
     async questionCounts(subjectId) {

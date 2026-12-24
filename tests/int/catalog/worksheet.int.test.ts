@@ -8,6 +8,7 @@ describe("문제지 읽기", () => {
   let open: Awaited<ReturnType<typeof tempSubject>>;
   let hidden: Awaited<ReturnType<typeof tempSubject>>;
   let unitIds: string[] = [];
+  let hiddenQuestionId = "";
   let reader: Awaited<ReturnType<typeof userDb>>;
   const tag = Date.now().toString(36);
 
@@ -28,9 +29,11 @@ describe("문제지 읽기", () => {
     await mk(2, unitIds[0], "normal");
     await mk(3, unitIds[0], "check");
     const { data: hset } = await c.from("question_sets").insert({ subject_id: hidden.id, title: `숨은 세트 ${tag}` }).select("id").single();
-    const { data: hq, error: hErr } = await c.from("questions").insert({ subject_id: hidden.id, set_id: hset!.id, ord: 1, prompt: `숨은 질문 ${tag}`, correct_choice: 1, choice_count: 4 }).select("id").single();
+    const { data: hu, error: huErr } = await c.from("units").insert({ subject_id: hidden.id, no: 1, title: `숨은 단원 ${tag}`, sort: 1 }).select("id").single();
+    if (huErr) throw huErr;
+    const { data: hq, error: hErr } = await c.from("questions").insert({ subject_id: hidden.id, set_id: hset!.id, unit_id: hu.id, ord: 1, prompt: `숨은 질문 ${tag}`, correct_choice: 1, choice_count: 4 }).select("id").single();
     if (hErr) throw hErr;
-    expect(hq).not.toBeNull();
+    hiddenQuestionId = hq!.id;
     reader = await userDb(`worksheet-reader-${tag}@example.com`);
   });
   afterAll(async () => {
@@ -59,5 +62,8 @@ describe("문제지 읽기", () => {
     const r = await buildWorksheet(api(), { subjectId: hidden.id, unitIds: [] });
     expect(r.ok && r.data.questions).toEqual([]);
     expect(JSON.stringify(r)).not.toContain("숨은 질문");
+    // 단원이 있어도 권한이 없으면 문항 조회까지 막힌다: 인쇄 조회 자체가 빈 목록이어야 한다
+    expect(await api().printQuestionsByIds([hiddenQuestionId])).toEqual([]);
+    expect(await api().listUnits(hidden.id)).toEqual([]);
   });
 });

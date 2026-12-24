@@ -17,7 +17,9 @@ function fake(rows = ROWS): WorksheetCatalog {
     questionIds: async (scope) => {
       if (scope.kind !== "units") return [];
       const all = subtree(scope.unitIds);
-      return rows.filter((r) => r.unitId && all.includes(r.unitId)).map((r) => r.id);
+      // 실제 questionIds 처럼 호출자가 준 단원 순서를 따른다 (같은 단원 안은 저장 순서)
+      const rank = (u: string | null) => scope.unitIds.indexOf(u ?? "");
+      return rows.filter((r) => r.unitId && all.includes(r.unitId)).sort((a, b) => rank(a.unitId) - rank(b.unitId)).map((r) => r.id);
     },
     printQuestionsByIds: async (ids) => ids.map((id) => rows.find((r) => r.id === id)!),
   };
@@ -48,6 +50,11 @@ describe("buildWorksheet", () => {
     const r = await buildWorksheet(fake(), { subjectId: "S", unitIds: [], limit: 2 });
     expect(r.ok && r.data).toMatchObject({ total: 3, truncated: true });
     expect(r.ok && r.data.questions).toHaveLength(2);
+  });
+  it("상한은 단원 트리 순서로 늘어놓은 뒤 적용한다 (저장 순서가 단원 순서와 달라도 앞 단원이 남는다)", async () => {
+    const r = await buildWorksheet(fake(), { subjectId: "S", unitIds: [], limit: 2 });
+    // 저장 순서는 q1(u2) 가 맨 앞이지만, 트리 순서 u1 → u1a → u2 의 앞 두 문항이 남는다
+    expect(r.ok && r.data.questions.map((q) => q.id)).toEqual(["q3", "q2"]);
   });
   it("읽기 실패는 예외가 아니라 err", async () => {
     const c = fake();

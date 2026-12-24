@@ -12,6 +12,15 @@ describe("문제지 순수 규칙", () => {
     expect(parseUnitIds("a, b,,a")).toEqual(["a", "b"]);
     expect(parseUnitIds(undefined)).toEqual([]);
   });
+  it("반복된 쿼리 값: units 는 합치고 mode 는 첫 값", () => {
+    expect(parseUnitIds(["a,b", "b", "c"])).toEqual(["a", "b", "c"]);
+    expect(parseWorksheetMode(["answers", "explanations"])).toBe("answers");
+    expect(parseWorksheetMode([])).toBe("questions");
+  });
+  it("단원 id 는 개수를 자르지 않는다", () => {
+    const ids = Array.from({ length: 250 }, (_, i) => `u${i}`);
+    expect(parseUnitIds(ids.join(","))).toHaveLength(250);
+  });
   it("상한: 300개까지, 넘으면 truncated 와 원래 개수", () => {
     const ids = Array.from({ length: 305 }, (_, i) => `q${i}`);
     const r = capIds(ids);

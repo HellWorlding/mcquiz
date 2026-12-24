@@ -3,14 +3,19 @@ export const WORKSHEET_LIMIT = 300;
 export const WORKSHEET_MODES = ["questions", "answers", "explanations"] as const;
 export type WorksheetMode = (typeof WORKSHEET_MODES)[number];
 
-export function parseWorksheetMode(v: string | undefined): WorksheetMode {
-  return WORKSHEET_MODES.find((m) => m === v) ?? "questions";
+/** 쿼리 값: 같은 키가 반복되면 Next 가 배열로 준다 */
+export type QueryValue = string | string[] | undefined;
+
+/** 반복된 ?mode=a&mode=b 는 첫 값 */
+export function parseWorksheetMode(v: QueryValue): WorksheetMode {
+  const first = Array.isArray(v) ? v[0] : v;
+  return WORKSHEET_MODES.find((m) => m === first) ?? "questions";
 }
 
-/** ?units=a,b,c → 중복·빈 값을 뺀 단원 id 목록 (200개까지) */
-export function parseUnitIds(v: string | undefined): string[] {
-  if (!v) return [];
-  return [...new Set(v.split(",").map((x) => x.trim()).filter(Boolean))].slice(0, 200);
+/** ?units=a,b,c → 중복·빈 값을 뺀 단원 id 목록. 반복된 ?units=a&units=b 는 합친다. 개수는 자르지 않는다 */
+export function parseUnitIds(v: QueryValue): string[] {
+  const parts = (Array.isArray(v) ? v : v ? [v] : []).flatMap((s) => s.split(","));
+  return [...new Set(parts.map((x) => x.trim()).filter(Boolean))];
 }
 
 /** 상한을 넘으면 앞에서부터 limit 개만, total 은 원래 개수 */
