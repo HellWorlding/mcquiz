@@ -75,6 +75,8 @@ describe("승인 함수", () => {
     expect(countPub()).toBe("2");
     expect(sql(`select count(*) from catalog.question_sets where subject_id = '${pubId}' and source_filename is null and title = '공개본'`).rows[0]).toBe("1");
     expect(sql(`select string_agg(distinct hint || difficulty || tags::text, ',') from catalog.questions where subject_id = '${pubId}'`).rows[0]).toBe("힌트medium{변형}");
+    // 승인 함수는 단일 correct_choice 봉투를 보낸다 → 공개본도 옛 열(MA9)과 선지 정답 표시가 원본(정답 1)과 같다 (복수 정답 조각 5 회귀 기준선)
+    expect(sql(`select string_agg(q.correct_choice || ':' || (select string_agg(c.ord::text, ',' order by c.ord) from catalog.choices c where c.question_id = q.id and c.is_correct), ',' order by q.ord) from catalog.questions q where q.subject_id = '${pubId}'`).rows[0]).toBe("1:1,1:1");
     expect(sql(`select count(*) from catalog.units where subject_id = '${pubId}' and title in ('1장','1절')`).rows[0]).toBe("2");
     expect(sql(`select status || ':' || (published_set_id is not null)::text || ':' || (reviewed_by = '${admin}')::text from authoring.publish_requests where id = '${id}'`).rows[0]).toBe("approved:true:true");
   });
@@ -123,13 +125,13 @@ describe("승인 함수", () => {
     expect(status(id)).toBe("pending");
   });
   it("중간 실패(apply_import 검증 오류)면 문항 0개·단원·세트 없음·요청 pending 유지", async () => {
-    // 선지가 3개뿐인 문항은 apply_import 가 거부한다 → 앞서 만든 단원도 같은 트랜잭션이라 사라진다
+    // 선지가 1개뿐인 문항은 apply_import 가 거부한다(선지 2~10개) → 앞서 만든 단원도 같은 트랜잭션이라 사라진다
     const bad = await (async () => {
       const s = await svc().from("question_sets").insert({ subject_id: personalId, title: `${tag}-bad` }).select("id").single();
       if (s.error) throw s.error;
       const q = await svc().from("questions").insert({ subject_id: personalId, set_id: s.data.id, prompt: "선지 부족", ord: 1, correct_choice: 1 }).select("id").single();
       if (q.error) throw q.error;
-      await svc().from("choices").insert([1, 2, 3].map((ord) => ({ question_id: q.data.id, ord, text: `c${ord}` })));
+      await svc().from("choices").insert([1].map((ord) => ({ question_id: q.data.id, ord, text: `c${ord}` })));
       return s.data.id as string;
     })();
     const id = req(bad);
