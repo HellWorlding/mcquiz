@@ -61,7 +61,8 @@ export type QuestionInsert = {
   unitConfidence: number | null;
   prompt: string;
   choices: Choice[];
-  correct: number | null;
+  /** 정답 선지 ord 목록 (빈 목록 = 정답 없음). 봉투에 correct_choices 로 그대로 싣는다 */
+  correct: number[];
   explanation: string | null;
   hint: string | null;
   tags: string[];

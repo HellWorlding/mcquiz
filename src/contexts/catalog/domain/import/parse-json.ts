@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { parseQuestionFormat } from "../question";
+import { MAX_CHOICES, MIN_CHOICES, parseQuestionFormat } from "../question";
 import { emptyQuestion, type OptionalField, type ParsedQuestion, type ParseResult } from "./types";
 
 /** JSON 키 → 선택 열 (키가 있으면 null 이어도 "적은 것" — 덮어쓰기 때 지운다) */
@@ -28,6 +28,9 @@ const questionSchema = z.object({
   correct_option_id: z.union([z.string(), z.number()]).nullable().optional(),
   choice_count: z.number().int().optional(),
   correct_choice: z.number().int().nullable().optional(),
+  // 복수 정답 (format-multi-answer §B): 선지 ord 목록. 단일 정답 필드와 함께 쓰면 그 문항 오류. answer_count 는 정답 수 대조값
+  correct_choices: z.array(z.number().int()).nullable().optional(),
+  answer_count: z.number().int().nullable().optional(),
   correct: z.number().int().nullable().optional(),
   answer: z.union([z.number().int(), z.string()]).nullable().optional(),
   choices: z.array(choiceSchema).optional(),
@@ -120,7 +123,10 @@ export function parseJsonQuestions(text: string): ParseResult {
       const n = typeof item.answer === "number" ? item.answer : parseInt(item.answer, 10);
       correct = Number.isFinite(n) ? n : null;
     }
-    q.correct = correct;
+    q.correct = item.correct_choices ?? (correct === null ? [] : [correct]);
+    const singles = (["correct_choice", "correct", "answer", "correct_option_id"] as const).filter((k) => item[k] != null);
+    if (item.correct_choices != null && singles.length) (q.errors ??= []).push(`correct_choices 와 ${singles.join("·")} 를 함께 쓸 수 없음 (하나만)`);
+    if (item.answer_count != null) q.answerCount = item.answer_count;
     q.explanation = item.explanation?.trim() || null;
     q.hint = item.hint?.trim() || q.hint;
     q.tags = item.tags ?? [];
@@ -147,19 +153,13 @@ export function parseJsonQuestions(text: string): ParseResult {
       const m = /(\d{1,3})/.exec(item.unit);
       if (m && q.unitHint === null) q.unitHint = +m[1];
     }
-    if (q.choices.length < 4) {
-      q.warnings.push(`선지가 ${q.choices.length}개뿐입니다.`);
-      while (q.choices.length < 4) q.choices.push({ text: "(선지 없음)", explanation: null });
+    const n = q.choices.length;
+    if (n < MIN_CHOICES || n > MAX_CHOICES) q.warnings.push(`선지가 ${n}개입니다 (${MIN_CHOICES}~${MAX_CHOICES}개).`);
+    if (q.correct.some((o) => o < 1 || o > n)) {
+      q.warnings.push(`정답 번호(${q.correct.join(", ")})가 범위를 벗어납니다.`);
+      q.correct = [];
     }
-    if (q.choices.length > 5) {
-      q.warnings.push("선지가 5개를 넘어 5개까지만 저장됩니다.");
-      q.choices = q.choices.slice(0, 5);
-    }
-    if (q.correct !== null && (q.correct < 1 || q.correct > q.choices.length)) {
-      q.warnings.push(`정답 번호(${q.correct})가 범위를 벗어납니다.`);
-      q.correct = null;
-    }
-    if (q.correct === null) q.warnings.push("정답이 없습니다. 미리보기에서 지정하세요.");
+    if (!q.correct.length) q.warnings.push("정답이 없습니다. 미리보기에서 지정하세요.");
     return q;
   });
   return { questions, warnings: [], format: "json", title: file?.title?.trim() || null };

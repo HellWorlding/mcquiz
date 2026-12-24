@@ -100,7 +100,7 @@ export function UploadWizard({ subjects, currentSubjectId, unitTree }: Props) {
   }
 
   if (preview) {
-    const needsReview = questions.filter((q) => q.correct === null).length;
+    const needsReview = questions.filter((q) => !q.correct.length).length;
     const lowUnit = questions.filter((q) => q.unitConfidence !== null && q.unitConfidence < LOW_CONFIDENCE).length;
     return (
       <div className="flex flex-col gap-4">
@@ -223,7 +223,7 @@ function QuestionCard({
   const setChoice = (i: number, patch: Partial<PreviewQuestion["choices"][number]>) =>
     onChange({ choices: q.choices.map((c, j) => (j === i ? { ...c, ...patch } : c)) });
   return (
-    <div className={`card flex flex-col gap-2 ${q.correct === null ? "border-warn" : ""}`}>
+    <div className={`card flex flex-col gap-2 ${!q.correct.length ? "border-warn" : ""}`}>
       <div className="flex items-center justify-between text-sm text-muted">
         <span>
           #{index + 1} {q.no !== null && `(원문 ${q.no}번)`} {q.unitHint !== null && `· ${q.unitHint}강 표시`}
@@ -241,8 +241,8 @@ function QuestionCard({
             <div className="flex items-start gap-2">
               <button
                 type="button"
-                onClick={() => onChange({ correct: i + 1 })}
-                className={`mt-1 size-8 shrink-0 rounded-full border-2 text-sm font-bold ${q.correct === i + 1 ? "border-ok bg-ok-soft text-ok" : "border-border text-muted"}`}
+                onClick={() => onChange({ correct: [i + 1] })}
+                className={`mt-1 size-8 shrink-0 rounded-full border-2 text-sm font-bold ${q.correct.includes(i + 1) ? "border-ok bg-ok-soft text-ok" : "border-border text-muted"}`}
                 aria-label={`${i + 1}번을 정답으로`}
               >
                 {i + 1}
@@ -268,7 +268,7 @@ function QuestionCard({
           <button
             type="button"
             className="btn-ghost btn-sm"
-            onClick={() => onChange({ choices: q.choices.slice(0, 4), correct: q.correct === 5 ? null : q.correct })}
+            onClick={() => onChange({ choices: q.choices.slice(0, 4), correct: q.correct.filter((o) => o !== 5) })}
           >
             5번 선지 제거
           </button>
@@ -292,7 +292,7 @@ function QuestionCard({
           ))}
         </select>
         {low && <span className="badge bg-warn-soft text-warn">단원 확인 필요 ({Math.round((q.unitConfidence ?? 0) * 100)}%)</span>}
-        {q.correct === null && <span className="badge bg-warn-soft text-warn">정답 없음 — 번호를 눌러 지정</span>}
+        {!q.correct.length && <span className="badge bg-warn-soft text-warn">정답 없음 — 번호를 눌러 지정</span>}
         {q.warnings
           .filter((w) => !w.startsWith("정답이 없습니다"))
           .map((w, i) => (

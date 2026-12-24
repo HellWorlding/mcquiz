@@ -9,7 +9,7 @@ const q = (prompt: string, patch: Partial<QuestionInsert> = {}): QuestionInsert 
   unitConfidence: 1,
   prompt,
   choices: [1, 2, 3, 4].map((ord) => ({ ord, text: `선지 ${ord}`, explanation: ord === 2 ? "정답 해설" : null })),
-  correct: 2,
+  correct: [2],
   explanation: "해설",
   hint: null,
   tags: ["t"],
@@ -25,7 +25,7 @@ const q = (prompt: string, patch: Partial<QuestionInsert> = {}): QuestionInsert 
 
 describe("importPayload — catalog.apply_import 봉투 내용", () => {
   it("세트·새 문항(ord)·덮어쓰기(id)를 snake_case 열로, 선지 해설은 선지에 붙여 보낸다", () => {
-    const p = importPayload({ subjectId: "s", set: { id: null, title: "세트", sourceFilename: "a.json", createdBy: null }, inserts: [{ ...q("새"), ord: 3 }], updates: [{ id: "q1", q: q("옛", { correct: null }) }] });
+    const p = importPayload({ subjectId: "s", set: { id: null, title: "세트", sourceFilename: "a.json", createdBy: null }, inserts: [{ ...q("새"), ord: 3 }], updates: [{ id: "q1", q: q("옛", { correct: [] }) }] });
     expect(p.subject_id).toBe("s");
     expect(p.set).toEqual({ id: null, title: "세트", source_filename: "a.json", created_by: null });
     expect(p.inserts[0]).toMatchObject({ ord: 3, prompt: "새", unit_id: "u", correct_choices: [2], needs_review: true, trap_types: ["concept_swap"], source_page: 12 });

@@ -198,6 +198,19 @@ describe("내보내기 use case", () => {
     expect((await importContent(deps, { kind: "lesson", mode: "commit", content: r.data.items[0].content })).ok).toBe(true);
     expect(imported[0].questions).toHaveLength(1);
   });
+  it("복수 정답 확인 문항(선지 is_correct): MD 는 정답마다 [x], JSON 은 correct_choices — 다시 반입하면 목록으로 (단일은 옛 모양)", async () => {
+    const multi = { lessonId: "l1", ord: 2, question: { ...check.question, prompt: "모두 고르시오", choices: check.question.choices.map((c) => ({ ...c, is_correct: c.ord !== 2 && c.ord !== 4 })), correct_choice: null } };
+    const { deps, imported } = fakeContentDeps(learner, { lessons: [lesson], checks: [check, multi] });
+    for (const format of ["md", "json"] as const) {
+      const r = await exportContent(deps, { kind: "lesson", subjectId: SUBJECT, format });
+      if (!r.ok) throw new Error(r.error);
+      const content = r.data.items[0].content;
+      if (typeof content === "string") expect(content.match(/^- \[x\]/gm)).toHaveLength(3);
+      else expect((content.check_questions as Record<string, unknown>[]).map((q) => [q.correct_choice, q.correct_choices, (q.choices as object[])[0]])).toEqual([[2, undefined, check.question.choices[0]], [undefined, [1, 3], check.question.choices[0]]]);
+      expect((await importContent(deps, { kind: "lesson", mode: "commit", ...(typeof content === "string" ? { text: content } : { content }) })).ok).toBe(true);
+      expect(imported.at(-1)!.questions.map((q) => [q.correct_choice, q.correct_choices])).toEqual([[2, undefined], [undefined, [1, 3]]]);
+    }
+  });
   it("요약을 내보내 다시 반입한다", async () => {
     const seeded = fakeContentDeps(learner);
     await importContent(seeded.deps, { kind: "summary", mode: "commit", text: SUMMARY_MD });

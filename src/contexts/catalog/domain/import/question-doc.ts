@@ -5,13 +5,14 @@
  *   ## <단원 경로>           ← `3장 > 2절` 처럼 `>` 로 계층. `##` 만 쓰면 단원 없음. 줄바꿈·`>`·앞뒤 공백이 든 요소는 `"…"`
  *   ### 7.                  ← 문항 시작 (원래 번호, 선택). `### 7. 제목` 의 제목은 질문문 첫 문단이 된다
  *   질문문 (자유 마크다운)
- *   - [ ] 선지 / - [x] 정답  ← 줄 머리의 연속한 체크박스 목록 = 선지. 이어 줄은 들여쓴다
+ *   - [ ] 선지 / - [x] 정답  ← 줄 머리의 연속한 체크박스 목록 = 선지(2~10개). 이어 줄은 들여쓴다. [x] 가 여러 개면 복수 정답 (MA20)
  *   문항 해설 (선지 목록 다음부터 첫 `n)` 줄까지)
  *   n) 선지 n 해설
- *   > 메타: 난이도 3 · 배점 2.5 · 태그 #a #b · 주제 … · 함정 scope_change · 검토필요 · format plain
+ *   > 메타: 난이도 3 · 배점 2.5 · 태그 #a #b · 주제 … · 함정 scope_change · 검토필요 · format plain · 정답수 2(대조값, 출력하지 않음)
  *   > 힌트: 첫 줄          ← 선택. 이어지는 `>` 줄까지 여러 줄
  *   ## 풀이 기록             ← 이 절부터 끝까지는 읽지 않는다 (내보내기의 학습 기록)
  *
+ * 블록 밖의 공백만 있는 줄은 빈 줄로 읽는다.
  * 코드 울타리(``` · ~~~)와 `$$` 블록 안은 해석하지 않는다. 블록을 여는 줄은 줄 머리 표시(들여쓰기 · `n)` · `- [ ]`)를
  * 모두 뗀 뒤 판정한다 (`- [ ] 2) ```` 도 연다 — 파서·출력기가 같은 함수 opener 를 쓴다). 닫히지 않은 블록은 문서 경고.
  * 출력기는 본문 조각 안에서 닫히지 않은 블록의 시작 줄을 줄 머리 표시 뒤 `\` 로 막아(`\~~~` · `- [ ] \```` — 블록을 열지 않는다) 원문 그대로 쓴다.
@@ -20,7 +21,8 @@
  *   해설 끝 줄의 구분선 `\---` (문항 사이 구분선으로 지워지지 않게), 단원 `## \풀이 기록`.
  * 왕복 불변식 R1: toQuestionDoc → parseQuestionDoc 은 같은 문항을 돌려준다.
  */
-import { parseQuestionFormat } from "../question";
+import { answerList } from "../answer";
+import { MAX_CHOICES, MIN_CHOICES, parseQuestionFormat } from "../question";
 import type { QuestionFormat } from "../types";
 import { TRAP_LABELS, TRAP_TYPES } from "@/shared/labels";
 import { emptyQuestion, type OptionalField, type ParsedChoice, type ParsedQuestion, type ParseResult } from "./types";
@@ -39,8 +41,8 @@ export type QuestionDocItem = {
   unitPath: string[] | null;
   prompt: string;
   choices: ParsedChoice[];
-  /** 정답 선지 번호 (1부터) */
-  correct: number | null;
+  /** 정답 선지 번호 (1부터). 목록이면 정답 선지마다 [x] (복수 정답) */
+  correct: number | readonly number[] | null;
   explanation: string | null;
   difficulty: Difficulty | null;
   tags: string[];
@@ -347,7 +349,8 @@ export function pointsFromDoc(raw: string): number | null {
   return n > 0 && n <= 100 ? n : null;
 }
 
-const META_KEYS = new Set(["난이도", "difficulty", "배점", "points", "태그", "tags", "tag", "format", "형식", "주제", "topic", "함정", "traps", "trap_types", "힌트", "hint"]);
+const ANSWER_COUNT_KEYS = new Set(["정답수", "answer_count"]);
+const META_KEYS = new Set([...ANSWER_COUNT_KEYS, "난이도", "difficulty", "배점", "points", "태그", "tags", "tag", "format", "형식", "주제", "topic", "함정", "traps", "trap_types", "힌트", "hint"]);
 const TRAP_KEYS = new Set(["함정", "traps", "trap_types"]);
 const REVIEW = /^(?:검토[ \t]*필요|needs_review)(?:[ \t]+(.*))?$/i;
 const keyOf = (item: string) => (/^(\S+)/.exec(item)?.[1] ?? "").toLowerCase();
@@ -467,6 +470,10 @@ function applyMeta(q: ParsedQuestion, content: string, lineNo: number, addHint: 
         }
       }
       if (known > 0 || unknown === 0) given(q, "trapTypes");
+    } else if (ANSWER_COUNT_KEYS.has(key)) {
+      // 정답 수 대조값: 검사가 [x] 개수와 맞춘다 (다르면 그 문항 오류)
+      if (/^\d{1,2}$/.test(value) && +value >= 1) q.answerCount = +value;
+      else q.warnings.push(`${lineNo}번째 줄: 정답수 "${value}" 를 알 수 없어 무시했습니다 (1 이상의 수).`);
     } else if (key === "format" || key === "형식") {
       const f = parseQuestionFormat(value);
       if (!value) q.warnings.push(`${lineNo}번째 줄: format 값이 비어 있어 무시했습니다 ("markdown" 또는 "plain" — 새 문항은 markdown, 덮어쓰기면 기존 값 유지).`);
@@ -541,9 +548,7 @@ function parseRegion(lines: readonly string[], opaque: readonly boolean[], r: Re
     break;
   }
   q.choices = items.map((it) => ({ text: block(it.lines), explanation: null }));
-  const checked = items.filter((it) => it.checked);
-  if (checked.length === 1) q.correct = items.indexOf(checked[0]) + 1;
-  else if (checked.length > 1) q.warnings.push(`${at(checked[1].line)}번째 줄: 정답 표시 [x] 가 ${checked.length}개입니다. 하나만 체크하세요.`);
+  q.correct = items.flatMap((it, i) => (it.checked ? [i + 1] : []));
 
   // 해설: 문항 해설 → `n)` 선지 해설, `> 메타:`·`> 힌트:` 줄은 어디서든. 끝의 빈 줄·구분선(문항 사이)은 버린다
   let end = r.end;
@@ -594,14 +599,9 @@ function parseRegion(lines: readonly string[], opaque: readonly boolean[], r: Re
 
 function finishQuestion(q: ParsedQuestion, firstChoiceLine?: number) {
   const where = firstChoiceLine ? `${firstChoiceLine}번째 줄: ` : "";
-  if (q.choices.length && q.choices.length < 4) q.warnings.push(`${where}선지가 ${q.choices.length}개뿐입니다 (4~5개).`);
-  while (q.choices.length < 4) q.choices.push({ text: "(선지 없음)", explanation: null });
-  if (q.choices.length > 5) {
-    q.warnings.push(`${where}선지가 ${q.choices.length}개입니다. 5개까지만 저장됩니다.`);
-    q.choices = q.choices.slice(0, 5);
-    if (q.correct !== null && q.correct > 5) q.correct = null;
-  }
-  if (q.correct === null) q.warnings.push("정답이 없습니다. 미리보기에서 지정하세요.");
+  const n = q.choices.length;
+  if (n && (n < MIN_CHOICES || n > MAX_CHOICES)) q.warnings.push(`${where}선지가 ${n}개입니다 (${MIN_CHOICES}~${MAX_CHOICES}개).`);
+  if (!q.correct.length) q.warnings.push("정답이 없습니다. 미리보기에서 지정하세요.");
   if (!q.prompt) q.warnings.push("질문 본문이 비어 있습니다.");
 }
 
@@ -675,7 +675,8 @@ export function parseQuestionDoc(text: string, opts: QuestionDocOptions = {}): Q
       record = true;
       break;
     }
-    lines.push(line);
+    // 블록 밖의 공백만 있는 줄은 빈 줄 (해설에 `\n \n` 이 남지 않게)
+    lines.push(inBlock || line.trim() ? line : "");
     opaque.push(inBlock);
     if (inBlock) continue;
     const h = HEADING.exec(line);
@@ -798,6 +799,7 @@ function render(subjectName: string | null, questions: readonly QuestionDocItem[
   // 첫 문항도 단원 줄을 쓴다 — 단원 없는 문항은 `##` (단원 없음을 드러내고, 앞 단원에 붙어 읽히지 않게)
   let curPath: string | null = null;
   for (const q of questions) {
+    const correct = answerList(q.correct);
     let path = (q.unitPath ?? []).filter((p) => p !== "").map(unitPathPart).join(" > ");
     // S2. 단원 "풀이 기록" 이 기록 절 시작으로 읽히지 않게 (맨 앞 `\` 는 파서가 하나 뗀다)
     if (path.startsWith("\\") || RECORD.test(`## ${path}`)) path = `\\${path}`;
@@ -813,7 +815,7 @@ function render(subjectName: string | null, questions: readonly QuestionDocItem[
       line("");
     }
     q.choices.forEach((c, i) => {
-      const mark = q.correct === i + 1 ? "x" : " ";
+      const mark = correct.includes(i + 1) ? "x" : " ";
       const b = bodyLines(c.text, { set: [] });
       if (safe || ownLine(b.lines[0])) {
         line(`- [${mark}]`);

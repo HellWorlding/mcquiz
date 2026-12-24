@@ -196,7 +196,7 @@ describe("list_questions", () => {
     expect(md).toContain("- Learning › 1강 - 기초 · 1번");
     expect(md).toContain("\n## 풀이 기록\n");
     const back = parseQuestionDoc(md);
-    expect(back.questions.map((x) => [x.no, x.prompt, x.correct, x.unitPath, x.difficulty])).toEqual([1, 2, 3].map((n) => [n, `문제 ${n}`, 1, ["Learning", "기초"], "medium"]));
+    expect(back.questions.map((x) => [x.no, x.prompt, x.correct, x.unitPath, x.difficulty])).toEqual([1, 2, 3].map((n) => [n, `문제 ${n}`, [1], ["Learning", "기초"], "medium"]));
     expect(back.questions[0].choices[0].explanation).toBe("정답 해설");
     expect(back.questions.every((x) => x.warnings.length === 0)).toBe(true);
     const none = ctx({ catalog: { getSubject: async () => null, listUnits: async () => [] }, learning: { savedBoxIds: async () => ({ ok: true as const, data: [] as string[] }), questionStats: async () => [] } });

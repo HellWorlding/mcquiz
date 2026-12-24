@@ -29,8 +29,8 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
     setId,
     ord,
     prompt: q.prompt,
-    choices: q.choices,
-    correctChoice: q.correct,
+    choices: q.choices.map((c) => ({ ...c, isCorrect: q.correct.includes(c.ord) })),
+    correctChoice: q.correct.length === 1 ? q.correct[0] : null,
     explanation: q.explanation,
     hint: q.hint,
     topic: q.topic,
@@ -174,7 +174,7 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
         // 원자적: 먼저 모두 확인하고, 하나라도 안 되면 아무것도 바꾸지 않는다 (DB 함수 catalog.apply_import 처럼)
         if (current?.isAdmin !== true) throw new Error("관리자만 문항을 넣을 수 있습니다");
         for (const u of w.updates) if (!questions.some((x) => x.id === u.id)) throw new Error(`덮어쓸 문항 ${u.id} 이(가) 없습니다`);
-        for (const q of [...w.inserts, ...w.updates.map((u) => u.q)]) if (q.choices.length < 4 || q.choices.length > 5) throw new Error("선지는 4개 또는 5개");
+        for (const q of [...w.inserts, ...w.updates.map((u) => u.q)]) if (q.choices.length < 2 || q.choices.length > 10) throw new Error("선지는 2~10개");
         let setId = w.set.id;
         if (!setId && w.inserts.length) {
           const s: QuestionSet = { id: id("set"), subjectId: w.subjectId, title: w.set.title, sourceFilename: w.set.sourceFilename, createdBy: w.set.createdBy, createdAt: "" };

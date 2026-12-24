@@ -28,6 +28,18 @@ describe("C1 선지 2~10개 · ord 연속 · 정답 범위", () => {
     expect(validateQuestion({ prompt: "q", choices: four, correct: 0 }).ok).toBe(false);
     expect(validateQuestion({ prompt: "q", choices: four, correct: 5 }).ok).toBe(false);
   });
+  it("정답 목록: 복수 정답 통과, 빈 목록 = 정답 없음, 범위 밖·겹침·전부 정답·정답수 불일치·파일 오류는 거부", () => {
+    const reasons = (correct: number[], extra = {}) => {
+      const r = validateQuestion({ prompt: "q", choices: four, correct, ...extra });
+      return r.ok ? [] : r.reasons;
+    };
+    expect([reasons([1, 3]), reasons([]), reasons([2], { answerCount: 1 })]).toEqual([[], [], []]);
+    expect(reasons([1, 5])).toEqual(["정답 번호 5 가 선지 범위를 벗어남"]);
+    expect(reasons([2, 2])).toEqual(["정답 번호가 겹침 (2, 2)"]);
+    expect(reasons([1, 2, 3, 4])).toEqual(["선지 전부가 정답 (정답은 선지 수보다 적어야 함)"]);
+    expect(reasons([1, 3], { answerCount: 3, errors: ["파일 오류"] })).toEqual(["정답수 3 와 정답 표시 2개가 다름", "파일 오류"]);
+    expect([needsReviewOf({ correct: [] }), needsReviewOf({ correct: [1, 3] })]).toEqual([true, false]);
+  });
   it("빈 선지·빈 질문·플레이스홀더 선지는 거부하고 이유를 모은다", () => {
     const r = validateQuestion({ prompt: "", choices: [...four.slice(0, 3), { text: "(선지 없음)", explanation: null }], correct: 1 });
     expect(r.ok).toBe(false);

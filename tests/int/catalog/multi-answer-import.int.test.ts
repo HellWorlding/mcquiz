@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { CurrentUser } from "@/contexts/access";
+import { correctOrds, parseQuestionDoc, toQuestionDoc } from "@/contexts/catalog";
 import { makeCatalogApi } from "@/contexts/catalog/server";
 import { serviceDb, tempSubject, userDb } from "../helpers";
 
@@ -98,5 +99,27 @@ describe("catalog.apply_import — 정답 목록", () => {
     const r = await api.importQuestions({ mode: "commit", questions: [{ subject: subject.name, unit_path: ["정답"], prompt: "앱 경로 문항", correct_choice: 3, choices: ["가", "나", "다", "라", "마"] }] });
     if (!r.ok) throw new Error(r.error);
     expect(await read("앱 경로 문항")).toMatchObject({ correct: [3], correct_choice: 3, choice_count: 5, needs_review: false });
+  });
+
+  it("MA20 문서 → 반입 → 문서 왕복: [x] 여러 개·선지 6개가 그대로, 정답수 대조가 다르면 그 문항만 거부", async () => {
+    const user: CurrentUser = { id: admin.id, email: "multi-import-admin@test.local", displayName: null, isAdmin: true, aiLimit: null };
+    const api = makeCatalogApi(admin.db, user, { ai: null });
+    const doc = toQuestionDoc(null, [
+      { no: 1, unitPath: ["문서 왕복"], prompt: "문서 복수 정답", choices: ["가", "나", "다", "라", "마", "바"].map((text) => ({ text, explanation: `${text} 해설` })), correct: [2, 6], explanation: "해설", difficulty: null, tags: [] },
+      { no: 2, unitPath: ["문서 왕복"], prompt: "문서 단일 정답", choices: ["가", "나"].map((text) => ({ text, explanation: null })), correct: [1], explanation: null, difficulty: null, tags: [] },
+    ]);
+    const bad = `${doc}\n### 3.\n정답수가 다른 문항\n\n- [x] 가\n- [x] 나\n- [ ] 다\n\n> 메타: 정답수 1\n`;
+    const check = await api.importQuestions({ mode: "check", markdown: bad, subjectId: subject.id });
+    if (!check.ok) throw new Error(check.error);
+    expect(check.data).toMatchObject({ received: 3, valid: 2, failed: 1, multi_answer: "복수 정답 1문항(2개 1)" });
+    const commit = await api.importQuestions({ mode: "commit", markdown: doc, subjectId: subject.id });
+    if (!commit.ok) throw new Error(commit.error);
+    expect(await read("문서 복수 정답")).toMatchObject({ correct: [2, 6], correct_choice: null, choice_count: 6, needs_review: false });
+    const ids = await Promise.all(["문서 복수 정답", "문서 단일 정답"].map(async (p) => (await read(p)).id));
+    const qs = await api.questionsByIds(ids);
+    expect(qs.map((q) => correctOrds(q.choices))).toEqual([[2, 6], [1]]);
+    const back = toQuestionDoc(null, qs.map((q, i) => ({ no: i + 1, unitPath: ["문서 왕복"], prompt: q.prompt, choices: q.choices, correct: correctOrds(q.choices), explanation: q.explanation, difficulty: null, tags: [] })));
+    expect(back).toBe(doc);
+    expect(parseQuestionDoc(back).questions.map((q) => q.correct)).toEqual([[2, 6], [1]]);
   });
 });

@@ -39,7 +39,7 @@ describe("exportSavedBox", () => {
     const back = parseQuestionDoc(r.data.markdown);
     expect(back.subject).toBe("과목 S");
     expect(back.questions.map((q) => [q.no, q.prompt, q.correct, q.choices.map((c) => c.text)])).toEqual(
-      json.questions.map((q: { no: number; prompt: string; correct_choice: number; choices: { text: string }[] }) => [q.no, q.prompt, q.correct_choice, q.choices.map((c) => c.text)]).sort((a: number[], b: number[]) => a[0] - b[0]),
+      json.questions.map((q: { no: number; prompt: string; correct_choice: number; choices: { text: string }[] }) => [q.no, q.prompt, [q.correct_choice], q.choices.map((c) => c.text)]).sort((a: number[], b: number[]) => a[0] - b[0]),
     );
     expect(back.questions.flatMap((q) => q.warnings)).toEqual([]);
     expect(r.data.markdown).toContain("## 풀이 기록");

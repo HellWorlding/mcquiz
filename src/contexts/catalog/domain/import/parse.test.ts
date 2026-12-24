@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mergeAnswerKey, parseQuestionText, unitNoFromFilename } from "./parse-text";
 import { parseJsonQuestions } from "./parse-json";
+import { validateQuestion } from "../question";
 
 describe("복기 메모 형식", () => {
   it("'1 선지' 스타일, 정답 없음", () => {
@@ -21,9 +22,9 @@ describe("복기 메모 형식", () => {
     expect(r.questions).toHaveLength(2);
     expect(r.questions[0].prompt).toBe("문서관리 업무의 범위가 아닌 것은?");
     expect(r.questions[0].choices.map((c) => c.text)).toEqual(["기안", "공람", "발송함", "과제카드"]);
-    expect(r.questions[0].correct).toBeNull();
+    expect(r.questions[0].correct).toEqual([]);
     expect(r.questions[0].warnings[0]).toContain("정답이 없습니다");
-    expect(r.questions[1].correct).toBe(3);
+    expect(r.questions[1].correct).toEqual([3]);
   });
 
   it("원문자 ①②③④ 와 (1) 스타일, 5지선다", () => {
@@ -105,9 +106,9 @@ describe("복기 메모 형식", () => {
 4) d
 정답 ④
 `);
-    expect(r.questions[0].correct).toBe(2);
+    expect(r.questions[0].correct).toEqual([2]);
     expect(r.questions[0].explanation).toBe("나가 맞다");
-    expect(r.questions[1].correct).toBe(4);
+    expect(r.questions[1].correct).toEqual([4]);
   });
 });
 
@@ -138,10 +139,10 @@ describe("문제지 + 정답지", () => {
 `,
     );
     expect(m.merged).toBe(2);
-    expect(q.questions[0].correct).toBe(4);
+    expect(q.questions[0].correct).toEqual([4]);
     expect(q.questions[0].choices[3].explanation).toBe("틀림. 라 설명");
     expect(q.questions[0].choices[0].explanation).toBe("옳음. 가 설명");
-    expect(q.questions[1].correct).toBe(1);
+    expect(q.questions[1].correct).toEqual([1]);
     expect(q.questions[1].explanation).toBe("b 가 아니라 a");
   });
 
@@ -149,7 +150,7 @@ describe("문제지 + 정답지", () => {
     const q = parseQuestionText(`1. 질문?\n1) 가\n2) 나\n3) 다\n4) 라\n2. 둘째?\n1) a\n2) b\n3) c\n4) d`);
     const m = mergeAnswerKey(q.questions, `1. ④\n2. 1`);
     expect(m.merged).toBe(2);
-    expect(q.questions.map((x) => x.correct)).toEqual([4, 1]);
+    expect(q.questions.map((x) => x.correct)).toEqual([[4], [1]]);
   });
 });
 
@@ -178,7 +179,7 @@ describe("JSON", () => {
       ]),
     );
     expect(r.format).toBe("json");
-    expect(r.questions[0].correct).toBe(2);
+    expect(r.questions[0].correct).toEqual([2]);
     expect(r.questions[0].unitHint).toBe(26);
     expect(r.questions[0].choices[1].explanation).toBe("정답");
     expect(r.questions[0].explanation).toBe("전체 해설");
@@ -187,6 +188,28 @@ describe("JSON", () => {
     expect(r.questions[0].points).toBe(2);
     expect(r.questions[0].trapTypes).toEqual(["concept_swap"]);
     expect(r.questions[0].sourceQuote).toBe("근거 문장");
+  });
+});
+
+describe("JSON: 복수 정답 (format-multi-answer §B)", () => {
+  const read = (extra: object, n = 5) => parseJsonQuestions(JSON.stringify([{ prompt: "모두 고르시오", choices: Array.from({ length: n }, (_, i) => `선지${i + 1}`), ...extra }])).questions[0];
+  it("correct_choices 목록 · 단일 correct_choice(MA21) · 선지 2~10개를 채우거나 자르지 않는다", () => {
+    expect(read({ correct_choices: [1, 3] })).toMatchObject({ correct: [1, 3], warnings: [] });
+    expect(read({ correct_choice: 2 }).correct).toEqual([2]);
+    expect(read({ correct_choices: [2] }).correct).toEqual([2]);
+    expect(read({ correct_choices: [10, 2] }, 10)).toMatchObject({ correct: [10, 2], warnings: [] });
+    expect(read({ correct_choice: 1 }, 2).choices).toHaveLength(2);
+    expect(read({ correct_choices: [1, 6] }).correct).toEqual([]); // 범위 밖은 예전처럼 경고 + 정답 없음
+  });
+  it("단일 필드와 함께 쓰면 오류, answer_count 는 대조값 — 다르면 검증에서 그 문항 거부", () => {
+    const both = read({ correct_choice: 1, correct_choices: [1, 3] });
+    expect(both.errors).toEqual(["correct_choices 와 correct_choice 를 함께 쓸 수 없음 (하나만)"]);
+    expect(validateQuestion(both).ok).toBe(false);
+    const counted = read({ correct_choices: [1, 3], answer_count: 3 });
+    expect(counted.answerCount).toBe(3);
+    const v = validateQuestion(counted);
+    expect(v.ok ? [] : v.reasons).toEqual(["정답수 3 와 정답 표시 2개가 다름"]);
+    expect(validateQuestion(read({ correct_choices: [1, 3], answer_count: 2 })).ok).toBe(true);
   });
 });
 
@@ -281,7 +304,7 @@ describe("JSON: 주제·단원 경로·Claude 퀴즈 형식", () => {
     );
     expect(r.title).toBe("콜로케이션 파트1");
     expect(r.questions[0].choices.map((c) => c.text)).toEqual(["decision", "homework", "photo", "exercise"]);
-    expect(r.questions[0].correct).toBe(1);
+    expect(r.questions[0].correct).toEqual([1]);
     expect(r.questions[0].explanation).toBe("make a decision");
   });
 });
@@ -365,7 +388,7 @@ describe("한 파일에 문제지 + 뒤쪽 정답·해설 블록", () => {
   힌트: 조문을 떠올려 보세요
 `);
     expect(r.questions).toHaveLength(2);
-    expect(r.questions.map((q) => q.correct)).toEqual([2, 5]);
+    expect(r.questions.map((q) => q.correct)).toEqual([[2], [5]]);
     expect(r.questions.map((q) => q.unitHint)).toEqual([3, 3]);
     expect(r.questions[0].choices[1].explanation).toBe("옳음. 나 이유");
     expect(r.questions[0].choices[0].explanation).toBe("틀림. 가 이유");

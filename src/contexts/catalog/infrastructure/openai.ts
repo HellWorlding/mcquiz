@@ -51,14 +51,14 @@ export function openAiParser(opts: { excerpts?: UnitExcerptProvider } = {}): AiP
         const q = emptyQuestion(aq.no ?? i + 1);
         q.prompt = aq.prompt.trim();
         q.choices = aq.choices.map((c) => ({ text: c.text.trim(), explanation: c.explanation?.trim() || null }));
-        q.correct = aq.correct_choice;
+        q.correct = aq.correct_choice === null ? [] : [aq.correct_choice];
         q.explanation = aq.explanation?.trim() || null;
         q.hint = aq.hint?.trim() || null;
         q.unitHint = aq.unit_no;
         while (q.choices.length < 4) q.choices.push({ text: "(선지 없음)", explanation: null });
         if (q.choices.length > 5) q.choices = q.choices.slice(0, 5);
-        if (q.correct !== null && (q.correct < 1 || q.correct > q.choices.length)) q.correct = null;
-        if (q.correct === null) q.warnings.push("정답이 없습니다. 미리보기에서 지정하세요.");
+        if (q.correct.some((o) => o < 1 || o > q.choices.length)) q.correct = [];
+        if (!q.correct.length) q.warnings.push("정답이 없습니다. 미리보기에서 지정하세요.");
         q.warnings.push("AI 가 파싱한 문항입니다. 원문과 대조하세요.");
         return q;
       });
