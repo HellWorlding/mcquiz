@@ -15,8 +15,11 @@ export type Unit = {
   priority: number | null;
 };
 
-/** 선지. 해설은 선지 객체에 붙어 함께 이동한다 (C2) */
-export type Choice = { ord: number; text: string; explanation: string | null };
+/**
+ * 선지. 해설·정답 표시는 선지 객체에 붙어 함께 이동한다 (C2, MA19).
+ * isCorrect: 정답 선지면 true (choices.is_correct). DB 에서 읽은 선지에는 늘 있고, 반입 초안처럼 아직 정하지 않은 곳에서는 없다
+ */
+export type Choice = { ord: number; text: string; explanation: string | null; isCorrect?: boolean };
 
 export type Difficulty = "easy" | "medium" | "hard" | "very_hard";
 
@@ -43,6 +46,7 @@ export type Question = {
   ord: number;
   prompt: string;
   choices: Choice[];
+  /** 전환 기간 호환값: 정답 선지가 1개면 그 ord, 아니면 null (MA9). 정답의 원본은 choices[].isCorrect */
   correctChoice: number | null;
   explanation: string | null;
   hint: string | null;
@@ -97,6 +101,7 @@ export type PrintQuestion = {
   prompt: string;
   format: QuestionFormat;
   choices: Choice[];
+  /** 전환 기간 호환값 (MA9). 정답의 원본은 choices[].isCorrect */
   correctChoice: number | null;
   explanation: string | null;
 };

@@ -4,7 +4,7 @@ import { DEFAULT_QUESTION_FORMAT } from "./types";
 
 const four = ["가", "나", "다", "라"].map((t) => ({ text: t, explanation: null }));
 
-describe("C1 선지 4~5개 · ord 연속 · 정답 범위", () => {
+describe("C1 선지 2~10개 · ord 연속 · 정답 범위", () => {
   it("4지선다·5지선다는 통과하고 값을 다듬는다", () => {
     const r = validateQuestion({ prompt: " 질문? ", choices: four, correct: 2, explanation: " ", hint: "힌트 " });
     expect(r.ok).toBe(true);
@@ -15,9 +15,13 @@ describe("C1 선지 4~5개 · ord 연속 · 정답 범위", () => {
     }
     expect(validateQuestion({ prompt: "q", choices: [...four, { text: "마", explanation: null }], correct: 5 }).ok).toBe(true);
   });
-  it("3개·6개 선지는 거부", () => {
-    expect(validateQuestion({ prompt: "q", choices: four.slice(0, 3), correct: 1 }).ok).toBe(false);
-    expect(validateQuestion({ prompt: "q", choices: [...four, ...four.slice(0, 2)], correct: 1 }).ok).toBe(false);
+  it("선지 2~10개는 통과, 1개·11개는 거부 (캡틴 지시 2026-12-25)", () => {
+    const n = (k: number) => Array.from({ length: k }, (_, i) => ({ text: `선지${i + 1}`, explanation: null }));
+    for (const k of [2, 3, 6, 10]) expect(validateQuestion({ prompt: "q", choices: n(k), correct: k }).ok).toBe(true);
+    const one = validateQuestion({ prompt: "q", choices: n(1), correct: 1 });
+    expect(one.ok).toBe(false);
+    if (!one.ok) expect(one.reasons).toEqual(["선지가 1개 (2~10개여야 함)"]);
+    expect(validateQuestion({ prompt: "q", choices: n(11), correct: 1 }).ok).toBe(false);
   });
   it("정답은 1..n 또는 null(검토 필요)", () => {
     expect(validateQuestion({ prompt: "q", choices: four, correct: null }).ok).toBe(true);
