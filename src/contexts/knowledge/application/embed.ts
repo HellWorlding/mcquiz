@@ -21,17 +21,20 @@ export const SAVE_BATCH = 4;
 /**
  * K2. 임베딩이 없는(또는 모델이 다른) 조각을 찾아 임베딩을 채운다. 등록 직후(자료 하나)와 스크립트(과목 전체) 양쪽에서 쓴다.
  * 다시 부르면 남은 것만 이어서 한다. 임베딩 제공자가 없으면 skipped. 예외를 던지지 않는다.
+ * 실패하면 failed 에 사유를 담고, total·done 은 그때까지의 실제 진행(저장에 성공한 조각 수)을 그대로 둔다.
  */
 export async function embedPending(deps: KnowledgeDeps, target: EmbedTarget, opts: EmbedOptions = {}): Promise<EmbedProgress> {
   const t0 = deps.now().getTime();
   const provider = deps.embeddings;
   if (!provider) return { total: 0, done: 0, skipped: true, failed: null };
+  // 실패해도 그때까지 실제로 저장한 개수를 돌려주도록 try 밖에 둔다 (목록을 읽기 전 실패면 0/0)
+  let total = 0;
+  let done = 0;
   try {
     const rows = await deps.chunks.listPending(target, provider.model, !!opts.force);
-    const total = rows.length;
+    total = rows.length;
     if (total === 0) return { total: 0, done: 0, skipped: false, failed: null };
     const titles = await deps.sources.titlesByIds([...new Set(rows.map((r) => r.sourceId))]);
-    let done = 0;
     for (let i = 0; i < rows.length; i += BATCH) {
       const left = opts.budgetMs ? opts.budgetMs - (deps.now().getTime() - t0) : null;
       if (left !== null && left <= 0) break;
@@ -47,14 +50,15 @@ export async function embedPending(deps: KnowledgeDeps, target: EmbedTarget, opt
       const literals = vectors.map(toVectorLiteral);
       const atIso = deps.now().toISOString();
       for (let j = 0; j < batch.length; j += SAVE_BATCH) {
-        await deps.chunks.saveEmbeddings(batch.slice(j, j + SAVE_BATCH), literals.slice(j, j + SAVE_BATCH), provider.model, atIso);
+        const part = batch.slice(j, j + SAVE_BATCH);
+        await deps.chunks.saveEmbeddings(part, literals.slice(j, j + SAVE_BATCH), provider.model, atIso);
+        done += part.length;
       }
-      done += batch.length;
       opts.onBatch?.({ total, done, skipped: false, failed: null });
     }
     return { total, done, skipped: false, failed: null };
   } catch (e) {
-    return { total: 0, done: 0, skipped: false, failed: e instanceof Error ? e.message : String(e) };
+    return { total, done, skipped: false, failed: e instanceof Error ? e.message : String(e) };
   }
 }
 

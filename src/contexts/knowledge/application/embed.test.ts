@@ -37,17 +37,24 @@ describe("embedPending 저장 나누기", () => {
     expect(byOrd.map((c) => c.embedding)).toEqual(Array.from({ length: 9 }, (_, i) => `[${i}]`));
   });
 
-  it("저장 도중 실패하면 failed 로 돌려주고, 앞서 저장한 조각은 남으며 다시 부르면 나머지만 한다", async () => {
+  it("저장 도중 실패하면 failed 와 함께 실제 저장한 개수를 돌려주고, 앞서 저장한 조각은 남으며 다시 부르면 나머지만 한다", async () => {
     const f = setup(10);
     await f.ready;
     const inner = f.deps.chunks.saveEmbeddings;
     let calls = 0;
     f.deps.chunks.saveEmbeddings = async (...a) => { if (++calls === 2) throw new Error("statement timeout"); await inner(...a); };
-    expect(await embedPending(f.deps, { sourceId: "s" })).toEqual({ total: 0, done: 0, skipped: false, failed: "statement timeout" });
+    expect(await embedPending(f.deps, { sourceId: "s" })).toEqual({ total: 10, done: SAVE_BATCH, skipped: false, failed: "statement timeout" });
     expect(calls).toBe(2);
     const embedded = [...f.st.chunks.values()].filter((c) => c.embedding !== null).map((c) => c.ord).sort((a, b) => a - b);
     expect(embedded).toEqual(Array.from({ length: SAVE_BATCH }, (_, i) => i + 1));
     f.deps.chunks.saveEmbeddings = inner;
     expect(await embedPending(f.deps, { sourceId: "s" })).toEqual({ total: 10 - SAVE_BATCH, done: 10 - SAVE_BATCH, skipped: false, failed: null });
+  });
+
+  it("조각 목록을 읽다가 실패하면 0/0 과 사유", async () => {
+    const f = setup(3);
+    await f.ready;
+    f.deps.chunks.listPending = async () => { throw new Error("db down"); };
+    expect(await embedPending(f.deps, { sourceId: "s" })).toEqual({ total: 0, done: 0, skipped: false, failed: "db down" });
   });
 });
