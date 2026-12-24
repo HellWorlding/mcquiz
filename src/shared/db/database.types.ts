@@ -953,6 +953,8 @@ isOneToOne: false
                            },
 "exam_answer":
 { Args: { "p_confused"?: boolean,"p_ord": number,"p_question": string,"p_sitting": string }; Returns: undefined
+                           } |
+{ Args: { "p_confused"?: boolean,"p_ords": (number)[],"p_question": string,"p_sitting": string }; Returns: undefined
                            },
 "exam_finalize":
 { Args: { "p_sitting": string }; Returns: {

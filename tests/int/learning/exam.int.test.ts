@@ -2,7 +2,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { examRepo } from "@/contexts/learning/infrastructure/supabase/exam.repo";
+import { readFileSync } from "node:fs";
 import { serviceDb, tempSubject, userDb } from "../helpers";
+import { sql } from "../authoring/_psql";
 
 /**
  * 모의고사 응시·답안 (ME3·ME4·ME5·ME6·ME12): 본인만 읽고, 쓰기는 exam_start / exam_answer / exam_submit 함수로만.
@@ -11,14 +13,17 @@ import { serviceDb, tempSubject, userDb } from "../helpers";
 type Raw = SupabaseClient;
 const raw = (c: unknown) => c as Raw;
 
-/** service role 로 과목에 세트 하나와 문항 n개(정답 ord 1)를 넣고 id 를 돌려준다 */
-async function seedQuestions(subjectId: string, n: number) {
+/** service role 로 과목에 세트 하나와 문항 n개(선지 4개, 정답 = correct[i], 없으면 ord 1)를 넣고 id 를 돌려준다 */
+async function seedQuestions(subjectId: string, n: number, correct: number[][] = []) {
   const cat = serviceDb().schema("catalog");
   const set = await cat.from("question_sets").insert({ subject_id: subjectId, title: "모의" }).select("id").single();
   if (set.error) throw set.error;
-  const rows = Array.from({ length: n }, (_, i) => ({ set_id: set.data.id, subject_id: subjectId, ord: i, prompt: `문항 ${i + 1}`, correct_choice: 1 }));
+  const key = (i: number) => correct[i] ?? [1];
+  const rows = Array.from({ length: n }, (_, i) => ({ set_id: set.data.id, subject_id: subjectId, ord: i, prompt: `문항 ${i + 1}`, correct_choice: key(i).length === 1 ? key(i)[0] : null }));
   const q = await cat.from("questions").insert(rows).select("id, ord").order("ord");
   if (q.error) throw q.error;
+  const ch = await cat.from("choices").insert(q.data.flatMap((r, i) => [1, 2, 3, 4].map((ord) => ({ question_id: r.id, ord, text: `선지 ${ord}`, is_correct: key(i).includes(ord) }))));
+  if (ch.error) throw ch.error;
   return q.data.map((r) => r.id);
 }
 
@@ -70,8 +75,9 @@ describe("learning 모의고사 응시·답안", () => {
     }
     return data as string;
   };
-  const answer = (db: Raw, sitting: string, question: string, ord: number | null, confused?: boolean) =>
-    db.schema("learning").rpc("exam_answer", { p_sitting: sitting, p_question: question, p_ord: ord, ...(confused === undefined ? {} : { p_confused: confused }) });
+  /** 새 서명 exam_answer(p_ords). 숫자 하나는 [그 ord], null 은 빈 목록(선택 해제) */
+  const answer = (db: Raw, sitting: string, question: string, ord: number | number[] | null, confused?: boolean) =>
+    db.schema("learning").rpc("exam_answer", { p_sitting: sitting, p_question: question, p_ords: ord === null ? [] : [ord].flat(), ...(confused === undefined ? {} : { p_confused: confused }) });
   const submit = (db: Raw, sitting: string, reason = "manual") => db.schema("learning").rpc("exam_submit", { p_sitting: sitting, p_reason: reason });
   const answers = async (sitting: string, cols = "question_id, selected_ord, confused, is_correct, answered_at") => {
     const { data, error } = await admin().from("exam_answers").select(cols).eq("sitting_id", sitting).order("answered_at");
@@ -79,6 +85,11 @@ describe("learning 모의고사 응시·답안", () => {
     return data as unknown as Record<string, unknown>[];
   };
   const brief = (sitting: string) => answers(sitting, "question_id, selected_ord, confused, is_correct");
+  const choicesOf = async (sitting: string, question: string) => {
+    const { data, error } = await admin().from("exam_answer_choices").select("ord").eq("sitting_id", sitting).eq("question_id", question).order("ord");
+    if (error) throw error;
+    return (data as { ord: number }[]).map((r) => r.ord);
+  };
   const sitting = async (id: string) => {
     const { data, error } = await admin().from("exam_sittings").select("*").eq("id", id).single();
     if (error) throw error;
@@ -118,6 +129,8 @@ describe("learning 모의고사 응시·답안", () => {
       expect((await t.from("exam_answers").insert({ sitting_id: s, question_id: qs[1], selected_ord: 1 })).error).not.toBeNull();
       expect((await t.from("exam_answers").update({ is_correct: true }).eq("sitting_id", s)).error).not.toBeNull();
       expect((await t.from("exam_answers").delete().eq("sitting_id", s)).error).not.toBeNull();
+      expect((await t.from("exam_answer_choices").insert({ sitting_id: s, question_id: qs[0], ord: 2 })).error).not.toBeNull();
+      expect((await t.from("exam_answer_choices").delete().eq("sitting_id", s)).error).not.toBeNull();
       expect((await other.schema("learning").from("exam_sittings").update({ title: "y" }).eq("id", s)).error).not.toBeNull();
       expect(await sitting(s)).toEqual(before);
       expect(await brief(s)).toEqual([{ question_id: qs[0], selected_ord: 1, confused: false, is_correct: null }]);
@@ -203,11 +216,13 @@ describe("learning 모의고사 응시·답안", () => {
       expect(await answers(s)).toEqual([]);
     });
 
-    it("선지 ord 0·6 은 거부되고 기존 답안은 그대로", async () => {
+    it("선지 ord 0·11·null 원소는 범위 거부, 4지 문항의 5·7 은 없는 선지(MA4) — 기존 답안·답안 선지는 그대로", async () => {
       const s = await started(3);
-      expect((await answer(owner, s, qs[0], 0)).error?.message).toContain("1~5");
-      expect((await answer(owner, s, qs[0], 6)).error?.message).toContain("1~5");
+      for (const ord of [0, 11, [1, 11]]) expect((await answer(owner, s, qs[0], ord)).error?.message).toContain("1~10");
+      expect((await owner.schema("learning").rpc("exam_answer", { p_sitting: s, p_question: qs[0], p_ords: [1, null] })).error?.message).toContain("1~10");
+      for (const ord of [5, [2, 7]]) expect((await answer(owner, s, qs[0], ord)).error?.message).toContain("없는 선지");
       expect(await brief(s)).toEqual([{ question_id: qs[0], selected_ord: 3, confused: false, is_correct: null }]);
+      expect(await choicesOf(s, qs[0])).toEqual([3]);
     });
 
     it("제출 뒤에는 거부", async () => {
@@ -383,6 +398,89 @@ describe("learning 모의고사 응시·답안", () => {
       expect(error).toBeNull();
       const row = (data as Record<string, unknown>[]).find((r) => r.question_id === ids[0]);
       expect(row).toMatchObject({ attempt_count: 1, wrong_count: 1, last_correct: false });
+    });
+  });
+
+  describe("복수 정답 답안·채점 (복수 정답 7/12, MA4·MA9·MA12·MA15·MA17)", () => {
+    const MIGRATION = "20261224224033_multi_answer_exam_answers";
+    const attemptsOf = async (ids: string[]) => {
+      const { data, error } = await raw(serviceDb()).schema("learning").from("attempts").select("question_id, selected_ord, is_correct, attempt_choices(ord)").in("question_id", ids);
+      if (error) throw error;
+      const rows = data as { question_id: string; selected_ord: number | null; is_correct: boolean; attempt_choices: { ord: number }[] }[];
+      return ids.map((id) => rows.filter((r) => r.question_id === id).map((r) => [r.selected_ord, r.is_correct, r.attempt_choices.map((c) => c.ord).sort()]));
+    };
+
+    it("답안 선지 전체 교체: 옛 열은 MA9 값, 응시 중 정오는 비어 있고(MA17) 본인 끼워 읽기는 목록", async () => {
+      const [mq] = await seedQuestions(pub.id, 1, [[1, 3]]);
+      const s = (await start(owner, { ids: [mq] })).data as string;
+      expect((await answer(owner, s, mq, [3, 1, 3], true)).error).toBeNull();
+      expect(await choicesOf(s, mq)).toEqual([1, 3]);
+      expect(await brief(s)).toEqual([{ question_id: mq, selected_ord: null, confused: true, is_correct: null }]);
+      expect((await examRepo(ownerTyped).answers(s)).map((a) => [a.selectedOrds, a.isCorrect])).toEqual([[[1, 3], null]]);
+      expect((await answer(owner, s, mq, [2])).error).toBeNull();
+      expect([await choicesOf(s, mq), (await brief(s))[0].selected_ord]).toEqual([[2], 2]);
+      expect((await answer(owner, s, mq, [])).error).toBeNull();
+      expect([await choicesOf(s, mq), (await brief(s))[0]]).toEqual([[], { question_id: mq, selected_ord: null, confused: true, is_correct: null }]);
+      // 다른 사용자는 답안 선지를 읽지도, 그 응시에 쓰지도 못한다
+      expect((await other.schema("learning").from("exam_answer_choices").select("ord").eq("sitting_id", s)).data).toEqual([]);
+      expect((await answer(other, s, mq, [1, 3])).error?.message).toContain("응시를 찾을 수 없습니다");
+      expect(await choicesOf(s, mq)).toEqual([]);
+    });
+
+    it("복수 정답이 섞인 시험지: 집합이 같을 때만 정답, 일부·초과·안 푼·헷갈림만은 오답, 풀이·고른 선지 복사", async () => {
+      // 0 단일 정답 맞음 · 1 복수 정확(순서 무관) · 2 복수 일부만 · 3 복수 초과 · 4 답안 없음 · 5 헷갈림만 · 6 정답 미지정 문항을 고름
+      const ids = await seedQuestions(pub.id, 7, [[2], [1, 3], [1, 3], [1, 3], [1, 3], [2, 4], []]);
+      const s = (await start(owner, { ids })).data as string;
+      for (const [i, ords, confused] of [[0, [2]], [1, [3, 1]], [2, [1]], [3, [1, 2, 3]], [5, [], true], [6, [1]]] as const) {
+        expect((await answer(owner, s, ids[i], [...ords], confused)).error).toBeNull();
+      }
+      const { data, error } = await submit(owner, s);
+      expect(error).toBeNull();
+      expect(data).toMatchObject({ correct_count: 2, total: 7 });
+      expect((await brief(s)).map((a) => [ids.indexOf(a.question_id as string), a.is_correct]).sort()).toEqual([[0, true], [1, true], [2, false], [3, false], [5, false], [6, false]]);
+      expect(await attemptsOf(ids)).toEqual([
+        [[2, true, [2]]],
+        [[null, true, [1, 3]]],
+        [[1, false, [1]]],
+        [[null, false, [1, 2, 3]]],
+        [[null, false, []]],
+        [[null, false, []]],
+        [[1, false, [1]]],
+      ]);
+      // 결과 읽기(소유자): 답안 선지 끼워 읽기와 확정 정오
+      expect((await examRepo(ownerTyped).answers(s)).find((a) => a.questionId === ids[3])).toMatchObject({ selectedOrds: [1, 2, 3], isCorrect: false });
+    });
+
+    it("권한: anon·타인은 새 함수를 쓸 수 없고, 확정 함수는 사용자에게 열려 있지 않다", async () => {
+      const anon = (await import("@supabase/supabase-js")).createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
+      const s = await started(1);
+      expect((await anon.schema("learning").rpc("exam_answer", { p_sitting: s, p_question: qs[0], p_ords: [2] })).error).not.toBeNull();
+      expect((await owner.schema("learning").rpc("exam_finalize", { p_sitting: s })).error).not.toBeNull();
+      expect((await sitting(s)).submitted_at).toBeNull();
+      const priv = (role: string, fn: string) => `has_function_privilege('${role}', '${fn}', 'execute')`;
+      const fn = "learning.exam_answer(uuid,uuid,int[],boolean)";
+      expect(sql(`select ${priv("anon", fn)} || ':' || ${priv("authenticated", fn)} || ':' || ${priv("authenticated", "learning.exam_finalize(uuid)")};`).rows).toEqual(["false:true:false"]);
+    });
+
+    it("옛 서명 exam_answer(p_ord) 는 새 함수로 넘어가 같은 검사(1~10·없는 선지)를 거친다", async () => {
+      const s = await started();
+      const old = (ord: number | null) => owner.schema("learning").rpc("exam_answer", { p_sitting: s, p_question: qs[0], p_ord: ord });
+      expect((await old(2)).error).toBeNull();
+      expect((await old(7)).error?.message).toContain("없는 선지");
+      expect((await old(11)).error?.message).toContain("1~10");
+      expect([await choicesOf(s, qs[0]), (await brief(s))[0].selected_ord]).toEqual([[2], 2]);
+      expect((await old(null)).error).toBeNull();
+      expect(await choicesOf(s, qs[0])).toEqual([]);
+    });
+
+    it("롤백 왕복: 내리면 새 함수가 없고 옛 검사(1~5)로, 다시 올리면 1~10", async () => {
+      const strip = (t: string) => t.replace(/^\s*(begin|commit);\s*$/gim, "");
+      const down = strip(readFileSync(`supabase/rollback/${MIGRATION}_down.sql`, "utf8"));
+      const up = readFileSync(`supabase/migrations/${MIGRATION}.sql`, "utf8");
+      const probe = `select (to_regprocedure('learning.exam_answer(uuid,uuid,int[],boolean)') is not null) || ':' || (select pg_get_constraintdef(oid) like '%<= 10%' from pg_constraint where conname = 'exam_answers_selected_ord_check');`;
+      const out = sql(`begin;\n${probe}\n${down}\n${probe}\n${up}\n${probe}\nrollback;`);
+      expect(out.message).toBeNull();
+      expect(out.rows).toEqual(["true:true", "false:false", "true:true"]);
     });
   });
 

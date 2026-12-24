@@ -12,6 +12,7 @@ import { ExamOmrSheet } from "./ExamOmrSheet";
 
 type Answer = { selectedOrd: number | null; confused: boolean };
 const EMPTY: Answer = { selectedOrd: null, confused: false };
+const ordsOf = (a: Answer): number[] => (a.selectedOrd === null ? [] : [a.selectedOrd]);
 const RETRY_MS = 1500;
 /** 클라이언트 마감을 서버 마감보다 앞당기는 안전 여유 */
 const SAFETY_MS = 1000;
@@ -73,7 +74,8 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
   const resultHref = `/exam/${sitting.id}/result`;
 
   const [answers, setAnswers] = useState<Map<string, Answer>>(
-    () => new Map(paper.answers.map((a) => [a.questionId, { selectedOrd: a.selectedOrd, confused: a.confused }])),
+    // 화면은 아직 선지 하나만 고른다(복수 선택 화면은 조각 11). 저장은 고른 선지 목록으로 한다
+    () => new Map(paper.answers.map((a) => [a.questionId, { selectedOrd: a.selectedOrds[0] ?? null, confused: a.confused }])),
   );
   const answersRef = useRef(answers);
   const [idx, setIdx] = useState(0);
@@ -113,7 +115,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
   const saveOnce = (qid: string, failState: SaveFail): Promise<boolean> => {
     const a = answersRef.current.get(qid) ?? EMPTY;
     setPending((n) => n + 1);
-    const p = saveExamAnswerAction({ sittingId: sitting.id, questionId: qid, selectedOrd: a.selectedOrd, confused: a.confused })
+    const p = saveExamAnswerAction({ sittingId: sitting.id, questionId: qid, selectedOrds: ordsOf(a), confused: a.confused })
       .then((r) => r.ok)
       .catch(() => false)
       .then((ok) => {
@@ -255,7 +257,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
 
   const left = useExamCountdown(sitting.startedAt, sitting.durationSec, paper.serverNow, handleTimeout);
 
-  const answerList = useMemo(() => [...answers].map(([questionId, a]) => ({ questionId, ...a })), [answers]);
+  const answerList = useMemo(() => [...answers].map(([questionId, a]) => ({ questionId, selectedOrds: ordsOf(a), confused: a.confused })), [answers]);
   const unanswered = useMemo(() => unansweredNumbers(ids, answerList), [ids, answerList]);
 
   /** 화면 번호(선지 위치 1..) ↔ 저장 값(선지 ord). 문항이 빠졌으면 위치 = ord */

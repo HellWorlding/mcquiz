@@ -7,6 +7,7 @@ import { cleanExplanation, unitPathLabel } from "@/shared/labels";
 import { Markdown, formatOf } from "@/shared/ui/Markdown";
 import { QuestionBadges, SourceQuote } from "@/shared/ui/QuestionMeta";
 import type { ExamResultItem, ExamResultView } from "../../application/exam";
+import { gradeQuizAnswer } from "../../domain/runner";
 import { CIRCLED } from "./ExamQuestionCard";
 import { ReportButton } from "./ReportModal";
 
@@ -127,7 +128,7 @@ function ResultItem({ item, units, subjectId, onAsk }: { item: ExamResultItem; u
   const fmt = formatOf(q);
   const unit = q.unit_id ? unitPathLabel(units, q.unit_id) : null;
   // 채점은 제출 당시 정답(isCorrect), 표시는 현재 정답 — 둘이 어긋나면 알린다
-  const answerChanged = answer.selectedOrd !== null && answer.isCorrect !== (answer.selectedOrd === q.correct_choice);
+  const answerChanged = answer.selectedOrds.length > 0 && answer.isCorrect !== (gradeQuizAnswer(q.choices, answer.selectedOrds) === true);
   return (
     <li className="min-w-0 border-t border-border pt-4 first:border-t-0 first:pt-0">
       <p className="flex flex-wrap items-center gap-1 text-xs">
@@ -145,7 +146,7 @@ function ResultItem({ item, units, subjectId, onAsk }: { item: ExamResultItem; u
       <ul className="mt-2 flex flex-col gap-1.5">
         {q.choices.map((c, i) => {
           const isAnswer = c.ord === q.correct_choice;
-          const isMine = c.ord === answer.selectedOrd;
+          const isMine = answer.selectedOrds.includes(c.ord);
           const tone = isAnswer ? "border-ok bg-ok-soft" : isMine ? "border-bad bg-bad-soft" : "border-border";
           return (
             <li key={c.ord} className={`min-w-0 rounded-xl border px-3 py-2 ${tone}`}>

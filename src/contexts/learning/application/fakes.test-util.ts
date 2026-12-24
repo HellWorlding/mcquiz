@@ -1,5 +1,6 @@
 /** 테스트용 인메모리 포트 (vitest 전용. 런타임 코드에서 import 하지 않는다) */
 import type { CurrentUser } from "@/contexts/access";
+import { gradeSelection } from "@/shared/answer";
 import { ok } from "@/shared/result";
 import { emptyStat } from "../domain/saved-box";
 import { roundScores } from "../domain/round-scores";
@@ -57,10 +58,10 @@ export type FakeState = {
   stats: QuestionStat[];
   /** 레슨 진도 (판정은 DB 몫이라 가짜는 저장만 한다. finishResult 로 판정 결과를 지정) */
   lessonProgress: LessonProgress[];
-  /** 모의고사 응시·답안. examKey 는 채점용 정답표(문항 id → 정답 ord, 없으면 오답) */
+  /** 모의고사 응시·답안. examKey 는 채점용 정답표(문항 id → 정답 ord 또는 ord 목록, 없으면 오답) */
   exams: ExamSittingRow[];
   examAnswers: (ExamAnswerRow & { sittingId: string })[];
-  examKey: Record<string, number>;
+  examKey: Record<string, number | number[]>;
   sets: { id: string; title: string; subjectId?: string }[];
   collections: { id: string; subjectId: string }[];
   /** 묶음 id → 문항 id (questionIds({kind:"collection"}) 용) */
@@ -237,24 +238,27 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
       async answers(id) {
         // RLS: 남의 응시 답안은 빈 목록
         if (!st.exams.some((x) => x.id === id && x.userId === current?.id)) return [];
-        return st.examAnswers.filter((a) => a.sittingId === id).map((a) => ({ questionId: a.questionId, selectedOrd: a.selectedOrd, confused: a.confused, answeredAt: a.answeredAt, isCorrect: a.isCorrect }));
+        return st.examAnswers.filter((a) => a.sittingId === id).map((a) => ({ questionId: a.questionId, selectedOrds: [...a.selectedOrds], confused: a.confused, answeredAt: a.answeredAt, isCorrect: a.isCorrect }));
       },
-      async answer({ sittingId, questionId, selectedOrd, confused }) {
+      async answer({ sittingId, questionId, selectedOrds, confused }) {
         const s = own(sittingId);
         if (s.submittedAt) throw new Error("이미 제출한 응시입니다");
         if (ms(st.now) > deadline(s) + 5000) throw new Error("시험 시간이 끝났습니다");
         if (!s.questionIds.includes(questionId)) throw new Error("시험지에 없는 문항입니다");
-        if (selectedOrd !== null && !(selectedOrd >= 1 && selectedOrd <= 5)) throw new Error("선지 번호는 1~5 입니다");
+        if (!selectedOrds.every((o) => o >= 1 && o <= 10)) throw new Error("선지 번호는 1~10 입니다");
+        const q = st.questions.find((x) => x.id === questionId);
+        if (q?.choices.length && !selectedOrds.every((o) => q.choices.some((c) => c.ord === o))) throw new Error("이 문항에 없는 선지입니다");
         const a = st.examAnswers.find((x) => x.sittingId === sittingId && x.questionId === questionId);
-        if (a) Object.assign(a, { selectedOrd, confused: confused ?? a.confused, answeredAt: st.now });
-        else st.examAnswers.push({ sittingId, questionId, selectedOrd, confused: confused ?? false, answeredAt: st.now, isCorrect: null });
+        if (a) Object.assign(a, { selectedOrds: [...selectedOrds], confused: confused ?? a.confused, answeredAt: st.now });
+        else st.examAnswers.push({ sittingId, questionId, selectedOrds: [...selectedOrds], confused: confused ?? false, answeredAt: st.now, isCorrect: null });
       },
       async submit(id) {
         const s = own(id);
         if (s.submittedAt) return { ...s };
         let correct = 0;
         for (const a of st.examAnswers.filter((x) => x.sittingId === id)) {
-          a.isCorrect = a.selectedOrd !== null && a.selectedOrd === st.examKey[a.questionId];
+          // DB exam_finalize 와 같은 규칙: 집합이 같을 때만 정답, 고른 선지 없음·정답 미지정은 오답(MA15)
+          a.isCorrect = gradeSelection([st.examKey[a.questionId] ?? []].flat(), a.selectedOrds) === true;
           if (a.isCorrect) correct++;
         }
         const now = ms(st.now);
