@@ -11,7 +11,7 @@ export const metadata = { title: "문제지 인쇄" };
  * 문제지 인쇄 화면 (/learn/practice/[id]/print?units=a,b&mode=questions|answers|explanations).
  * 읽기 권한은 과목 화면과 같다(RLS): 읽을 수 없는 과목은 404, 모의고사 전용 과목은 모의고사 화면으로.
  */
-export default async function WorksheetPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ units?: string; mode?: string }> }) {
+export default async function WorksheetPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ units?: string | string[]; mode?: string | string[] }> }) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const subject = await getSubject(id);
   if (!subject) notFound();

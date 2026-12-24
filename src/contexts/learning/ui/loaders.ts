@@ -19,7 +19,7 @@ import { examDefaults, getExamPaper, getExamResult, listExamSittings, type ExamD
 import type { ExamSittingRow } from "../application/ports";
 import { err, ok, type Result } from "@/shared/result";
 import { buildWorksheet, type Worksheet } from "../application/worksheet";
-import { parseUnitIds, parseWorksheetMode, type WorksheetMode } from "../domain/worksheet";
+import { parseUnitIds, parseWorksheetMode, type QueryValue, type WorksheetMode } from "../domain/worksheet";
 import { attemptCounts, rankSolvedSubjects, rankSubjects, subjectActivity as activity, unitAttemptCountMap, unitProgress as progress, unitRoundScoreMap } from "../application/stats";
 
 /** 퀴즈 주소 + "개념 확인 포함" 거름망(check=1). 거름망은 화면 규칙이라 로더가 범위에 싣는다 */
@@ -319,6 +319,6 @@ export async function loadWorksheet(subjectId: string, unitIds: string[]): Promi
 }
 
 /** 문제지 주소(?units=…&mode=…) → 단원 id 목록·모드 */
-export function parseWorksheetParams(sp: { units?: string; mode?: string }): { unitIds: string[]; mode: WorksheetMode } {
+export function parseWorksheetParams(sp: { units?: QueryValue; mode?: QueryValue }): { unitIds: string[]; mode: WorksheetMode } {
   return { unitIds: parseUnitIds(sp.units), mode: parseWorksheetMode(sp.mode) };
 }

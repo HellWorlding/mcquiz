@@ -18,8 +18,9 @@ export async function questionIds(deps: CatalogDeps, scope: QuestionScope): Prom
       const all = await deps.units.subtree(scope.unitIds);
       if (all.length === 0) return [];
       const rows = await deps.questions.idsInUnits(scope.subjectId, all, scope.includeCheck ?? false);
-      // 단원 순서(선택 순서 → 하위 순서)대로 정렬. 같은 단원 안에서는 리포지토리의 세트·번호 순서 유지
-      const unitOrder = new Map(all.map((id, i) => [id, i]));
+      // 단원 순서(선택 순서 → 하위 순서)대로 정렬. 같은 단원 안에서는 리포지토리의 세트·번호 순서 유지.
+      // subtree 의 반환 순서는 보장되지 않으므로, 호출자가 준 unitIds 순서를 먼저 따른다
+      const unitOrder = new Map([...new Set([...scope.unitIds, ...all])].map((id, i) => [id, i]));
       return rows.sort((a, b) => (unitOrder.get(a.unitId ?? "") ?? 0) - (unitOrder.get(b.unitId ?? "") ?? 0)).map((r) => r.id);
     }
     case "collection": {

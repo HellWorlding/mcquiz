@@ -23,9 +23,12 @@ export async function buildWorksheet(catalog: WorksheetCatalog, input: { subject
     const [units, tree] = await Promise.all([catalog.listUnits(input.subjectId), catalog.unitTree(input.subjectId)]);
     const order = flattenTree(tree).map((u) => u.id);
     const known = new Set(order);
-    const picked = input.unitIds.filter((id) => known.has(id));
+    const picked = new Set(input.unitIds.filter((id) => known.has(id)));
+    // 고른 단원과 그 하위를 트리 앞위 순서로 펼친다. 상한(300)은 이 순서에서 앞부터 자르므로 순서를 여기서 정한다.
     // 단원을 골랐는데 모두 이 과목 것이 아니면 빈 문제지 (다른 과목 단원 id 를 과목 전체로 오해하지 않는다)
-    const roots = input.unitIds.length === 0 ? tree.map((u) => u.id) : picked;
+    const parentOf = new Map(units.map((u) => [u.id, u.parentId]));
+    const inPicked = (id: string | null): boolean => (id === null ? false : picked.has(id) || inPicked(parentOf.get(id) ?? null));
+    const roots = input.unitIds.length === 0 ? order : order.filter((id) => inPicked(id));
     const ids = roots.length === 0 ? [] : await catalog.questionIds({ kind: "units", subjectId: input.subjectId, unitIds: roots });
     const capped = capIds(ids, input.limit ?? WORKSHEET_LIMIT);
     const rows = await catalog.printQuestionsByIds(capped.ids);
