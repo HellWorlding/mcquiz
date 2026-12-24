@@ -10,7 +10,13 @@ export type EmbedOptions = {
   onBatch?: (p: EmbedProgress) => void;
 };
 
+/** 임베딩 API 한 번에 보내는 조각 수 */
 const BATCH = 64;
+/**
+ * 한 번에 저장하는 조각 수. 운영 DB(nano)는 문장 하나가 8초를 넘기면 끊는데, HNSW 인덱스 갱신이 행마다 무거워
+ * 64개를 한 문장으로 upsert 하면 넘칠 수 있다. API 결과는 64개씩 받되 저장은 이만큼씩 나눠 차례로 한다.
+ */
+export const SAVE_BATCH = 4;
 
 /**
  * K2. 임베딩이 없는(또는 모델이 다른) 조각을 찾아 임베딩을 채운다. 등록 직후(자료 하나)와 스크립트(과목 전체) 양쪽에서 쓴다.
@@ -38,7 +44,11 @@ export async function embedPending(deps: KnowledgeDeps, target: EmbedTarget, opt
         if (signal?.aborted) break; // 시간이 다 됐다: 실패가 아니라 남은 조각으로 돌려준다
         throw e;
       }
-      await deps.chunks.saveEmbeddings(batch, vectors.map(toVectorLiteral), provider.model, deps.now().toISOString());
+      const literals = vectors.map(toVectorLiteral);
+      const atIso = deps.now().toISOString();
+      for (let j = 0; j < batch.length; j += SAVE_BATCH) {
+        await deps.chunks.saveEmbeddings(batch.slice(j, j + SAVE_BATCH), literals.slice(j, j + SAVE_BATCH), provider.model, atIso);
+      }
       done += batch.length;
       opts.onBatch?.({ total, done, skipped: false, failed: null });
     }
