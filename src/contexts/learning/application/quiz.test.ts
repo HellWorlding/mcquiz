@@ -42,6 +42,35 @@ describe("모의고사 전용 과목은 일반 퀴즈로 풀 수 없다", () => 
   });
 });
 
+describe("숨긴 단원은 과목 전체·단원 풀기에서만 빠진다 (D-053)", () => {
+  const units = [{ id: "unitA", parent_id: null, no: 1, title: "기초", sort: 0, priority: null }, { id: "H", parent_id: null, no: 2, title: "숨김", sort: 1, priority: null }];
+  const qsH = qs.map((q) => (q.id === "q5" || q.id === "q6" ? { ...q, unit_id: "H" } : q));
+  const hidden = (userId: string) => [{ userId, kind: "unit" as const, targetId: "H", createdAt: "2026-12-24T00:00:00Z" }];
+  const run = { order: { kind: "seq", offset: 0 }, count: "all" } as const;
+  it("전체(filter all): 숨긴 단원 문항을 뺀다", async () => {
+    const { deps } = fakeDeps(user, { questions: qsH, units, hidden: hidden(user.id) });
+    const r = await resolveQuizIds(deps, { ...run, scope: { kind: "subject", subjectId: "S" }, filter: "all" });
+    expect(r).toEqual({ ok: true, data: { ids: ["q1", "q2", "q3", "q4"], total: 4 } });
+  });
+  it("틀림 필터는 숨김과 무관하게 기록 그대로", async () => {
+    const stats = [stat("q5", { attemptCount: 2, wrongCount: 1, wrongAfter: true, unitId: "H" }), stat("q1", { attemptCount: 1, wrongCount: 1, wrongAfter: true })];
+    const { deps } = fakeDeps(user, { questions: qsH, units, hidden: hidden(user.id), stats });
+    const r = await resolveQuizIds(deps, { ...run, scope: { kind: "subject", subjectId: "S" }, filter: "wrong" });
+    expect(r.ok && r.data.ids.sort()).toEqual(["q1", "q5"]);
+  });
+  it("약점 섞기는 숨김과 무관하게 저장함 문항을 섞는다", async () => {
+    const stats = [stat("q5", { attemptCount: 2, wrongCount: 2, wrongAfter: true, unitId: "H" })];
+    const { deps } = fakeDeps(user, { questions: qsH, units, hidden: hidden(user.id), stats });
+    const r = await resolveQuizIds(deps, { ...run, scope: { kind: "subject", subjectId: "S" }, filter: "wrong", weakMix: true, count: 20 });
+    expect(r.ok && r.data.ids).toContain("q5");
+  });
+  it("게스트는 숨김의 영향이 없다", async () => {
+    const { deps } = fakeDeps(null, { questions: qsH, units, hidden: hidden(user.id) });
+    const r = await resolveQuizIds(deps, { ...run, scope: { kind: "subject", subjectId: "S" }, filter: "all" });
+    expect(r).toEqual({ ok: true, data: { ids: ["q1", "q2", "q3", "q4", "q5", "q6"], total: 6 } });
+  });
+});
+
 describe("assembleQuiz (옛 resolveQuiz)", () => {
   it("범위 → 순서대로 offset/count", async () => {
     const { deps } = fakeDeps(user, { questions: qs });
