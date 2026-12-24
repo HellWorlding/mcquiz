@@ -24,8 +24,11 @@ export const isLearningFilter = (v: unknown): v is LearningFilter => typeof v ==
 export type QuizOrder = { kind: "seq"; offset: number } | { kind: "random"; seed: number };
 export type QuizCount = number | "all";
 
-/** 진행 상태(QuizSession)에 저장되는 문항 상태. 아직 답하지 않은 문항도 시간만 들고 있을 수 있다 */
-export type SessionAnswer = { selectedOrd: number | null; isCorrect: boolean | null; confused: boolean; elapsedSec?: number | null };
+/**
+ * 진행 상태(QuizSession)에 저장되는 문항 상태. 아직 답하지 않은 문항도 시간만 들고 있을 수 있다.
+ * selectedOrds = 고른 선지(원래 ord). 빈 목록 = 안 고름. 옛 문서의 selectedOrd 하나는 읽을 때 목록으로 바꾼다(normalizeSessionAnswers)
+ */
+export type SessionAnswer = { selectedOrds: number[]; isCorrect: boolean | null; confused: boolean; elapsedSec?: number | null };
 
 export type QuizSession = {
   id: SessionId;
@@ -42,11 +45,11 @@ export type QuizSession = {
 /** 이어서 풀기 목록의 한 줄 */
 export type UnfinishedSession = { id: SessionId; title: string; position: number; total: number; updatedAt: string };
 
-/** 풀이 (추가 전용) */
+/** 풀이 (추가 전용). selectedOrds = 고른 선지 ord 오름차순 (learning.attempt_choices), 빈 목록 = 안 고름(헷갈림만) */
 export type Attempt = {
   id: AttemptId;
   questionId: QuestionId;
-  selectedOrd: number | null;
+  selectedOrds: number[];
   isCorrect: boolean | null;
   confused: boolean;
   elapsedSec: number | null;

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { usePathname, useSearchParams } from "next/navigation";
 import type { QuizChoice as Choice, QuizQuestion as QuestionWithChoices, ResumeState, SessionAnswer } from "../../domain/types";
 import { hashString, shuffled } from "../../domain/shuffle";
-import { firstUnansweredIndex, unansweredCount, visibleMarks } from "../../domain/runner";
+import { firstUnansweredIndex, isAnswered, unansweredCount, visibleMarks } from "../../domain/runner";
 import { acceptAddressSnapshot, listHashOf, snapshotKey, type QuizSnapshot } from "../../domain/snapshot";
 import { readSnapshot, removeSnapshot, tabStore, writeSnapshot } from "../snapshot-store";
 import { dismissQuestionsAction, recordAttemptAction, saveProgressAction, saveQuestionAction, setConfusedAction, undismissQuestionsAction } from "../actions";
@@ -111,7 +111,7 @@ function formatElapsed(sec: number, cap: string): string {
 }
 
 type Answer = {
-  selectedOrd: number | null; // 원본 선지 번호
+  selectedOrds: number[]; // 원본 선지 번호 (빈 목록 = 안 고름)
   isCorrect: boolean | null;
   confused: boolean;
   attemptId: string | null;
@@ -159,7 +159,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     const out: Record<string, Answer> = {};
     for (const [qid, a] of Object.entries(resume?.answers ?? {})) out[qid] = { ...a, attemptId: null };
     // 헷갈림은 다시 끄기 전까지 유지: 지난 풀이에서 켜 둔 문항은 켠 채로 시작한다 (답을 고르면 새 풀이에 이어진다)
-    for (const qid of confusedIds) out[qid] = out[qid] ? { ...out[qid], confused: true } : { selectedOrd: null, isCorrect: null, confused: true, attemptId: null };
+    for (const qid of confusedIds) out[qid] = out[qid] ? { ...out[qid], confused: true } : { selectedOrds: [], isCorrect: null, confused: true, attemptId: null };
     return out;
   });
   const [sessionId, setSessionId] = useState<string | null>(restored?.sessionId ?? resume?.id ?? null);
@@ -272,9 +272,9 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       if (isGuest) return;
       const compact: Record<string, SessionAnswer> = {};
       const times = elapsedRef.current;
-      for (const [qid, a] of Object.entries(ans)) compact[qid] = { selectedOrd: a.selectedOrd, isCorrect: a.isCorrect, confused: a.confused, elapsedSec: times[qid] ?? 0 };
+      for (const [qid, a] of Object.entries(ans)) compact[qid] = { selectedOrds: a.selectedOrds, isCorrect: a.isCorrect, confused: a.confused, elapsedSec: times[qid] ?? 0 };
       // 아직 답하지 않았지만 시간이 쌓인 문항도 시간만 저장해 둔다 (이어서 풀 때 전체 시간 보존)
-      for (const [qid, sec] of Object.entries(times)) if (!(qid in compact) && sec > 0) compact[qid] = { selectedOrd: null, isCorrect: null, confused: false, elapsedSec: sec };
+      for (const [qid, sec] of Object.entries(times)) if (!(qid in compact) && sec > 0) compact[qid] = { selectedOrds: [], isCorrect: null, confused: false, elapsedSec: sec };
       const run = async () => {
         let r: Awaited<ReturnType<typeof saveProgressAction>>;
         try {
@@ -313,7 +313,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
   const [showAll, setShowAll] = useState(false);
   const [finished, setFinished] = useState(restored?.finished ?? false);
   // 게스트 체험은 첫 답을 고른 순간 쿠키에 기록한다 (결과 화면까지 안 가고 다른 세트를 열어 상한을 넘기지 못하게 — 검토 N4)
-  const trialMarked = useRef(!!restored && Object.values(restored.answers).some((x) => x.selectedOrd !== null));
+  const trialMarked = useRef(!!restored && Object.values(restored.answers).some(isAnswered));
   const markTrial = useCallback(() => {
     if (!isGuest || trialMarked.current) return;
     trialMarked.current = true;
@@ -372,7 +372,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
   const q = questions[idx];
   const order = useMemo(() => (q ? shuffleChoices(q, salt) : []), [q, salt]);
   const a = q ? answers[q.id] : undefined;
-  const answered = !!a && a.selectedOrd !== null;
+  const answered = isAnswered(a);
   const qid = q?.id ?? null;
   const capped = qid ? (elapsed[qid] ?? 0) >= TIMER_CAP : true;
   useEffect(() => {
@@ -427,7 +427,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       const isCorrect = q.correct_choice === null ? null : choice.ord === q.correct_choice;
       const prev = answers[q.id];
       const confused = prev?.confused ?? false;
-      const nextAnswers = { ...answers, [q.id]: { selectedOrd: choice.ord, isCorrect, confused, attemptId: prev?.attemptId ?? null } };
+      const nextAnswers = { ...answers, [q.id]: { selectedOrds: [choice.ord], isCorrect, confused, attemptId: prev?.attemptId ?? null } };
       setAnswers(nextAnswers);
       if (isGuest) {
         markTrial();
@@ -438,7 +438,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
         // 플래시카드에서 먼저 헷갈림을 눌러 둔 경우: 기존 기록은 두고 새 기록을 남긴다
       }
       try {
-        const r = await recordAttemptAction({ questionId: q.id, selectedOrd: choice.ord, isCorrect, confused, elapsedSec: elapsed[q.id] ?? 0 });
+        const r = await recordAttemptAction({ questionId: q.id, selectedOrds: [choice.ord], confused, elapsedSec: elapsed[q.id] ?? 0 });
         if (r.ok && r.data) setAnswers((s) => ({ ...s, [q.id]: { ...s[q.id], attemptId: r.data } }));
         else if (!r.ok) setSyncError(true);
       } catch {
@@ -454,7 +454,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     const next = !marksOf(q.id).confused;
     const nextAnswers = {
       ...answers,
-      [q.id]: { selectedOrd: cur?.selectedOrd ?? null, isCorrect: cur?.isCorrect ?? null, confused: next, attemptId: cur?.attemptId ?? null },
+      [q.id]: { selectedOrds: cur?.selectedOrds ?? [], isCorrect: cur?.isCorrect ?? null, confused: next, attemptId: cur?.attemptId ?? null },
     };
     setAnswers(nextAnswers);
     if (isGuest) return;
@@ -464,7 +464,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       if (cur?.attemptId) {
         await setConfusedAction(cur.attemptId, next);
       } else {
-        const r = await recordAttemptAction({ questionId: q.id, selectedOrd: null, isCorrect: null, confused: next });
+        const r = await recordAttemptAction({ questionId: q.id, selectedOrds: [], confused: next });
         if (r.ok && r.data) setAnswers((s) => ({ ...s, [q.id]: { ...s[q.id], attemptId: r.data } }));
       }
     } catch {
@@ -601,7 +601,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       questions.map((x) => x.id),
       answers,
     );
-    const graded = questions.filter((x) => answers[x.id]?.selectedOrd !== null && answers[x.id]?.selectedOrd !== undefined);
+    const graded = questions.filter((x) => isAnswered(answers[x.id]));
     const correct = graded.filter((x) => answers[x.id]?.isCorrect === true);
     const wrong = questions.filter((x) => answers[x.id]?.isCorrect === false);
     const confused = questions.filter((x) => marksOf(x.id).confused);
@@ -694,7 +694,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-8 lg:grid-cols-5">
       {questions.map((x, i) => {
         const an = answers[x.id];
-        const done = an?.selectedOrd !== null && an?.selectedOrd !== undefined;
+        const done = isAnswered(an);
         const cls = !done
           ? "bg-card border-border"
           : an?.isCorrect
@@ -792,7 +792,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
           {q.correct_choice !== null && q.needs_review && <p className="mt-2 text-sm text-warn">{t("quiz.needs_review_warn")}</p>}
           <ul className="mt-4 flex flex-col gap-2">
             {order.map((c, i) => {
-              const picked = a?.selectedOrd === c.ord;
+              const picked = !!a?.selectedOrds.includes(c.ord);
               const isAns = q.correct_choice !== null && c.ord === q.correct_choice;
               // 지운 선지는 모드를 꺼도 지워진 채로 둔다 (× 칸만 사라진다). 되살리려면 모드를 켜고 × 를 다시 누른다
               const out = !answered && struck.has(`${q.id}:${c.ord}`);
@@ -854,7 +854,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
                   <ul className="flex flex-col gap-1.5">
                     {order.map((c, i) => {
                       const isAns = q.correct_choice !== null && c.ord === q.correct_choice;
-                      const picked = a?.selectedOrd === c.ord;
+                      const picked = !!a?.selectedOrds.includes(c.ord);
                       if (!showAll && !isAns && !picked) return null;
                       const ex = cleanExplanation(c.explanation);
                       if (!ex) return null;
@@ -951,7 +951,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
         <div className="mb-2 flex items-center justify-between text-xs text-muted">
           <span>{t("quiz.nav")}</span>
           <span className="tabular-nums">
-            {Object.values(answers).filter((a) => a.selectedOrd !== null).length}/{questions.length}
+            {Object.values(answers).filter(isAnswered).length}/{questions.length}
           </span>
         </div>
         {navGrid}
@@ -962,7 +962,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
         <div className="mb-2 flex items-center justify-between text-xs text-muted">
           <span>{t("quiz.nav")}</span>
           <span className="tabular-nums">
-            {Object.values(answers).filter((a) => a.selectedOrd !== null).length}/{questions.length}
+            {Object.values(answers).filter(isAnswered).length}/{questions.length}
           </span>
         </div>
         {navGrid}
@@ -1122,7 +1122,7 @@ function ReviewList({
         {shown.map((q, i) => {
           const ans = answers[q.id];
           const correct = q.choices.find((c) => c.ord === q.correct_choice);
-          const picked = q.choices.find((c) => c.ord === ans?.selectedOrd);
+          const picked = q.choices.find((c) => !!ans?.selectedOrds.includes(c.ord));
           return (
             <li key={q.id} className={`border-t border-border pt-3 first:border-t-0 first:pt-0 ${selecting ? "flex gap-2" : ""}`}>
               {selecting && (

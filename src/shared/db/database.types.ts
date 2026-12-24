@@ -1029,6 +1029,9 @@ isOneToOne: false
               "attempt_count": number,"confused_after": boolean,"difficulty": string,"kind": string,"last_correct": boolean,"last_graded_at": string,"last_weak_at": string,"question_id": string,"saved": boolean,"set_id": string,"tags": (string)[],"topic": string,"trap_types": (string)[],"unit_id": string,"wrong_after": boolean,"wrong_count": number
             }[]
                            },
+"record_attempt":
+{ Args: { "p_confused"?: boolean,"p_elapsed_sec"?: number,"p_ords": (number)[],"p_question": string }; Returns: string
+                           },
 "record_lesson_page":
 { Args: { "p_lesson": string,"p_page": number,"p_page_count": number }; Returns: {
               "check_rounds": number,

@@ -4,6 +4,7 @@ import { ok } from "@/shared/result";
 import { emptyStat } from "../domain/saved-box";
 import { roundScores } from "../domain/round-scores";
 import { examQuestionView } from "../domain/mock-exam";
+import { gradeQuizAnswer } from "../domain/runner";
 import type { LessonProgress } from "../domain/lesson-progress";
 import type { HiddenKind } from "../domain/hidden";
 import type { Attempt, LearningUnit, MarkKind, QuestionStat, QuizQuestion, QuizSession } from "../domain/types";
@@ -11,7 +12,8 @@ import type { ExamAnswerRow, ExamSittingRow, LearningDeps, SessionRow } from "./
 
 export const user: CurrentUser = { id: "u1", email: "u@x", displayName: null, isAdmin: false, aiLimit: null };
 
-export const makeQuestion = (id: string, over: Partial<QuizQuestion> = {}): QuizQuestion => ({
+/** 가짜 문항. 선지의 is_correct 를 주지 않으면 correct_choice 로 채운다 (catalog 에서 읽은 선지에는 늘 있다) */
+export const makeQuestion = (id: string, over: Partial<QuizQuestion> = {}): QuizQuestion => withCorrectMarks({
   id,
   subject_id: "S",
   unit_id: "unitA",
@@ -38,6 +40,10 @@ export const makeQuestion = (id: string, over: Partial<QuizQuestion> = {}): Quiz
   ],
   ...over,
 });
+
+function withCorrectMarks(q: QuizQuestion): QuizQuestion {
+  return { ...q, choices: q.choices.map((c) => ({ ...c, is_correct: c.is_correct ?? c.ord === q.correct_choice })) };
+}
 
 export type FakeState = {
   questions: QuizQuestion[];
@@ -102,9 +108,16 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
   const deps: LearningDeps = {
     user: current,
     attempts: {
-      async add(a) {
+      // DB 함수 learning.record_attempt 흉내: 문항이 있어야 하고(읽기 권한), 고른 ord 는 그 문항의 선지(MA4), 채점은 선지의 is_correct (MA16)
+      async record(a) {
+        const q = st.questions.find((x) => x.id === a.questionId);
+        if (!q) throw new Error("question_not_found");
+        if (!a.selectedOrds.every((o) => q.choices.some((c) => c.ord === o))) throw new Error("invalid_choice");
+        const isCorrect = gradeQuizAnswer(q.choices, a.selectedOrds);
+        // 가짜 데이터에 정답 표시가 빠졌으면 조용히 미채점(null)으로 넘기지 않는다
+        if (isCorrect === "missing") throw new Error(`가짜 문항 ${q.id} 의 선지에 is_correct 가 없습니다`);
         const id = `att${++seq}`;
-        st.attempts.push({ id, ...a, createdAt: st.now });
+        st.attempts.push({ id, ...a, isCorrect, createdAt: st.now });
         return id;
       },
       async setConfused(id, userId, confused) {

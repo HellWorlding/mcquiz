@@ -98,17 +98,20 @@ export function unitTitlePathOf(units: readonly ExportUnit[], unitId: string | n
   return path;
 }
 
-/** 풀이 목록 + 저장 표시 + 메모 → 내 기록 한 줄. 집계(QuestionStat)만 있을 때는 recordFromStat 을 쓴다 */
-export function buildRecord(attempts: readonly Pick<Attempt, "selectedOrd" | "isCorrect" | "confused" | "createdAt" | "elapsedSec">[], saved: boolean, note: string | null): ExportRecord {
+/**
+ * 풀이 목록 + 저장 표시 + 메모 → 내 기록 한 줄. 집계(QuestionStat)만 있을 때는 recordFromStat 을 쓴다.
+ * 풀이 수 = 고른 선지가 있는 풀이. wrongPicks = 오답 풀이에서 그 선지를 고른 횟수(복수 선택이면 고른 선지마다 +1, PRD-multi-answer §5.4)
+ */
+export function buildRecord(attempts: readonly Pick<Attempt, "selectedOrds" | "isCorrect" | "confused" | "createdAt" | "elapsedSec">[], saved: boolean, note: string | null): ExportRecord {
   const g = { attempts: 0, wrong: 0, confused: 0, last: null as boolean | null, lastAt: null as string | null, wrongPicks: {} as Record<number, number>, secs: [] as number[] };
   for (const a of [...attempts].sort((x, y) => x.createdAt.localeCompare(y.createdAt))) {
-    if (a.selectedOrd !== null) {
+    if (a.selectedOrds.length > 0) {
       g.attempts++;
       g.last = a.isCorrect;
       g.lastAt = a.createdAt;
       if (a.isCorrect === false) {
         g.wrong++;
-        g.wrongPicks[a.selectedOrd] = (g.wrongPicks[a.selectedOrd] ?? 0) + 1;
+        for (const o of a.selectedOrds) g.wrongPicks[o] = (g.wrongPicks[o] ?? 0) + 1;
       }
       if (a.elapsedSec) g.secs.push(a.elapsedSec);
     }

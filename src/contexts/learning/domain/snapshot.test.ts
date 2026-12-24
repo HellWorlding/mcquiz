@@ -8,7 +8,7 @@ const snap = (over: Partial<QuizSnapshot> = {}): QuizSnapshot => ({
   listHash: listHashOf(ids),
   sessionId: null,
   idx: 2,
-  answers: { q1: { selectedOrd: 1, isCorrect: true, confused: false, attemptId: "a1" }, q2: { selectedOrd: 3, isCorrect: false, confused: true, attemptId: null } },
+  answers: { q1: { selectedOrds: [1], isCorrect: true, confused: false, attemptId: "a1" }, q2: { selectedOrds: [3], isCorrect: false, confused: true, attemptId: null } },
   elapsed: { q1: 12, q2: 30, q3: 4 },
   dismissed: ["q2"],
   finished: false,
@@ -81,5 +81,12 @@ describe("D-026 주소 키 스냅샷 쓰기 여부", () => {
     const x = snap({ sessionId: "S1", salt: 5 });
     expect(acceptAddressSnapshot(x, 5)).toBe(x);
     expect(acceptAddressSnapshot(x, 6)).toBeNull();
+  });
+  it("옛 모양(selectedOrd 하나) 스냅샷도 고른 선지 목록으로 읽는다", () => {
+    const old = { ...snap(), answers: { q1: { selectedOrd: 2, isCorrect: false, confused: false, attemptId: null }, q2: { selectedOrd: null, isCorrect: null, confused: true, attemptId: null } } };
+    expect(parseSnapshot(JSON.stringify(old), listHashOf(ids), ids.length)?.answers).toEqual({
+      q1: { selectedOrds: [2], isCorrect: false, confused: false, attemptId: null },
+      q2: { selectedOrds: [], isCorrect: null, confused: true, attemptId: null },
+    });
   });
 });

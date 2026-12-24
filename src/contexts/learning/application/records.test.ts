@@ -11,7 +11,7 @@ describe("hasRecords", () => {
   it("풀이·표시·메모·모의고사 답안이 있는 문항만 true, 남의 기록은 무시, 중복 id 정리", async () => {
     const { deps, st } = fakeDeps(user);
     const other = "someone-else";
-    st.attempts.push({ id: "a1", questionId: "q1", selectedOrd: 1, isCorrect: true, confused: false, elapsedSec: null, createdAt: st.now, userId: user.id } as never);
+    st.attempts.push({ id: "a1", questionId: "q1", selectedOrds: [1], isCorrect: true, confused: false, elapsedSec: null, createdAt: st.now, userId: user.id } as never);
     st.marks.push({ userId: user.id, questionId: "q2", kind: "saved", at: st.now });
     st.notes.push({ userId: user.id, questionId: "q3", content: "m", updatedAt: st.now });
     st.marks.push({ userId: other, questionId: "q5", kind: "saved", at: st.now });

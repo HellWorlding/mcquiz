@@ -27,7 +27,7 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref, ne
   const [progress, setProgress] = useState<LessonProgress | null>(initialProgress);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  type SavePayload = { questionId: string; selectedOrd: number; isCorrect: boolean | null; confused: boolean };
+  type SavePayload = { questionId: string; selectedOrds: number[]; confused: boolean };
   // 문항별 풀이 저장. 실패한 저장은 남겨 두었다가 바퀴를 마치기 전에 다시 보낸다
   const saves = useRef(new Map<string, PendingSave<SavePayload>>());
   // 문항별 풀이 기록 id (헷갈림 토글이 이 기록의 confused 를 바꾼다) · 이번 화면에서 헷갈림을 켠 문항
@@ -68,7 +68,7 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref, ne
       const correct = graded && ord === q.correct_choice;
       setAnswers((s) => ({ ...s, [q.id]: { selectedOrd: ord, correct } }));
       setError(null);
-      const payload: SavePayload = { questionId: q.id, selectedOrd: ord, isCorrect: graded ? correct : null, confused: !!confused[q.id] };
+      const payload: SavePayload = { questionId: q.id, selectedOrds: [ord], confused: !!confused[q.id] };
       saves.current.set(q.id, { payload, promise: save(payload) });
     },
     [q, answers, save, confused],

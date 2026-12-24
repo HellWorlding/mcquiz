@@ -18,10 +18,15 @@ import type { ExamQuestionView } from "../domain/mock-exam";
 import type { LatestLesson, LessonProgress } from "../domain/lesson-progress";
 import type { HiddenItem, HiddenKind } from "../domain/hidden";
 
-export type NewAttempt = { userId: string; questionId: string; selectedOrd: number | null; isCorrect: boolean | null; confused: boolean; elapsedSec: number | null };
+/** 새 풀이. 정오(is_correct)는 넣지 않는다 — 기록 함수가 선지의 정답 표시로 채점한다 (MA16) */
+export type NewAttempt = { userId: string; questionId: string; selectedOrds: number[]; confused: boolean; elapsedSec: number | null };
 
 export type AttemptRepo = {
-  add(a: NewAttempt): Promise<string>;
+  /**
+   * 풀이 + 고른 선지를 한 호출(한 트랜잭션)로 기록하고 서버가 채점한다 (§7-5). 풀이 id 를 돌려준다.
+   * 읽을 수 없는 문항·그 문항의 선지가 아닌 ord(MA4) 는 throw 하고 아무것도 남기지 않는다
+   */
+  record(a: NewAttempt): Promise<string>;
   /** 자기 풀이에 한해 confused 만 바꾼다 (L1) */
   setConfused(attemptId: string, userId: string, confused: boolean): Promise<void>;
   /** 내 풀이 (내보내기용). created_at 순 */
