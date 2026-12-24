@@ -3,13 +3,12 @@ import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { subtreeIds, type TreeNode } from "@/shared/tree";
-import type { Collection, QuestionSet, Subject, Unit } from "@/contexts/catalog";
+import type { Subject, Unit } from "@/contexts/catalog";
 import { deleteSessionAction } from "../actions";
 import type { UnfinishedSession, UnitAttemptCounts as UnitRounds, UnitProgressRow, UnitRoundScores } from "../../domain/types";
 import { DIFFICULTIES, difficultyLabel, isKoreanTitle, rangeLabel } from "@/shared/labels";
 import { useLang, useT } from "@/shared/i18n/client";
 import { unitRoundInfo } from "../../domain/unit-round-info";
-import { CollectionsPanel } from "./CollectionsPanel";
 import { StartHeader } from "./StartHeader";
 import { UnitRow } from "./UnitRow";
 import { CHECK_PARAM } from "../check-question";
@@ -19,30 +18,24 @@ type UnitProgress = UnitProgressRow[];
 type Props = {
   subject: Subject;
   units: TreeNode<Unit>[];
-  sets: QuestionSet[];
-  collections: TreeNode<Collection>[];
   unitCounts: Record<string, number>;
   unitRounds: UnitRounds;
   unitProgress: UnitProgress;
   unitRoundScores: UnitRoundScores;
-  collectionCounts: Record<string, number>;
-  user: { id: string; isAdmin: boolean } | null;
   sessions: UnfinishedSession[];
 };
 
-type Tab = "units" | "collections" | "sets";
 const COUNTS = ["10", "20", "40", "all"] as const;
 
 /**
- * 문제 풀기 시작 화면: 이어서 풀기, 단원·묶음·세트 탭, 거름망.
+ * 문제 풀기 시작 화면: 이어서 풀기, 단원 선택, 거름망. 묶음·세트 선택은 학습자에게 보이지 않는다(D-052).
  * 모의고사 입구는 여기 없다 (모의고사 모드의 ExamSetList). 모의고사 전용 과목은 페이지가 모의고사 화면으로 넘긴다.
  */
-export function PracticeStart({ subject, units, sets, collections, unitCounts, unitRounds, unitProgress, unitRoundScores, collectionCounts, user, sessions }: Props) {
+export function PracticeStart({ subject, units, unitCounts, unitRounds, unitProgress, unitRoundScores, sessions }: Props) {
   const router = useRouter();
   const t = useT();
   const lang = useLang();
   const [sessionPending, startSessionTransition] = useTransition();
-  const [tab, setTab] = useState<Tab>(units.length ? "units" : sets.length ? "sets" : "collections");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [count, setCount] = useState<(typeof COUNTS)[number]>("all");
   const [order, setOrder] = useState<"seq" | "random">("seq");
@@ -121,6 +114,10 @@ export function PracticeStart({ subject, units, sets, collections, unitCounts, u
     setOffset(0);
   };
 
+  // 상위가 선택된 하위는 빼고 보낸다 (서버가 하위를 다시 펼친다)
+  const roots = allUnits.filter((u) => selected.has(u.id) && !(u.parentId && selected.has(u.parentId)));
+  const printHref = `/learn/practice/${subject.id}/print?${new URLSearchParams({ ...(roots.length ? { units: roots.map((u) => u.id).join(",") } : {}), mode: "questions" }).toString()}`;
+
   const start = () => {
     const p = new URLSearchParams({ subject: subject.id, count, order });
     if (order === "seq" && count !== "all") p.set("offset", String(offset));
@@ -133,8 +130,6 @@ export function PracticeStart({ subject, units, sets, collections, unitCounts, u
     if (difficulty) p.set("difficulty", difficulty);
     if (under && Number(under) > 0) p.set("under", under);
     if (includeCheck) p.set(CHECK_PARAM, "1");
-    // 상위가 선택된 하위는 빼고 보낸다 (서버가 하위를 다시 펼친다)
-    const roots = allUnits.filter((u) => selected.has(u.id) && !(u.parentId && selected.has(u.parentId)));
     if (roots.length) p.set("units", roots.map((u) => u.id).join(","));
     router.push(`/quiz?${p.toString()}`);
   };
@@ -177,25 +172,7 @@ export function PracticeStart({ subject, units, sets, collections, unitCounts, u
         </div>
       )}
 
-      <div className="flex gap-1 rounded-xl bg-card p-1">
-        {(
-          [
-            ["units", t("start.tab_units")],
-            ["collections", t("start.tab_collections")],
-            ["sets", t("start.tab_sets")],
-          ] as [Tab, string][]
-        ).map(([k, label]) => (
-          <button
-            key={k}
-            onClick={() => setTab(k)}
-            className={`flex-1 rounded-lg py-2 text-sm font-semibold ${tab === k ? "bg-accent text-white" : "text-muted"}`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      {tab === "units" && (
+      {(
         <div className="card">
           {units.length === 0 ? (
             <p className="text-muted">{t("start.no_units")}</p>
@@ -231,33 +208,7 @@ export function PracticeStart({ subject, units, sets, collections, unitCounts, u
         </div>
       )}
 
-      {tab === "sets" && (
-        <ul className="flex flex-col gap-2">
-          {sets.length === 0 && <li className="card text-muted">{t("start.no_sets")}</li>}
-          {sets.map((s) => (
-            <li key={s.id} className="card flex items-center justify-between gap-3">
-              <div>
-                <div className="font-semibold">{s.title}</div>
-                <div className="text-sm text-muted">{t("common.count_questions", { n: s.questionCount ?? 0 })}</div>
-              </div>
-              <div className="flex gap-2">
-                <Link href={`/quiz?set=${s.id}&count=all&order=seq`} className="btn-secondary btn-sm">
-                  {t("start.in_order")}
-                </Link>
-                <Link href={`/quiz?set=${s.id}&count=all&order=random`} className="btn-primary btn-sm">
-                  {t("start.random")}
-                </Link>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {tab === "collections" && (
-        <CollectionsPanel subject={subject} collections={collections} counts={collectionCounts} user={user} includeCheck={includeCheck} />
-      )}
-
-      {tab !== "sets" && (
+      {(
         <label className="card flex min-h-11 cursor-pointer items-start gap-3">
           <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-accent" checked={includeCheck} onChange={(e) => setIncludeCheck(e.target.checked)} />
           <span className="min-w-0">
@@ -267,7 +218,7 @@ export function PracticeStart({ subject, units, sets, collections, unitCounts, u
         </label>
       )}
 
-      {tab === "units" && (
+      {(
         <div className="card flex flex-col gap-4">
           <div>
             <div className="label">{t("start.count")}</div>
@@ -397,6 +348,12 @@ export function PracticeStart({ subject, units, sets, collections, unitCounts, u
           <button className="btn-primary text-lg" disabled={selectedTotal === 0 || (!!(rangeFrom || rangeTo) && !customRange)} onClick={start}>
             {selectedTotal === 0 ? t("start.choose_unit") : customRange ? t("start.start_range", { from: customRange.from, to: customRange.to }) : t("common.start")}
           </button>
+          <div className="flex flex-col gap-1 border-t border-border pt-3">
+            <Link href={printHref} className="btn-secondary text-center">
+              {t("worksheet.link")}
+            </Link>
+            <p className="text-xs text-muted">{t("worksheet.link_desc")}</p>
+          </div>
         </div>
       )}
     </section>
