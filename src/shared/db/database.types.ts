@@ -645,7 +645,7 @@ isOneToOne: false
 { Args: { "p_question": string }; Returns: boolean
                            },
 "check_signature":
-{ Args: { "p_correct": number,"p_prompt": string,"p_texts": (string)[] }; Returns: string
+{ Args: { "p_correct": (number)[],"p_prompt": string,"p_texts": (string)[] }; Returns: string
                            },
 "editable_subject_ids":
 { Args: Record<PropertyKey, never>; Returns: string[]
