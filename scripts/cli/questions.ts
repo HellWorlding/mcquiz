@@ -7,7 +7,7 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
-import { LOW_CONFIDENCE, multiAnswerSummary, unitNoFromFilename } from "@/contexts/catalog";
+import { LOW_CONFIDENCE, multiAnswerSummary, unitNoFromFilename, validateQuestions } from "@/contexts/catalog";
 import { extractText } from "@/contexts/catalog/server";
 import { cliDeps, findSubject } from "./_deps";
 import { fail, parseArgs, secs, short, summary } from "./_io";
@@ -67,8 +67,13 @@ export async function run(argv: string[]): Promise<void> {
 
     if (p.flags.has("check")) {
       // 검사만: 저장하지 않는다 (중복 판정은 저장 단계에서 같은 질문문을 덮어쓰므로 여기서는 개수·경고만)
-      const multi = multiAnswerSummary(questions);
-      console.log(`  [검사] ${name}: 문항 ${questions.length}개 (${format}) · 정답 없음 ${noAnswer}${multi ? ` · ${multi}` : ""} · 단원 미배정 ${noUnit} · 분류 신뢰도 낮음 ${low} · 경고 ${warnings.length}`);
+      // 저장 전 검증(정답수 불일치·두 정답 필드 등)을 미리 보인다. 복수 정답 수는 MCP 처럼 통과한 문항만 센다
+      const { valid, failed } = validateQuestions(questions);
+      const multi = multiAnswerSummary(valid);
+      console.log(`  [검사] ${name}: 문항 ${questions.length}개 (${format}) · 검증 실패 ${failed.length} · 정답 없음 ${noAnswer}${multi ? ` · ${multi}` : ""} · 단원 미배정 ${noUnit} · 분류 신뢰도 낮음 ${low} · 경고 ${warnings.length}`);
+      for (const f of failed.slice(0, 10)) console.log(`      - #${f.index + 1} ${short(f.reason, 140)}`);
+      if (failed.length > 10) console.log(`      - … 검증 실패 ${failed.length - 10}개 더`);
+      total.failed += failed.length;
       for (const w of warnings.slice(0, 5)) console.log(`      - ${short(w, 140)}`);
       // 문항별 마크다운 경고 (C9, 저장은 막지 않음)
       const md = questions.flatMap((q, i) => q.warnings.filter((w) => w.startsWith("마크다운 ")).map((w) => `#${i + 1} ${w}`));

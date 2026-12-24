@@ -118,7 +118,7 @@ export function resolveTrack(tracks: Track[], name: string | null): Result<strin
 // ---- 개념 확인 문항 ----
 
 function toCheckInput(q: ParsedQuestion): Result<CheckQuestionInput> {
-  const v = validateQuestion({ prompt: q.prompt, choices: q.choices, correct: q.correct, explanation: q.explanation, hint: q.hint });
+  const v = validateQuestion({ prompt: q.prompt, choices: q.choices, correct: q.correct, answerCount: q.answerCount, errors: q.errors, explanation: q.explanation, hint: q.hint });
   if (!v.ok) return err(v.reasons.join(", "));
   if (!q.correct.length) return err("정답이 없습니다 (개념 확인 문항은 정답이 있어야 수료를 판정합니다)");
   return ok({

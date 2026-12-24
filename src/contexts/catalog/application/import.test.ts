@@ -204,6 +204,13 @@ describe("import use cases", () => {
     const c = await importQuestions(f.deps, { mode: "commit", questions: qs });
     expect(c.ok && c.data.results).toEqual([{ subject: "예시 과목", inserted: 3, updated: 0 }]);
   });
+  it("질문문에 공백만 있는 줄이 든 기존 문항(JSON 반입)을 문서로 다시 넣으면 덮어쓴다 (리뷰 PR #159 B1)", async () => {
+    const f = fakeDeps(admin, { subjects: [subjectA], units });
+    const json = await importQuestions(f.deps, { mode: "commit", questions: [{ subject: "예시 과목", unit_path: ["기초"], prompt: "가\n \n나", correct_choice: 1, choices: ["a", "b"] }] });
+    expect(json.ok && json.data.results).toEqual([{ subject: "예시 과목", inserted: 1, updated: 0 }]);
+    const doc = await importQuestions(f.deps, { mode: "commit", markdown: "## 기초\n### 1.\n가\n \n나\n\n- [ ] a\n- [x] b\n", subjectId: "s" });
+    expect(doc.ok && doc.data.results).toEqual([{ subject: "예시 과목", inserted: 0, updated: 1 }]);
+  });
   it("D-023 importQuestions(markdown): subjectId 로 과목, ## 로 단원, 문서 오류는 #번호·줄 번호로 problems", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA, { id: "s2", name: "English", visibility: "public", createdAt: "", examOnly: false }], units });
     const doc = [

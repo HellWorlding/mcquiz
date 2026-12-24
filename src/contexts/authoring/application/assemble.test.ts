@@ -124,6 +124,10 @@ describe("assembleVariant", () => {
     expect(assembleVariant(input(gen({ choices: gen().choices.slice(0, 1) }))).ok).toBe(false);
   });
 
+  it("질문문·해설에 공백만 있는 줄이 있어도 왕복 검사를 통과한다 (리뷰 PR #159 B1)", () => {
+    const r = assembleVariant(input(gen({ prompt: "a\n \nb", explanation: "해설\n \n둘째" }))); expect(r.ok ? r.data.prompt : r.error).toBe("a\n \nb");
+  });
+
   it("단원 없음·선택 필드 없음도 조립된다", () => {
     const r = assembleVariant({ source: { subjectName: "과목", parentQuestionId: "p" }, item: { prompt: "q", choices: [{ text: "a" }, { text: "b" }, { text: "c" }, { text: "d" }], correctIndex: 0 }, number: 1 });
     expect(r.ok && r.data.unitPath).toBeNull();

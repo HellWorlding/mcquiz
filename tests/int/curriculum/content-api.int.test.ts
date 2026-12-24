@@ -60,6 +60,29 @@ describe("레슨·요약 반입 (use case + DB)", () => {
     expect((await admin.schema("catalog").from("units").select("id").eq("subject_id", subject)).data).toHaveLength(2);
   });
 
+  it("복수 정답 확인 문항: MD 반입 → 선지 정답 표시 → MD·JSON 내보내기 → 재반입 keep (리뷰 PR #159 I3)", async () => {
+    const own = await tempSubject("public"); cleanups.push(own.cleanup); // 다른 케이스의 "과목 레슨 1개" 가정을 건드리지 않게
+    const subject = own.id;
+    await admin.schema("catalog").from("units").insert({ subject_id: subject, title: `복수 ${tag}` });
+    const title = `복수 레슨 ${tag}`;
+    const prompts = [`모두 고르시오 ${tag}`, `하나 ${tag}`];
+    const md = `---\nsubject_id: ${subject}\nunit_path: 복수 ${tag}\ntitle: ${title}\n---\n## 가\n본문\n\n## 개념 확인\n\n### 1.\n${prompts[0]}\n- [x] 가\n- [ ] 나\n- [x] 다\n- [ ] 라\n\n### 2.\n${prompts[1]}\n- [ ] 가\n- [x] 나\n`;
+    const deps = depsFor(boss, true);
+    expect(await importContent(deps, { kind: "lesson", mode: "commit", text: md })).toMatchObject({ ok: true, data: { action: "create", checks: { add: 2 } } });
+    const { data: rows } = await admin.schema("catalog").from("questions").select("prompt, correct_choice, choices(ord, is_correct)").in("prompt", prompts);
+    const stored = prompts.map((p) => rows!.find((r) => r.prompt === p)!).map((r) => [r.correct_choice, r.choices.filter((c) => c.is_correct).map((c) => c.ord).sort()]);
+    expect(stored).toEqual([[null, [1, 3]], [2, [2]]]);
+    for (const format of ["md", "json"] as const) {
+      const r = await exportContent(deps, { kind: "lesson", subjectId: subject, format });
+      if (!r.ok) throw new Error(r.error);
+      const content = r.data.items.find((i) => i.title === title)!.content;
+      if (typeof content === "string") expect(content.match(/^- \[x\]/gm)).toHaveLength(3);
+      else expect((content.check_questions as Record<string, unknown>[]).map((q) => q.correct_choices ?? q.correct_choice)).toEqual([[1, 3], 2]);
+      const again = await importContent(deps, { kind: "lesson", mode: "commit", ...(typeof content === "string" ? { text: content } : { content }) });
+      expect(again).toMatchObject({ ok: true, data: { action: "update", checks: { keep: 2, add: 0 } } });
+    }
+  });
+
   it("권한 없는 반입은 거부된다 (로그인 외부인, 로그인 안 함), 아무것도 저장되지 않는다", async () => {
     const doc = lessonMd(subject, `총론 ${tag}`, "", 3);
     const before = (await admin.schema("curriculum").from("lessons").select("id").eq("subject_id", subject)).data!.length;

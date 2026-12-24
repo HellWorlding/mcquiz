@@ -50,6 +50,15 @@ describe("레슨 반입 use case", () => {
     expect((await importContent(deps, { kind: "lesson", mode: "check", text: JSON.stringify(doc) })).ok).toBe(true);
   });
 
+  it("확인 문항의 정답수 불일치(MD)·두 정답 필드 함께(JSON)는 거부한다 (리뷰 PR #159 I2)", async () => {
+    const { deps, imported } = fakeContentDeps(learner);
+    const md = LESSON_MD().replace("- [ ] 나\n", "- [x] 나\n> 메타: 정답수 3\n");
+    expect(await importContent(deps, { kind: "lesson", mode: "commit", text: md })).toMatchObject({ ok: false, error: expect.stringContaining("정답수 3 와 정답 표시 2개가 다름") });
+    const doc = { subject_id: SUBJECT, unit_path: ["1장", "나 절"], title: "JSON 레슨", body_md: "## 가\n글", check_questions: [{ prompt: "질문", choices: ["a", "b", "c", "d"], correct_choice: 1, correct_choices: [1, 3] }] };
+    expect(await importContent(deps, { kind: "lesson", mode: "commit", content: doc })).toMatchObject({ ok: false, error: expect.stringContaining("함께 쓸 수 없음") });
+    expect(imported).toHaveLength(0);
+  });
+
   it("단원 경로가 없으면 새 단원을 만들지 않고 실패한다", async () => {
     const { deps, imported } = fakeContentDeps(learner);
     const r = await importContent(deps, { kind: "lesson", mode: "commit", text: LESSON_MD({ unit: "1장 > 없는 절" }) });

@@ -12,7 +12,6 @@
  *   > 힌트: 첫 줄          ← 선택. 이어지는 `>` 줄까지 여러 줄
  *   ## 풀이 기록             ← 이 절부터 끝까지는 읽지 않는다 (내보내기의 학습 기록)
  *
- * 블록 밖의 공백만 있는 줄은 빈 줄로 읽는다.
  * 코드 울타리(``` · ~~~)와 `$$` 블록 안은 해석하지 않는다. 블록을 여는 줄은 줄 머리 표시(들여쓰기 · `n)` · `- [ ]`)를
  * 모두 뗀 뒤 판정한다 (`- [ ] 2) ```` 도 연다 — 파서·출력기가 같은 함수 opener 를 쓴다). 닫히지 않은 블록은 문서 경고.
  * 출력기는 본문 조각 안에서 닫히지 않은 블록의 시작 줄을 줄 머리 표시 뒤 `\` 로 막아(`\~~~` · `- [ ] \```` — 블록을 열지 않는다) 원문 그대로 쓴다.
@@ -675,8 +674,7 @@ export function parseQuestionDoc(text: string, opts: QuestionDocOptions = {}): Q
       record = true;
       break;
     }
-    // 블록 밖의 공백만 있는 줄은 빈 줄 (해설에 `\n \n` 이 남지 않게)
-    lines.push(inBlock || line.trim() ? line : "");
+    lines.push(line);
     opaque.push(inBlock);
     if (inBlock) continue;
     const h = HEADING.exec(line);
