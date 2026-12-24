@@ -11,6 +11,17 @@ const bubble = (page: Page, row: number, circled: string) => omr(page).getByRole
 /** 저장 직후 상태(선지 위치 = ord, 선지는 섞지 않는다) */
 const wrongC = (i: number) => `오답선지 ${i}C`;
 
+/** 모의고사 화면은 모의고사 전용 과목만 연다 (D-052): 잠깐 전용으로 바꿔 두고 끝나면 되돌린다 */
+async function withExamOnly(subjectIds: string[], fn: () => Promise<void>): Promise<void> {
+  const db = serviceDb().schema("catalog");
+  await db.from("subjects").update({ exam_only: true }).in("id", subjectIds);
+  try {
+    await fn();
+  } finally {
+    await db.from("subjects").update({ exam_only: false }).in("id", subjectIds);
+  }
+}
+
 /** service role 로 응시 행을 직접 만든다 (시간 조작용). startedAgoSec 초 전에 시작한 것으로 */
 async function insertSitting(startedAgoSec: number, durationSec = 300): Promise<string> {
   const s = seed();
@@ -182,10 +193,12 @@ test.describe.serial("14. 모의고사 — 한 응시를 시작부터 결과까�
     });
     await page.waitForURL(new RegExp(`/exam/${sittingId}/result$`));
 
-    await page.goto(`/learn/exam/${s.publicSubject.id}`);
-    const history = page.locator(".card").filter({ has: page.getByRole("heading", { name: "지난 모의고사", exact: true }) });
-    await expect(history.locator("li")).toHaveCount(1);
-    await expect(history.locator("li")).toContainText(`6 / ${N}`);
+    await withExamOnly([s.publicSubject.id], async () => {
+      await page.goto(`/learn/exam/${s.publicSubject.id}`);
+      const history = page.locator(".card").filter({ has: page.getByRole("heading", { name: "지난 모의고사", exact: true }) });
+      await expect(history.locator("li")).toHaveCount(1);
+      await expect(history.locator("li")).toContainText(`6 / ${N}`);
+    });
   });
 
   test("5. 결과: 점수, 다시 볼 문항이 위, 내 답·정답 배지, 오답만 보기, 해설, 재열람 동일, 응시 URL → 결과", async () => {
@@ -367,14 +380,16 @@ test.describe("14. 모의고사 — 독립 케이스", () => {
   test("9. 지난 모의고사: 응시 0건 과목·게스트에게는 없음", async ({ page, browser }) => {
     const s = seed();
     await login(page, USER_EMAIL);
-    await page.goto(`/learn/exam/${s.markdown.subjectId}`);
-    await expect(page.getByRole("heading").first()).toBeVisible();
-    await expect(page.getByText("지난 모의고사", { exact: true })).toHaveCount(0);
+    await withExamOnly([s.markdown.subjectId, s.publicSubject.id], async () => {
+      await page.goto(`/learn/exam/${s.markdown.subjectId}`);
+      await expect(page.getByRole("heading").first()).toBeVisible();
+      await expect(page.getByText("지난 모의고사", { exact: true })).toHaveCount(0);
 
-    const guest = await browser.newPage();
-    await guest.goto(`/learn/exam/${s.publicSubject.id}`);
-    await expect(guest.getByText(s.publicSubject.name).first()).toBeVisible();
-    await expect(guest.getByText("지난 모의고사", { exact: true })).toHaveCount(0);
-    await guest.close();
+      const guest = await browser.newPage();
+      await guest.goto(`/learn/exam/${s.publicSubject.id}`);
+      await expect(guest.getByText(s.publicSubject.name).first()).toBeVisible();
+      await expect(guest.getByText("지난 모의고사", { exact: true })).toHaveCount(0);
+      await guest.close();
+    });
   });
 });

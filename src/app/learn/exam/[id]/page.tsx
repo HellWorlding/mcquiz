@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/contexts/access/server";
 import { getSubject, listSets } from "@/contexts/catalog/ui/loaders";
 import { loadExamHistory } from "@/contexts/learning/ui/loaders";
@@ -10,6 +10,8 @@ export default async function ExamSubjectPage({ params }: { params: Promise<{ id
   const { id } = await params;
   const subject = await getSubject(id);
   if (!subject) notFound();
+  // 모의고사는 전용 과목만 (D-052). 일반 과목은 문제 풀기 화면으로 (관리자도 같다)
+  if (!subject.examOnly) redirect(`/learn/practice/${id}`);
   const userP = getCurrentUser();
   const [setsR, user, history] = await Promise.all([
     listSets(id),

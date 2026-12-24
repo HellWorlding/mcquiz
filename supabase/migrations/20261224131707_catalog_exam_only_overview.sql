@@ -1,0 +1,58 @@
+-- 모의고사 행은 모의고사 전용(exam_only) 과목에서 세트가 있을 때만 보인다 (D-052). 반환 열은 그대로.
+CREATE OR REPLACE FUNCTION catalog.mode_overview()
+ RETURNS TABLE(mode text, category_id uuid, category_name text, category_sort integer, subject_id uuid, subject_name text, short_name text, visibility text, exam_only boolean, content_count integer)
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  with qn as (select q.subject_id, count(*)::int as n from catalog.questions q where q.kind = 'normal' group by q.subject_id),
+       sn as (select qs.subject_id, count(*)::int as n from catalog.question_sets qs group by qs.subject_id),
+       ln as (select l.subject_id, count(*)::int as n from curriculum.lessons l where l.status = 'published' group by l.subject_id),
+       yn as (select y.subject_id, count(*)::int as n from curriculum.summaries y where y.status = 'published' group by y.subject_id)
+  select m.mode, c.id, c.name, c.sort, s.id, s.name, s.short_name, s.visibility, s.exam_only, m.n
+  from catalog.subjects s
+  left join catalog.subjects b on b.id = s.base_subject_id
+  left join catalog.categories c on c.id = coalesce(s.category_id, b.category_id)
+  left join qn on qn.subject_id = s.id
+  left join sn on sn.subject_id = s.id
+  left join ln on ln.subject_id = s.id
+  left join yn on yn.subject_id = s.id
+  cross join lateral (values
+    ('practice', coalesce(qn.n, 0), not s.exam_only),
+    ('exam', coalesce(sn.n, 0), s.exam_only and coalesce(sn.n, 0) > 0),
+    ('roadmap', coalesce(ln.n, 0), coalesce(ln.n, 0) > 0),
+    ('summary', coalesce(yn.n, 0), coalesce(yn.n, 0) > 0)
+  ) as m(mode, n, shown)
+  where m.shown
+  order by m.mode, c.sort nulls last, c.name nulls last, s.created_at, s.id
+$function$;
+
+CREATE OR REPLACE FUNCTION catalog.guest_mode_overview()
+ RETURNS TABLE(mode text, category_id uuid, category_name text, category_sort integer, subject_id uuid, subject_name text, short_name text, visibility text, exam_only boolean, content_count integer)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  with pub as (select s.* from catalog.subjects s where s.visibility = 'public'),
+       qn as (select q.subject_id, count(*)::int as n from catalog.questions q where q.kind = 'normal' and q.subject_id in (select id from pub) group by q.subject_id),
+       sn as (select qs.subject_id, count(*)::int as n from catalog.question_sets qs where qs.subject_id in (select id from pub) group by qs.subject_id),
+       ln as (select l.subject_id, count(*)::int as n from curriculum.lessons l
+              where l.status = 'published' and l.subject_id in (select id from pub) group by l.subject_id),
+       yn as (select y.subject_id, count(*)::int as n from curriculum.summaries y
+              where y.status = 'published' and y.subject_id in (select id from pub) group by y.subject_id)
+  select m.mode, c.id, c.name, c.sort, s.id, s.name, s.short_name, s.visibility, s.exam_only, m.n
+  from pub s
+  left join catalog.categories c on c.id = s.category_id
+  left join qn on qn.subject_id = s.id
+  left join sn on sn.subject_id = s.id
+  left join ln on ln.subject_id = s.id
+  left join yn on yn.subject_id = s.id
+  cross join lateral (values
+    ('practice', coalesce(qn.n, 0), not s.exam_only),
+    ('exam', coalesce(sn.n, 0), s.exam_only and coalesce(sn.n, 0) > 0),
+    ('roadmap', coalesce(ln.n, 0), coalesce(ln.n, 0) > 0),
+    ('summary', coalesce(yn.n, 0), coalesce(yn.n, 0) > 0)
+  ) as m(mode, n, shown)
+  where m.shown
+  order by m.mode, c.sort nulls last, c.name nulls last, s.created_at, s.id
+$function$;

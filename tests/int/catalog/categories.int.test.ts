@@ -134,7 +134,7 @@ describe("대분류·짧은 이름·모드 읽기 모델 (D-049)", () => {
     expect((await c.from("subjects").update({ category_id: cid }).eq("id", personalId)).error).not.toBeNull();
   });
 
-  it("읽기 모델: practice 는 모의고사 전용이 아닌 과목, exam 은 세트가 있는 과목, 개인 과목은 원 과목의 대분류", async () => {
+  it("읽기 모델: practice 는 모의고사 전용이 아닌 과목, exam 은 세트가 있는 모의고사 전용 과목, 개인 과목은 원 과목의 대분류", async () => {
     const normal = await tempSubject("public"); cleanups.push(normal.cleanup);
     const examOnly = await tempSubject("public"); cleanups.push(examOnly.cleanup);
     const empty = await tempSubject("public"); cleanups.push(empty.cleanup);
@@ -154,7 +154,8 @@ describe("대분류·짧은 이름·모드 읽기 모델 (D-049)", () => {
 
     const { data: rows } = await u.db.schema("catalog").rpc("mode_overview");
     const of = (sid: string) => rows!.filter((r) => r.subject_id === sid).map((r) => `${r.mode}:${r.content_count}`).sort();
-    expect(of(normal.id)).toEqual(["exam:1", "practice:2"]);
+    // 일반 과목은 세트가 있어도 exam 행이 없다 (D-052)
+    expect(of(normal.id)).toEqual(["practice:2"]);
     expect(of(examOnly.id)).toEqual(["exam:1"]);
     expect(of(empty.id)).toEqual(["practice:0"]);
     expect(of(personalId!)).toEqual(["practice:0"]);
@@ -173,6 +174,7 @@ describe("대분류·짧은 이름·모드 읽기 모델 (D-049)", () => {
     const guestRows = (await other.db.schema("catalog").rpc("guest_mode_overview")).data!;
     const otherRows = (await other.db.schema("catalog").rpc("mode_overview")).data!;
     expect([...guestRows, ...otherRows].some((r) => r.subject_id === personalId)).toBe(false);
-    expect(guestRows.filter((r) => r.subject_id === normal.id).map((r) => r.mode).sort()).toEqual(["exam", "practice"]);
+    expect(guestRows.filter((r) => r.subject_id === normal.id).map((r) => r.mode).sort()).toEqual(["practice"]);
+    expect(guestRows.filter((r) => r.subject_id === examOnly.id).map((r) => r.mode)).toEqual(["exam"]);
   });
 });
