@@ -135,7 +135,7 @@ describe("개인 자료 쓰기 (UG1)", () => {
     // 임베딩 열은 소유자가 쓸 수 없다
     expect((await k.from("chunks").insert(ch({ embedding_model: "m" }))).error).not.toBeNull();
     expect((await k.from("chunks").insert(ch({ embedded_at: new Date().toISOString() }))).error).not.toBeNull();
-    expect((await k.from("chunks").insert(ch({ embedding: `[${Array(3072).fill(0).join(",")}]` as never }))).error).not.toBeNull();
+    expect((await k.from("chunks").insert(ch({ embedding: `[${Array(1024).fill(0).join(",")}]` as never }))).error).not.toBeNull();
     // 행 수 6000: 서비스 키로 채운 뒤 소유자 삽입 거부
     const rows = Array.from({ length: 6000 }, (_, i) => ({ source_id: id, subject_id: sid, ord: i + 1, content: "c" }));
     for (let i = 0; i < rows.length; i += 2000) expect((await svc.schema("knowledge").from("chunks").insert(rows.slice(i, i + 2000))).error).toBeNull();

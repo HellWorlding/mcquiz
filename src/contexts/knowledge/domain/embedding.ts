@@ -1,5 +1,5 @@
-/** 임베딩 관련 순수 규칙. 모델·차원은 마이그레이션(knowledge.chunks.embedding halfvec(3072))과 맞춰야 한다 */
-export const EMBEDDING_DIMS = 3072;
+/** 임베딩 관련 순수 규칙. 모델·차원은 마이그레이션(knowledge.chunks.embedding halfvec(1024))과 맞춰야 한다 */
+export const EMBEDDING_DIMS = 1024;
 
 /** 조각을 임베딩할 때 넣는 글: 자료 제목·제목 경로를 앞에 붙여 맥락을 준다 (저장되는 content 는 그대로) */
 export function embeddingInput(sourceTitle: string, heading: string | null, content: string): string {
