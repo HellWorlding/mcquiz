@@ -18,6 +18,9 @@ async function seedQuestions(subjectId: string, n: number) {
   const rows = Array.from({ length: n }, (_, i) => ({ set_id: set.data.id, subject_id: subjectId, ord: i, prompt: `문항 ${i + 1}`, correct_choice: 1 }));
   const q = await cat.from("questions").insert(rows).select("id, ord").order("ord");
   if (q.error) throw q.error;
+  // 모의고사 답안은 그 문항의 선지만 고를 수 있다(MA4) — 선지 4개(정답 1)
+  const ch = await cat.from("choices").insert(q.data.flatMap((r) => [1, 2, 3, 4].map((ord) => ({ question_id: r.id, ord, text: `선지 ${ord}`, is_correct: ord === 1 }))));
+  if (ch.error) throw ch.error;
   return q.data.map((r) => r.id);
 }
 

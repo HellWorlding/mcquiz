@@ -16,7 +16,7 @@ describe("hasRecords", () => {
     st.notes.push({ userId: user.id, questionId: "q3", content: "m", updatedAt: st.now });
     st.marks.push({ userId: other, questionId: "q5", kind: "saved", at: st.now });
     st.exams.push({ id: "s1", userId: user.id } as never);
-    st.examAnswers.push({ sittingId: "s1", questionId: "q6", selectedOrd: 1, confused: false, answeredAt: st.now, isCorrect: null });
+    st.examAnswers.push({ sittingId: "s1", questionId: "q6", selectedOrds: [1], confused: false, answeredAt: st.now, isCorrect: null });
     const r = await hasRecords(deps, ["q1", "q2", "q3", "q4", "q5", "q6", "q1"]);
     expect(r).toEqual({ ok: true, data: { q1: true, q2: true, q3: true, q4: false, q5: false, q6: true } });
   });

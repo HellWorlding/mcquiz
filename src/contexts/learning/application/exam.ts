@@ -20,12 +20,15 @@ const msg = (e: unknown) => {
   return /invalid input syntax for type uuid/i.test(m) ? NOT_FOUND : m;
 };
 const timingOf = (s: ExamSittingRow) => ({ startedAt: s.startedAt, durationSec: s.durationSec });
+/** 선지 수 상한(캡틴 지시 2026-12-25: 2~10개). DB exam_answer 의 1~10 검사와 같은 값 */
+const MAX_CHOICES = 10;
 
 export type StartExamInput = { subjectId: string; setId: string; durationSec: number };
 export type StartExamForSetInput = { setId: string; durationSec: number };
 export type ExamDefaultsInput = { subjectId: string; setId: string; questionCount: number };
 export type ExamDefaults = { durationSec: number; open: ExamSittingRow | null };
-export type SaveExamAnswerInput = { sittingId: string; questionId: string; selectedOrd: number | null; confused?: boolean };
+/** selectedOrds = 고른 선지 ord 전부(빈 목록 = 선택 해제). 고를 수 있는 개수 상한(정답 수)은 화면이 정한다 — 서버는 막지 않는다 */
+export type SaveExamAnswerInput = { sittingId: string; questionId: string; selectedOrds: number[]; confused?: boolean };
 export type ExamSittingView = { sitting: ExamSittingRow; answers: ExamAnswerRow[]; remainingSec: number; serverNow: string };
 
 /** 고정형 시험지(세트)의 paperRef */
@@ -106,13 +109,13 @@ export async function getExamSitting(deps: LearningDeps, input: { id: string }):
   }
 }
 
-/** 답안 저장(고르는 즉시). 선지 번호는 1 이상 정수 또는 null(선택 해제). 상한·마감·소유는 DB 가 검사한다 */
+/** 답안 저장(고르는 즉시). 고른 선지는 1~10 정수 목록(중복은 한 번, 빈 목록 = 선택 해제). 그 문항의 선지인지·마감·소유는 DB 가 검사한다 */
 export async function saveExamAnswer(deps: LearningDeps, input: SaveExamAnswerInput): Promise<Result<void>> {
   if (!deps.user) return err(LOGIN);
-  const ord = input.selectedOrd;
-  if (ord !== null && !(Number.isInteger(ord) && ord >= 1)) return err("선지 번호가 올바르지 않습니다.");
+  const ords = Array.isArray(input.selectedOrds) ? [...new Set(input.selectedOrds)] : null;
+  if (!ords || !ords.every((o) => Number.isInteger(o) && o >= 1 && o <= MAX_CHOICES)) return err("선지 번호가 올바르지 않습니다.");
   try {
-    await deps.exams.answer({ sittingId: input.sittingId, questionId: input.questionId, selectedOrd: ord, ...(input.confused === undefined ? {} : { confused: input.confused }) });
+    await deps.exams.answer({ sittingId: input.sittingId, questionId: input.questionId, selectedOrds: ords.sort((a, b) => a - b), ...(input.confused === undefined ? {} : { confused: input.confused }) });
     return ok(undefined);
   } catch (e) {
     return err(msg(e));
@@ -165,7 +168,7 @@ export async function questionInOpenExam(deps: LearningDeps, input: { questionId
 /** 시험지 번호(1부터, sitting.questionIds 순서). 삭제·읽을 수 없게 된 문항은 question null — 번호는 그대로 (ME9) */
 export type ExamPaperItem = { number: number; question: ExamQuestionView | null };
 /** 응시 화면 응답: 필요한 필드만 골라 새 객체 (채점 열 isCorrect·correctCount·total 없음) */
-export type ExamPaperView = { sitting: ExamPaperSitting; answers: Pick<ExamAnswerRow, "questionId" | "selectedOrd" | "confused">[]; remainingSec: number; serverNow: string; questions: ExamPaperItem[] };
+export type ExamPaperView = { sitting: ExamPaperSitting; answers: Pick<ExamAnswerRow, "questionId" | "selectedOrds" | "confused">[]; remainingSec: number; serverNow: string; questions: ExamPaperItem[] };
 export type ExamPaperSitting = Pick<ExamSittingRow, "id" | "subjectId" | "title" | "questionIds" | "durationSec" | "startedAt" | "submittedAt">;
 
 /** 응시 화면용 읽기 (ME1: 정답·해설·힌트·근거·단원 없음). 미제출 응시만 — 제출됐거나 읽는 순간 시간 초과로 확정되면 err */
@@ -177,14 +180,14 @@ export async function getExamPaper(deps: LearningDeps, input: { id: string }): P
     const { sitting: s, answers, remainingSec, serverNow } = r.data;
     const byId = new Map((await deps.catalog.examQuestionsByIds(s.questionIds)).map((q) => [q.id, q]));
     const sitting: ExamPaperSitting = { id: s.id, subjectId: s.subjectId, title: s.title, questionIds: s.questionIds, durationSec: s.durationSec, startedAt: s.startedAt, submittedAt: s.submittedAt };
-    const picked = answers.map((a) => ({ questionId: a.questionId, selectedOrd: a.selectedOrd, confused: a.confused }));
+    const picked = answers.map((a) => ({ questionId: a.questionId, selectedOrds: a.selectedOrds, confused: a.confused }));
     return ok({ sitting, answers: picked, remainingSec, serverNow, questions: s.questionIds.map((id, i) => ({ number: i + 1, question: byId.get(id) ?? null })) });
   } catch (e) {
     return err(msg(e));
   }
 }
 
-export type ExamResultItem = { number: number; question: QuizQuestion; answer: { selectedOrd: number | null; confused: boolean; isCorrect: boolean }; status: ExamQuestionStatus };
+export type ExamResultItem = { number: number; question: QuizQuestion; answer: { selectedOrds: number[]; confused: boolean; isCorrect: boolean }; status: ExamQuestionStatus };
 export type ExamResultView = {
   sitting: ExamSittingRow;
   score: ExamScore;
@@ -201,7 +204,7 @@ export type ExamResultView = {
 
 /**
  * 결과 화면 (제출된 응시만). 정오는 DB 가 제출 때 채운 exam_answers.is_correct(제출 시점 정답) — attempts·correct_count 와 같은 값.
- * 화면에 보이는 정답은 catalog 의 현재 correct_choice.
+ * 화면에 보이는 정답은 catalog 의 현재 정답 표시(선지 is_correct). 안 푼 문항(고른 선지 없음)은 오답(MA15).
  * 머리 점수·요약은 DB 확정값(sitting.correctCount·total) — 지난 모의고사 목록과 같다. 빠진 문항은 문항 목록에서만 제외하고 missingNumbers 로 알린다.
  */
 export async function getExamResult(deps: LearningDeps, input: { id: string }): Promise<Result<ExamResultView>> {
@@ -221,14 +224,14 @@ export async function getExamResult(deps: LearningDeps, input: { id: string }): 
       questionId: p.questionId,
       status: p.status,
       confused: p.confused,
-      item: { number: numberOf.get(p.questionId) as number, question: byId.get(p.questionId) as QuizQuestion, answer: { selectedOrd: p.selectedOrd, confused: p.confused, isCorrect: p.status === "correct" }, status: p.status },
+      item: { number: numberOf.get(p.questionId) as number, question: byId.get(p.questionId) as QuizQuestion, answer: { selectedOrds: p.selectedOrds, confused: p.confused, isCorrect: p.status === "correct" }, status: p.status },
     }));
     const groups = resultGroups(items, new Set(saved.ids));
     const missingNumbers = sitting.questionIds.flatMap((id, i) => (byId.has(id) ? [] : [i + 1]));
-    const chosen = new Map(answers.map((a) => [a.questionId, a.selectedOrd]));
+    const chosen = new Map(answers.map((a) => [a.questionId, a.selectedOrds.length]));
     const total = sitting.total;
     const correct = sitting.correctCount ?? 0;
-    const unanswered = sitting.questionIds.filter((id) => (chosen.get(id) ?? null) === null).length;
+    const unanswered = sitting.questionIds.filter((id) => (chosen.get(id) ?? 0) === 0).length;
     const summary: ExamSummary = { total, correct, unanswered, wrong: Math.max(0, total - correct - unanswered) };
     const elapsedSec = Math.max(0, Math.round((Date.parse(sitting.submittedAt) - Date.parse(sitting.startedAt)) / 1000)) || 0;
     return ok({

@@ -25,7 +25,7 @@ describe("모의고사 use case", () => {
       startExam(deps, { subjectId: "S", setId: "set1", durationSec: 600 }),
       examDefaults(deps, { subjectId: "S", setId: "set1", questionCount: 4 }),
       getExamSitting(deps, { id: "x" }),
-      saveExamAnswer(deps, { sittingId: "x", questionId: "q1", selectedOrd: 1 }),
+      saveExamAnswer(deps, { sittingId: "x", questionId: "q1", selectedOrds: [1] }),
       submitExam(deps, { sittingId: "x" }),
       listExamSittings(deps, { subjectId: "S" }),
     ]);
@@ -97,8 +97,8 @@ describe("모의고사 use case", () => {
 
   it("ME6: 마감+5초 지난 미제출은 읽을 때 timeout 확정", async () => {
     const { deps, st, id } = await started(600);
-    await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrd: 1 });
-    await saveExamAnswer(deps, { sittingId: id, questionId: "q2", selectedOrd: 3, confused: true });
+    await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrds: [1] });
+    await saveExamAnswer(deps, { sittingId: id, questionId: "q2", selectedOrds: [3], confused: true });
 
     st.now = at(605); // 유예 안: 아직 확정하지 않는다
     const mid = await getExamSitting(deps, { id });
@@ -122,14 +122,14 @@ describe("모의고사 use case", () => {
 
   it("ME5: submitExam 두 번째 호출은 첫 결과 그대로, 제출 뒤 답안 저장은 err", async () => {
     const { deps, st, id } = await started();
-    await saveExamAnswer(deps, { sittingId: id, questionId: "q4", selectedOrd: 4 });
+    await saveExamAnswer(deps, { sittingId: id, questionId: "q4", selectedOrds: [4] });
     st.now = at(100);
     const a = await submitExam(deps, { sittingId: id });
     st.now = at(200);
     const b = await submitExam(deps, { sittingId: id });
     expect(a.ok && a.data.sitting).toMatchObject({ submitReason: "manual", submittedAt: at(100), correctCount: 1 });
     expect(b).toEqual(a);
-    expect(await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrd: 1 })).toEqual({ ok: false, error: "이미 제출한 응시입니다" });
+    expect(await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrds: [1] })).toEqual({ ok: false, error: "이미 제출한 응시입니다" });
   });
 
   it("listExamSittings: 만료된 미제출 행은 timeout 확정해 돌려준다", async () => {
@@ -140,15 +140,19 @@ describe("모의고사 use case", () => {
     expect(st.exams[0].submittedAt).toBe(at(600));
   });
 
-  it("saveExamAnswer: ord 0·소수는 거부, 6 은 DB 가 거부, null(선택 해제)은 허용, confused 생략 시 유지", async () => {
+  it("saveExamAnswer: ord 0·소수·11·목록 아님은 거부, 그 문항에 없는 선지(6)는 DB 가 거부, 빈 목록(선택 해제)은 허용, confused 생략 시 유지", async () => {
     const { deps, st, id } = await started();
-    expect((await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrd: 0 })).ok).toBe(false);
-    expect((await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrd: 1.5 })).ok).toBe(false);
-    expect((await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrd: 6 })).ok).toBe(false);
+    for (const selectedOrds of [[0], [1.5], [11], [2, 11], null, 3]) {
+      expect((await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrds: selectedOrds as never })).ok).toBe(false);
+    }
+    expect(await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrds: [6] })).toEqual({ ok: false, error: "이 문항에 없는 선지입니다" });
     expect(st.examAnswers).toHaveLength(0);
-    await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrd: 2, confused: true });
-    expect(await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrd: null })).toEqual({ ok: true, data: undefined });
-    expect(st.examAnswers[0]).toMatchObject({ selectedOrd: null, confused: true });
+    // 여러 개는 중복 없이 오름차순으로 저장한다(고를 수 있는 개수는 서버가 막지 않는다)
+    expect((await saveExamAnswer(deps, { sittingId: id, questionId: "q2", selectedOrds: [4, 2, 4, 1] })).ok).toBe(true);
+    expect(st.examAnswers[0]).toMatchObject({ questionId: "q2", selectedOrds: [1, 2, 4] });
+    await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrds: [2], confused: true });
+    expect(await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrds: [] })).toEqual({ ok: true, data: undefined });
+    expect(st.examAnswers[1]).toMatchObject({ questionId: "q1", selectedOrds: [], confused: true });
   });
 
   it("남의 응시는 읽기·제출 모두 err, 목록에도 없다", async () => {
