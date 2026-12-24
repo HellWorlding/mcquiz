@@ -4,6 +4,7 @@ import type { Unit } from "@/contexts/catalog";
 import { unitLabel } from "@/shared/labels";
 import { useT } from "@/shared/i18n/client";
 import type { UnitRoundInfo as RoundInfo } from "../../domain/unit-round-info";
+import { HideButton } from "./HideButton";
 
 /** 단원 우선순위 배지: 1순위가 가장 진하고 내려갈수록 연해진다 */
 function PriorityBadge({ p }: { p: number | null | undefined }) {
@@ -51,6 +52,7 @@ export function UnitRow({
   round,
   onToggle,
   onExpand,
+  canHide = false,
 }: {
   node: TreeNode<Unit>;
   selected: Set<string>;
@@ -59,6 +61,8 @@ export function UnitRow({
   round: Map<string, RoundInfo>;
   onToggle: (n: TreeNode<Unit>) => void;
   onExpand: (id: string) => void;
+  /** 로그인 사용자만 "숨기기" 를 보인다 (D-053) */
+  canHide?: boolean;
 }) {
   const isOn = selected.has(node.id);
   const hasKids = node.children.length > 0;
@@ -82,11 +86,12 @@ export function UnitRow({
             {total.get(node.id) ?? 0}
           </span>
         </label>
+        {canHide && <HideButton kind="unit" targetId={node.id} name={unitLabel(node.no, node.title)} />}
       </div>
       {hasKids && open && (
         <ul>
           {node.children.map((c) => (
-            <UnitRow key={c.id} node={c} selected={selected} expanded={expanded} total={total} round={round} onToggle={onToggle} onExpand={onExpand} />
+            <UnitRow key={c.id} node={c} selected={selected} expanded={expanded} total={total} round={round} onToggle={onToggle} onExpand={onExpand} canHide={canHide} />
           ))}
         </ul>
       )}

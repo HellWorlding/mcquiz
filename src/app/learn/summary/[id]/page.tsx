@@ -4,6 +4,8 @@ import { getSubject, listUnits } from "@/contexts/catalog/ui/loaders";
 import { printPath } from "@/contexts/curriculum";
 import { loadSummaryView } from "@/contexts/curriculum/ui/loaders";
 import { KeywordSummaryView } from "@/contexts/curriculum/ui/components/KeywordSummaryView";
+import { withoutHiddenSections } from "@/contexts/learning";
+import { loadHiddenUnitIds } from "@/contexts/learning/ui/loaders";
 import { getT } from "@/shared/i18n/server";
 
 /**
@@ -12,11 +14,14 @@ import { getT } from "@/shared/i18n/server";
  */
 export default async function SummaryPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [subject, view] = await Promise.all([getSubject(id), loadSummaryView(id, listUnits(id))]);
+  const units = listUnits(id);
+  const [subject, view, unitList] = await Promise.all([getSubject(id), loadSummaryView(id, units), units]);
   if (!subject) notFound();
   const t = await getT();
   if (!view.ok) return <p role="alert" className="card text-bad">{t("summary.load_failed")}</p>;
-  const hasContent = view.data.conclusion || view.data.wrapUp || view.data.sections.length > 0;
+  // 숨긴 단원(하위 포함)의 칸은 뺀다 (D-053)
+  const data = withoutHiddenSections(view.data, await loadHiddenUnitIds(unitList));
+  const hasContent = data.conclusion || data.wrapUp || data.sections.length > 0;
   return (
     <div className="flex flex-col gap-4">
       {hasContent && (
@@ -24,7 +29,7 @@ export default async function SummaryPage({ params }: { params: Promise<{ id: st
           {t("print.open")}
         </Link>
       )}
-      <KeywordSummaryView subjectName={subject.name} view={view.data} />
+      <KeywordSummaryView subjectName={subject.name} view={data} />
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { getT } from "@/shared/i18n/server";
 import type { MsgKey } from "@/shared/i18n/messages";
 import type { LearningMode, ModeCategory, ModeSubject } from "../../domain/category";
@@ -28,7 +29,7 @@ const categoryName = (c: ModeCategory, t: T) => c.name ?? t("learn.other");
  * 모드별 목록 (/learn/[mode]): 대분류 카드 또는 한 대분류의 과목 카드. 가로 2개, 폰에서는 1개.
  * 받은 목록은 이미 RLS·게스트 함수가 거른 것이다. 여기서는 그리기만 한다.
  */
-export async function ModeList({ mode, step }: { mode: LearningMode; step: Step }) {
+export async function ModeList({ mode, step, hideSlot }: { mode: LearningMode; step: Step; /** 카드 아래 "숨기기" 자리 (개인 숨기기, D-053 — 부른 쪽이 정한다. 게스트는 넘기지 않는다) */ hideSlot?: (kind: "category" | "subject", id: string, name: string) => ReactNode }) {
   const t = await getT();
   const back =
     step.kind === "subjects" && !step.skippedCategories ? { href: `/learn/${mode}`, label: t("learn.back_categories") } : { href: "/", label: t("learn.back_home") };
@@ -54,8 +55,9 @@ export async function ModeList({ mode, step }: { mode: LearningMode; step: Step 
           <p className="text-sm text-muted">{t("learn.pick_category")}</p>
           <ul className="grid gap-3 sm:grid-cols-2">
             {step.categories.map((c) => (
-              <li key={categoryParam(c)} className="min-w-0">
+              <li key={categoryParam(c)} className="flex min-w-0 flex-col gap-1">
                 <CategoryCard mode={mode} category={c} t={t} />
+                {hideSlot && c.id && <div className="self-end">{hideSlot("category", c.id, categoryName(c, t))}</div>}
               </li>
             ))}
           </ul>
@@ -66,8 +68,9 @@ export async function ModeList({ mode, step }: { mode: LearningMode; step: Step 
           <p className="text-sm text-muted">{t("learn.pick_subject")}</p>
           <ul className="grid gap-3 sm:grid-cols-2">
             {step.category.subjects.map((s) => (
-              <li key={s.id} className="min-w-0">
+              <li key={s.id} className="flex min-w-0 flex-col gap-1">
                 <SubjectCard mode={mode} subject={s} t={t} />
+                {hideSlot && <div className="self-end">{hideSlot("subject", s.id, s.label)}</div>}
               </li>
             ))}
           </ul>

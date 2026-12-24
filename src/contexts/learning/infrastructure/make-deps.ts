@@ -6,6 +6,7 @@ import { catalogQuestions, type CatalogApiSubset } from "./catalog.adapter";
 import { attemptRepo } from "./supabase/attempt.repo";
 import { examRepo } from "./supabase/exam.repo";
 import { lessonProgressRepo } from "./supabase/lesson-progress.repo";
+import { hiddenRepo } from "./supabase/hidden.repo";
 import { markRepo } from "./supabase/mark.repo";
 import { noteRepo } from "./supabase/note.repo";
 import { sessionRepo } from "./supabase/session.repo";
@@ -21,6 +22,7 @@ export function makeLearningDeps(db: Db, user: CurrentUser | null, extra: Learni
     sessions: sessionRepo(db),
     marks: markRepo(db),
     notes: noteRepo(db),
+    hidden: hiddenRepo(db),
     exams: examRepo(db),
     lessonProgress: lessonProgressRepo(db),
     stats: statsReadModel(db, user?.id ?? null),

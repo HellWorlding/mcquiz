@@ -5,6 +5,7 @@ import { pickWeakMix } from "../domain/weak-mix";
 import { clampElapsed, pickByOrder } from "../domain/quiz";
 import { carriedConfusedIds } from "../domain/runner";
 import type { LearningFilter, QuizCount, QuizOrder, QuizScope, QuizSession, SessionAnswer, UnfinishedSession } from "../domain/types";
+import { hiddenUnitIdsFor } from "./hidden";
 import type { LearningDeps } from "./ports";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -57,6 +58,14 @@ export async function resolveQuizIds(deps: LearningDeps, input: AssembleQuizInpu
       if (blocked) return err(blocked);
     }
     let ids: string[] = scope.kind === "ids" ? [...new Set(scope.ids)] : await deps.catalog.questionIds(scope);
+    // 내가 숨긴 단원(하위 포함)의 문항은 과목 전체·단원 풀기에서 뺀다 (D-053). 저장함·약점 필터(틀림·헷갈림·저장)는 기록이라 숨김과 무관
+    if (deps.user && (scope.kind === "subject" || scope.kind === "units") && !input.weakMix && (filter === "all" || filter === "unsolved")) {
+      const hiddenUnits = await hiddenUnitIdsFor(deps, scope.subjectId);
+      if (hiddenUnits.length && ids.length) {
+        const drop = new Set(await deps.catalog.questionIds({ kind: "units", subjectId: scope.subjectId, unitIds: hiddenUnits, includeCheck: true }));
+        ids = ids.filter((id) => !drop.has(id));
+      }
+    }
     // ids 는 과목이 없고, 묶음은 다른 과목 문항이 섞일 수 있다 → 문항의 과목으로 한 번 더 판단
     if (!deps.user?.isAdmin && (scope.kind === "ids" || scope.kind === "collection") && ids.length) {
       const blocked = await examOnlyBlock(deps, (await deps.catalog.questionsByIds(ids)).map((q) => q.subject_id));

@@ -1,6 +1,9 @@
 import { notFound, redirect } from "next/navigation";
 import { countQuestionsByUnit, getSubject, getUnitTree } from "@/contexts/catalog/ui/loaders";
-import { getUnitAttemptCounts, getUnitProgress, getUnitRoundScores, listUnfinishedSessions } from "@/contexts/learning/ui/loaders";
+import { pruneTree } from "@/contexts/learning";
+import { flattenTree } from "@/contexts/catalog";
+import { getCurrentUser } from "@/contexts/access/server";
+import { loadHiddenUnitIds, getUnitAttemptCounts, getUnitProgress, getUnitRoundScores, listUnfinishedSessions } from "@/contexts/learning/ui/loaders";
 import { PracticeStart } from "@/contexts/learning/ui/components/PracticeStart";
 
 /** 문제 풀기 모드의 과목 화면: 단원을 골라 푼다 (묶음·세트는 보이지 않는다). 모의고사는 /learn/exam/[id] */
@@ -10,7 +13,8 @@ export default async function PracticePage({ params }: { params: Promise<{ id: s
   if (!subject) notFound();
   // 모의고사 전용 과목은 일반 풀이를 서버가 거부한다 → 모의고사 화면으로
   if (subject.examOnly) redirect(`/learn/exam/${id}`);
-  const [units, unitCounts, sessions, unitRounds, unitProgress, unitRoundScores] = await Promise.all([
+  const user = await getCurrentUser();
+  const [allUnits, unitCounts, sessions, unitRounds, unitProgress, unitRoundScores] = await Promise.all([
     getUnitTree(id),
     countQuestionsByUnit(id),
     listUnfinishedSessions(id),
@@ -18,6 +22,8 @@ export default async function PracticePage({ params }: { params: Promise<{ id: s
     getUnitProgress(id),
     getUnitRoundScores(id),
   ]);
+  // 내가 숨긴 단원(하위 포함)은 단원 고르기에서 뺀다 (D-053)
+  const units = pruneTree(allUnits, await loadHiddenUnitIds(flattenTree(allUnits)));
   return (
     <PracticeStart
       subject={subject}
@@ -27,6 +33,7 @@ export default async function PracticePage({ params }: { params: Promise<{ id: s
       unitProgress={unitProgress}
       unitRoundScores={unitRoundScores}
       sessions={sessions}
+      canHide={!!user}
     />
   );
 }

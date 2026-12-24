@@ -5,7 +5,7 @@ export type { Category, LearningMode, ModeOverview, ModeOverviewRow, ModeCategor
 export { LEARNING_MODES, isLearningMode, subjectLabel, validateCategoryName, validateShortName, groupModeOverview, modeHasContent, CATEGORY_NAME_MAX, SHORT_NAME_MAX } from "./domain/category";
 export type { ModeStep } from "./domain/mode-step";
 export { resolveModeStep, categoryParam, NO_CATEGORY_PARAM } from "./domain/mode-step";
-export { visibleOverview } from "./domain/visible-overview";
+export { visibleOverview, hideInOverview, type HiddenInOverview } from "./domain/visible-overview";
 export type { TreeNode } from "./domain/tree";
 export { buildTree, flattenTree, subtreeIds } from "./domain/tree";
 export { unitPathOf, descendantIds, findUnitByNo, leafUnits } from "./domain/unit";

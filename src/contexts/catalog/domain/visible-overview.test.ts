@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { modeHasContent, type ModeOverview, type ModeSubject } from "./category";
 import { resolveModeStep } from "./mode-step";
-import { visibleOverview } from "./visible-overview";
+import { hideInOverview, visibleOverview } from "./visible-overview";
 
 const subj = (id: string, contentCount: number): ModeSubject => ({ id, name: `과목 ${id}`, shortName: null, label: `과목 ${id}`, visibility: "public", examOnly: false, contentCount });
 
@@ -40,5 +40,31 @@ describe("visibleOverview", () => {
     const v = visibleOverview(overview, { showEmpty: false });
     expect(resolveModeStep(v.practice, null, { showEmpty: true })).toEqual({ kind: "subject", subjectId: "a" });
     expect(resolveModeStep(v.exam, null, { showEmpty: true })).toEqual({ kind: "empty" });
+  });
+});
+
+describe("hideInOverview (개인 숨기기, D-053)", () => {
+  const ov: ModeOverview = {
+    roadmap: [],
+    summary: [],
+    practice: [
+      { id: "c1", name: "갈래1", subjects: [subj("a", 3), subj("b", 2)] },
+      { id: "c2", name: "갈래2", subjects: [subj("c", 1)] },
+      { id: null, name: null, subjects: [subj("d", 1)] },
+    ],
+    exam: [{ id: "c1", name: "갈래1", subjects: [subj("a", 1)] }],
+  };
+  it("숨긴 것이 없으면 그대로", () => {
+    expect(hideInOverview(ov, { categoryIds: [], subjectIds: [] })).toBe(ov);
+  });
+  it("숨긴 대분류의 과목은 모든 모드에서 빠진다", () => {
+    const v = hideInOverview(ov, { categoryIds: ["c1"], subjectIds: [] });
+    expect(v.practice.map((c) => c.id)).toEqual(["c2", null]);
+    expect(v.exam).toEqual([]);
+  });
+  it("숨긴 과목만 빠지고, 비게 된 대분류도 빠진다", () => {
+    const v = hideInOverview(ov, { categoryIds: [], subjectIds: ["a", "c"] });
+    expect(v.practice).toEqual([{ id: "c1", name: "갈래1", subjects: [subj("b", 2)] }, { id: null, name: null, subjects: [subj("d", 1)] }]);
+    expect(v.exam).toEqual([]);
   });
 });

@@ -105,3 +105,4 @@ export {
 } from "./domain/lesson-progress";
 // 레슨 개념 확인 풀이 계산 (학습 모드 15/19)
 export { wrongIds, checkScore, isFullRound, progressErrorKey, completionKey, type CheckAnswer } from "./domain/lesson-check";
+export { pruneTree, withoutHiddenSections, expandHiddenUnits, HIDDEN_KINDS, isHiddenKind, type HiddenKind, type HiddenItem, type HiddenSets } from "./domain/hidden";

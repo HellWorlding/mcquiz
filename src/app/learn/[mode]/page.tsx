@@ -1,5 +1,8 @@
 import { notFound, redirect } from "next/navigation";
 import { isLearningMode } from "@/contexts/catalog";
+import { getCurrentUser } from "@/contexts/access/server";
+import { loadHidden } from "@/contexts/learning/ui/loaders";
+import { HideButton } from "@/contexts/learning/ui/components/HideButton";
 import { loadModeStep } from "@/contexts/catalog/ui/loaders";
 import { ModeList } from "@/contexts/catalog/ui/components/ModeList";
 import { getT } from "@/shared/i18n/server";
@@ -12,12 +15,14 @@ import { getT } from "@/shared/i18n/server";
 export default async function LearnModePage({ params, searchParams }: { params: Promise<{ mode: string }>; searchParams: Promise<{ cat?: string | string[] }> }) {
   const [{ mode }, { cat }] = await Promise.all([params, searchParams]);
   if (!isLearningMode(mode)) notFound();
-  const step = await loadModeStep(mode, (Array.isArray(cat) ? cat[0] : cat) || undefined);
+  const user = await getCurrentUser();
+  // 숨긴 대분류·과목은 모드 목록에서 뺀다 (D-053)
+  const step = await loadModeStep(mode, (Array.isArray(cat) ? cat[0] : cat) || undefined, user ? await loadHidden() : undefined);
   if (!step.ok) {
     const t = await getT();
     return <p role="alert" className="card text-bad">{t("learn.load_failed")}</p>;
   }
   if (step.data.kind === "missing") notFound();
   if (step.data.kind === "subject") redirect(`/learn/${mode}/${step.data.subjectId}`);
-  return <ModeList mode={mode} step={step.data} />;
+  return <ModeList mode={mode} step={step.data} hideSlot={user ? (kind, id, name) => <HideButton kind={kind} targetId={id} name={name} /> : undefined} />;
 }

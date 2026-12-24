@@ -23,6 +23,8 @@ type Props = {
   unitProgress: UnitProgress;
   unitRoundScores: UnitRoundScores;
   sessions: UnfinishedSession[];
+  /** 로그인 사용자만 단원 "숨기기" (D-053) */
+  canHide?: boolean;
 };
 
 const COUNTS = ["10", "20", "40", "all"] as const;
@@ -31,7 +33,7 @@ const COUNTS = ["10", "20", "40", "all"] as const;
  * 문제 풀기 시작 화면: 이어서 풀기, 단원 선택, 거름망. 묶음·세트 선택은 학습자에게 보이지 않는다(D-052).
  * 모의고사 입구는 여기 없다 (모의고사 모드의 ExamSetList). 모의고사 전용 과목은 페이지가 모의고사 화면으로 넘긴다.
  */
-export function PracticeStart({ subject, units, unitCounts, unitRounds, unitProgress, unitRoundScores, sessions }: Props) {
+export function PracticeStart({ subject, units, unitCounts, unitRounds, unitProgress, unitRoundScores, sessions, canHide = false }: Props) {
   const router = useRouter();
   const t = useT();
   const lang = useLang();
@@ -187,6 +189,7 @@ export function PracticeStart({ subject, units, unitCounts, unitRounds, unitProg
                   total={unitTotal}
                   round={unitRound}
                   onToggle={toggleUnit}
+                  canHide={canHide}
                   onExpand={(id) =>
                     setExpanded((prev) => {
                       const n = new Set(prev);

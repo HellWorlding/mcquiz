@@ -16,6 +16,7 @@ import type {
 } from "../domain/types";
 import type { ExamQuestionView } from "../domain/mock-exam";
 import type { LatestLesson, LessonProgress } from "../domain/lesson-progress";
+import type { HiddenItem, HiddenKind } from "../domain/hidden";
 
 export type NewAttempt = { userId: string; questionId: string; selectedOrd: number | null; isCorrect: boolean | null; confused: boolean; elapsedSec: number | null };
 
@@ -60,6 +61,13 @@ export type NoteRepo = {
   forQuestions(userId: string, questionIds: string[]): Promise<Map<string, string>>;
   /** 내 메모 전부, 최근 수정 순 */
   listAll(userId: string): Promise<NoteRow[]>;
+};
+
+/** 개인 숨기기 (learning.hidden_items, D-053). 본인 행만(RLS). 같은 항목을 다시 숨겨도 하나로 둔다 */
+export type HiddenRepo = {
+  list(userId: string): Promise<HiddenItem[]>;
+  add(userId: string, kind: HiddenKind, targetId: string, at: string): Promise<void>;
+  remove(userId: string, kind: HiddenKind, targetId: string): Promise<void>;
 };
 
 /** SQL 함수로 만든 읽기 모델 (learning.question_stats 등). RLS 가 적용된 클라이언트로 읽는다 */
@@ -144,6 +152,7 @@ export type LearningDeps = {
   sessions: SessionRepo;
   marks: MarkRepo;
   notes: NoteRepo;
+  hidden: HiddenRepo;
   exams: ExamRepo;
   lessonProgress: LessonProgressRepo;
   stats: StatsReadModel;
