@@ -36,6 +36,8 @@ const probes: Probe[] = [
   { name: "curriculum.lesson_checks(제한 과목)", run: (db, s) => db.schema("curriculum").rpc("lesson_checks", { p_subject: s }) },
   { name: "learning.lesson_progress 표", run: (db) => db.schema("learning").from("lesson_progress").select("*") },
   { name: "learning.subject_activity()", run: (db) => db.schema("learning").rpc("subject_activity") },
+  { name: "learning.attempt_choices 표 (끼워 읽기)", run: (db) => db.schema("learning").from("attempts").select("*, attempt_choices(*)") },
+  { name: "learning.exam_answer_choices 표 (끼워 읽기)", run: (db) => db.schema("learning").from("exam_answers").select("*, exam_answer_choices(*)") },
   // storage: 레슨 그림 버킷. 제한 과목 폴더와 버킷 맨 위 목록에 제한 과목 그림이 보이면 안 된다 (조각 11)
   { name: "storage lesson-images 제한 과목 폴더 목록", run: (db, s) => db.storage.from("lesson-images").list(s) },
   { name: "storage lesson-images 맨 위 목록", run: (db) => db.storage.from("lesson-images").list("") },
