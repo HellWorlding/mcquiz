@@ -8,10 +8,12 @@ set local max_parallel_maintenance_workers = 0;
 drop policy "chunks: owner insert" on knowledge.chunks;
 drop index if exists knowledge.source_chunks_embedding_idx;
 
-alter table knowledge.chunks
-  alter column embedding type extensions.halfvec(1024) using null;
+-- 표 재작성(alter) 전에 지워 죽은 행이 남지 않게 한다
 update knowledge.chunks set embedding_model = null, embedded_at = null
   where embedding_model is not null or embedded_at is not null;
+
+alter table knowledge.chunks
+  alter column embedding type extensions.halfvec(1024) using null;
 
 create index source_chunks_embedding_idx on knowledge.chunks
   using hnsw (embedding extensions.halfvec_cosine_ops);
