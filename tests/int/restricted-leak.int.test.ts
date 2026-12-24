@@ -36,6 +36,9 @@ const probes: Probe[] = [
   { name: "curriculum.lesson_checks(제한 과목)", run: (db, s) => db.schema("curriculum").rpc("lesson_checks", { p_subject: s }) },
   { name: "learning.lesson_progress 표", run: (db) => db.schema("learning").from("lesson_progress").select("*") },
   { name: "learning.subject_activity()", run: (db) => db.schema("learning").rpc("subject_activity") },
+  // 고른 선지 표: 제한 과목 멤버의 풀이·응시 id 가 비밀 목록에 있다 (beforeAll 끝)
+  { name: "learning.attempt_choices 표", run: (db) => db.schema("learning").from("attempt_choices").select("*") },
+  { name: "learning.exam_answer_choices 표", run: (db) => db.schema("learning").from("exam_answer_choices").select("*") },
   // storage: 레슨 그림 버킷. 제한 과목 폴더와 버킷 맨 위 목록에 제한 과목 그림이 보이면 안 된다 (조각 11)
   { name: "storage lesson-images 제한 과목 폴더 목록", run: (db, s) => db.storage.from("lesson-images").list(s) },
   { name: "storage lesson-images 맨 위 목록", run: (db) => db.storage.from("lesson-images").list("") },
@@ -93,8 +96,9 @@ describe("제한 과목 누출 검사", () => {
     const { error } = await admin.schema("catalog").from("subjects").update({ category_id: categoryId, short_name: shortName }).eq("id", subjectId);
     if (error) throw error;
     const { data: set } = await admin.schema("catalog").from("question_sets").insert({ subject_id: subjectId, title: `세트 ${tag}` }).select("id").single();
-    const { error: qErr } = await admin.schema("catalog").from("questions").insert({ subject_id: subjectId, set_id: set!.id, ord: 1, prompt: `지어낸 질문 ${tag}`, choice_count: 4, correct_choice: 1 });
+    const { data: q, error: qErr } = await admin.schema("catalog").from("questions").insert({ subject_id: subjectId, set_id: set!.id, ord: 1, prompt: `지어낸 질문 ${tag}`, choice_count: 4, correct_choice: 1 }).select("id").single();
     if (qErr) throw qErr;
+    return q.id;
   };
 
   beforeAll(async () => {
@@ -108,7 +112,7 @@ describe("제한 과목 누출 검사", () => {
     openDraftCheck = { id: openLessons.draftCheckId, secret: openLessons.draftCheckSecret, publishedId: openLessons.publishedCheckId };
     hidden = { subjectId: res.id, categoryId: await category(hiddenCategoryName), draftLessonId: hiddenLessons.draftLessonId, draftSecret: hiddenLessons.draftSecret, draftCheckId: hiddenLessons.draftCheckId, publishedCheckId: hiddenLessons.publishedCheckId };
     open = { subjectId: pub.id, subjectName: pub.name, categoryId: await category(openCategoryName), categoryName: openCategoryName };
-    await fill(res.id, hidden.categoryId, hiddenShortName);
+    const hiddenQuestionId = await fill(res.id, hidden.categoryId, hiddenShortName);
     await fill(pub.id, open.categoryId, `열린 짧은 이름 ${tag}`);
     secrets = [res.id, res.name, hidden.categoryId, hiddenCategoryName, hiddenShortName, hiddenLessons.trackName, hidden.draftSecret, hiddenLessons.draftCheckSecret, ...hiddenLessons.texts];
 
@@ -139,6 +143,18 @@ describe("제한 과목 누출 검사", () => {
     member = m.db;
     const { error } = await admin.schema("access").from("subject_members").insert({ subject_id: res.id, user_id: m.id });
     if (error) throw error;
+
+    // 멤버가 제한 과목 문항을 풀고 모의고사 답을 남긴다 → 고른 선지 표에 행이 생긴다. 그 풀이·응시 id 는 비밀이다
+    const att = await member.schema("learning").from("attempts").insert({ user_id: m.id, question_id: hiddenQuestionId, selected_ord: 2 }).select("id").single();
+    if (att.error) throw att.error;
+    const sit = await member.schema("learning").rpc("exam_start", { p_subject: res.id, p_title: `숨은 모의 ${tag}`, p_paper_kind: "fixed", p_paper_ref: { tag }, p_question_ids: [hiddenQuestionId], p_duration_sec: 300 });
+    if (sit.error) throw sit.error;
+    const ans = await member.schema("learning").rpc("exam_answer", { p_sitting: sit.data, p_question: hiddenQuestionId, p_ord: 3 });
+    if (ans.error) throw ans.error;
+    // 검사 자체 확인: 행이 실제로 있다
+    expect((await admin.schema("learning").from("attempt_choices").select("ord").eq("attempt_id", att.data.id)).data).toEqual([{ ord: 2 }]);
+    expect((await admin.schema("learning").from("exam_answer_choices").select("ord").eq("sitting_id", sit.data)).data).toEqual([{ ord: 3 }]);
+    secrets.push(att.data.id, sit.data);
   });
   afterAll(async () => { for (const c of cleanups.reverse()) await c(); });
 

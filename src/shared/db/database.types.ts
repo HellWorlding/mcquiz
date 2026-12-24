@@ -287,14 +287,14 @@ isOneToOne: false
                   ]
                 },"choices": {
                   Row: {
-                    "explanation": string | null,"id": string,"ord": number,"question_id": string,"text": string
+                    "explanation": string | null,"id": string,"is_correct": boolean,"ord": number,"question_id": string,"text": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "explanation"?: string | null,"id"?: string,"ord": number,"question_id": string,"text": string
+                    "explanation"?: string | null,"id"?: string,"is_correct"?: boolean,"ord": number,"question_id": string,"text": string
                   }
                   Update: {
-                    "explanation"?: string | null,"id"?: string,"ord"?: number,"question_id"?: string,"text"?: string
+                    "explanation"?: string | null,"id"?: string,"is_correct"?: boolean,"ord"?: number,"question_id"?: string,"text"?: string
                   }
                   Relationships: [
                     {
@@ -781,7 +781,27 @@ isOneToOne: false
           }
         },"learning": {
           Tables: {
-            "attempts": {
+            "attempt_choices": {
+                  Row: {
+                    "attempt_id": string,"ord": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attempt_id": string,"ord": number
+                  }
+                  Update: {
+                    "attempt_id"?: string,"ord"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "attempt_choices_attempt_id_fkey"
+      columns: ["attempt_id"]
+isOneToOne: false
+      referencedRelation: "attempts"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"attempts": {
                   Row: {
                     "confused": boolean,"created_at": string,"elapsed_sec": number | null,"id": string,"is_correct": boolean | null,"question_id": string,"selected_ord": number | null,"user_id": string
                   }
@@ -794,6 +814,26 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"exam_answer_choices": {
+                  Row: {
+                    "ord": number,"question_id": string,"sitting_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "ord": number,"question_id": string,"sitting_id": string
+                  }
+                  Update: {
+                    "ord"?: number,"question_id"?: string,"sitting_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "exam_answer_choices_sitting_id_question_id_fkey"
+      columns: ["sitting_id","question_id"]
+isOneToOne: false
+      referencedRelation: "exam_answers"
+      referencedColumns: ["sitting_id","question_id"]
+    }
                   ]
                 },"exam_answers": {
                   Row: {
