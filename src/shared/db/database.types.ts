@@ -704,14 +704,14 @@ isOneToOne: false
                   ]
                 },"chunks": {
                   Row: {
-                    "content": string,"embedded_at": string | null,"embedding": string | null,"embedding_model": string | null,"heading": string | null,"id": string,"ord": number,"page": number | null,"source_id": string,"subject_id": string,"tsv": unknown,"unit_id": string | null
+                    "content": string,"embedded_at": string | null,"embedding": unknown,"embedding_model": string | null,"heading": string | null,"id": string,"ord": number,"page": number | null,"source_id": string,"subject_id": string,"tsv": unknown,"unit_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "content": string,"embedded_at"?: string | null,"embedding"?: string | null,"embedding_model"?: string | null,"heading"?: string | null,"id"?: string,"ord": number,"page"?: number | null,"source_id": string,"subject_id": string,"tsv"?: never,"unit_id"?: string | null
+                    "content": string,"embedded_at"?: string | null,"embedding"?: unknown,"embedding_model"?: string | null,"heading"?: string | null,"id"?: string,"ord": number,"page"?: number | null,"source_id": string,"subject_id": string,"tsv"?: never,"unit_id"?: string | null
                   }
                   Update: {
-                    "content"?: string,"embedded_at"?: string | null,"embedding"?: string | null,"embedding_model"?: string | null,"heading"?: string | null,"id"?: string,"ord"?: number,"page"?: number | null,"source_id"?: string,"subject_id"?: string,"tsv"?: never,"unit_id"?: string | null
+                    "content"?: string,"embedded_at"?: string | null,"embedding"?: unknown,"embedding_model"?: string | null,"heading"?: string | null,"id"?: string,"ord"?: number,"page"?: number | null,"source_id"?: string,"subject_id"?: string,"tsv"?: never,"unit_id"?: string | null
                   }
                   Relationships: [
                     {
