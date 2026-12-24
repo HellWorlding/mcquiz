@@ -44,8 +44,8 @@ export function PracticeStart({ subject, units, unitCounts, unitRounds, unitProg
   const [offset, setOffset] = useState(0);
   const [difficulty, setDifficulty] = useState<string>("");
   const [under, setUnder] = useState<string>(""); // 풀이 횟수 N회 미만만
-  // "개념 확인 포함" 거름망: 기본 끔 (단원·묶음 조립에만, 세트에는 개념 확인 문항이 없다)
-  const [includeCheck, setIncludeCheck] = useState(false);
+  // "개념 확인 포함" 거름망: 기본 켬 (캡틴 D-054, 단원 조립에만)
+  const [includeCheck, setIncludeCheck] = useState(true);
   // 처음에는 첫 대단원만 펼친다 (스크롤 줄이기)
   const [expanded, setExpanded] = useState<Set<string>>(new Set(units.length ? [units[0].id] : []));
 
