@@ -241,7 +241,7 @@ export type ExamStartView = { subject: { id: string; name: string }; set: { id: 
 /** 모의고사 시작 전 화면: 세트(catalog 공개 API, RLS)와 그 과목, 문항 수, 기본 시간·이어서 응시할 응시 */
 export async function loadExamStart(setId: string): Promise<Result<ExamStartView>> {
   const [deps, catalog] = await Promise.all([sessionLearningDeps(), sessionCatalogApi()]);
-  let found: { set: { id: string; title: string }; subject: { id: string; name: string }; questionCount: number } | null;
+  let found: { set: { id: string; title: string }; subject: { id: string; name: string; examOnly: boolean }; questionCount: number } | null;
   try {
     const set = await catalog.getSet(setId);
     const subject = set ? await catalog.getSubject(set.subjectId) : null;
@@ -250,6 +250,8 @@ export async function loadExamStart(setId: string): Promise<Result<ExamStartView
     return err("시험지를 불러오지 못했습니다");
   }
   if (!found) return err("세트를 찾을 수 없습니다");
+  // D-052: 모의고사는 모의고사 전용 과목의 세트로만 시작한다 (일반 과목 세트는 입구가 없으므로 주소로 들어와도 막는다)
+  if (!found.subject.examOnly) return err("세트를 찾을 수 없습니다");
   const { set, subject, questionCount } = found;
   const defaults = await examDefaults(deps, { subjectId: subject.id, setId: set.id, questionCount });
   if (!defaults.ok) return defaults;

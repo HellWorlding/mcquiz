@@ -26,7 +26,6 @@ function explanationText(q: QuestionWithChoices): string | null {
   const t = parts.filter(Boolean).join("\n\n");
   return t || null;
 }
-import { AddToCollection } from "./AddToCollection";
 import type { VariantSlot } from "../variant-slot";
 
 /** AI 채팅에 넘기는 문항 모양 (Knowledge 의 ChatDockQuestion) */
@@ -1098,7 +1097,7 @@ function ReviewList({
                     {t("saved.pick_mode")}
                   </button>
                 )}
-                {subjectId && shown.length > 0 && <AddToCollection subjectId={subjectId} questionIds={shownIds} />}
+                {/* D-052: 묶음은 학습자에게 노출하지 않는다 (만든 묶음을 열 입구가 없음). 컴포넌트·데이터는 남겨 둔다 */}
               </>
             )}
           </div>

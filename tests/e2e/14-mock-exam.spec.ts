@@ -68,29 +68,33 @@ test.describe.serial("14. 모의고사 — 한 응시를 시작부터 결과까�
 
   test("1. 시작 전 화면: 이름·문항 수·기본 시간, 범위 밖 비활성, 5분 단위 맞춤, 시작 → 응시. 없는 세트", async () => {
     const s = seed();
-    await page.goto(`/exam/start?set=00000000-0000-0000-0000-000000000000`);
-    await expect(page.getByText("시험지를 찾을 수 없습니다.", { exact: true })).toBeVisible();
+    // D-052: 모의고사는 전용 과목의 세트로만 시작한다
+    await withExamOnly([s.publicSubject.id], async () => {
+      await page.goto(`/exam/start?set=00000000-0000-0000-0000-000000000000`);
+      await expect(page.getByText("시험지를 찾을 수 없습니다.", { exact: true })).toBeVisible();
 
-    await page.goto(`/exam/start?set=${s.setId}`);
-    await expect(page.getByText(`__e2e_세트 · ${s.publicSubject.name}`, { exact: true })).toBeVisible();
-    await expect(page.locator("dd").nth(1)).toHaveText(String(N));
-    const minutes = page.getByLabel("시험 시간", { exact: true });
-    // 기본 시간: 문항당 75초 → 8문항 600초 = 10분
-    await expect(minutes).toHaveValue("10");
-    const begin = page.getByRole("button", { name: "시험 시작", exact: true });
-    await expect(begin).toBeEnabled();
-    await minutes.fill("4");
-    await expect(begin).toBeDisabled();
-    await minutes.fill("181");
-    await expect(begin).toBeDisabled();
-    await minutes.fill("12");
-    await minutes.blur();
-    await expect(minutes).toHaveValue("10");
-    await expect(begin).toBeEnabled();
-    await begin.click();
-    await page.waitForURL(/\/exam\/[0-9a-f-]{36}$/);
-    sittingId = new URL(page.url()).pathname.split("/")[2];
-    await expect(position(page, 1)).toBeVisible();
+      await page.goto(`/exam/start?set=${s.setId}`);
+      await expect(page.getByText(`__e2e_세트 · ${s.publicSubject.name}`, { exact: true })).toBeVisible();
+      await expect(page.locator("dd").nth(1)).toHaveText(String(N));
+      const minutes = page.getByLabel("시험 시간", { exact: true });
+      // 기본 시간: 문항당 75초 → 8문항 600초 = 10분
+      await expect(minutes).toHaveValue("10");
+      const begin = page.getByRole("button", { name: "시험 시작", exact: true });
+      await expect(begin).toBeEnabled();
+      await minutes.fill("4");
+      await expect(begin).toBeDisabled();
+      await minutes.fill("181");
+      await expect(begin).toBeDisabled();
+      await minutes.fill("12");
+      await minutes.blur();
+      await expect(minutes).toHaveValue("10");
+      await expect(begin).toBeEnabled();
+      await begin.click();
+      await page.waitForURL(/\/exam\/[0-9a-f-]{36}$/);
+      sittingId = new URL(page.url()).pathname.split("/")[2];
+      await expect(position(page, 1)).toBeVisible();
+  
+    });
   });
 
   test("2. 문항↔답안지 양방향 선택, 헷갈림, 새로고침 뒤 보존과 줄어든 남은 시간", async () => {
