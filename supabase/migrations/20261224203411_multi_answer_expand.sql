@@ -9,6 +9,8 @@
 -- (끼워 읽기·cascade·exists 세미조인 모두 PK 로 찾는다).
 
 set local max_parallel_maintenance_workers = 0;
+-- 잠금을 오래 기다리며 운영 요청을 줄 세우지 않는다. 못 잡으면 마이그레이션이 실패하고 배포가 멈춘다(다시 돌리면 된다).
+set local lock_timeout = '5s';
 
 -- 옛 열에 1~10 밖의 값이 있으면 새 표에 옮길 수 없다. 조용히 버리지 않고 멈춘다(MA8).
 do $$
@@ -34,12 +36,13 @@ insert into learning.attempt_choices (attempt_id, ord)
   select a.id, a.selected_ord from learning.attempts a where a.selected_ord is not null;
 
 alter table learning.attempt_choices enable row level security;
--- 본인 풀이에 달린 행만 읽고 쓴다. 하위 질의는 상관이 없어 쿼리당 한 번 평가된다.
-create policy "attempt_choices: own" on learning.attempt_choices for all to authenticated
-  using (attempt_id in (select a.id from learning.attempts a where a.user_id = (select auth.uid())))
-  with check (attempt_id in (select a.id from learning.attempts a where a.user_id = (select auth.uid())));
+-- 본인 풀이에 달린 행만 읽는다. 하위 질의는 상관이 없어 쿼리당 한 번 평가된다.
+-- 직접 쓰기는 열지 않는다: 지금은 동기화 트리거(security definer)만 쓰고, 쓰기 경로는 조각 6 의 기록 함수와 함께 연다
+-- (고른 ord 가 그 문항의 선지인지(MA4)는 그 함수가 검사한다).
+create policy "attempt_choices: own read" on learning.attempt_choices for select to authenticated
+  using (attempt_id in (select a.id from learning.attempts a where a.user_id = (select auth.uid())));
 revoke all on learning.attempt_choices from anon, authenticated;
-grant select, insert, update, delete on learning.attempt_choices to authenticated;
+grant select on learning.attempt_choices to authenticated;
 grant all on learning.attempt_choices to service_role;
 
 -- 3. 모의고사 답안의 고른 선지 ----------------------------------------------------
@@ -166,3 +169,25 @@ create constraint trigger exam_answers_sync_choices
   after insert or update of selected_ord on learning.exam_answers
   deferrable initially deferred for each row
   execute function learning.sync_exam_answer_choices_from_selected_ord();
+
+-- 5. 이관 동치 검사 (MA8): 새 구조가 옛 열과 하나라도 다르면 멈춘다 -----------------------------
+-- (예: 없는 선지 번호를 가리키는 correct_choice 는 정답 표시 0개가 되어 여기서 걸린다)
+do $$
+declare
+  v_q bigint;
+  v_a bigint;
+  v_e bigint;
+begin
+  select count(*) into v_q from catalog.questions q
+  where array(select c.ord from catalog.choices c where c.question_id = q.id and c.is_correct order by c.ord)
+        is distinct from (case when q.correct_choice is null then '{}'::int[] else array[q.correct_choice] end);
+  select count(*) into v_a from learning.attempts a
+  where array(select c.ord from learning.attempt_choices c where c.attempt_id = a.id order by c.ord)
+        is distinct from (case when a.selected_ord is null then '{}'::int[] else array[a.selected_ord] end);
+  select count(*) into v_e from learning.exam_answers e
+  where array(select c.ord from learning.exam_answer_choices c where c.sitting_id = e.sitting_id and c.question_id = e.question_id order by c.ord)
+        is distinct from (case when e.selected_ord is null then '{}'::int[] else array[e.selected_ord] end);
+  if v_q + v_a + v_e > 0 then
+    raise exception '이관 동치 검사 실패: 문항 % · 풀이 % · 답안 % 건이 옛 열과 다릅니다', v_q, v_a, v_e;
+  end if;
+end $$;

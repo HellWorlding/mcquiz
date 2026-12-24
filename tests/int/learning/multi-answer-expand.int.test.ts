@@ -38,6 +38,7 @@ describe("복수 정답 확장: 선지 정답 표시·고른 선지 표", () => 
   let ownerId: string;
   let other: Db;
   let boss: Db;
+  let examSitting: string;
 
   /** 옛 반입 경로처럼: 문항을 correct_choice 와 함께 넣고 선지는 is_correct 없이 넣는다 */
   const oldQuestion = async (correct: number | null, n = 4) => {
@@ -116,6 +117,7 @@ describe("복수 정답 확장: 선지 정답 표시·고른 선지 표", () => 
     const l = owner.schema("learning");
     const { data: sitting, error } = await l.rpc("exam_start", { p_subject: subject.id, p_title: "모의고사", p_paper_kind: "fixed", p_paper_ref: { set_id: randomUUID() }, p_question_ids: [q1, q2], p_duration_sec: 300 });
     expect(error).toBeNull();
+    examSitting = sitting!;
     expect((await l.rpc("exam_answer", { p_sitting: sitting!, p_question: q1, p_ord: 3 })).error).toBeNull();
     expect((await l.rpc("exam_answer", { p_sitting: sitting!, p_question: q1, p_ord: 1 })).error).toBeNull();
     expect((await l.rpc("exam_answer", { p_sitting: sitting!, p_question: q2, p_ord: null as unknown as number, p_confused: true })).error).toBeNull();
@@ -131,20 +133,21 @@ describe("복수 정답 확장: 선지 정답 표시·고른 선지 표", () => 
     expect(sql(mismatchSql(subject.id)).rows).toEqual(["0"]);
   });
 
-  it("MA6: 고른 선지는 본인 풀이 것만 읽고 쓴다. 타인·anon 은 거부된다", async () => {
+  it("MA6: 고른 선지는 본인 풀이 것만 읽고, 직접 쓰기는 본인도 거부된다. 타인·anon 은 못 읽는다", async () => {
     const q = await oldQuestion(1);
     const mine = await oldAttempt(owner, ownerId, q, 1);
     const ac = (db: Db) => db.schema("learning").from("attempt_choices");
-    // 본인: 읽기·더하기·지우기
+    // 본인: 읽기만. 더하기·고치기·지우기는 권한 없음(쓰기는 조각 6 의 기록 함수로)
     expect((await ac(owner).select("ord").eq("attempt_id", mine)).data).toEqual([{ ord: 1 }]);
-    expect((await ac(owner).insert({ attempt_id: mine, ord: 3 })).error).toBeNull();
-    expect((await ac(owner).delete().eq("attempt_id", mine).eq("ord", 3).select("ord")).data).toEqual([{ ord: 3 }]);
-    // 범위 밖 ord
-    expect((await ac(owner).insert({ attempt_id: mine, ord: 11 })).error?.code).toBe("23514");
+    expect((await ac(owner).insert({ attempt_id: mine, ord: 3 })).error?.code).toBe("42501");
+    expect((await ac(owner).update({ ord: 2 }).eq("attempt_id", mine)).error?.code).toBe("42501");
+    expect((await ac(owner).delete().eq("attempt_id", mine)).error?.code).toBe("42501");
+    // 범위 밖 ord 는 표 검사가 막는다(service role 로도)
+    expect((await admin.schema("learning").from("attempt_choices").insert({ attempt_id: mine, ord: 11 })).error?.code).toBe("23514");
     // 타인: 안 보이고, 붙이지도 지우지도 못한다
     expect((await ac(other).select("ord").eq("attempt_id", mine)).data).toEqual([]);
     expect((await ac(other).insert({ attempt_id: mine, ord: 2 })).error?.code).toBe("42501");
-    expect((await ac(other).delete().eq("attempt_id", mine).select("ord")).data).toEqual([]);
+    expect((await ac(other).delete().eq("attempt_id", mine)).error?.code).toBe("42501");
     expect((await ac(owner).select("ord").eq("attempt_id", mine)).data).toEqual([{ ord: 1 }]);
     // anon: 두 표 모두 읽기·쓰기 권한 없음
     const a = anon().schema("learning");
@@ -152,11 +155,12 @@ describe("복수 정답 확장: 선지 정답 표시·고른 선지 표", () => 
     expect((await a.from("attempt_choices").insert({ attempt_id: mine, ord: 2 })).error).not.toBeNull();
     expect((await a.from("exam_answer_choices").select("ord")).error).not.toBeNull();
     // 답안 선지: 본인도 직접 쓰지 못하고(함수로만), 타인은 읽지 못한다
-    const { data: rows } = await admin.schema("learning").from("exam_answer_choices").select("sitting_id, question_id").limit(1);
+    // (앞 테스트가 만든 응시의 답안 선지만 쓴다)
+    const { data: rows } = await admin.schema("learning").from("exam_answer_choices").select("sitting_id, question_id").eq("sitting_id", examSitting);
     expect(rows!.length).toBe(1);
-    expect((await owner.schema("learning").from("exam_answer_choices").insert({ sitting_id: rows![0].sitting_id, question_id: rows![0].question_id, ord: 2 })).error).not.toBeNull();
-    expect((await other.schema("learning").from("exam_answer_choices").select("ord").eq("sitting_id", rows![0].sitting_id)).data).toEqual([]);
-    expect((await owner.schema("learning").from("exam_answer_choices").select("ord").eq("sitting_id", rows![0].sitting_id)).data!.length).toBeGreaterThan(0);
+    expect((await owner.schema("learning").from("exam_answer_choices").insert({ sitting_id: examSitting, question_id: rows![0].question_id, ord: 2 })).error?.code).toBe("42501");
+    expect((await other.schema("learning").from("exam_answer_choices").select("ord").eq("sitting_id", examSitting)).data).toEqual([]);
+    expect((await owner.schema("learning").from("exam_answer_choices").select("ord").eq("sitting_id", examSitting)).data).toEqual([{ ord: 1 }]);
   });
 
   it("MA7: 풀이·응시를 지우면 고른 선지 행도 지워진다", async () => {
