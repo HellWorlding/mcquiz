@@ -154,6 +154,34 @@ describe("문제지 + 정답지", () => {
   });
 });
 
+describe("정답 목록 (format-multi-answer §C)", () => {
+  const SHEET = `1. 질문?\n1) 가\n2) 나\n3) 다\n4) 라\n5) 마\n`;
+  const one = (answer: string) => parseQuestionText(`${SHEET}${answer}\n`).questions[0];
+  it("같은 파일의 정답 줄: 쉼표·공백·원문자·영문(A~J)으로 여러 정답, 뒤 글은 해설", () => {
+    for (const a of ["정답: 1, 3", "정답: 1,3", "정답 1 3", "정답 ①③", "정답: ①, ③번", "정답: A, C", "Answer: AC"]) expect(one(a).correct, a).toEqual([1, 3]);
+    expect(one("정답: 2, 4 해설: 둘 다 맞다")).toMatchObject({ correct: [2, 4], explanation: "둘 다 맞다" });
+    expect(one("정답: 4 12월에 바뀌었다")).toMatchObject({ correct: [4], explanation: "12월에 바뀌었다" });
+    expect(one("Answer A or B").correct).toEqual([]);
+  });
+  it("구분자 없는 여러 자리 숫자(`13`)는 추측하지 않고 오류 — 정답 없음 + 경고", () => {
+    const q = one("정답: 13");
+    expect(q.correct).toEqual([]);
+    expect(q.warnings[0]).toMatch(/^정답 표기 "13": 구분자 없는 숫자/);
+  });
+  it("정답지: `12. 1,3` · `12 - 1,3` · `12. BD`, 오류는 정답지 경고로", () => {
+    const q = parseQuestionText(`${SHEET}2. 둘째?\n1) a\n2) b\n3) c\n4) d\n3. 셋째?\n1) x\n2) y\n3) z\n4) w\n4. 넷째?\n1) p\n2) q\n3) r\n`);
+    const m = mergeAnswerKey(q.questions, "1. 1,3\n2 - 2, 4\n  2) 맞다\n3. BD\n4. 정답: 13");
+    expect(m.merged).toBe(3);
+    expect(q.questions.map((x) => x.correct)).toEqual([[1, 3], [2, 4], [2, 4], []]);
+    expect(q.questions[1].choices[1].explanation).toBe("맞다");
+    expect(m.warnings).toEqual([expect.stringMatching(/^정답지의 4번: 정답 표기 "13"/)]);
+  });
+  it("문제지 모드의 번호 줄은 예전처럼 한 자리 하나만 정답으로 (`1. 10` 은 선지)", () => {
+    const r = parseQuestionText("1. 다음 중 가장 큰 수는?\n1. 10\n2. 20\n3. 30\n4. 40\n");
+    expect(r.questions[0].choices.map((c) => c.text)).toEqual(["10", "20", "30", "40"]);
+  });
+});
+
 describe("JSON", () => {
   it("seed_questions.json 형식", () => {
     const r = parseJsonQuestions(

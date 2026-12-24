@@ -5,6 +5,8 @@ import { emptyQuestion, type ParsedQuestion, type ParseResult } from "./types";
  *  - 형식 2: `N. 질문` + `1) 선지`… + (별도 또는 같은 파일의) `N. 정답: k번` / `  k) 해설`
  *  - 형식 3: 복기 메모. 선지 번호가 `1 `, `1)`, `①`, `(1)` 어느 것이어도 됨. 정답·해설 없을 수 있음.
  *  - 줄바꿈이 깨져 한 줄에 여러 선지·문항이 붙은 경우도 번호 순서로 다시 나눈다.
+ *  - 정답 목록(format-multi-answer §C): `정답: 1, 3` · `정답 1 3` · `정답 ①③` · `12. 1,3` · `12 - 1,3`(정답지) · `정답: B, D` · `Answer: BD`(A~J = 1~10).
+ *    구분자 없는 여러 자리 숫자(`정답: 13`)는 추측하지 않고 오류로 알린다.
  */
 
 const CIRCLED: Record<string, number> = {
@@ -49,6 +51,8 @@ function parseLeading(line: string): { marker: Segment["marker"]; rest: string }
 function segmentLine(line: string): Segment[] {
   const { marker, rest } = parseLeading(line);
   const segs: Segment[] = [];
+  // 정답 목록(`정답 (1)  (3)` · `12. (1)  (3)`)은 선지 표시로 쪼개지 않는다
+  const answer = answerOf(rest, marker?.kind === "dot");
   let last = 0;
   let first = true;
   const pushSeg = (mk: Segment["marker"], text: string) => {
@@ -56,7 +60,7 @@ function segmentLine(line: string): Segment[] {
     first = false;
   };
   let cur: Segment["marker"] = marker;
-  INLINE_MARKER.lastIndex = 0;
+  INLINE_MARKER.lastIndex = answer ? rest.length - answer.tail.length : 0;
   let m: RegExpExecArray | null;
   while ((m = INLINE_MARKER.exec(rest))) {
     pushSeg(cur, rest.slice(last, m.index));
@@ -70,8 +74,54 @@ function segmentLine(line: string): Segment[] {
 const SEPARATOR = /^[\s=\-–—_*#~·.]{3,}$/;
 const UNIT_HEADER = /^\s*[\[(【]?\s*(?:제\s*)?(\d{1,3})\s*(?:강|차시|단원|과)\s*[\])】]?\s*(.*)$/;
 const INLINE_UNIT = /[\[(【]\s*(?:제\s*)?(\d{1,3})\s*(?:강|차시|단원)\s*[\])】]/;
-const ANSWER = /^\s*(?:정답|답|answer)\s*[:：]?\s*[(\[]?(\d)[)\]]?\s*번?\s*(.*)$/i;
-const COMPACT_ANSWER = /^\s*[-:：→]?\s*[(\[]?(\d)[)\]]?\s*번?\s*$/;
+const ANSWER_WORD = /^\s*(?:정답|답|answer)\s*[:：]?\s*/i;
+const COMPACT_LEAD = /^\s*[-:：→]?\s*/;
+/** 문제지 모드의 번호 줄 정답은 예전처럼 한 자리 하나만 (`1. 10`·`1. 1, 3` 같은 선지 본문을 정답으로 읽지 않게) */
+const SINGLE_COMPACT = /^\s*[-:：→]?\s*[(\[]?\d[)\]]?\s*번?\s*$/;
+/** 정답지의 `12 - 1,3` (정답 모드에서만 — 문제지의 `3 - 4` 같은 본문과 헷갈리지 않게) */
+const DASH_ANSWER = /^\s*(\d{1,3})\s*[-–→]\s*(.+)$/;
+/** 정답 번호 하나: (n) · [n] · 숫자 · 영문 A~J 묶음(붙여 쓴 BD 도) + 선택 `번` */
+const TOKEN_SRC = "(?:\\((\\d{1,2})\\)|\\[(\\d{1,2})\\]|(\\d+)(?!\\d)|([A-J]+)(?![\\p{L}\\p{N}]))\\s*번?";
+const TOKEN = new RegExp(`^${TOKEN_SRC}`, "u");
+const ONLY_TOKENS = new RegExp(`^(?:\\s*[,，/·]?\\s*${TOKEN_SRC})*\\s*$`, "u");
+/** 정답 표기 경고의 머리 (정답지 병합이 이 경고를 문항 경고로 옮긴다) */
+const ANSWER_WARN = "정답 표기";
+
+type AnswerValue = { ords: number[]; bad: string[]; tail: string };
+
+/**
+ * 정답 번호 목록을 앞에서 읽는다. 쉼표·`/`·`·` 로 이은 번호는 뒤에 글이 와도 읽고, 공백으로만 이은 번호는 줄 끝까지 번호뿐일 때만 읽는다.
+ * 여러 자리 숫자가 10 을 넘으면 bad (구분자 없는 `13` 을 1·3 으로 추측하지 않는다). whole 이면 뒤에 글이 없어야 한다.
+ */
+function readAnswerValue(s: string, whole = false): AnswerValue | null {
+  let m = TOKEN.exec(s);
+  if (!m || (whole && !ONLY_TOKENS.test(s))) return null;
+  const spaced = ONLY_TOKENS.test(s);
+  const out: AnswerValue = { ords: [], bad: [], tail: s };
+  for (;;) {
+    if (m[4] && !spaced) return null; // 영문은 줄 끝까지 번호뿐일 때만 (`Answer A or B` 같은 글을 읽지 않게)
+    if (m[4]) out.ords.push(...[...m[4]].map((ch) => ch.charCodeAt(0) - 64));
+    else {
+      const digits = m[1] ?? m[2] ?? m[3];
+      if (digits.length > 1 && +digits > 10) out.bad.push(digits);
+      else out.ords.push(+digits);
+    }
+    out.tail = out.tail.slice(m[0].length);
+    // 번호 뒤 공백은 TOKEN 이 이미 먹었다 — 공백으로만 이은 목록은 빈 구분자로 다음 번호를 본다
+    const sep = /^\s*[,，/·]\s*/.exec(out.tail) ?? (spaced ? /^\s*/.exec(out.tail) : null);
+    const next = sep ? TOKEN.exec(out.tail.slice(sep[0].length)) : null;
+    if (!sep || !next) return out;
+    out.tail = out.tail.slice(sep[0].length);
+    m = next;
+  }
+}
+
+/** `정답: …` 줄, 또는 (번호 줄이면) 번호만 나열한 `…` */
+function answerOf(text: string, compact: boolean): AnswerValue | null {
+  const w = ANSWER_WORD.exec(text);
+  if (w) return readAnswerValue(text.slice(w[0].length));
+  return compact ? readAnswerValue(text.replace(COMPACT_LEAD, ""), true) : null;
+}
 const EXPLAIN = /^\s*(?:해설|풀이|설명)\s*[:：]\s*(.*)$/;
 const HINT = /^\s*(?:힌트|hint)\s*[:：]\s*(.*)$/i;
 const TAG = /#([\p{L}\p{N}_]+)/gu;
@@ -92,6 +142,8 @@ type State = {
   warnings: string[];
   plainStyle: boolean;
   pendingExplanation: string | null;
+  /** 정답지만 읽는 중 (정답 표기 오류만 있는 빈 문항도 남겨 경고를 넘긴다) */
+  keyOnly: boolean;
 };
 
 function finish(st: State) {
@@ -103,7 +155,7 @@ function finish(st: State) {
     q.explanation = q.explanation ? `${q.explanation}\n${st.pendingExplanation}` : st.pendingExplanation;
     st.pendingExplanation = null;
   }
-  if (q.prompt || q.choices.length || q.correct.length) st.questions.push(q);
+  if (q.prompt || q.choices.length || q.correct.length || (st.keyOnly && q.warnings.length)) st.questions.push(q);
   st.cur = null;
   st.plainStyle = false;
 }
@@ -131,13 +183,18 @@ function findByNo(st: State, no: number): ParsedQuestion | null {
   return null;
 }
 
-function applyAnswer(st: State, q: ParsedQuestion | null, ord: number, tail: string) {
+function applyAnswer(st: State, q: ParsedQuestion | null, a: AnswerValue, tail: string) {
   if (!q) return;
-  if (ord < 1 || ord > 5) {
-    q.warnings.push(`정답 번호 ${ord} 가 범위를 벗어남`);
+  if (a.bad.length) {
+    q.warnings.push(`${ANSWER_WARN} "${a.bad.join(", ")}": 구분자 없는 숫자는 읽지 않습니다 — 1, 3 처럼 쉼표로 나눠 쓰세요.`);
     return;
   }
-  q.correct = [ord];
+  const out = a.ords.filter((o) => o < 1 || o > 10);
+  if (out.length) {
+    q.warnings.push(`${ANSWER_WARN}: 정답 번호 ${out.join(", ")} 가 범위를 벗어남`);
+    return;
+  }
+  q.correct = [...new Set(a.ords)].sort((x, y) => x - y);
   st.mode = "answers";
   st.target = q;
   st.lastExplainOrd = null;
@@ -191,11 +248,17 @@ function appendText(st: State, text: string) {
   }
 }
 
+function compactAnswer(st: State, no: number, a: AnswerValue) {
+  const q = findByNo(st, no) ?? (startQuestion(st, no, ""), st.cur);
+  applyAnswer(st, q, a, "");
+}
+
 function handleSegment(st: State, seg: Segment) {
   const { marker, text } = seg;
 
-  // 정답 줄: "N. 정답: k번", "정답 ③", "답: 2"
-  const am = ANSWER.exec(text);
+  // 정답 줄: "N. 정답: k번", "정답 ③", "답: 2", "정답: 1, 3", "Answer: BD"
+  const w = ANSWER_WORD.exec(text);
+  const am = w ? readAnswerValue(text.slice(w[0].length)) : null;
   if (am) {
     let q: ParsedQuestion | null;
     if (marker && marker.kind === "dot") {
@@ -208,13 +271,13 @@ function handleSegment(st: State, seg: Segment) {
     } else {
       q = st.cur;
     }
-    applyAnswer(st, q, +am[1], am[2]);
+    applyAnswer(st, q, am, am.tail);
     return;
   }
-  // 정답만 나열: "3. ④" / "3 - 4"
-  if (marker && marker.kind === "dot" && COMPACT_ANSWER.test(text) && (st.mode === "answers" || findByNo(st, marker.n))) {
-    const q = findByNo(st, marker.n) ?? (startQuestion(st, marker.n, ""), st.cur);
-    applyAnswer(st, q, +COMPACT_ANSWER.exec(text)![1], "");
+  // 정답만 나열: "3. ④" / 정답 모드에서는 "12. 1,3" · "12. BD" 도
+  const cv = marker?.kind === "dot" && (st.mode === "answers" || (findByNo(st, marker.n) && SINGLE_COMPACT.test(text))) ? readAnswerValue(text.replace(COMPACT_LEAD, ""), true) : null;
+  if (marker && cv) {
+    compactAnswer(st, marker.n, cv);
     return;
   }
 
@@ -314,11 +377,15 @@ export function parseQuestionText(raw: string, opts: { mode?: "questions" | "ans
     warnings: [],
     plainStyle: false,
     pendingExplanation: null,
+    keyOnly: opts.mode === "answers",
   };
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
     if (SEPARATOR.test(line)) continue;
-    for (const seg of segmentLine(line)) handleSegment(st, seg);
+    const dash = st.mode === "answers" ? DASH_ANSWER.exec(line) : null;
+    const dv = dash ? readAnswerValue(dash[2], true) : null;
+    if (dash && dv) compactAnswer(st, +dash[1], dv);
+    else for (const seg of segmentLine(line)) handleSegment(st, seg);
   }
   finish(st);
 
@@ -371,6 +438,7 @@ export function mergeAnswerKey(questions: ParsedQuestion[], answerText: string):
       warnings.push(`정답지의 ${k.no}번에 해당하는 문항이 없습니다.`);
       continue;
     }
+    for (const w of k.warnings) if (w.startsWith(ANSWER_WARN)) warnings.push(`정답지의 ${k.no}번: ${w}`);
     if (k.correct.length) {
       q.correct = k.correct;
       q.warnings = q.warnings.filter((w) => !w.startsWith("정답이 없습니다"));
@@ -397,12 +465,13 @@ function extractExplanations(raw: string): Map<number, { perChoice: Map<number, 
   for (const line of text.split("\n")) {
     if (!line.trim() || SEPARATOR.test(line)) continue;
     const { marker, rest } = parseLeading(line);
-    if (marker && marker.kind === "dot" && (ANSWER.test(rest) || COMPACT_ANSWER.test(rest))) {
-      curNo = marker.n;
+    const dash = DASH_ANSWER.exec(line);
+    const head = dash && readAnswerValue(dash[2], true) ? +dash[1] : marker?.kind === "dot" && answerOf(rest, true) ? marker.n : null;
+    if (head !== null) {
+      curNo = head;
       lastOrd = null;
       out.set(curNo, { perChoice: new Map(), general: null });
-      const am = ANSWER.exec(rest);
-      const tail = am?.[2]?.trim();
+      const tail = dash ? "" : ANSWER_WORD.test(rest) ? answerOf(rest, false)?.tail.trim() : "";
       if (tail) {
         const e = out.get(curNo)!;
         const em = EXPLAIN.exec(tail);
