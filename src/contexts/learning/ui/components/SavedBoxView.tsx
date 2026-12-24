@@ -5,7 +5,6 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { GroupStat, LearningUnit as Unit, QuizQuestion as QuestionWithChoices, SavedBoxSummary as WeakSummary, SavedItem, StatTables, UnitRoundScores } from "../../domain/types";
 import { dismissQuestionAction, dismissQuestionsAction, exportSavedAction } from "../actions";
-import { AddToCollection } from "./AddToCollection";
 import { QuestionBadges, SourceQuote } from "@/shared/ui/QuestionMeta";
 import { EvidencePanel } from "@/contexts/knowledge/ui";
 import { useT } from "@/shared/i18n/client";
@@ -537,7 +536,6 @@ function SavedList({
               <button className="btn-secondary btn-sm" onClick={() => setSelecting(true)}>
                 {t("saved.pick_mode")}
               </button>
-              <AddToCollection subjectId={subjectId} questionIds={ids} />
               {!examOnly && (
                 <Link href={`/quiz?ids=${ids.join(",")}`} className="btn-primary btn-sm">
                   {t("saved.practice_list")}

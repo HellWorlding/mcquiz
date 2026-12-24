@@ -158,7 +158,7 @@ describe("제한 과목 누출 검사", () => {
     expect(cats?.map((c) => c.id)).toEqual([open.categoryId]);
     const { data: rows } = await outsider.schema("catalog").rpc("mode_overview");
     const mine = rows!.filter((r) => r.subject_id === open.subjectId);
-    expect(mine.map((r) => r.mode).sort()).toEqual(["exam", "practice", "roadmap", "summary"]);
+    expect(mine.map((r) => r.mode).sort()).toEqual(["practice", "roadmap", "summary"]);
     expect(mine[0]).toMatchObject({ category_id: open.categoryId, category_name: open.categoryName, content_count: 1 });
     // 공개 과목의 게시 레슨·요약은 보이고 초안은 안 보인다
     const { data: ls } = await outsider.schema("curriculum").from("lessons").select("status").eq("subject_id", open.subjectId);

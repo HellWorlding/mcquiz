@@ -1,5 +1,5 @@
 // catalog 컨텍스트 공개 API. 다른 컨텍스트와 src/app, scripts 는 이 파일만 import 한다.
-export type { Subject, Unit, Choice, Question, QuestionSet, Collection, CollectionScope, Visibility, Difficulty, QuestionScope, QuestionFormat } from "./domain/types";
+export type { Subject, Unit, Choice, Question, PrintQuestion, QuestionSet, Collection, CollectionScope, Visibility, Difficulty, QuestionScope, QuestionFormat } from "./domain/types";
 export { QUESTION_FORMATS, DEFAULT_QUESTION_FORMAT } from "./domain/types";
 export type { Category, LearningMode, ModeOverview, ModeOverviewRow, ModeCategory, ModeSubject } from "./domain/category";
 export { LEARNING_MODES, isLearningMode, subjectLabel, validateCategoryName, validateShortName, groupModeOverview, modeHasContent, CATEGORY_NAME_MAX, SHORT_NAME_MAX } from "./domain/category";

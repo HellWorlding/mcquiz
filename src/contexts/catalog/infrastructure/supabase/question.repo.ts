@@ -61,6 +61,20 @@ export function questionRepo(db: Db): QuestionRepo {
       if (error) throw new Error(error.message);
       return (data ?? []).map(toQuestion);
     },
+    async printRowsByIds(ids) {
+      if (ids.length === 0) return [];
+      const { data, error } = await t().select("id, unit_id, prompt, format, correct_choice, explanation, choices(ord, text, explanation)").in("id", ids);
+      if (error) throw new Error(error.message);
+      return (data ?? []).map((r) => ({
+        id: r.id,
+        unitId: r.unit_id,
+        prompt: r.prompt,
+        format: r.format === "plain" ? ("plain" as const) : ("markdown" as const),
+        choices: [...(r.choices ?? [])].sort((a, b) => a.ord - b.ord).map(toChoice),
+        correctChoice: r.correct_choice,
+        explanation: r.explanation,
+      }));
+    },
     async idsBySet(setId) {
       // 같은 ord 는 id 순으로 고정 — 응시 시험지 번호(ME9)가 이 순서를 따른다. 오류를 "빈 세트" 로 보지 않는다
       // 1000행 상한을 넘는 세트도 끝까지(오류는 allRows 가 throw)

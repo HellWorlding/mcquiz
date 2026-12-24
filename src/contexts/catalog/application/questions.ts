@@ -1,5 +1,5 @@
 import { err, type Result } from "@/shared/result";
-import type { Question, QuestionFormat, QuestionScope, QuestionSet } from "../domain/types";
+import type { PrintQuestion, Question, QuestionFormat, QuestionScope, QuestionSet } from "../domain/types";
 import { isQuestionFormat } from "../domain/question";
 import { collectionSubtreeIds } from "../domain/collection";
 import { attempt, requireAdmin } from "./guards";
@@ -18,8 +18,9 @@ export async function questionIds(deps: CatalogDeps, scope: QuestionScope): Prom
       const all = await deps.units.subtree(scope.unitIds);
       if (all.length === 0) return [];
       const rows = await deps.questions.idsInUnits(scope.subjectId, all, scope.includeCheck ?? false);
-      // 단원 순서(선택 순서 → 하위 순서)대로 정렬. 같은 단원 안에서는 리포지토리의 세트·번호 순서 유지
-      const unitOrder = new Map(all.map((id, i) => [id, i]));
+      // 단원 순서(선택 순서 → 하위 순서)대로 정렬. 같은 단원 안에서는 리포지토리의 세트·번호 순서 유지.
+      // subtree 의 반환 순서는 보장되지 않으므로, 호출자가 준 unitIds 순서를 먼저 따른다
+      const unitOrder = new Map([...new Set([...scope.unitIds, ...all])].map((id, i) => [id, i]));
       return rows.sort((a, b) => (unitOrder.get(a.unitId ?? "") ?? 0) - (unitOrder.get(b.unitId ?? "") ?? 0)).map((r) => r.id);
     }
     case "collection": {
@@ -44,6 +45,14 @@ export async function questionsByIds(deps: CatalogDeps, ids: string[]): Promise<
   const out: Question[] = [];
   // in() 길이 제한을 피하려고 200개씩 나눠 조회
   for (let i = 0; i < ids.length; i += 200) out.push(...(await deps.questions.byIds(ids.slice(i, i + 200))));
+  const order = new Map(ids.map((id, i) => [id, i]));
+  return out.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+}
+
+/** 문제지 인쇄용 문항(필요한 열만)을 id 순서 그대로 (RLS 적용) */
+export async function printQuestionsByIds(deps: CatalogDeps, ids: string[]): Promise<PrintQuestion[]> {
+  const out: PrintQuestion[] = [];
+  for (let i = 0; i < ids.length; i += 200) out.push(...(await deps.questions.printRowsByIds(ids.slice(i, i + 200))));
   const order = new Map(ids.map((id, i) => [id, i]));
   return out.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
 }

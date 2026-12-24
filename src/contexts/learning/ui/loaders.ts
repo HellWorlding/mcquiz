@@ -18,6 +18,8 @@ import type { LessonProgress } from "../domain/lesson-progress";
 import { examDefaults, getExamPaper, getExamResult, listExamSittings, type ExamDefaults, type ExamPaperView, type ExamResultView } from "../application/exam";
 import type { ExamSittingRow } from "../application/ports";
 import { err, ok, type Result } from "@/shared/result";
+import { buildWorksheet, type Worksheet } from "../application/worksheet";
+import { parseUnitIds, parseWorksheetMode, type QueryValue, type WorksheetMode } from "../domain/worksheet";
 import { attemptCounts, rankSolvedSubjects, rankSubjects, subjectActivity as activity, unitAttemptCountMap, unitProgress as progress, unitRoundScoreMap } from "../application/stats";
 
 /** 퀴즈 주소 + "개념 확인 포함" 거름망(check=1). 거름망은 화면 규칙이라 로더가 범위에 싣는다 */
@@ -239,7 +241,7 @@ export type ExamStartView = { subject: { id: string; name: string }; set: { id: 
 /** 모의고사 시작 전 화면: 세트(catalog 공개 API, RLS)와 그 과목, 문항 수, 기본 시간·이어서 응시할 응시 */
 export async function loadExamStart(setId: string): Promise<Result<ExamStartView>> {
   const [deps, catalog] = await Promise.all([sessionLearningDeps(), sessionCatalogApi()]);
-  let found: { set: { id: string; title: string }; subject: { id: string; name: string }; questionCount: number } | null;
+  let found: { set: { id: string; title: string }; subject: { id: string; name: string; examOnly: boolean }; questionCount: number } | null;
   try {
     const set = await catalog.getSet(setId);
     const subject = set ? await catalog.getSubject(set.subjectId) : null;
@@ -248,6 +250,8 @@ export async function loadExamStart(setId: string): Promise<Result<ExamStartView
     return err("시험지를 불러오지 못했습니다");
   }
   if (!found) return err("세트를 찾을 수 없습니다");
+  // D-052: 모의고사는 모의고사 전용 과목의 세트로만 시작한다 (일반 과목 세트는 입구가 없으므로 주소로 들어와도 막는다)
+  if (!found.subject.examOnly) return err("세트를 찾을 수 없습니다");
   const { set, subject, questionCount } = found;
   const defaults = await examDefaults(deps, { subjectId: subject.id, setId: set.id, questionCount });
   if (!defaults.ok) return defaults;
@@ -307,4 +311,14 @@ export async function loadCheckQuestions(ids: string[]): Promise<QuizQuestion[]>
 /** 로드맵 지도용: 과목의 내 레슨 진도. 게스트·기록 없음은 빈 배열 */
 export async function loadLessonProgress(subjectId: string): Promise<LessonProgress[]> {
   return listLessonProgress(await sessionLearningDeps(), subjectId);
+}
+
+/** 문제지 인쇄 (D-052): 고른 단원(하위 포함, 비우면 과목 전체)의 일반 문항. 필요한 열만 읽고, 권한은 catalog 의 RLS */
+export async function loadWorksheet(subjectId: string, unitIds: string[]): Promise<Result<Worksheet>> {
+  return buildWorksheet(await sessionCatalogApi(), { subjectId, unitIds });
+}
+
+/** 문제지 주소(?units=…&mode=…) → 단원 id 목록·모드 */
+export function parseWorksheetParams(sp: { units?: QueryValue; mode?: QueryValue }): { unitIds: string[]; mode: WorksheetMode } {
+  return { unitIds: parseUnitIds(sp.units), mode: parseWorksheetMode(sp.mode) };
 }

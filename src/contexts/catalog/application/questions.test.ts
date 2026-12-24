@@ -18,6 +18,8 @@ describe("questions use cases", () => {
     expect(await questionIds(f.deps, { kind: "units", subjectId: "s", unitIds: ["b", "a"] })).toEqual(["q3", "q1", "q2"]);
     expect(await questionIds(f.deps, { kind: "units", subjectId: "s", unitIds: ["top"] })).toEqual(["q1", "q2", "q3"]);
     expect(await questionIds(f.deps, { kind: "units", subjectId: "s", unitIds: [] })).toEqual([]);
+    // 하위를 펼쳐 넘긴 목록은 넘긴 순서를 따른다 (subtree 반환 순서에 기대지 않는다)
+    expect(await questionIds(f.deps, { kind: "units", subjectId: "s", unitIds: ["top", "b", "a"] })).toEqual(["q3", "q1", "q2"]);
     expect(await questionIds(f.deps, { kind: "ids", ids: ["q4", "q1"] })).toEqual(["q4", "q1"]);
   });
   it("lessonCheckIds: 그 레슨의 개념 확인 문항만 번호 순으로 (보통 문항·다른 레슨 제외)", async () => {

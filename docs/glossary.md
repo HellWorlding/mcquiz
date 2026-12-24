@@ -76,6 +76,7 @@
 | 뽑기 시드 | QuizSeed | 퀴즈 주소의 `seed=` 값. 뽑기·순서·선지 섞기를 정해 재로드해도 같은 세트 (D-026) | parseSeed, URL `seed` | 시작 화면·저장함 링크는 seed 없이 → 새 세트 |
 | 회독 | Round | 같은 문항을 k번째 푼 것. k회독 점수 = k번째 풀이들의 정답률 | my_unit_round_scores(round_no) | **`my_unit_rounds` 는 Round 가 아니라 AttemptCount 집계** → 이름 바꿀 것 |
 | 저장함 | SavedBox | 틀림·헷갈림·직접 저장 문항을 모아 보는 화면·개념 | /weak, WeakView, weak | 라우트 `/saved`. weak 는 WeakSpot(필터)에만 쓴다 |
+| 문제지 | Worksheet | 고른 단원(비우면 과목 전체)의 일반 문항을 인쇄용으로 펼친 화면. 문제만 / 문제 + 정답표 / 문제 + 정답·해설 (정답 부분은 새 쪽부터), 상한 300문항 | /learn/practice/[id]/print, WorksheetSheet, buildWorksheet | D-052. 개념 확인 문항 제외, 선지는 저장된 순서 그대로. 브라우저 "PDF로 저장" |
 | 직접 저장 | Saved (mark) | 사용자가 저장 버튼으로 표시 | question_marks.kind=saved | |
 | 저장함에서 빼기 | Dismissed (mark) | 저장함 목록에서 숨김 (기록은 유지) | question_marks.kind=dismissed | "빼기"의 영어는 Dismiss 유지 |
 | 약점 | WeakSpot | 저장함의 합집합 필터(틀림∪헷갈림∪직접 저장) | weak 필터, buildWeakMix | 저장함(SavedBox)과 약점(WeakSpot)을 구분해서 쓸 것 |
