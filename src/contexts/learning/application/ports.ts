@@ -24,7 +24,8 @@ export type NewAttempt = { userId: string; questionId: string; selectedOrds: num
 export type AttemptRepo = {
   /**
    * 풀이 + 고른 선지를 한 호출(한 트랜잭션)로 기록하고 서버가 채점한다 (§7-5). 풀이 id 를 돌려준다.
-   * 읽을 수 없는 문항·그 문항의 선지가 아닌 ord(MA4) 는 throw 하고 아무것도 남기지 않는다
+   * 읽을 수 없는 문항·그 문항의 선지가 아닌 ord(MA4) 는 throw 하고 아무것도 남기지 않는다.
+   * 세션·토큰 클라이언트 전용(사용자 = auth.uid). service role 클라이언트로는 기록하지 못한다(not_authenticated)
    */
   record(a: NewAttempt): Promise<string>;
   /** 자기 풀이에 한해 confused 만 바꾼다 (L1) */

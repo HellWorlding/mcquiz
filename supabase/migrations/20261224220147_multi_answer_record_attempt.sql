@@ -2,6 +2,7 @@
 -- 1. learning.record_attempt: 풀이 + 고른 선지를 한 호출(한 트랜잭션)로 기록하고 서버가 선지의 정답 표시(choices.is_correct)로 채점한다.
 --    클라이언트는 정오를 보내지 않는다. 옛 열 selected_ord 는 같은 문장에서 MA9 값으로 채워 지연 동기화 트리거가 아무 일도 하지 않게 한다.
 --    attempt_choices 에 authenticated 직접 쓰기 권한은 열지 않는다 — 이 함수(security definer)로만 쓴다.
+--    learning.attempts 의 authenticated 직접 update 는 confused 열만 남긴다.
 -- 2. learning.unit_progress: 진행 문서(quiz_sessions.answers jsonb)의 "답함" 판정이 새 모양(selectedOrds 목록)도 본다.
 --    최신 정의(20261212161745_catalog_check_questions)를 그대로 옮기고 판정 줄만 바꿨다. 옛 모양(selectedOrd)도 계속 답함이다.
 
@@ -11,6 +12,9 @@ returns uuid
 language plpgsql volatile security definer set search_path = '' as $$
 declare
   uid uuid := (select auth.uid());
+  v_subject uuid;
+  v_kind text;
+  v_lesson uuid;
   v_ords int[];
   v_valid int;
   v_correct int[];
@@ -19,23 +23,27 @@ begin
   if uid is null then
     raise exception 'not_authenticated' using errcode = '28000';
   end if;
-  -- 문항 읽기 권한. security definer 라 RLS 가 걸리지 않으므로 catalog.questions 읽기 정책("questions: read")과
-  -- curriculum.lessons 읽기 정책을 같은 조건으로 적는다. 읽을 수 없는 문항은 없는 문항과 같은 오류(존재를 알리지 않는다)
-  if not exists (
-    select 1 from catalog.questions q
-    where q.id = p_question
-      and q.subject_id in (select access.readable_subject_ids())
-      and (
-        q.kind = 'normal'
-        or q.lesson_id in (
-          select l.id from curriculum.lessons l
-          where l.subject_id in (select access.readable_subject_ids())
-            and (l.status = 'published' or l.subject_id in (select curriculum.editable_subject_ids()))
-        )
-        or (q.lesson_id is null and q.subject_id in (select curriculum.editable_subject_ids()))
-      )
-  ) then
+  -- 문항 읽기 권한("questions: read" 와 같은 결과). 정책 조건을 베끼지 않고 기존 보조 함수를 쓴다:
+  -- 과목 = access.readable_subject_ids(), 레슨에 붙은 개념 확인 문항 = learning.lesson_subject_for_caller(레슨 가시성),
+  -- 레슨에서 떨어진 개념 확인 문항 = 편집자(curriculum.editable_subject_ids()). 읽을 수 없으면 없는 문항과 같은 오류(존재를 알리지 않는다)
+  select q.subject_id, q.kind, q.lesson_id into v_subject, v_kind, v_lesson
+    from catalog.questions q
+   where q.id = p_question and q.subject_id in (select access.readable_subject_ids());
+  if not found then
     raise exception 'question_not_found' using errcode = 'P0002';
+  end if;
+  if v_kind = 'check' then
+    if v_lesson is null then
+      if not exists (select 1 from curriculum.editable_subject_ids() e where e = v_subject) then
+        raise exception 'question_not_found' using errcode = 'P0002';
+      end if;
+    else
+      begin
+        perform learning.lesson_subject_for_caller(v_lesson);
+      exception when sqlstate 'P0002' then
+        raise exception 'question_not_found' using errcode = 'P0002';
+      end;
+    end if;
   end if;
 
   -- 같은 ord 는 한 번만(MA4 뒷부분). null 이 섞이면 아래 개수 검사에서 걸린다
@@ -65,6 +73,11 @@ begin
 end $$;
 revoke all on function learning.record_attempt(uuid, int[], boolean, int) from public, anon, authenticated;
 grant execute on function learning.record_attempt(uuid, int[], boolean, int) to authenticated;
+
+-- 풀이 직접 갱신은 confused 만 (앱의 직접 update 는 attemptRepo.setConfused 하나). selected_ord·is_correct 를 바꿔 정오를 위조하거나
+-- 동기화 트리거로 그 문항에 없는 ord 를 넣는(MA4·MA16) 길을 막는다. 직접 insert 회수는 정리 단계(조각 12)
+revoke update on learning.attempts from authenticated;
+grant update (confused) on learning.attempts to authenticated;
 
 -- 2. 단원 진행: 답함 = 고른 선지 목록이 비어 있지 않음(새 모양) 또는 selectedOrd 가 있음(옛 모양) ------------------
 CREATE OR REPLACE FUNCTION learning.unit_progress(p_subject uuid, p_user uuid DEFAULT NULL::uuid)

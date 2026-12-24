@@ -33,13 +33,17 @@ describe("복수 정답: 풀이 기록 함수", () => {
     if (r.error) throw r.error;
     return r.data.map((a) => ({ selected: a.selected_ord, correct: a.is_correct, ords: a.attempt_choices.map((c) => c.ord).sort() }));
   };
-  const addQuestion = async (subjectId: string, key: keyof typeof q, correct: number[]) => {
-    const set = (await admin.schema("catalog").from("question_sets").insert({ subject_id: subjectId, title: `세트 ${key}` }).select("id").single()).data!;
-    const ins = await admin.schema("catalog").from("questions").insert({ subject_id: subjectId, set_id: set.id, ord: 1, prompt: `지어낸 문항 ${key} ${tag}`, correct_choice: correct.length === 1 ? correct[0] : null }).select("id").single();
+  /** 문항 + 선지 4개(정답 = correct). fields 로 개념 확인 문항(kind·lesson_id)도 만든다 */
+  const insertQuestion = async (fields: { subject_id: string; set_id?: string; kind?: string; lesson_id?: string | null }, label: string, correct: number[]) => {
+    const ins = await admin.schema("catalog").from("questions").insert({ ...fields, ord: 1, prompt: `지어낸 문항 ${label} ${tag}`, correct_choice: correct.length === 1 ? correct[0] : null }).select("id").single();
     if (ins.error) throw ins.error;
-    q[key] = ins.data.id;
     const ch = await admin.schema("catalog").from("choices").insert([1, 2, 3, 4].map((ord) => ({ question_id: ins.data.id, ord, text: `선지 ${ord}`, is_correct: correct.includes(ord) })));
     if (ch.error) throw ch.error;
+    return ins.data.id;
+  };
+  const addQuestion = async (subjectId: string, key: keyof typeof q, correct: number[]) => {
+    const set = (await admin.schema("catalog").from("question_sets").insert({ subject_id: subjectId, title: `세트 ${key}` }).select("id").single()).data!;
+    q[key] = await insertQuestion({ subject_id: subjectId, set_id: set.id }, key, correct);
   };
 
   beforeAll(async () => {
@@ -79,7 +83,7 @@ describe("복수 정답: 풀이 기록 함수", () => {
     expect(forged.error).not.toBeNull();
   });
 
-  it("원자성·MA4: 그 문항의 선지가 아닌 ord 가 하나라도 있으면 풀이도 고른 선지도 남지 않는다", async () => {
+  it("MA4: 검사에 걸리면 아무것도 쓰지 않는다 (검사가 insert 앞이고, 함수 한 번 = 한 트랜잭션이라 뒤에서 실패해도 함께 되돌려진다)", async () => {
     const before = (await rows(q.single)).length;
     for (const p_ords of [[2, 7], [11], [0]]) {
       const r = await me.db.schema("learning").rpc("record_attempt", { p_question: q.single, p_ords });
@@ -95,6 +99,50 @@ describe("복수 정답: 풀이 기록 함수", () => {
     expect(await rows(q.secret)).toEqual([]);
     const anon = (await import("@supabase/supabase-js")).createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
     expect((await anon.schema("learning").rpc("record_attempt", { p_question: q.single, p_ords: [2] })).error).not.toBeNull();
+  });
+
+  it("문항 읽기 권한 가지: 정책과 같은 결과 (거부는 question_not_found, 행 0건)", async () => {
+    const cat = admin.schema("catalog");
+    const unit = async (t: string) => (await cat.from("units").insert({ subject_id: subject.id, title: `${t} ${tag}` }).select("id").single()).data!.id;
+    const lesson = async (status: string) => (await admin.schema("curriculum").from("lessons").insert({ subject_id: subject.id, unit_id: await unit(status), title: `레슨 ${status} ${tag}`, status }).select("id").single()).data!.id;
+    const draftCheck = await insertQuestion({ subject_id: subject.id, kind: "check", lesson_id: await lesson("draft") }, "draft-check", [1]);
+    const publishedCheck = await insertQuestion({ subject_id: subject.id, kind: "check", lesson_id: await lesson("published") }, "published-check", [1]);
+    const orphanCheck = await insertQuestion({ subject_id: subject.id, kind: "check", lesson_id: null }, "orphan-check", [1]);
+    const personal = await cat.from("subjects").insert({ name: `__test_ma_personal_${tag}`, visibility: "personal", owner_id: other.id }).select("id").single();
+    if (personal.error) throw personal.error;
+    const pset = (await cat.from("question_sets").insert({ subject_id: personal.data.id, title: "개인" }).select("id").single()).data!;
+    const personalQ = await insertQuestion({ subject_id: personal.data.id, set_id: pset.id }, "personal", [1]);
+    const member = await userDb(`ma-record-member-${tag}@example.com`);
+    const boss = await userDb(`ma-record-admin-${tag}@example.com`, undefined, { admin: true });
+    try {
+      const call = async (u: U, p_question: string) => {
+        const r = await u.db.schema("learning").rpc("record_attempt", { p_question, p_ords: [1] });
+        const n = (await admin.schema("learning").from("attempts").select("id", { count: "exact", head: true }).eq("user_id", u.id).eq("question_id", p_question)).count;
+        return r.error ? `${r.error.message}:${n}` : `ok:${n}`;
+      };
+      expect(await call(me, personalQ)).toBe("question_not_found:0"); // 남의 개인 과목
+      expect(await call(boss, personalQ)).toBe("question_not_found:0"); // 관리자도 남의 개인 과목은 못 읽는다
+      expect(await call(other, personalQ)).toBe("ok:1"); // 주인은 통과
+      expect(await call(me, draftCheck)).toBe("question_not_found:0"); // 공개 과목 비공개 레슨의 개념 확인(비편집자)
+      expect(await call(me, orphanCheck)).toBe("question_not_found:0"); // 레슨에서 떨어진 개념 확인(비편집자)
+      expect(await call(me, publishedCheck)).toBe("ok:1"); // 게시 레슨의 개념 확인
+      expect(await call(boss, draftCheck)).toBe("ok:1"); // 편집자(관리자)는 비공개 레슨도
+      await admin.schema("access").from("subject_members").insert({ subject_id: hidden.id, user_id: member.id });
+      expect(await call(member, q.secret)).toBe("ok:1"); // 제한 과목 멤버
+      await admin.schema("access").from("subject_members").delete().eq("subject_id", hidden.id).eq("user_id", member.id);
+      expect(await call(member, q.secret)).toBe("question_not_found:1"); // 멤버 해제 뒤
+    } finally {
+      await cat.from("subjects").delete().eq("id", personal.data.id);
+    }
+  });
+
+  it("직접 갱신은 confused 만: 내 풀이의 정오·고른 번호를 바꾸지 못한다 (MA16·MA4)", async () => {
+    const mine = (await admin.schema("learning").from("attempts").select("id").eq("user_id", me.id).eq("question_id", q.single).limit(1).single()).data!.id;
+    expect((await me.db.schema("learning").from("attempts").update({ is_correct: true }).eq("id", mine)).error).not.toBeNull();
+    expect((await me.db.schema("learning").from("attempts").update({ selected_ord: 7 }).eq("id", mine)).error).not.toBeNull();
+    expect((await me.db.schema("learning").from("attempts").update({ confused: true }).eq("id", mine)).error).toBeNull();
+    const row = (await admin.schema("learning").from("attempts").select("selected_ord, is_correct, confused, attempt_choices(ord)").eq("id", mine).single()).data!;
+    expect(row).toEqual({ selected_ord: 4, is_correct: false, confused: true, attempt_choices: [{ ord: 4 }] });
   });
 
   it("MA6: 남의 풀이에도, 내 풀이에도 고른 선지를 직접 붙일 수 없다 (기록 함수로만)", async () => {
