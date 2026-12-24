@@ -31,7 +31,7 @@ export default async function LessonPage({ params, searchParams }: { params: Pro
     loadLesson(lessonId),
     loadLessonProgress(id).catch(() => []),
     listLessonCheckIds(lessonId).then(loadCheckQuestions).catch(() => null),
-    loadNextLesson(id, lessonId, listUnits(id), trackParam).catch(() => null),
+    loadNextLesson(id, lessonId, listUnits(id)).catch(() => null),
   ]);
   if (!subject) notFound();
   const t = await getT();
@@ -42,7 +42,7 @@ export default async function LessonPage({ params, searchParams }: { params: Pro
 
   const pageCount = lessonPageCount(lesson.bodyMd);
   const pages = lessonPages(lesson.bodyMd);
-  const next = nextLesson ? { href: `/learn/roadmap/${id}/lesson/${nextLesson.lessonId}${query}`, title: nextLesson.title } : null;
+  const next = nextLesson ? { href: `/learn/roadmap/${id}/lesson/${nextLesson.lessonId}${nextLesson.query}`, title: nextLesson.title } : null;
   const mine = progress.find((p) => p.lessonId === lesson.id) ?? null;
 
   return (
