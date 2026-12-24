@@ -75,6 +75,8 @@ describe("승인 함수", () => {
     expect(countPub()).toBe("2");
     expect(sql(`select count(*) from catalog.question_sets where subject_id = '${pubId}' and source_filename is null and title = '공개본'`).rows[0]).toBe("1");
     expect(sql(`select string_agg(distinct hint || difficulty || tags::text, ',') from catalog.questions where subject_id = '${pubId}'`).rows[0]).toBe("힌트medium{변형}");
+    // 승인 함수는 단일 correct_choice 봉투를 보낸다 → 공개본도 옛 열(MA9)과 선지 정답 표시가 원본(정답 1)과 같다 (복수 정답 조각 5 회귀 기준선)
+    expect(sql(`select string_agg(q.correct_choice || ':' || (select string_agg(c.ord::text, ',' order by c.ord) from catalog.choices c where c.question_id = q.id and c.is_correct), ',' order by q.ord) from catalog.questions q where q.subject_id = '${pubId}'`).rows[0]).toBe("1:1,1:1");
     expect(sql(`select count(*) from catalog.units where subject_id = '${pubId}' and title in ('1장','1절')`).rows[0]).toBe("2");
     expect(sql(`select status || ':' || (published_set_id is not null)::text || ':' || (reviewed_by = '${admin}')::text from authoring.publish_requests where id = '${id}'`).rows[0]).toBe("approved:true:true");
   });

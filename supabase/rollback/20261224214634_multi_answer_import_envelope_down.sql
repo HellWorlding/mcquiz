@@ -2,10 +2,15 @@
 -- 실행: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/rollback/20261224214634_multi_answer_import_envelope_down.sql
 -- 그다음: npx supabase migration repair --status reverted 20261224214634
 -- 순서: 이 뒤 조각(4b 이후)의 롤백을 먼저, 확장 마이그레이션(20261224203411) 롤백보다는 먼저 실행한다.
+-- 앱 먼저: 이 PR 이후의 앱은 정답을 correct_choices 로만 보낸다. 옛 apply_import 는 그 키를 모르고 무시하므로,
+--          새 앱이 떠 있는 채로 이 롤백을 실행하면 반입·덮어쓰기마다 정답이 null(needs_review)이 되고
+--          동기화 트리거가 선지 정답 표시까지 지운다(오류 없이 조용히). 반드시 앱을 이 PR 이전 배포로 되돌린 뒤에 실행한다.
 -- 막힘: 선지가 4~5개가 아닌 문항이 있으면 선지 수 검사를 되돌릴 수 없어 멈춘다(그 문항을 먼저 고치거나 지운다).
--- 잃는 것: 없음(옛 apply_import 는 correct_choice 하나만 받는다. 이미 저장된 복수 정답 선지 표시는 그대로 남는다).
+-- 남는 것: 이미 저장된 복수 정답 문항(선지 4~5개)은 검사에 걸리지 않고 그대로 남는다(correct_choice null, 선지 정답 2개 이상).
+--          이어서 확장 마이그레이션 롤백까지 하면 선지 is_correct 열이 사라져 그 문항들의 정답을 잃는다.
 -- 아래 apply_import 는 20261212161745_catalog_check_questions.sql 의 정의를 그대로 옮긴 것이다.
 begin;
+set local lock_timeout = '5s';
 do $$
 begin
   if exists (select 1 from catalog.questions q where q.choice_count not in (4, 5)) then
