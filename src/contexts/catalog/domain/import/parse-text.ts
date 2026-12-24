@@ -439,7 +439,10 @@ export function mergeAnswerKey(questions: ParsedQuestion[], answerText: string):
       continue;
     }
     for (const w of k.warnings) if (w.startsWith(ANSWER_WARN)) warnings.push(`정답지의 ${k.no}번: ${w}`);
-    if (k.correct.length) {
+    // 정답지 번호가 대상 문항의 선지 수를 넘으면 붙이지 않고 알린다 (리뷰 PR #159 사소 6)
+    const out = q.choices.length ? k.correct.filter((o) => o > q.choices.length) : [];
+    if (out.length) warnings.push(`정답지의 ${k.no}번: 정답 번호 ${out.join(", ")} 가 선지 ${q.choices.length}개를 벗어나 붙이지 않았습니다.`);
+    else if (k.correct.length) {
       q.correct = k.correct;
       q.warnings = q.warnings.filter((w) => !w.startsWith("정답이 없습니다"));
       merged++;

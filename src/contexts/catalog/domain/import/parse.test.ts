@@ -176,6 +176,13 @@ describe("정답 목록 (format-multi-answer §C)", () => {
     expect(q.questions[1].choices[1].explanation).toBe("맞다");
     expect(m.warnings).toEqual([expect.stringMatching(/^정답지의 4번: 정답 표기 "13"/)]);
   });
+  it("정답지 번호가 대상 문항의 선지 수를 넘으면 붙이지 않고 경고한다", () => {
+    const q = parseQuestionText(`1. 질문?\n1) 가\n2) 나\n3) 다\n4) 라\n`);
+    const m = mergeAnswerKey(q.questions, "1. 정답: 2, 5");
+    expect(m.merged).toBe(0);
+    expect(q.questions[0].correct).toEqual([]);
+    expect(m.warnings).toEqual(["정답지의 1번: 정답 번호 5 가 선지 4개를 벗어나 붙이지 않았습니다."]);
+  });
   it("문제지 모드의 번호 줄은 예전처럼 한 자리 하나만 정답으로 (`1. 10` 은 선지)", () => {
     const r = parseQuestionText("1. 다음 중 가장 큰 수는?\n1. 10\n2. 20\n3. 30\n4. 40\n");
     expect(r.questions[0].choices.map((c) => c.text)).toEqual(["10", "20", "30", "40"]);
