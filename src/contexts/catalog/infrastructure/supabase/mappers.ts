@@ -1,4 +1,5 @@
 import type { Row } from "@/shared/db/types";
+import { singleCorrectOrd } from "../../domain/answer";
 import type { Category, ModeOverviewRow } from "../../domain/category";
 import type { Choice, Collection, CollectionScope, Question, QuestionSet, Subject, Unit, Visibility } from "../../domain/types";
 
@@ -6,9 +7,18 @@ export const toSubject = (r: Row<"catalog", "subjects">): Subject => ({ id: r.id
 
 export const toUnit = (r: Row<"catalog", "units">): Unit => ({ id: r.id, subjectId: r.subject_id, parentId: r.parent_id, no: r.no, title: r.title, sort: r.sort, priority: r.priority });
 
-export const toChoice = (r: Pick<Row<"catalog", "choices">, "ord" | "text" | "explanation">): Choice => ({ ord: r.ord, text: r.text, explanation: r.explanation });
+type ChoiceRow = Pick<Row<"catalog", "choices">, "ord" | "text" | "explanation" | "is_correct">;
 
-export const toQuestion = (r: Row<"catalog", "questions"> & { choices?: Pick<Row<"catalog", "choices">, "ord" | "text" | "explanation">[] | null }): Question => ({
+/** 선지 행 → 선지. 정답 표시(is_correct)는 선지 객체에 실려 함께 이동한다 (MA19) */
+export const toChoice = (r: ChoiceRow): Choice => ({ ord: r.ord, text: r.text, explanation: r.explanation, isCorrect: r.is_correct });
+
+/** 선지를 ord 순으로 바꾸고, 옛 정답 번호(correctChoice)는 선지의 정답 표시에서 계산한다 (MA9 호환값) */
+export const toChoicesAndCorrect = (rows: ChoiceRow[] | null | undefined): { choices: Choice[]; correctChoice: number | null } => {
+  const choices = [...(rows ?? [])].sort((a, b) => a.ord - b.ord).map(toChoice);
+  return { choices, correctChoice: singleCorrectOrd(choices) };
+};
+
+export const toQuestion = (r: Row<"catalog", "questions"> & { choices: ChoiceRow[] | null }): Question => ({
   id: r.id,
   subjectId: r.subject_id,
   unitId: r.unit_id,
@@ -17,8 +27,7 @@ export const toQuestion = (r: Row<"catalog", "questions"> & { choices?: Pick<Row
   lessonId: r.lesson_id,
   ord: r.ord,
   prompt: r.prompt,
-  choices: [...(r.choices ?? [])].sort((a, b) => a.ord - b.ord).map(toChoice),
-  correctChoice: r.correct_choice,
+  ...toChoicesAndCorrect(r.choices),
   explanation: r.explanation,
   hint: r.hint,
   topic: r.topic,

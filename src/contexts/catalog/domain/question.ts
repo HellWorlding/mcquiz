@@ -1,5 +1,9 @@
 import { DEFAULT_QUESTION_FORMAT, QUESTION_FORMATS, type Choice, type QuestionFormat } from "./types";
 
+/** 선지 수 범위 (캡틴 지시 2026-12-25: 2~10개로 전 경로 통일) */
+export const MIN_CHOICES = 2;
+export const MAX_CHOICES = 10;
+
 export type FailedQuestion = { index: number; prompt: string; reason: string };
 
 export type QuestionDraft = {
@@ -12,7 +16,7 @@ export type QuestionDraft = {
 };
 
 /**
- * C1. 선지는 4개 또는 5개, 빈 선지 없음, 정답은 1..n 또는 null(검토 필요).
+ * C1. 선지는 2~10개, 빈 선지 없음, 정답은 1..n 또는 null(검토 필요).
  * 통과하면 다듬은 값을, 실패하면 이유 목록을 돌려준다.
  */
 export function validateQuestion<T extends QuestionDraft>(q: T): { ok: true; value: T } | { ok: false; reasons: string[] } {
@@ -20,7 +24,7 @@ export function validateQuestion<T extends QuestionDraft>(q: T): { ok: true; val
   const choices = q.choices.map((c) => ({ text: c.text.trim(), explanation: c.explanation?.trim() || null }));
   const reasons: string[] = [];
   if (!prompt) reasons.push("질문이 비어 있음");
-  if (choices.length !== 4 && choices.length !== 5) reasons.push(`선지가 ${choices.length}개 (4개 또는 5개여야 함)`);
+  if (choices.length < MIN_CHOICES || choices.length > MAX_CHOICES) reasons.push(`선지가 ${choices.length}개 (${MIN_CHOICES}~${MAX_CHOICES}개여야 함)`);
   if (choices.some((c) => !c.text || c.text === "(선지 없음)")) reasons.push("빈 선지가 있음");
   if (q.correct !== null && (q.correct < 1 || q.correct > choices.length)) reasons.push(`정답 번호 ${q.correct} 가 선지 범위를 벗어남`);
   if (reasons.length) return { ok: false, reasons };

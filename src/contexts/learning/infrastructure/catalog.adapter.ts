@@ -24,7 +24,9 @@ export type CatalogQuestionShape = {
   setId: string | null;
   ord: number;
   prompt: string;
-  choices: { ord: number; text: string; explanation: string | null }[];
+  /** isCorrect: 정답 선지면 true (catalog choices.is_correct) */
+  choices: { ord: number; text: string; explanation: string | null; isCorrect?: boolean }[];
+  /** 전환 기간 호환값: 정답 선지가 1개면 그 ord, 아니면 null (MA9) */
   correctChoice: number | null;
   explanation: string | null;
   hint: string | null;
@@ -63,7 +65,8 @@ export function toQuizQuestion(q: CatalogQuestionShape): QuizQuestion {
     source_page: q.sourcePage,
     source_url: q.sourceUrl ?? null,
     format: q.format === "plain" ? "plain" : "markdown",
-    choices: [...q.choices].sort((a, b) => a.ord - b.ord).map((c) => ({ ord: c.ord, text: c.text, explanation: c.explanation })),
+    // 정답 표시는 선지 객체에 실어 넘긴다(MA19). 문항마다 다시 읽지 않는다 — 변환은 순수 (§7-15)
+    choices: [...q.choices].sort((a, b) => a.ord - b.ord).map((c) => ({ ord: c.ord, text: c.text, explanation: c.explanation, ...(c.isCorrect === undefined ? {} : { is_correct: c.isCorrect }) })),
   };
 }
 

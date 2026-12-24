@@ -92,8 +92,8 @@ export type UnitRoundScores = Record<string, Record<number, { n: number; correct
 /** unit_id → 풀이 횟수 k → { n, correct } (화면용) */
 export type UnitAttemptCounts = Record<string, Record<number, { n: number; correct: number }>>;
 
-/** 선지: 해설은 선지 객체에 붙어 함께 움직인다 */
-export type QuizChoice = { ord: number; text: string; explanation: string | null };
+/** 선지: 해설·정답 표시(is_correct)는 선지 객체에 붙어 함께 움직인다 (MA19). Catalog 에서 읽은 선지에는 is_correct 가 늘 있다 */
+export type QuizChoice = { ord: number; text: string; explanation: string | null; is_correct?: boolean };
 
 /**
  * 풀이 화면이 쓰는 문항 모양. Catalog 의 Question 을 어댑터가 이 모양으로 바꿔 준다.

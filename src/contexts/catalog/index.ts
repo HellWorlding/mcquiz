@@ -9,7 +9,8 @@ export { visibleOverview, hideInOverview, type HiddenInOverview } from "./domain
 export type { TreeNode } from "./domain/tree";
 export { buildTree, flattenTree, subtreeIds } from "./domain/tree";
 export { unitPathOf, descendantIds, findUnitByNo, leafUnits } from "./domain/unit";
-export { validateQuestion, validateQuestions, sortChoices, parseQuestionFormat, isQuestionFormat, type FailedQuestion } from "./domain/question";
+export { validateQuestion, validateQuestions, sortChoices, parseQuestionFormat, isQuestionFormat, MIN_CHOICES, MAX_CHOICES, type FailedQuestion } from "./domain/question";
+export { correctOrds, correctCount, isMultiAnswer, singleCorrectOrd, gradeSelection } from "./domain/answer";
 export { lintMarkdown, lintQuestionMarkdown, looksLikeUnfencedCode, bodyPlaces, excerpt, plainFormatSql, MARKDOWN_WARNINGS, type MarkdownBodies } from "./domain/markdown-lint";
 export { canEditCollection, resolveCollectionScope } from "./domain/collection";
 export type { ParsedQuestion, ParseResult, PreviewQuestion } from "./domain/import/types";
