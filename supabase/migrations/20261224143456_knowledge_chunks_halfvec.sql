@@ -5,6 +5,9 @@
 -- 열을 참조하는 정책(chunks: owner insert)은 타입 변경 전에 지우고 다시 만든다.
 
 drop policy "chunks: owner insert" on knowledge.chunks;
+-- HNSW 재생성(약 1만 행·80MB)이 기본 32MB 에서는 디스크로 넘쳐 오래 걸린다. 이 트랜잭션 안에서만 늘린다
+set local maintenance_work_mem = '256MB';
+
 drop index if exists knowledge.source_chunks_embedding_idx;
 
 alter table knowledge.chunks
