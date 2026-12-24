@@ -1,8 +1,8 @@
 import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/contexts/access/server";
-import { getSubject, listLessonCheckIds } from "@/contexts/catalog/ui/loaders";
+import { getSubject, listLessonCheckIds, listUnits } from "@/contexts/catalog/ui/loaders";
 import { lessonPageCount, lessonPages } from "@/contexts/curriculum";
-import { loadLesson } from "@/contexts/curriculum/ui/loaders";
+import { loadLesson, loadNextLesson } from "@/contexts/curriculum/ui/loaders";
 import { lessonPageImagesAction } from "@/contexts/curriculum/ui/actions";
 import { LessonReader } from "@/contexts/curriculum/ui/components/LessonReader";
 import { isCompleted, resumePage } from "@/contexts/learning";
@@ -26,11 +26,12 @@ export default async function LessonPage({ params, searchParams }: { params: Pro
   const user = await getCurrentUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(`/learn/roadmap/${id}/lesson/${lessonId}${query}`)}`);
 
-  const [subject, loaded, progress, checks] = await Promise.all([
+  const [subject, loaded, progress, checks, nextLesson] = await Promise.all([
     getSubject(id),
     loadLesson(lessonId),
     loadLessonProgress(id).catch(() => []),
     listLessonCheckIds(lessonId).then(loadCheckQuestions).catch(() => null),
+    loadNextLesson(id, lessonId, listUnits(id)).catch(() => null),
   ]);
   if (!subject) notFound();
   const t = await getT();
@@ -41,6 +42,7 @@ export default async function LessonPage({ params, searchParams }: { params: Pro
 
   const pageCount = lessonPageCount(lesson.bodyMd);
   const pages = lessonPages(lesson.bodyMd);
+  const next = nextLesson ? { href: `/learn/roadmap/${id}/lesson/${nextLesson.lessonId}${nextLesson.query}`, title: nextLesson.title } : null;
   const mine = progress.find((p) => p.lessonId === lesson.id) ?? null;
 
   return (
@@ -55,8 +57,9 @@ export default async function LessonPage({ params, searchParams }: { params: Pro
       initialDone={isCompleted(mine)}
       isDraft={lesson.status === "draft"}
       backHref={`/learn/roadmap/${id}${query}`}
+      next={next}
       checkCount={checks.length}
-      checkPanel={<LessonCheck lessonId={lesson.id} questions={checks} initialProgress={mine} backHref={`/learn/roadmap/${id}${query}`} />}
+      checkPanel={<LessonCheck lessonId={lesson.id} questions={checks} initialProgress={mine} backHref={`/learn/roadmap/${id}${query}`} next={next} />}
       recordPage={recordLessonPageAction}
       loadImages={lessonPageImagesAction}
     />

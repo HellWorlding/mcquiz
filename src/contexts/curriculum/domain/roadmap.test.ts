@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LessonMeta, Track } from "./lesson";
-import { buildRoadmap, pickRoadmapTrack, roadmapTrackOptions, roadmapLayout, titleLines, ROADMAP_TURN, ROADMAP_WIDTH, type RoadmapCell } from "./roadmap";
+import { nextLessonOf, buildRoadmap, pickRoadmapTrack, roadmapTrackOptions, roadmapLayout, titleLines, ROADMAP_TURN, ROADMAP_WIDTH, type RoadmapCell } from "./roadmap";
 
 const lesson = (id: string, unitId: string, over: Partial<LessonMeta> = {}): LessonMeta => ({
   id, subjectId: "s", unitId, trackId: null, title: id, status: "published", version: 1, updatedAt: "2026-01-01", ...over,
@@ -158,5 +158,35 @@ describe("트랙 고르기", () => {
     expect(buildRoadmap(withDefault, units, tracks, { wanted: "nope" }).trackId).toBeNull();
     expect(buildRoadmap(ls, units, tracks, { wanted: "nope" }).trackId).toBe("t1");
     expect(pickRoadmapTrack([], "t1")).toBeNull();
+  });
+});
+
+describe("nextLessonOf", () => {
+  const units = [unit("u1", 1), unit("u2", 2)];
+  const tracks: Track[] = [{ id: "t1", subjectId: "s", name: "심화", level: 1, sort: 1 }];
+  const build = (lessons: LessonMeta[], wanted?: string) => buildRoadmap(lessons, units, tracks, { wanted }).stops;
+
+  it("단원 순서대로 다음 레슨을 준다", () => {
+    const stops = build([lesson("b", "u2"), lesson("a", "u1")]);
+    expect(nextLessonOf(stops, "a")).toEqual({ lessonId: "b", title: "b" });
+  });
+  it("마지막 레슨이면 null", () => {
+    expect(nextLessonOf(build([lesson("a", "u1"), lesson("b", "u2")]), "b")).toBeNull();
+  });
+  it("초안은 건너뛴다", () => {
+    const stops = build([lesson("a", "u1"), lesson("d", "u1", { status: "draft", title: "초안" }), lesson("c", "u2")]);
+    expect(nextLessonOf(stops, "a")?.lessonId).toBe("c");
+  });
+  it("뒤에 초안만 있으면 null", () => {
+    expect(nextLessonOf(build([lesson("a", "u1"), lesson("d", "u2", { status: "draft" })]), "a")).toBeNull();
+  });
+  it("같은 트랙 안에서만 이어진다", () => {
+    const lessons = [lesson("a", "u1"), lesson("x", "u1", { trackId: "t1" }), lesson("y", "u2", { trackId: "t1" })];
+    expect(nextLessonOf(build(lessons, "t1"), "x")?.lessonId).toBe("y");
+    expect(nextLessonOf(build(lessons, "t1"), "a")).toBeNull();
+    expect(nextLessonOf(build(lessons, "default"), "a")).toBeNull();
+  });
+  it("지도에 없는 레슨이면 null", () => {
+    expect(nextLessonOf(build([lesson("a", "u1")]), "zzz")).toBeNull();
   });
 });
