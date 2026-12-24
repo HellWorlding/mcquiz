@@ -6,7 +6,7 @@
 
 drop policy "chunks: owner insert" on knowledge.chunks;
 -- HNSW 재생성(약 1만 행·80MB)이 기본 32MB 에서는 디스크로 넘쳐 오래 걸린다. 이 트랜잭션 안에서만 늘린다
-set local maintenance_work_mem = '256MB';
+set local maintenance_work_mem = '128MB'; -- 무료 nano(메모리 0.5GB)라 크게 잡지 않는다
 
 drop index if exists knowledge.source_chunks_embedding_idx;
 
