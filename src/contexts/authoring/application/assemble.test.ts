@@ -34,7 +34,7 @@ describe("assembleVariant", () => {
     expect(back.warnings).toEqual([]);
     expect(back.questions).toHaveLength(1);
     const q = back.questions[0];
-    expect(q.correct).toBe(2);
+    expect(q.correct).toEqual([2]);
     expect(q.difficulty).toBe("hard");
     expect(q.unitPath).toEqual(["3장", "2절"]);
     expect(q.choices.length).toBe(4);
@@ -119,9 +119,14 @@ describe("assembleVariant", () => {
     if (!r.ok) expect(r.error).toContain("image");
   });
 
-  it("검증 실패(정답 범위 밖·선지 3개)는 err", () => {
+  it("검증 실패(정답 범위 밖·선지 1개)는 err (선지 4~5개 제한은 생성 항목 스키마가 한다)", () => {
     expect(assembleVariant(input(gen({ correctIndex: 9 }))).ok).toBe(false);
-    expect(assembleVariant(input(gen({ choices: gen().choices.slice(0, 3) }))).ok).toBe(false);
+    expect(assembleVariant(input(gen({ choices: gen().choices.slice(0, 1) }))).ok).toBe(false);
+  });
+
+  it("질문문·해설에 공백만 있는 줄이 있어도 왕복 검사를 통과한다 (리뷰 PR #159 B1)", () => {
+    const r = assembleVariant(input(gen({ prompt: "a\n \nb", explanation: "해설\n \n둘째" })));
+    expect(r.ok ? r.data.prompt : r.error).toBe("a\n \nb");
   });
 
   it("단원 없음·선택 필드 없음도 조립된다", () => {

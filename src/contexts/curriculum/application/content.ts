@@ -118,13 +118,13 @@ export function resolveTrack(tracks: Track[], name: string | null): Result<strin
 // ---- 개념 확인 문항 ----
 
 function toCheckInput(q: ParsedQuestion): Result<CheckQuestionInput> {
-  const v = validateQuestion({ prompt: q.prompt, choices: q.choices, correct: q.correct, explanation: q.explanation, hint: q.hint });
+  const v = validateQuestion({ prompt: q.prompt, choices: q.choices, correct: q.correct, answerCount: q.answerCount, errors: q.errors, explanation: q.explanation, hint: q.hint });
   if (!v.ok) return err(v.reasons.join(", "));
-  if (q.correct === null) return err("정답이 없습니다 (개념 확인 문항은 정답이 있어야 수료를 판정합니다)");
+  if (!q.correct.length) return err("정답이 없습니다 (개념 확인 문항은 정답이 있어야 수료를 판정합니다)");
   return ok({
     prompt: v.value.prompt,
     choices: v.value.choices.map((c, i) => ({ ord: i + 1, text: c.text, explanation: c.explanation })),
-    correct_choice: q.correct,
+    ...(q.correct.length === 1 ? { correct_choice: q.correct[0] } : { correct_choices: q.correct }),
     explanation: v.value.explanation ?? null,
     hint: v.value.hint ?? null,
     topic: q.topic,
@@ -264,6 +264,28 @@ export type ContentExport = { kind: ContentKind; subjectId: string; format: Cont
 const asNumber = (v: unknown): number | null => (typeof v === "number" ? v : null);
 const asString = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 
+type CheckChoice = { ord?: unknown; is_correct?: unknown };
+const checkChoices = (q: Record<string, unknown>): CheckChoice[] => (Array.isArray(q.choices) ? (q.choices as CheckChoice[]) : []);
+
+/** 저장된 확인 문항의 정답 목록: 선지의 is_correct (있으면), 없으면 옛 correct_choice */
+function checkCorrect(q: Record<string, unknown>): number[] {
+  const cs = checkChoices(q);
+  if (cs.some((c) => typeof c.is_correct === "boolean")) return cs.flatMap((c, i) => (c.is_correct === true ? [typeof c.ord === "number" ? c.ord : i + 1] : []));
+  const n = asNumber(q.correct_choice);
+  return n === null ? [] : [n];
+}
+
+/** JSON 내보내기의 확인 문항: 선지는 옛 모양(is_correct 없이), 복수 정답만 correct_choice 대신 correct_choices (MA21) */
+function checkJson(q: Record<string, unknown>): Record<string, unknown> {
+  const correct = checkCorrect(q);
+  const out: Record<string, unknown> = { ...q, choices: checkChoices(q).map((c) => Object.fromEntries(Object.entries(c).filter(([k]) => k !== "is_correct"))) };
+  if (correct.length > 1) {
+    delete out.correct_choice;
+    out.correct_choices = correct;
+  }
+  return out;
+}
+
 function checkDocItems(questions: Record<string, unknown>[]): QuestionDocItem[] {
   return questions.map((q, i) => {
     const choices = Array.isArray(q.choices) ? (q.choices as { text?: unknown; explanation?: unknown }[]) : [];
@@ -273,7 +295,7 @@ function checkDocItems(questions: Record<string, unknown>[]): QuestionDocItem[] 
       unitPath: null,
       prompt: String(q.prompt ?? ""),
       choices: choices.map((c) => ({ text: String(c.text ?? ""), explanation: asString(c.explanation) })),
-      correct: asNumber(q.correct_choice),
+      correct: checkCorrect(q),
       explanation: asString(q.explanation),
       difficulty: d === "easy" || d === "medium" || d === "hard" || d === "very_hard" ? d : null,
       tags: Array.isArray(q.tags) ? q.tags.filter((t): t is string => typeof t === "string") : [],
@@ -303,7 +325,7 @@ export async function exportContent(deps: ContentDeps, input: { kind: ContentKin
       for (const l of sorted) {
         const own = checks.filter((c) => c.lessonId === l.id).sort((a, b) => a.ord - b.ord).map((c) => c.question);
         const doc = { subjectId, unitPath: order.get(l.unitId)?.path ?? [], track: trackName(l.trackId), title: l.title, status: l.status, bodyMd: l.bodyMd };
-        const content = input.format === "md" ? toLessonMd(doc, own.length ? toQuestionDoc(null, checkDocItems(own)) : null) : toLessonJson(doc, own);
+        const content = input.format === "md" ? toLessonMd(doc, own.length ? toQuestionDoc(null, checkDocItems(own)) : null) : toLessonJson(doc, own.map(checkJson));
         items.push({ id: l.id, unitPath: doc.unitPath, track: doc.track, title: l.title, status: l.status, content });
       }
     } else {

@@ -103,7 +103,7 @@ function finish(st: State) {
     q.explanation = q.explanation ? `${q.explanation}\n${st.pendingExplanation}` : st.pendingExplanation;
     st.pendingExplanation = null;
   }
-  if (q.prompt || q.choices.length || q.correct !== null) st.questions.push(q);
+  if (q.prompt || q.choices.length || q.correct.length) st.questions.push(q);
   st.cur = null;
   st.plainStyle = false;
 }
@@ -137,7 +137,7 @@ function applyAnswer(st: State, q: ParsedQuestion | null, ord: number, tail: str
     q.warnings.push(`정답 번호 ${ord} 가 범위를 벗어남`);
     return;
   }
-  q.correct = ord;
+  q.correct = [ord];
   st.mode = "answers";
   st.target = q;
   st.lastExplainOrd = null;
@@ -343,19 +343,13 @@ function postProcess(q: ParsedQuestion) {
     q.points = +pm[1];
     q.prompt = q.prompt.replace(pm[0], "").trim();
   }
-  if (q.choices.length < 4) {
-    q.warnings.push(`선지가 ${q.choices.length}개뿐입니다. 확인이 필요합니다.`);
-    while (q.choices.length < 4) q.choices.push({ text: "(선지 없음)", explanation: null });
+  // 선지는 채우거나 자르지 않는다 (2~10개는 저장 전 검증). 정답지만 읽은 문항(선지 0개)은 범위를 보지 않는다
+  if (q.choices.length < 4) q.warnings.push(`선지가 ${q.choices.length}개뿐입니다. 확인이 필요합니다.`);
+  if (q.choices.length && q.correct.some((o) => o > q.choices.length)) {
+    q.warnings.push(`정답 번호(${q.correct.join(", ")})가 선지 수를 벗어납니다.`);
+    q.correct = [];
   }
-  if (q.choices.length > 5) {
-    q.warnings.push(`선지가 ${q.choices.length}개입니다. 5개까지만 저장됩니다.`);
-    q.choices = q.choices.slice(0, 5);
-  }
-  if (q.correct !== null && q.correct > q.choices.length) {
-    q.warnings.push(`정답 번호(${q.correct})가 선지 수를 벗어납니다.`);
-    q.correct = null;
-  }
-  if (q.correct === null) q.warnings.push("정답이 없습니다. 미리보기에서 지정하세요.");
+  if (!q.correct.length) q.warnings.push("정답이 없습니다. 미리보기에서 지정하세요.");
   if (!q.prompt) q.warnings.push("질문 본문이 비어 있습니다.");
 }
 
@@ -377,7 +371,7 @@ export function mergeAnswerKey(questions: ParsedQuestion[], answerText: string):
       warnings.push(`정답지의 ${k.no}번에 해당하는 문항이 없습니다.`);
       continue;
     }
-    if (k.correct !== null) {
+    if (k.correct.length) {
       q.correct = k.correct;
       q.warnings = q.warnings.filter((w) => !w.startsWith("정답이 없습니다"));
       merged++;

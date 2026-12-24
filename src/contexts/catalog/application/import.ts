@@ -1,5 +1,6 @@
 import { err, ok, type Result } from "@/shared/result";
 import type { Unit } from "../domain/types";
+import { correctOrds, isMultiAnswer, multiAnswerSummary } from "../domain/answer";
 import { AUTHORING_GUIDE } from "../domain/import/authoring-guide";
 import { confidenceFromScores, questionTokens, restrictCandidates, type UnitAssignment } from "../domain/import/classify";
 import { findDuplicatePrompts, planImport } from "../domain/import/dedupe";
@@ -308,7 +309,7 @@ const toInsert = (sid: string, q: PreviewQuestion): QuestionInsert => ({
   unitId: q.unitId,
   unitConfidence: q.unitConfidence,
   prompt: q.prompt,
-  choices: q.choices.slice(0, 5).map((c, j) => ({ ord: j + 1, text: c.text, explanation: c.explanation })),
+  choices: q.choices.map((c, j) => ({ ord: j + 1, text: c.text, explanation: c.explanation })),
   correct: q.correct,
   explanation: q.explanation,
   hint: q.hint,
@@ -419,6 +420,8 @@ export type ImportReport = {
   duplicates_with_existing: number;
   problems: string[];
   duplicates: string[];
+  /** "복수 정답 n문항(2개 x · 3개 y)" — 통과한 문항 중 복수 정답이 있을 때만 (실수로 두 개 체크한 것을 사람이 보게) */
+  multi_answer?: string;
   next?: string;
   results?: { subject: string; inserted: number; updated: number }[];
 };
@@ -513,7 +516,7 @@ export async function importQuestions(deps: CatalogDeps, input: ImportQuestionsI
       preview.push({ ...base, unitId });
     }
     // 정답이 없거나 파서 경고가 있는 문항은 넣지 않는다
-    const noAnswer = new Set(preview.filter((q) => q.correct === null).map((q) => q.key));
+    const noAnswer = new Set(preview.filter((q) => !q.correct.length).map((q) => q.key));
     // 마크다운 경고는 저장을 막지 않으므로 응답이 길어지지 않게 문항당·전체 상한을 둔다 (다른 문제는 모두 싣는다)
     let mdShown = 0;
     let mdHidden = 0;
@@ -548,7 +551,8 @@ export async function importQuestions(deps: CatalogDeps, input: ImportQuestionsI
     // 마크다운 경고(C9)는 저장을 막지 않는다 — 그것만 있으면 commit 해도 된다고 안내한다
     const markdownOnly = (problems.length > 0 || mdOverflow !== null) && problems.every((p) => p.includes(`: ${MD_PREFIX}`));
     if (mdOverflow) problems.push(mdOverflow);
-    const report: ImportReport = { mode: input.mode, received: isDoc ? parsed.questions.length : (input.questions?.length ?? 0), valid: valid.length, failed: failed.length + noAnswer.size + skipped, duplicates_with_existing: duplicates.length, problems, duplicates };
+    const multi = multiAnswerSummary(valid);
+    const report: ImportReport = { mode: input.mode, received: isDoc ? parsed.questions.length : (input.questions?.length ?? 0), valid: valid.length, failed: failed.length + noAnswer.size + skipped, duplicates_with_existing: duplicates.length, problems, duplicates, ...(multi ? { multi_answer: multi } : {}) };
     if (input.mode === "check") {
       if (markdownOnly && duplicates.length === 0)
         return { ...report, next: "형식 문제 없음. 마크다운 경고는 저장을 막지 않습니다 — 화면에서 의도대로 보이게 고친 뒤 다시 check 하거나, 그대로 mode=commit 으로 넣어도 됩니다." };
@@ -584,7 +588,7 @@ export async function authoringGuide(deps: CatalogDeps, subjectId?: string): Pro
       topic: sample.topic,
       difficulty: sample.difficulty,
       trap_types: sample.trapTypes,
-      correct_choice: sample.correctChoice,
+      ...(isMultiAnswer(sample.choices) ? { correct_choices: correctOrds(sample.choices) } : { correct_choice: sample.correctChoice }),
       explanation: sample.explanation,
       hint: sample.hint,
       source_quote: sample.sourceQuote,

@@ -30,5 +30,22 @@ export function singleCorrectOrd(choices: readonly Marked[]): number | null {
   return ords.length === 1 ? ords[0] : null;
 }
 
+/** 반입 초안의 정답 표기(번호 하나 · 번호 목록 · 없음)를 정답 ord 목록으로. 순서·중복은 그대로 둔다(검사는 validateQuestion) */
+export function answerList(correct: number | readonly number[] | null | undefined): number[] {
+  return correct == null ? [] : typeof correct === "number" ? [correct] : [...correct];
+}
+
+/** 반입 검사 보고 줄: "복수 정답 n문항(2개 x · 3개 y)". 복수 정답 문항이 없으면 null */
+export function multiAnswerSummary(questions: readonly { correct: number | readonly number[] | null }[]): string | null {
+  const by = new Map<number, number>();
+  for (const q of questions) {
+    const k = new Set(answerList(q.correct)).size;
+    if (k >= 2) by.set(k, (by.get(k) ?? 0) + 1);
+  }
+  if (!by.size) return null;
+  const parts = [...by].sort((a, b) => a[0] - b[0]).map(([k, n]) => `${k}개 ${n}`);
+  return `복수 정답 ${[...by.values()].reduce((a, b) => a + b, 0)}문항(${parts.join(" · ")})`;
+}
+
 /** 채점은 공유 커널 `@/shared/answer` 에 있다 (learning 도 같은 함수를 쓴다). catalog 공개 API 호환을 위해 다시 내보낸다 */
 export { gradeSelection } from "@/shared/answer";

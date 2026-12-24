@@ -17,8 +17,12 @@ export type ParsedQuestion = {
   no: number | null;
   prompt: string;
   choices: ParsedChoice[];
-  /** 정답 선지 번호 (1부터) */
-  correct: number | null;
+  /** 정답 선지 번호 목록 (1부터). 2개 이상이면 복수 정답, 빈 목록이면 정답 없음 */
+  correct: number[];
+  /** 파일이 적은 정답 수 대조값 (문서 `정답수 n`, JSON answer_count). 저장 전 검사가 정답 수와 맞춘다 */
+  answerCount?: number;
+  /** 파일 읽기에서 정해진 이 문항의 오류 (검증에서 거부된다) */
+  errors?: string[];
   /** 문항 전체 해설 (선지별 해설과 별도) */
   explanation: string | null;
   hint: string | null;
@@ -74,7 +78,7 @@ export function emptyQuestion(no: number | null = null): ParsedQuestion {
     no,
     prompt: "",
     choices: [],
-    correct: null,
+    correct: [],
     explanation: null,
     hint: null,
     tags: [],

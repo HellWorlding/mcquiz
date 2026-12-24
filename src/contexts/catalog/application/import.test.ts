@@ -34,7 +34,7 @@ describe("import use cases", () => {
     if (!r.ok) return;
     expect(r.data.questions.map((q) => q.unitId)).toEqual(["u1", "u9"]);
     expect(r.data.format).toBe("text");
-    expect(r.data.questions[1].correct).toBeNull();
+    expect(r.data.questions[1].correct).toEqual([]);
     expect(r.data.suggestedTitle).toMatch(/^붙여넣기/);
   });
   it("previewImport: 입력이 없거나 문항을 못 찾으면 err, 파일은 extractText 로 읽고 정답지 파일은 병합", async () => {
@@ -49,7 +49,7 @@ describe("import use cases", () => {
         { name: "정답.txt", bytes: enc("1. 정답: 3번") },
       ],
     });
-    expect(r.ok && r.data.questions[0]).toMatchObject({ correct: 3, unitHint: 3 });
+    expect(r.ok && r.data.questions[0]).toMatchObject({ correct: [3], unitHint: 3 });
     expect(r.ok && r.data.sourceFilename).toBe("샘플_3강.txt");
     expect(r.ok && r.data.suggestedTitle).toBe("샘플_3강");
   });
@@ -101,7 +101,7 @@ describe("import use cases", () => {
   });
   it("C7 saveQuestionSet: 번호 없는 새 문항은 반입 목록 위치를 번호(ord)로 저장해 다음 반입에서 다시 찾는다", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });
-    const mk = (prompt: string) => ({ ...emptyQuestion(null), prompt, key: prompt, unitId: "u1", unitConfidence: 1, unitCandidates: [], correct: 1, choices: [1, 2, 3, 4].map((n) => ({ text: `${prompt}${n}`, explanation: null })) });
+    const mk = (prompt: string) => ({ ...emptyQuestion(null), prompt, key: prompt, unitId: "u1", unitConfidence: 1, unitCandidates: [], correct: [1], choices: [1, 2, 3, 4].map((n) => ({ text: `${prompt}${n}`, explanation: null })) });
     const r1 = await saveQuestionSet(f.deps, { subjectId: "s", title: "t", sourceFilename: "f.txt", createdBy: null, questions: [mk("A")] });
     expect(r1).toMatchObject({ inserted: 1 });
     const r2 = await saveQuestionSet(f.deps, { subjectId: "s", title: "t", sourceFilename: "f.txt", createdBy: null, questions: [mk("A"), mk("B")] });
@@ -122,7 +122,7 @@ describe("import use cases", () => {
     const setId = r1.ok ? r1.data.setId : "";
     expect(await questionIds(f.deps, { kind: "set", setId })).toHaveLength(2);
     // 같은 질문을 다시 넣으면 덮어쓰기 (새 세트 없음), 정답이 바뀐 것이 반영
-    const again = p.data.questions.map((q) => ({ ...q, correct: 4 }));
+    const again = p.data.questions.map((q) => ({ ...q, correct: [4] }));
     const r2 = await commitImport(f.deps, { subjectId: "s", title: "세트2", sourceFilename: null, questions: again });
     expect(r2.ok && r2.data).toMatchObject({ inserted: 0, updated: 2, setId });
     expect(f.sets).toHaveLength(1);
@@ -204,6 +204,13 @@ describe("import use cases", () => {
     const c = await importQuestions(f.deps, { mode: "commit", questions: qs });
     expect(c.ok && c.data.results).toEqual([{ subject: "예시 과목", inserted: 3, updated: 0 }]);
   });
+  it("질문문에 공백만 있는 줄이 든 기존 문항(JSON 반입)을 문서로 다시 넣으면 덮어쓴다 (리뷰 PR #159 B1)", async () => {
+    const f = fakeDeps(admin, { subjects: [subjectA], units });
+    const json = await importQuestions(f.deps, { mode: "commit", questions: [{ subject: "예시 과목", unit_path: ["기초"], prompt: "가\n \n나", correct_choice: 1, choices: ["a", "b"] }] });
+    expect(json.ok && json.data.results).toEqual([{ subject: "예시 과목", inserted: 1, updated: 0 }]);
+    const doc = await importQuestions(f.deps, { mode: "commit", markdown: "## 기초\n### 1.\n가\n \n나\n\n- [ ] a\n- [x] b\n", subjectId: "s" });
+    expect(doc.ok && doc.data.results).toEqual([{ subject: "예시 과목", inserted: 0, updated: 1 }]);
+  });
   it("D-023 importQuestions(markdown): subjectId 로 과목, ## 로 단원, 문서 오류는 #번호·줄 번호로 problems", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA, { id: "s2", name: "English", visibility: "public", createdAt: "", examOnly: false }], units });
     const doc = [
@@ -221,18 +228,23 @@ describe("import use cases", () => {
       "- [x] b",
       "- [ ] c",
       "- [ ] d",
+      "> 메타: 정답수 3",
+      "### 3.",
+      "모두 고르시오",
+      ...["- [x] a", "- [ ] b", "- [x] c"],
     ].join("\n");
     const r = await importQuestions(f.deps, { mode: "check", markdown: doc, subjectId: "s" });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.data).toMatchObject({ received: 2, valid: 1, failed: 1 });
-    expect(r.data.problems).toEqual([expect.stringMatching(/^#2: 정답/), "#2: 12번째 줄: 정답 표시 [x] 가 2개입니다. 하나만 체크하세요."]);
+    expect(r.data).toMatchObject({ received: 3, valid: 2, failed: 1, multi_answer: "복수 정답 1문항(2개 1)" });
+    expect(r.data.problems).toEqual([expect.stringMatching(/^#2: 정답수 3 와 정답 표시 2개가 다름/)]);
     const c = await importQuestions(f.deps, { mode: "commit", markdown: doc, subjectId: "s", setTitle: "문서" });
-    expect(c.ok && c.data.results).toEqual([{ subject: "예시 과목", inserted: 1, updated: 0 }]);
+    expect(c.ok && c.data.results).toEqual([{ subject: "예시 과목", inserted: 2, updated: 0 }]);
     expect(f.questions[0]).toMatchObject({ unitId: "u1", prompt: "질문 하나?", correctChoice: 1, format: "markdown", needsReview: false });
+    expect(f.questions[1].choices.map((x) => x.isCorrect)).toEqual([true, false, true]);
     // 다시 넣으면 덮어쓰기
     const again = await importQuestions(f.deps, { mode: "commit", markdown: doc, subjectId: "s" });
-    expect(again.ok && again.data.results).toEqual([{ subject: "예시 과목", inserted: 0, updated: 1 }]);
+    expect(again.ok && again.data.results).toEqual([{ subject: "예시 과목", inserted: 0, updated: 2 }]);
     // 묶음 과목(English)이어도 과목 이름을 합치지 않는다
     const e = await importQuestions(f.deps, { mode: "check", markdown: "## Unit 3\n### 1.\nq\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d", subjectId: "s2" });
     expect(e.ok && e.data.problems).toEqual(['#1: 단원 ["Unit 3"] 은 새로 만들어집니다 (기존 단원이면 이름을 글자까지 맞추세요).']);
@@ -332,7 +344,7 @@ describe("import use cases", () => {
     if (!r.ok) return;
     expect(r.data.format).toBe("markdown");
     expect(r.data.subjectOverrides).toEqual({});
-    expect(r.data.questions[0]).toMatchObject({ subjectId: "s", no: 3, correct: 2, difficulty: "medium", unitPath: ["심화"] });
+    expect(r.data.questions[0]).toMatchObject({ subjectId: "s", no: 3, correct: [2], difficulty: "medium", unitPath: ["심화"] });
   });
   it("C8 반입 format: 지정한 값으로 저장, 없으면 새 문항은 markdown · 덮어쓰기는 기존 값 유지", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });
@@ -398,7 +410,7 @@ describe("import use cases", () => {
   });
   it("M4 saveQuestionSet: 세트 생성·새 문항·덮어쓰기를 applyImport 한 번으로 보낸다 (원자적 쓰기)", async () => {
     const f = fakeDeps(admin, { subjects: [subjectA], units });
-    const mk = (prompt: string) => ({ ...emptyQuestion(null), prompt, key: prompt, unitId: "u1", unitConfidence: 1, unitCandidates: [], correct: 1, choices: [1, 2, 3, 4].map((n) => ({ text: `${prompt}${n}`, explanation: n === 1 ? "정답 해설" : null })) });
+    const mk = (prompt: string) => ({ ...emptyQuestion(null), prompt, key: prompt, unitId: "u1", unitConfidence: 1, unitCandidates: [], correct: [1], choices: [1, 2, 3, 4].map((n) => ({ text: `${prompt}${n}`, explanation: n === 1 ? "정답 해설" : null })) });
     await saveQuestionSet(f.deps, { subjectId: "s", title: "t", sourceFilename: null, createdBy: "service", questions: [mk("A")] });
     const calls: unknown[] = [];
     const real = f.deps.questions.applyImport;
