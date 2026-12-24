@@ -7,7 +7,7 @@ const BATCH = 64;
 const MAX_CHARS = 20_000; // 8,191 토큰 상한 안쪽
 
 /**
- * OpenAI 임베딩 (기본 text-embedding-3-large, 3072차원). 키가 없으면 null 을 돌려주고 검색은 키워드만으로 돈다.
+ * OpenAI 임베딩 (기본 text-embedding-3-large, dimensions=1024). 키가 없으면 null 을 돌려주고 검색은 키워드만으로 돈다.
  * (server-only 를 붙이지 않는다: 로컬 스크립트도 쓴다)
  */
 export function openaiEmbeddings(): EmbeddingProvider | null {

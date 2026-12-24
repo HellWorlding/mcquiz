@@ -1,10 +1,10 @@
-/** 임베딩 열(halfvec(3072)): 대기 조회 → 저장 → 하이브리드 검색 순위. 열 타입이 바뀌어도 검색 순위가 그대로여야 한다 */
+/** 임베딩 열(halfvec(1024)): 대기 조회 → 저장 → 하이브리드 검색 순위. 열 타입이 바뀌어도 검색 순위가 그대로여야 한다 */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chunkRepo } from "@/contexts/knowledge/infrastructure/supabase/chunk.repo";
 import { toVectorLiteral } from "@/contexts/knowledge/domain/embedding";
 import { serviceDb, tempSubject } from "../helpers";
 
-const DIMS = 3072;
+const DIMS = 1024;
 /** 축 i 와 j 사이를 섞은 단위 벡터 */
 function vec(i: number, j: number, w: number): number[] {
   const v = new Array<number>(DIMS).fill(0);
