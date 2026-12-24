@@ -16,7 +16,7 @@ import { finishCheckRoundAction, recordAttemptAction } from "../actions";
  * 결과 화면: 로드맵으로 돌아가기(수료했으면 주 버튼) / 틀린 것 다시 풀기(그 문항만, 한 바퀴로 세지 않는다) / 처음부터 한 바퀴 더.
  * 풀이는 기존 attempts 기록 경로(recordAttemptAction)를 그대로 쓴다.
  */
-export function LessonCheck({ lessonId, questions, initialProgress, backHref }: { lessonId: string; questions: QuizQuestion[]; initialProgress: LessonProgress | null; backHref: string }) {
+export function LessonCheck({ lessonId, questions, initialProgress, backHref, next }: { lessonId: string; questions: QuizQuestion[]; initialProgress: LessonProgress | null; backHref: string; next: { href: string; title: string } | null }) {
   const t = useT();
   const allIds = useMemo(() => questions.map((q) => q.id), [questions]);
   const byId = useMemo(() => new Map(questions.map((q) => [q.id, q])), [questions]);
@@ -90,7 +90,7 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref }: 
     }
   }, [lessonId, t, save]);
 
-  const next = useCallback(() => {
+  const goNext = useCallback(() => {
     if (!a) return;
     if (last) void finish();
     else setIdx((i) => i + 1);
@@ -113,12 +113,12 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref }: 
       if (/^[1-9]$/.test(e.key) && q && q.choices[Number(e.key) - 1]) select(q.choices[Number(e.key) - 1].ord);
       else if ((e.key === "Enter" || e.key === "ArrowRight") && a && !busy) {
         if (el?.closest("button, a") && e.key === "Enter") return; // 버튼 위의 Enter 는 버튼이 처리
-        next();
+        goNext();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [phase, q, a, busy, select, next]);
+  }, [phase, q, a, busy, select, goNext]);
 
   if (questions.length === 0) return <p className="card text-center text-muted">{t("check.empty")}</p>;
 
@@ -150,7 +150,13 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref }: 
             {error}
           </p>
         )}
-        <Link href={backHref} className={`${done ? "btn-primary" : "btn-secondary"} w-full py-3 text-lg`}>
+        {next && (
+          <Link href={next.href} className={`${done ? "btn-primary" : "btn-secondary"} w-full py-3 text-lg`}>
+            <span className="shrink-0">{t("lesson.next_lesson")}</span>
+            <span className="min-w-0 truncate text-sm font-normal">{next.title}</span>
+          </Link>
+        )}
+        <Link href={backHref} className={`${done && !next ? "btn-primary" : "btn-secondary"} w-full py-3 text-lg`}>
           {t("lesson.to_roadmap")}
         </Link>
         <div className="flex flex-wrap gap-2">
@@ -226,10 +232,11 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref }: 
         </p>
       )}
       {a && (
-        <button type="button" className="btn-primary" disabled={busy} onClick={next}>
+        <button type="button" className="btn-primary" disabled={busy} onClick={goNext}>
           {last ? t("check.finish") : t("check.next")}
         </button>
       )}
+      {!a && last && <p className="text-center text-sm text-muted">{t("check.finish_hint")}</p>}
     </section>
   );
 }
