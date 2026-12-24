@@ -1,4 +1,5 @@
-import type { Attempt, QuestionStat } from "./types";
+import { gradeSelection } from "@/shared/answer";
+import type { Attempt, QuestionStat, QuizChoice, SessionAnswer } from "./types";
 
 /**
  * 원래 문항 번호: "단원번호.문항번호" (예: 1.12). 단원이 없거나 단원 번호가 없으면 문항 번호만.
@@ -23,8 +24,38 @@ export function visibleMarks(saved: boolean, confused: boolean, dismissed: boole
   return dismissed ? { saved: false, confused: false } : { saved, confused };
 }
 
-type AnswerLike = { selectedOrd: number | null } | undefined;
-const isAnswered = (a: AnswerLike) => a != null && a.selectedOrd != null;
+type AnswerLike = { selectedOrds: readonly number[] } | undefined;
+/** 답함 = 고른 선지가 1개 이상 (헷갈림만 누른 문항은 미응답) */
+export const isAnswered = (a: AnswerLike) => a != null && a.selectedOrds.length > 0;
+
+const isOrd = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x);
+
+/** 저장된 답 한 개의 고른 선지 목록. 새 모양 selectedOrds 가 있으면 그것, 옛 모양(selectedOrd 하나)이면 [그 ord], 없으면 빈 목록 */
+export function selectedOrdsOf(a: { selectedOrds?: unknown; selectedOrd?: unknown }): number[] {
+  if (Array.isArray(a.selectedOrds)) return [...new Set(a.selectedOrds.filter(isOrd))].sort((x, y) => x - y);
+  return isOrd(a.selectedOrd) ? [a.selectedOrd] : [];
+}
+
+/**
+ * 고른 선지를 선지의 is_correct 로 채점 (MA12·MA13). DB 함수 learning.record_attempt 와 같은 규칙.
+ * is_correct 가 빠진 선지가 있으면 정답을 모르는 것이므로 "missing" — 조용히 미채점(null)으로 넘기지 않게 부르는 쪽이 거른다
+ */
+export function gradeQuizAnswer(choices: readonly QuizChoice[], selected: readonly number[]): boolean | null | "missing" {
+  if (choices.some((c) => typeof c.is_correct !== "boolean")) return "missing";
+  return gradeSelection(choices.filter((c) => c.is_correct).map((c) => c.ord), selected);
+}
+
+/** 진행 문서(quiz_sessions.answers jsonb) → SessionAnswer. 이 변경 전에 저장된 옛 모양(selectedOrd)도 읽는다 */
+export function normalizeSessionAnswers(raw: unknown): Record<string, SessionAnswer> {
+  const out: Record<string, SessionAnswer> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [qid, a] of Object.entries(raw as Record<string, Record<string, unknown> | null>)) {
+    if (!a || typeof a !== "object") continue;
+    const elapsed = typeof a.elapsedSec === "number" ? a.elapsedSec : null;
+    out[qid] = { selectedOrds: selectedOrdsOf(a), isCorrect: typeof a.isCorrect === "boolean" ? a.isCorrect : null, confused: a.confused === true, elapsedSec: elapsed };
+  }
+  return out;
+}
 
 /** 아직 답을 고르지 않은 문항 수 (헷갈림만 누른 문항도 미응답) */
 export function unansweredCount(questionIds: readonly string[], answers: Readonly<Record<string, AnswerLike>>): number {

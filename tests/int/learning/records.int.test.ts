@@ -32,6 +32,9 @@ describe("learning 풀이 기록 읽기 (사용자 생성 8)", () => {
       .order("ord");
     if (q.error) throw q.error;
     ids = q.data.map((r) => r.id);
+    // 풀이 기록은 고른 ord 가 그 문항의 선지여야 한다 (MA4)
+    const ch = await serviceDb().schema("catalog").from("choices").insert(ids.flatMap((question_id) => [1, 2].map((ord) => ({ question_id, ord, text: `선지 ${ord}`, is_correct: ord === 1 }))));
+    if (ch.error) throw ch.error;
     const ua = await userDb("records-a@test.local");
     const ub = await userDb("records-b@test.local");
     aId = ua.id;
@@ -39,7 +42,7 @@ describe("learning 풀이 기록 읽기 (사용자 생성 8)", () => {
     a = apiFor(ua, "records-a@test.local");
     b = apiFor(ub, "records-b@test.local");
 
-    const r1 = await a.recordAttempt({ questionId: ids[0], selectedOrd: 1, isCorrect: true, confused: false, elapsedSec: 3 });
+    const r1 = await a.recordAttempt({ questionId: ids[0], selectedOrds: [1], confused: false, elapsedSec: 3 });
     expect(r1.ok).toBe(true);
     expect((await a.markSaved(ids[1], true)).ok).toBe(true);
     expect((await a.saveNote(ids[2], "메모")).ok).toBe(true);

@@ -153,19 +153,43 @@ describe("assembleQuiz (옛 resolveQuiz)", () => {
 describe("풀이 기록·진행 상태", () => {
   it("L2 게스트는 저장하지 않고 ok(null)", async () => {
     const { deps, st } = fakeDeps(null);
-    expect(await recordAttempt(deps, { questionId: "q1", selectedOrd: 1, isCorrect: true, confused: false })).toEqual({ ok: true, data: null });
+    expect(await recordAttempt(deps, { questionId: "q1", selectedOrds: [1], confused: false })).toEqual({ ok: true, data: null });
     expect(await saveProgress(deps, { sessionId: null, subjectId: "S", title: "t", questionIds: ["q1"], position: 0, answers: {}, finished: false })).toEqual({ ok: true, data: null });
     expect(st.attempts).toHaveLength(0);
     expect(st.sessions).toHaveLength(0);
   });
   it("L1 풀이는 추가 전용, elapsedSec 은 0..3600; confused 토글만 바뀐다", async () => {
-    const { deps, st } = fakeDeps(user);
-    const r = await recordAttempt(deps, { questionId: "q1", selectedOrd: 2, isCorrect: false, confused: false, elapsedSec: 99999 });
+    const { deps, st } = fakeDeps(user, { questions: [makeQuestion("q1")] });
+    const r = await recordAttempt(deps, { questionId: "q1", selectedOrds: [2], confused: false, elapsedSec: 99999 });
     expect(r.ok).toBe(true);
-    expect(st.attempts[0]).toMatchObject({ questionId: "q1", selectedOrd: 2, isCorrect: false, elapsedSec: 3600 });
+    expect(st.attempts[0]).toMatchObject({ questionId: "q1", selectedOrds: [2], isCorrect: false, elapsedSec: 3600 });
     await toggleConfused(deps, st.attempts[0].id, true);
     expect(st.attempts[0].confused).toBe(true);
     expect(st.attempts).toHaveLength(1);
+  });
+  it("MA16 채점은 서버(기록 포트)가 선지의 정답 표시로 한다: 클라이언트가 보낸 정오는 무시, 복수 정답은 집합이 같아야 정답", async () => {
+    const multi = makeQuestion("q2", { correct_choice: null, choices: [1, 2, 3, 4].map((ord) => ({ ord, text: `${ord}`, explanation: null, is_correct: ord === 1 || ord === 3 })) });
+    const { deps, st } = fakeDeps(user, { questions: [makeQuestion("q1"), multi] });
+    await recordAttempt(deps, { questionId: "q1", selectedOrds: [2], confused: false, isCorrect: true } as never);
+    await recordAttempt(deps, { questionId: "q2", selectedOrds: [3, 1, 3], confused: false });
+    await recordAttempt(deps, { questionId: "q2", selectedOrds: [1], confused: false });
+    await recordAttempt(deps, { questionId: "q2", selectedOrds: [], confused: true });
+    expect(st.attempts.map((a) => [a.selectedOrds, a.isCorrect])).toEqual([[[2], false], [[1, 3], true], [[1], false], [[], null]]);
+  });
+  it("고른 선지 검사: 모양이 틀리면 저장하지 않고 err, 그 문항의 선지가 아닌 ord 도 err (MA4)", async () => {
+    const { deps, st } = fakeDeps(user, { questions: [makeQuestion("q1")] });
+    for (const selectedOrds of [[0], [1.5], [11], "1" as never, Array.from({ length: 11 }, (_, i) => i + 1)]) expect((await recordAttempt(deps, { questionId: "q1", selectedOrds, confused: false })).ok).toBe(false);
+    expect(await recordAttempt(deps, { questionId: "q1", selectedOrds: [5], confused: false })).toEqual({ ok: false, error: "invalid_choice" });
+    expect(st.attempts).toHaveLength(0);
+  });
+  it("가짜 문항 선지에 is_correct 가 빠지면 조용히 미채점(null)으로 저장되지 않고 err", async () => {
+    const bare = { ...makeQuestion("q1"), choices: [{ ord: 1, text: "가", explanation: null }, { ord: 2, text: "나", explanation: null }] };
+    const { deps, st } = fakeDeps(user, { questions: [bare] });
+    const r = await recordAttempt(deps, { questionId: "q1", selectedOrds: [1], confused: false });
+    expect(r.ok).toBe(false);
+    expect(st.attempts).toHaveLength(0);
+    // makeQuestion 은 correct_choice 로 정답 표시를 채운다
+    expect(makeQuestion("q9", { correct_choice: 2 }).choices.map((c) => c.is_correct)).toEqual([false, true, false, false]);
   });
   it("saveProgress: 새 세션은 id 를 만들고, 있으면 갱신. L7 finished 는 목록에서 빠진다", async () => {
     const { deps, st } = fakeDeps(user);
@@ -174,7 +198,7 @@ describe("풀이 기록·진행 상태", () => {
     const r2 = await saveProgress(deps, { sessionId: null, subjectId: "S", title: "다른", questionIds: ["q3"], position: 0, answers: {}, finished: false });
     expect(r2.ok && r2.data).toBe("ses2");
     expect((await listUnfinishedSessions(deps, "S")).map((s) => s.id).sort()).toEqual(["ses1", "ses2"]);
-    await saveProgress(deps, { sessionId: "ses1", subjectId: "S", title: "단원", questionIds: ["q1", "q2"], position: 1, answers: { q1: { selectedOrd: 1, isCorrect: true, confused: false } }, finished: true });
+    await saveProgress(deps, { sessionId: "ses1", subjectId: "S", title: "단원", questionIds: ["q1", "q2"], position: 1, answers: { q1: { selectedOrds: [1], isCorrect: true, confused: false } }, finished: true });
     expect(st.sessions.find((s) => s.id === "ses1")?.finished).toBe(true);
     expect((await listUnfinishedSessions(deps, "S")).map((s) => s.id)).toEqual(["ses2"]);
     await deleteSession(deps, "ses2");
@@ -187,13 +211,11 @@ describe("풀이 기록·진행 상태", () => {
   });
   it("D-013 헷갈림 이어짐: confusedAfter + 최근 풀이 헷갈림, 끄면 다음 퀴즈부터 꺼짐, 퀴즈 밖 문항·게스트 제외", async () => {
     const stats = [stat("q1", { confusedAfter: true }), stat("q2", { confusedAfter: true }), stat("q3", { confusedAfter: true })];
-    const { deps } = fakeDeps(user, { stats });
-    await recordAttempt(deps, { questionId: "q1", selectedOrd: 1, isCorrect: true, confused: true });
-    await recordAttempt(deps, { questionId: "q2", selectedOrd: 1, isCorrect: true, confused: true });
-    await recordAttempt(deps, { questionId: "q3", selectedOrd: 1, isCorrect: true, confused: true });
+    const { deps } = fakeDeps(user, { stats, questions: ["q1", "q2", "q3"].map((id) => makeQuestion(id)) });
+    for (const questionId of ["q1", "q2", "q3"]) await recordAttempt(deps, { questionId, selectedOrds: [1], confused: true });
     expect((await confusedCarryIds(deps, "S", ["q1", "q2"])).sort()).toEqual(["q1", "q2"]);
     // q2 를 새 풀이에서 끈다 (setConfused) → 다음부터 이어지지 않는다
-    const r = await recordAttempt(deps, { questionId: "q2", selectedOrd: 2, isCorrect: false, confused: true });
+    const r = await recordAttempt(deps, { questionId: "q2", selectedOrds: [2], confused: true });
     await toggleConfused(deps, r.ok ? r.data! : "", false);
     expect(await confusedCarryIds(deps, "S", ["q1", "q2"])).toEqual(["q1"]);
     const guest = fakeDeps(null, { stats }).deps;

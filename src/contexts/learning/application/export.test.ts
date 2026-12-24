@@ -18,8 +18,8 @@ describe("exportSavedBox", () => {
       questions: qs,
       now,
       attempts: [
-        { id: "a1", questionId: "q1", selectedOrd: 2, isCorrect: false, confused: false, elapsedSec: 20, createdAt: "2026-01-01" } as never,
-        { id: "a2", questionId: "q1", selectedOrd: 1, isCorrect: true, confused: true, elapsedSec: 40, createdAt: "2026-01-02" } as never,
+        { id: "a1", questionId: "q1", selectedOrds: [2], isCorrect: false, confused: false, elapsedSec: 20, createdAt: "2026-01-01" } as never,
+        { id: "a2", questionId: "q1", selectedOrds: [1], isCorrect: true, confused: true, elapsedSec: 40, createdAt: "2026-01-02" } as never,
       ].map((a) => ({ ...(a as object), userId: "u1" }) as never),
       marks: [{ userId: "u1", questionId: "q2", kind: "saved", at: now }],
       notes: [{ userId: "u1", questionId: "q1", content: "메모", updatedAt: now }],

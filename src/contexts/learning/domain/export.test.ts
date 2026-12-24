@@ -140,14 +140,18 @@ describe("buildRecord / recordFromStat", () => {
   it("풀이 목록에서 오답 선지·평균 시간·최근 결과를 모은다", () => {
     const rec = buildRecord(
       [
-        { selectedOrd: 2, isCorrect: false, confused: true, createdAt: "2026-01-01", elapsedSec: 30 },
-        { selectedOrd: null, isCorrect: null, confused: true, createdAt: "2026-01-02", elapsedSec: null },
-        { selectedOrd: 1, isCorrect: true, confused: false, createdAt: "2026-01-03", elapsedSec: 50 },
+        { selectedOrds: [2], isCorrect: false, confused: true, createdAt: "2026-01-01", elapsedSec: 30 },
+        { selectedOrds: [], isCorrect: null, confused: true, createdAt: "2026-01-02", elapsedSec: null },
+        { selectedOrds: [1], isCorrect: true, confused: false, createdAt: "2026-01-03", elapsedSec: 50 },
       ],
       true,
       "메모",
     );
     expect(rec).toEqual({ attempts: 2, wrong: 1, confused: 2, last: true, lastAt: "2026-01-03", wrongPicks: { 2: 1 }, avgSec: 40, saved: true, note: "메모" });
+  });
+  it("복수 선택 오답 풀이는 고른 선지마다 wrongPicks +1", () => {
+    const rec = buildRecord([{ selectedOrds: [1, 2], isCorrect: false, confused: false, createdAt: "2026-01-01", elapsedSec: null }, { selectedOrds: [2, 4], isCorrect: false, confused: false, createdAt: "2026-01-02", elapsedSec: null }], false, null);
+    expect(rec).toMatchObject({ attempts: 2, wrong: 2, wrongPicks: { 1: 1, 2: 2, 4: 1 } });
   });
   it("집계만으로 만든 기록은 오답 선지를 모른다", () => {
     expect(recordFromStat({ attemptCount: 2, wrongCount: 1, confusedAfter: true, lastCorrect: false, lastGradedAt: "t", saved: false }, null)).toEqual({

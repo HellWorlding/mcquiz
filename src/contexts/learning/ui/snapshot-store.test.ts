@@ -23,7 +23,7 @@ const snap = (over: Partial<QuizSnapshot> = {}): QuizSnapshot => ({
   listHash: listHashOf(ids),
   sessionId: null,
   idx: 2,
-  answers: { q1: { selectedOrd: 1, isCorrect: true, confused: false, attemptId: "a1" } },
+  answers: { q1: { selectedOrds: [1], isCorrect: true, confused: false, attemptId: "a1" } },
   elapsed: { q1: 12 },
   dismissed: [],
   finished: false,

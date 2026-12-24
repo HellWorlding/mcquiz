@@ -121,9 +121,12 @@ describe("MCP import_content · export_content (토큰 사용자 권한)", () =>
     if (setErr) throw setErr;
     const { data: nq, error } = await admin.schema("catalog").from("questions").insert({ subject_id: personal, set_id: set.id, kind: "normal", ord: 1, prompt: normalPrompt, correct_choice: 1 }).select("id").single();
     if (error) throw error;
+    // 풀이 기록은 고른 ord 가 그 문항의 선지여야 한다 (MA4)
+    const ch = await admin.schema("catalog").from("choices").insert([1, 2].map((ord) => ({ question_id: nq!.id, ord, text: `선지 ${ord}`, is_correct: ord === 1 })));
+    if (ch.error) throw ch.error;
     const { data: checks } = await admin.schema("catalog").from("questions").select("id, prompt").eq("subject_id", personal).eq("kind", "check");
     expect(checks!.length).toBeGreaterThan(0);
-    for (const id of [nq!.id, checks![0].id]) expect((await c.learning.recordAttempt({ questionId: id, selectedOrd: 2, isCorrect: false, confused: false })).ok).toBe(true);
+    for (const id of [nq!.id, checks![0].id]) expect((await c.learning.recordAttempt({ questionId: id, selectedOrds: [2], confused: false })).ok).toBe(true);
     const checkPrompt = checks![0].prompt;
     const listed = async (include_check: boolean) => (parse(await tools.list_questions.run(c, tools.list_questions.inputSchema.parse({ subject_id: personal, filter: "weak", include_check }))).questions as { prompt: string }[]).map((q) => q.prompt);
     expect(await listed(false)).toEqual([normalPrompt]);
