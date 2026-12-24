@@ -459,7 +459,8 @@ describe("learning 모의고사 응시·답안", () => {
       expect((await sitting(s)).submitted_at).toBeNull();
       const priv = (role: string, fn: string) => `has_function_privilege('${role}', '${fn}', 'execute')`;
       const fn = "learning.exam_answer(uuid,uuid,int[],boolean)";
-      expect(sql(`select ${priv("anon", fn)} || ':' || ${priv("authenticated", fn)} || ':' || ${priv("authenticated", "learning.exam_finalize(uuid)")};`).rows).toEqual(["false:true:false"]);
+      const old = "learning.exam_answer(uuid,uuid,int,boolean)";
+      expect(sql(`select ${priv("anon", fn)} || ':' || ${priv("authenticated", fn)} || ':' || ${priv("authenticated", "learning.exam_finalize(uuid)")} || ':' || ${priv("anon", old)};`).rows).toEqual(["false:true:false:false"]);
     });
 
     it("옛 서명 exam_answer(p_ord) 는 새 함수로 넘어가 같은 검사(1~10·없는 선지)를 거친다", async () => {
@@ -473,14 +474,47 @@ describe("learning 모의고사 응시·답안", () => {
       expect(await choicesOf(s, qs[0])).toEqual([]);
     });
 
-    it("롤백 왕복: 내리면 새 함수가 없고 옛 검사(1~5)로, 다시 올리면 1~10", async () => {
+    it("응시 중 선지가 줄거나 문항이 지워져도: 저장된 번호는 다시 검사하지 않아 헷갈림 토글·다른 답 저장·수동 제출이 된다(그 답안은 오답)", async () => {
+      const ids = await seedQuestions(pub.id, 3, [[1], [1], [1]]);
+      const s = (await start(owner, { ids })).data as string;
+      expect((await answer(owner, s, ids[0], [4])).error).toBeNull();
+      expect((await answer(owner, s, ids[1], [1])).error).toBeNull();
+      const cat = serviceDb().schema("catalog");
+      expect((await cat.from("choices").delete().eq("question_id", ids[0]).eq("ord", 4)).error).toBeNull(); // 재반입으로 4지 → 3지
+      expect((await cat.from("questions").delete().eq("id", ids[1])).error).toBeNull(); // 응시 중 삭제
+      expect((await answer(owner, s, ids[0], [4], true)).error).toBeNull(); // 헷갈림만 바꿈(화면은 현재 선택 전체를 다시 보낸다)
+      expect((await answer(owner, s, ids[1], [1], true)).error).toBeNull();
+      expect((await answer(owner, s, ids[0], [4, 2])).error).toBeNull(); // 새로 고른 2 는 실제 선지
+      expect((await answer(owner, s, ids[0], [3])).error).toBeNull();
+      expect((await answer(owner, s, ids[0], [4])).error?.message).toContain("없는 선지"); // 한 번 놓은 4 는 이제 새 선택이라 검사
+      expect((await answer(owner, s, ids[0], [4, 2])).error?.message).toContain("없는 선지");
+      expect((await answer(owner, s, ids[0], [3], true)).error).toBeNull();
+      expect((await answer(owner, s, ids[2], [1, 4])).error).toBeNull();
+      const { data, error } = await submit(owner, s);
+      expect(error).toBeNull();
+      expect(data).toMatchObject({ correct_count: 0, total: 3 });
+      // 지금은 없는 선지가 섞인 답안은 오답으로 채점된다(막지 않는다)
+      const s2 = (await start(owner, { ids: [ids[0], ids[2]] })).data as string;
+      expect((await answer(owner, s2, ids[0], [1])).error).toBeNull();
+      expect((await serviceDb().schema("catalog").from("choices").delete().eq("question_id", ids[0]).eq("ord", 1)).error).toBeNull();
+      expect((await answer(owner, s2, ids[0], [1], true)).error).toBeNull();
+      expect((await submit(owner, s2)).data).toMatchObject({ correct_count: 0, total: 2 });
+      expect((await brief(s2)).map((a) => a.is_correct)).toEqual([false]);
+    });
+
+    it("롤백 왕복: 내리면 새 함수가 없고 열 검사(1~10)는 그대로라 6번을 고른 미제출 응시도 확정된다, 다시 올려도 같다", async () => {
+      const [q6] = await seedQuestions(pub.id, 1, [[6]]);
+      expect((await serviceDb().schema("catalog").from("choices").insert([5, 6].map((ord) => ({ question_id: q6, ord, text: `선지 ${ord}`, is_correct: ord === 6 })))).error).toBeNull();
+      const s = (await start(owner, { ids: [q6] })).data as string;
+      expect((await answer(owner, s, q6, [6])).error).toBeNull();
       const strip = (t: string) => t.replace(/^\s*(begin|commit);\s*$/gim, "");
       const down = strip(readFileSync(`supabase/rollback/${MIGRATION}_down.sql`, "utf8"));
       const up = readFileSync(`supabase/migrations/${MIGRATION}.sql`, "utf8");
       const probe = `select (to_regprocedure('learning.exam_answer(uuid,uuid,int[],boolean)') is not null) || ':' || (select pg_get_constraintdef(oid) like '%<= 10%' from pg_constraint where conname = 'exam_answers_selected_ord_check');`;
-      const out = sql(`begin;\n${probe}\n${down}\n${probe}\n${up}\n${probe}\nrollback;`);
+      const fin = `select (learning.exam_finalize('${s}')).correct_count;`;
+      const out = sql(`begin;\n${probe}\n${down}\n${probe}\n${fin}\n${up}\n${probe}\nrollback;`);
       expect(out.message).toBeNull();
-      expect(out.rows).toEqual(["true:true", "false:false", "true:true"]);
+      expect(out.rows).toEqual(["true:true", "false:true", "1", "true:true"]);
     });
   });
 

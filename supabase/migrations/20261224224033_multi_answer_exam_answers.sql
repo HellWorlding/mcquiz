@@ -1,23 +1,23 @@
 -- 복수 정답 7/12: 모의고사 답안·채점 (PRD-multi-answer §4.2·§7-6~7-8, 불변식 MA4·MA9·MA12·MA15·MA17).
 -- 1. exam_answers.selected_ord 검사 1~5 → 1~10 (캡틴 지시 2026-12-25: 선지 2~10개).
 -- 2. learning.exam_answer(p_ords int[]): 답안 행 + 답안 선지(exam_answer_choices) 전체를 한 호출(한 트랜잭션)로 교체한다.
---    고른 ord 는 1~10 이고 그 문항의 선지여야 한다(MA4). 옛 열 selected_ord 는 같은 문장에서 MA9 값(1개면 그 ord, 아니면 null)으로
+--    고른 ord 는 1~10 이고, 새로 고른 ord 는 그 문항의 선지여야 한다(MA4). 이미 저장된 ord 는 다시 검사하지 않는다 —
+--    응시 중 재반입으로 선지가 줄거나 문항이 지워져도 헷갈림 토글·다른 문항 저장·수동 제출이 막히지 않게(그 답안은 제출 때 오답). 옛 열 selected_ord 는 같은 문장에서 MA9 값(1개면 그 ord, 아니면 null)으로
 --    채워 지연 동기화 트리거(exam_answers_sync_choices)가 아무 일도 하지 않게 한다. 정오는 돌려주지 않는다(MA17).
 --    옛 서명 exam_answer(p_ord int) 는 전환 기간 동안 옛 앱을 위해 남기되, 새 함수로 넘기는 얇은 껍데기로 바꾼다
 --    (같은 검사를 거친다 — 1~5 검사도 여기서 1~10 + 실제 선지 검사로 바뀐다). 옛 서명은 정리 단계(조각 12)에서 지운다.
 -- 3. learning.exam_finalize: 집합 채점(MA12·MA15)을 문항마다 반복하지 않고 한 문장으로(§7-8). 고른 선지가 없는 답안(안 푼 문항·
---    헷갈림만)·답안 행이 없는 문항·정답 미지정·삭제된 문항은 오답(기존 ME 규칙 그대로). 풀이 기록(attempts)과 고른 선지
+--    헷갈림만)·답안 행이 없는 문항·정답 미지정·삭제된 문항·지금은 없는 선지가 섞인 답안은 오답(기존 ME 규칙 그대로). 풀이 기록(attempts)과 고른 선지
 --    (attempt_choices)를 같은 트랜잭션에서 집합으로 복사한다. 확정 뼈대(잠금·이미 제출·시각·사유)는
 --    20261202081428_exam_finalize_attempts.sql 의 본문을 그대로 옮겼다(옮긴 32줄, 바뀐 곳은 채점 문장과 풀이 복사 문장뿐).
 
 set local lock_timeout = '5s';
 
 -- 1. 답안의 옛 열 검사 넓히기 --------------------------------------------------------
--- 넓히는 변경이라 기존 행은 모두 통과한다. not valid 로 붙이고 따로 검증해 쓰기를 오래 막지 않는다.
+-- 넓히는 변경이라 기존 행은 모두 통과한다. 표가 작아 한 번에 검사한다(drop 이 이미 배타 잠금을 잡는다).
 alter table learning.exam_answers drop constraint exam_answers_selected_ord_check;
 alter table learning.exam_answers add constraint exam_answers_selected_ord_check
-  check (selected_ord is null or selected_ord between 1 and 10) not valid;
-alter table learning.exam_answers validate constraint exam_answers_selected_ord_check;
+  check (selected_ord is null or selected_ord between 1 and 10);
 
 -- 2. 답안 저장 (ord 목록) ----------------------------------------------------------------
 -- 본인 · 미제출 · 지금 <= 마감 + 5초 유예 · 시험지 안 문항일 때만(ME4). 응시 행을 for update 로 잠근 뒤 검사한다.
@@ -30,7 +30,7 @@ declare
   v_uid uuid := (select auth.uid());
   v_s learning.exam_sittings;
   v_ords int[];
-  v_valid int;
+  v_bad int;
 begin
   if v_uid is null then
     raise exception '로그인이 필요합니다' using errcode = '42501';
@@ -55,9 +55,12 @@ begin
     raise exception '선지 번호는 1~10 입니다' using errcode = '22023';
   end if;
   select coalesce(array_agg(distinct o order by o), '{}') into v_ords from unnest(coalesce(p_ords, '{}')) o;
-  -- MA4: 고른 ord 가 그 문항의 선지인지(선지는 응시 화면에 이미 보이므로 이 검사가 새로 알려 주는 것은 없다)
-  select count(*) into v_valid from catalog.choices c where c.question_id = p_question and c.ord = any (v_ords);
-  if v_valid <> cardinality(v_ords) then
+  -- MA4: 새로 고른 ord(지금 저장된 답안 선지에 없는 것)가 그 문항의 선지인지. 이미 저장된 ord 는 다시 검사하지 않는다
+  -- (선지는 응시 화면에 이미 보이므로 이 검사가 새로 알려 주는 것은 없다)
+  select count(*) into v_bad from unnest(v_ords) o
+   where not exists (select 1 from learning.exam_answer_choices e where e.sitting_id = p_sitting and e.question_id = p_question and e.ord = o)
+     and not exists (select 1 from catalog.choices c where c.question_id = p_question and c.ord = o);
+  if v_bad > 0 then
     raise exception '이 문항에 없는 선지입니다' using errcode = '22023';
   end if;
 

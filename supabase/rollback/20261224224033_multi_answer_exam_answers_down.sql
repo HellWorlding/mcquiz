@@ -5,17 +5,15 @@
 --          DB 를 먼저 내리면 앱을 되돌릴 때까지 모의고사 답안 저장이 모두 실패한다(옛 앱은 새 DB 에서도 돈다: 옛 서명 껍데기).
 --       ② 이 파일(이 뒤 조각의 롤백이 있으면 그것을 먼저) → ③ 접두어 역순으로 앞 조각 롤백
 --          (… → 20261224220147_multi_answer_record_attempt_down.sql → … → 20261224203411_multi_answer_expand_down.sql).
--- 잃는 것: 없음(답안·답안 선지·풀이 행은 남는다). 다만 고른 선지가 2개 이상인 답안(selected_ord = null)은 옛 채점에서 안 푼 문항(오답)이 되고,
---          옛 exam_answer 는 6~10번 선지를 다시 거부한다. 이미 저장된 6~10 값은 남도록 검사를 not valid 로 붙인다.
+-- 잃는 것: 행은 지우지 않는다(답안·답안 선지·풀이 행은 남는다). 다만 미제출 응시에서 고른 선지가 2개 이상인 답안(selected_ord = null)은
+--          옛 exam_finalize 가 오답으로 채점하고 풀이 기록에 고른 선지 없음(selected_ord null)으로 복사한다 — 그 응시에서는 답을 잃는 셈이다.
+-- 열 검사(selected_ord 1~10)는 좁히지 않고 그대로 둔다. 1~5 로 다시 붙이면(not valid 라도) 확정의 update 가 6~10 을 고른 미제출 응시
+--          행에서 검사에 걸려 제출·재시작·만료 확정이 모두 실패한다. 6~10 입력은 옛 exam_answer 본문이 막으므로 좁혀서 얻는 것이 없다.
 -- 아래 두 함수는 20261202075506_exam_sittings.sql(exam_answer)·20261202081428_exam_finalize_attempts.sql(exam_finalize) 의 정의를 그대로 옮긴 것이다
 -- (exam_answer 는 create → create or replace 만 다르다).
 begin;
 set local lock_timeout = '5s';
 drop function if exists learning.exam_answer(uuid, uuid, int[], boolean);
-
-alter table learning.exam_answers drop constraint exam_answers_selected_ord_check;
-alter table learning.exam_answers add constraint exam_answers_selected_ord_check
-  check (selected_ord is null or selected_ord between 1 and 5) not valid;
 
 create or replace function learning.exam_answer(p_sitting uuid, p_question uuid, p_ord int, p_confused boolean default null)
 returns void

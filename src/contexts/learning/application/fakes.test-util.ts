@@ -246,9 +246,10 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
         if (ms(st.now) > deadline(s) + 5000) throw new Error("시험 시간이 끝났습니다");
         if (!s.questionIds.includes(questionId)) throw new Error("시험지에 없는 문항입니다");
         if (!selectedOrds.every((o) => o >= 1 && o <= 10)) throw new Error("선지 번호는 1~10 입니다");
-        const q = st.questions.find((x) => x.id === questionId);
-        if (q?.choices.length && !selectedOrds.every((o) => q.choices.some((c) => c.ord === o))) throw new Error("이 문항에 없는 선지입니다");
+        // DB 와 같다: 새로 고른 ord 만 그 문항의 선지인지 본다(이미 저장된 ord 는 다시 검사하지 않음). 없는 문항이면 선지 0개로 본다
         const a = st.examAnswers.find((x) => x.sittingId === sittingId && x.questionId === questionId);
+        const choices = st.questions.find((x) => x.id === questionId)?.choices ?? [];
+        if (!selectedOrds.every((o) => a?.selectedOrds.includes(o) || choices.some((c) => c.ord === o))) throw new Error("이 문항에 없는 선지입니다");
         if (a) Object.assign(a, { selectedOrds: [...selectedOrds], confused: confused ?? a.confused, answeredAt: st.now });
         else st.examAnswers.push({ sittingId, questionId, selectedOrds: [...selectedOrds], confused: confused ?? false, answeredAt: st.now, isCorrect: null });
       },
