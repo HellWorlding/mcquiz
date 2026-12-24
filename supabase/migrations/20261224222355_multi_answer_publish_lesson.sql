@@ -5,7 +5,7 @@
 --   · curriculum.check_signature: 정답 인자를 int → int[]. 1개 이하면 옛 jsonb 숫자 그대로, 2개 이상이면 "1,3" 글자.
 --   · curriculum.plan_check_import: 새 문항은 catalog.correct_ords(correct_choice | correct_choices), 옛 문항은 선지 정답 표시.
 --   · curriculum.import_lesson: 개념 확인 문항도 복수 정답 허용(팀장 결정 U4). 정답 검사는 apply_import 와 같은 규칙
---     (두 필드 함께 오류·번호 배열·범위·중복·전부 정답 오류) + 개념 확인은 정답 1개 이상 필수(기존). 선지 수 4~5 는 그대로.
+--     (두 필드 함께 오류·번호 배열·범위·중복·전부 정답 오류) + 개념 확인은 정답 1개 이상 필수(기존). 선지 수 4~5 → 2~10(팀장 결정).
 --     선지 insert 에서 is_correct 를 함께 넣고 옛 열 correct_choice 는 MA9 값(정답 1개면 그 번호, 아니면 null).
 --   · curriculum.lesson_checks·authoring.pending_request_preview: 선지 JSON 에 is_correct 를 싣고, correct_choice 는 선지에서 계산한 MA9 값.
 --   · authoring.approve_publish_request: 복사 봉투의 정답을 correct_choices(선지 정답 표시 목록)로 보낸다 → 복수 정답도 그대로 공개된다.
@@ -131,8 +131,8 @@ begin
       raise exception '개념 확인 %: choices 가 배열이 아님', v_i using errcode = '22023';
     end if;
     v_n := jsonb_array_length(v_q->'choices');
-    if v_n not in (4, 5) then
-      raise exception '개념 확인 %: 선지가 %개 (4개 또는 5개여야 함)', v_i, v_n using errcode = '22023';
+    if v_n not between 2 and 10 then
+      raise exception '개념 확인 %: 선지가 %개 (2~10개여야 함)', v_i, v_n using errcode = '22023';
     end if;
     select array_agg((c->>'ord')::int order by (c->>'ord')::int) into v_ords from jsonb_array_elements(v_q->'choices') c;
     if v_ords is distinct from (select array_agg(g order by g) from generate_series(1, v_n) g) then

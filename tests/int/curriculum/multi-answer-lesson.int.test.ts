@@ -63,6 +63,21 @@ describe("레슨 반입의 복수 정답 (curriculum.import_lesson)", () => {
     expect(stored(id)).toBe("-:1,4:false 2:2:false");
   });
 
+  it("선지 수는 2~10개: 6지 복수 정답·2지 단일 정답 확인 문항이 들어가고, 1지·11지는 거부된다", async () => {
+    const u = await mkUnit(`선지 수 단원 ${tag}`);
+    const six = { ...multi("육지 고르기", [2, 5]), choices: choices("육지 고르기", 6) };
+    const two = { ...single("이지 고르기", 2), choices: choices("이지 고르기", 2) };
+    const r = await imp(u, [six, two]);
+    expect(r.error).toBeNull();
+    const id = (r.data as { lesson_id: string }).lesson_id;
+    expect(stored(id)).toBe("-:2,5:false 2:2:false");
+    expect(sql(`select string_agg(choice_count::text, ',' order by ord) from catalog.questions where lesson_id = '${id}'`).rows[0]).toBe("6,2");
+    expect((await imp(u, [six, two], true)).data).toMatchObject({ checks: { add: 0, keep: 2 } });
+    for (const n of [1, 11]) {
+      expect((await imp(u, [{ ...single("선지 수 거부", 1), choices: choices("선지 수 거부", n) }])).error?.code).toBe("22023");
+    }
+  });
+
   it("lesson_checks 는 선지에 is_correct 를 싣고 correct_choice 는 정답 1개일 때만 번호", async () => {
     const r = await boss.db.schema("curriculum").rpc("lesson_checks", { p_subject: subject });
     expect(r.error).toBeNull();

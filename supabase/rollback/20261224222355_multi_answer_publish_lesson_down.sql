@@ -9,6 +9,7 @@
 --   · 복수 정답 문항이 든 대기 공개 요청은 해시가 바뀌어 승인이 content_changed 로 막힌다(요청을 다시 내면 된다).
 --   · 복수 정답 확인 문항은 재반입 때 정답이 "없음(0)" 으로 비교돼 keep 판정이 바뀔 수 있고, lesson_checks·미리보기의 is_correct 가 빠진다.
 --   · 이미 저장된 복수 정답 확인 문항(선지 정답 표시 2개 이상, correct_choice null)은 그대로 남는다.
+--   · 레슨 확인 문항 선지 수가 다시 4~5 만 허용된다. 이미 저장된 2~3·6~10지 확인 문항은 남고, 그 레슨을 같은 문서로 재반입하면 거부된다.
 -- 아래 함수 정의는 옛 파일을 그대로 옮긴 것이다: check_signature = 20261213043852, plan_check_import·import_lesson·lesson_checks = 20261212205156,
 --   set_content_hash = 20261210051343, pending_request_preview·approve_publish_request = 20261210013835.
 begin;
