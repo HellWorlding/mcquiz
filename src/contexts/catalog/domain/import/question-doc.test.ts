@@ -226,6 +226,13 @@ describe("QuestionDoc 파서 (parseQuestionDoc)", () => {
     expect(looksLikeQuestionDoc("### 1.\n질문\n① 가 ② 나")).toBe(false);
     expect(looksLikeQuestionDoc(`- [ ] a\n- [ ] b\n- [ ] c\n- [ ] d\n`.replace(/^/, `## ${QUESTION_DOC_RECORD_HEADING}\n`))).toBe(false);
     expect(looksLikeQuestionDoc(`${FENCE}\n- [ ] a\n${FENCE}`)).toBe(false);
+    // 복수 정답 8: `###` 없는 2·3지 문서는 `##` 단원 아래 [x] 가 든 2개 이상 연속이면 문서 (빈 할 일 목록·제목 없는 3개는 여전히 아님)
+    expect(looksLikeQuestionDoc("## 기초\n질문?\n- [x] a\n- [ ] b")).toBe(true);
+    expect(looksLikeQuestionDoc("# 과목\n## 1장 > 2절\n질문?\n- [ ] a\n- [x] b\n- [ ] c")).toBe(true);
+    expect(looksLikeQuestionDoc("## 메모\n- [ ] a\n- [ ] b\n- [ ] c")).toBe(false);
+    expect(looksLikeQuestionDoc("# 제목\n- [x] a\n- [ ] b")).toBe(false);
+    expect(looksLikeQuestionDoc("## 기초\n- [x] a\n글\n- [ ] b")).toBe(false);
+    expect(parseRules("## 기초\n질문?\n- [x] a\n- [ ] b").questions.map((q) => [q.prompt, q.correct])).toEqual([["질문?", [1]]]);
     expect(looksLikeQuestionDoc("  - [ ] 들여쓴 것")).toBe(false);
     expect(looksLikeQuestionDoc("1. 질문\n1) 가\n2) 나")).toBe(false);
   });
