@@ -1,7 +1,9 @@
 -- 되돌리기(수동 실행): 복수 정답 5/12 공개 요청·레슨 함수의 정답 표기.
 -- 실행: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/rollback/20261224222355_multi_answer_publish_lesson_down.sql
 -- 그다음: npx supabase migration repair --status reverted 20261224222355
--- 순서: 이 뒤 조각(6 이후)의 롤백을 먼저, 4b·4a(20261224214634) 롤백보다는 먼저 실행한다(4a 롤백이 catalog.correct_ords 를 지운다).
+-- 순서: 이 파일보다 뒤 타임스탬프의 롤백을 먼저(지금은 없음), 4b(20261224221713)·4a(20261224214634) 롤백보다는 먼저 실행한다(4a 롤백이 catalog.correct_ords 를 지운다).
+-- 4a 롤백은 이 롤백 뒤에만: 이 PR 의 승인 함수는 봉투에 correct_choices 만 보내므로, 이 롤백 없이 4a 만 되돌리면 옛 apply_import 가 그 키를 무시해
+--   단일 정답 승인까지 공개본 정답이 조용히 사라진다(정답 0개·needs_review true).
 -- 앱 먼저: 이 조각은 앱(TS)을 바꾸지 않는다. 다만 뒤 조각의 앱이 import_lesson 에 correct_choices 만 보내기 시작했다면
 --          앱을 그 이전 배포로 되돌린 뒤에 실행한다(옛 import_lesson 은 그 항목을 "정답 번호가 없음" 으로 거부한다 — 소리 나는 실패).
 -- 잃는 것·바뀌는 것(복수 정답 문항이 있을 때만. 단일 정답·정답 없음 문항은 해시·열쇠가 같아 영향 없음):
