@@ -490,6 +490,9 @@ isOneToOne: false
               "score": number,"unit_id": string
             }[]
                            },
+"correct_ords":
+{ Args: { "p_list": Json,"p_single": Json }; Returns: (number)[]
+                           },
 "delete_unrecorded_questions":
 { Args: { "p_question_ids": (string)[] }; Returns: number
                            },

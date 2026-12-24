@@ -22,7 +22,8 @@ const fullRow = (q: QuestionInsert) => ({
   unit_id: q.unitId,
   unit_confidence: q.unitConfidence,
   prompt: q.prompt,
-  correct_choice: q.correct,
+  // 정답은 ord 목록으로 보낸다 (복수 정답, format-multi-answer §B). 빈 목록 = 정답 없음 → needs_review
+  correct_choices: q.correct == null ? [] : [q.correct],
   explanation: q.explanation,
   hint: q.hint,
   tags: q.tags,

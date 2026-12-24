@@ -133,13 +133,13 @@ describe("catalog.apply_import — 반입 봉투", () => {
     expect(sets!.map((s) => s.title)).not.toContain("실패할 세트");
   });
 
-  it("M5 봉투가 base64·JSON 이 아니거나 선지가 4~5개가 아니면 저장하지 않는다", async () => {
+  it("M5 봉투가 base64·JSON 이 아니거나 선지가 2~10개가 아니면 저장하지 않는다", async () => {
     const a = await userDb("envelope-admin@test.local", undefined, { admin: true });
     const bad1 = await a.db.schema("catalog").rpc("apply_import", { p_payload: "not base64 !!" });
     expect(bad1.error?.message ?? "").toContain("봉투");
-    const three = { subject_id: subject.id, set: { id: null, title: "t" }, inserts: [{ prompt: "p", ord: 1, correct_choice: 1, choices: [1, 2, 3].map((o) => ({ ord: o, text: `c${o}` })) }], updates: [] };
-    const bad2 = await a.db.schema("catalog").rpc("apply_import", { p_payload: Buffer.from(JSON.stringify(three)).toString("base64") });
-    expect(bad2.error?.message ?? "").toContain("선지가 3개");
+    const one = { subject_id: subject.id, set: { id: null, title: "t" }, inserts: [{ prompt: "p", ord: 1, correct_choice: 1, choices: [1].map((o) => ({ ord: o, text: `c${o}` })) }], updates: [] };
+    const bad2 = await a.db.schema("catalog").rpc("apply_import", { p_payload: Buffer.from(JSON.stringify(one)).toString("base64") });
+    expect(bad2.error?.message ?? "").toContain("선지가 1개");
   });
 
   it("M3 비관리자·anon 은 함수가 거부하고 아무 행도 남기지 않는다", async () => {

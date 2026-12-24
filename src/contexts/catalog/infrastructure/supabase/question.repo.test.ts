@@ -28,9 +28,11 @@ describe("importPayload — catalog.apply_import 봉투 내용", () => {
     const p = importPayload({ subjectId: "s", set: { id: null, title: "세트", sourceFilename: "a.json", createdBy: null }, inserts: [{ ...q("새"), ord: 3 }], updates: [{ id: "q1", q: q("옛", { correct: null }) }] });
     expect(p.subject_id).toBe("s");
     expect(p.set).toEqual({ id: null, title: "세트", source_filename: "a.json", created_by: null });
-    expect(p.inserts[0]).toMatchObject({ ord: 3, prompt: "새", unit_id: "u", correct_choice: 2, needs_review: true, trap_types: ["concept_swap"], source_page: 12 });
+    expect(p.inserts[0]).toMatchObject({ ord: 3, prompt: "새", unit_id: "u", correct_choices: [2], needs_review: true, trap_types: ["concept_swap"], source_page: 12 });
     expect(p.inserts[0].choices[1]).toEqual({ ord: 2, text: "선지 2", explanation: "정답 해설" });
-    expect(p.updates[0]).toMatchObject({ id: "q1", prompt: "옛", correct_choice: null });
+    expect(p.updates[0]).toMatchObject({ id: "q1", prompt: "옛", correct_choices: [] });
+    // 정답은 목록 하나로만 싣는다 (apply_import 는 두 필드를 함께 받으면 거부한다)
+    expect(p.inserts[0]).not.toHaveProperty("correct_choice");
     expect(p.updates[0]).not.toHaveProperty("ord");
     expect(decodeEnvelope(encodeEnvelope(p))).toEqual(JSON.parse(JSON.stringify(p)));
   });
