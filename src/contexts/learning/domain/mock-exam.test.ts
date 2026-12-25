@@ -17,8 +17,10 @@ import {
 } from "./mock-exam";
 
 const timing = { startedAt: "2026-12-02T00:00:00.000Z", durationSec: 3000 };
-const q = (id: string, correctOrd: number, points: number | null = null): ExamQuestionRef => ({ id, correctOrd, points });
-const ans = (questionId: string, selectedOrd: number | null, confused = false): ExamAnswer => ({ questionId, selectedOrd, confused });
+/** 한 개(옛 단일 정답·단일 선택)는 숫자, 여럿은 목록, 안 고름은 null 로 적는다 */
+const ords = (o: number | readonly number[] | null): number[] => (o === null ? [] : typeof o === "number" ? [o] : [...o]);
+const q = (id: string, correct: number | number[], points: number | null = null): ExamQuestionRef => ({ id, correctOrds: ords(correct), points });
+const ans = (questionId: string, selected: number | number[] | null, confused = false): ExamAnswer => ({ questionId, selectedOrds: ords(selected), confused });
 
 describe("마감·남은 시간", () => {
   it("마감 = 시작 + 시험 시간", () => {
@@ -129,10 +131,10 @@ describe("채점", () => {
   it("문항별 상태와 ME14 요약 (맞음 + 틀림 + 안 푼 = 전체)", () => {
     const g = grade(qs, [ans("a", 1), ans("b", 1, true), ans("c", null, true), ans("zz", 1)]);
     expect(g.perQuestion).toEqual([
-      { questionId: "a", selectedOrd: 1, correctOrd: 1, status: "correct", confused: false },
-      { questionId: "b", selectedOrd: 1, correctOrd: 2, status: "wrong", confused: true },
-      { questionId: "c", selectedOrd: null, correctOrd: 3, status: "unanswered", confused: true },
-      { questionId: "d", selectedOrd: null, correctOrd: 4, status: "unanswered", confused: false },
+      { questionId: "a", selectedOrds: [1], correctOrds: [1], status: "correct", confused: false },
+      { questionId: "b", selectedOrds: [1], correctOrds: [2], status: "wrong", confused: true },
+      { questionId: "c", selectedOrds: [], correctOrds: [3], status: "unanswered", confused: true },
+      { questionId: "d", selectedOrds: [], correctOrds: [4], status: "unanswered", confused: false },
     ]);
     expect(g.summary).toEqual({ total: 4, correct: 1, wrong: 1, unanswered: 2 });
     const s = g.summary;
@@ -151,13 +153,13 @@ describe("채점", () => {
     const as2 = qs2.slice(0, c).map((x) => ans(x.id, 1));
     expect(grade(qs2, as2).score).toEqual({ kind: "ratio", correct: c, total: t, percent: pct });
   });
-  it("ord 가 1 이상 정수가 아니면 unanswered, selectedOrd 는 null", () => {
+  it("ord 가 1 이상 정수가 아니면 unanswered, selectedOrds 는 빈 목록", () => {
     const g = grade([q("a", 1), q("b", 1), q("c", 1), q("d", 1)], [ans("a", 0), ans("b", NaN), ans("c", 1.5), ans("d", -1)]);
-    expect(g.perQuestion.map((x) => [x.status, x.selectedOrd])).toEqual(Array(4).fill(["unanswered", null]));
+    expect(g.perQuestion.map((x) => [x.status, x.selectedOrds])).toEqual(Array(4).fill(["unanswered", []]));
     expect(g.summary.unanswered).toBe(4);
   });
   it("같은 문항 답안이 여럿이면 마지막 것으로 채점", () => {
-    expect(grade([q("a", 2)], [ans("a", 2), ans("a", 1, true)]).perQuestion[0]).toMatchObject({ selectedOrd: 1, status: "wrong", confused: true });
+    expect(grade([q("a", 2)], [ans("a", 2), ans("a", 1, true)]).perQuestion[0]).toMatchObject({ selectedOrds: [1], status: "wrong", confused: true });
     expect(grade([q("a", 2)], [ans("a", 1), ans("a", 2)]).perQuestion[0].status).toBe("correct");
   });
   it("ME14 속성: 무작위 시험지·답안 200회에서 맞음 + 틀림 + 안 푼 = 전체", () => {
@@ -205,6 +207,22 @@ describe("채점", () => {
   });
   it("배점이 0 이하인 문항이 있으면 ratio", () => {
     expect(grade([q("a", 1, 2), q("b", 1, 0)], [ans("a", 1)]).score.kind).toBe("ratio");
+  });
+  it("복수 정답(MA12·MA15): 집합이 같을 때만 맞음 — 일부만·더 많이 고르면 틀림, 순서·중복 무관, 안 고르면 안 품", () => {
+    const multi = [q("a", [1, 3]), q("b", [1, 3]), q("c", [1, 3]), q("d", [1, 3]), q("e", [2, 4, 5]), q("f", [1, 3])];
+    const g = grade(multi, [ans("a", [3, 1, 3]), ans("b", [1]), ans("c", [1, 2, 3]), ans("d", [2, 4]), ans("e", [5, 4, 2]), ans("f", [], true)]);
+    expect(g.perQuestion.map((x) => [x.questionId, x.status, x.selectedOrds])).toEqual([
+      ["a", "correct", [1, 3]],
+      ["b", "wrong", [1]],
+      ["c", "wrong", [1, 2, 3]],
+      ["d", "wrong", [2, 4]],
+      ["e", "correct", [2, 4, 5]],
+      ["f", "unanswered", []],
+    ]);
+    expect(g.summary).toEqual({ total: 6, correct: 2, wrong: 3, unanswered: 1 });
+  });
+  it("정답 미지정 문항은 골라도 틀림 (DB 채점과 같다), 6~10번 선지도 고른 것으로 본다", () => {
+    expect(grade([q("a", []), q("b", [7, 10])], [ans("a", 1), ans("b", [10, 7])]).perQuestion.map((x) => x.status)).toEqual(["wrong", "correct"]);
   });
 });
 
@@ -293,26 +311,35 @@ describe("examQuestionView (ME1)", () => {
       topic: "T", difficulty: "hard", trap_types: ["x"], tags: ["t"], points: 3, needs_review: false, source_quote: "Q", source_page: 4, source_url: "U",
       format: "plain", choices: [{ ord: 1, text: "가", explanation: "CE" }],
     });
-    expect(v).toEqual({ id: "q1", prompt: "P", format: "plain", choices: [{ ord: 1, text: "가" }] });
-    expect(Object.keys(v).sort()).toEqual(["choices", "format", "id", "prompt"]);
+    expect(v).toEqual({ id: "q1", prompt: "P", format: "plain", choices: [{ ord: 1, text: "가" }], answerCount: 1 });
+    expect(Object.keys(v).sort()).toEqual(["answerCount", "choices", "format", "id", "prompt"]);
     expect(Object.keys(v.choices[0]).sort()).toEqual(["ord", "text"]);
+  });
+  it("정답 수만 싣고 어느 선지가 정답인지는 싣지 않는다 (Q-26 A, MA17)", () => {
+    const base = { id: "q", subject_id: "S", unit_id: null, set_id: null, ord: 1, prompt: "P", explanation: null, hint: null, topic: null, difficulty: null, trap_types: [], tags: [], points: null, needs_review: false, source_quote: null, source_page: null, source_url: null, format: "markdown" as const };
+    const ch = (ord: number, is_correct?: boolean) => ({ ord, text: `t${ord}`, explanation: null, ...(is_correct === undefined ? {} : { is_correct }) });
+    const multi = examQuestionView({ ...base, correct_choice: null, choices: [ch(1, true), ch(2, false), ch(3, true), ch(4, true), ch(5, false), ch(6, false)] });
+    expect(multi.answerCount).toBe(3);
+    expect(JSON.stringify(multi)).not.toMatch(/is_correct|correct_choice|isCorrect/);
+    expect(examQuestionView({ ...base, correct_choice: null, choices: [ch(1, false), ch(2, false)] }).answerCount).toBe(0);
+    expect(examQuestionView({ ...base, correct_choice: 2, choices: [ch(1, false), ch(2, true)] }).answerCount).toBe(1);
   });
 });
 
 describe("gradeStored (DB 가 채운 isCorrect 로 채점)", () => {
-  const st = (questionId: string, selectedOrd: number | null, isCorrect: boolean | null, confused = false) => ({ questionId, selectedOrd, isCorrect, confused });
+  const st = (questionId: string, selected: number | number[] | null, isCorrect: boolean | null, confused = false) => ({ questionId, selectedOrds: ords(selected), isCorrect, confused });
 
   it("상태: 행 없음·선지 null → 안 품, isCorrect true → 맞음, false·null → 틀림", () => {
     const g = gradeStored(
       ["a", "b", "c", "d", "e"].map((id) => ({ id, points: null })),
       [st("a", 2, true), st("b", 1, false, true), st("c", 3, null), st("d", null, null, true)],
     );
-    expect(g.perQuestion.map((p) => [p.questionId, p.status, p.selectedOrd, p.confused, p.correctOrd])).toEqual([
-      ["a", "correct", 2, false, null],
-      ["b", "wrong", 1, true, null],
-      ["c", "wrong", 3, false, null],
-      ["d", "unanswered", null, true, null],
-      ["e", "unanswered", null, false, null],
+    expect(g.perQuestion.map((p) => [p.questionId, p.status, p.selectedOrds, p.confused, p.correctOrds])).toEqual([
+      ["a", "correct", [2], false, null],
+      ["b", "wrong", [1], true, null],
+      ["c", "wrong", [3], false, null],
+      ["d", "unanswered", [], true, null],
+      ["e", "unanswered", [], false, null],
     ]);
     expect(g.summary).toEqual({ total: 5, correct: 1, wrong: 2, unanswered: 2 });
   });
@@ -327,10 +354,10 @@ describe("gradeStored (DB 가 채운 isCorrect 로 채점)", () => {
     const qs = [q("a", 1, 2), q("b", 2, 3), q("c", 3, 1), q("d", 4, 4)];
     const as = [ans("a", 1), ans("b", 1, true), ans("d", 4, true)];
     const ref = grade(qs, as);
-    const stored = gradeStored(qs.map(({ id, points }) => ({ id, points })), as.map((a) => ({ ...a, isCorrect: a.selectedOrd === qs.find((x) => x.id === a.questionId)?.correctOrd })));
+    const stored = gradeStored(qs.map(({ id, points }) => ({ id, points })), as.map((a) => ({ ...a, isCorrect: a.selectedOrds[0] === qs.find((x) => x.id === a.questionId)?.correctOrds[0] })));
     expect(stored.summary).toEqual(ref.summary);
     expect(stored.score).toEqual(ref.score);
-    const view = (g: typeof ref) => g.perQuestion.map((p) => [p.questionId, p.status, p.selectedOrd, p.confused]);
+    const view = (g: typeof ref) => g.perQuestion.map((p) => [p.questionId, p.status, p.selectedOrds, p.confused]);
     expect(view(stored)).toEqual(view(ref));
   });
 });

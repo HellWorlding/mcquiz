@@ -173,4 +173,50 @@ describe("D-023 문항 마크다운 문서 왕복 (MCP)", () => {
     expect(lcommit.results).toEqual([{ subject: subject.name, inserted: 1, updated: 3 }]);
     expect(await unitRows()).toEqual(unitsBefore);
   });
+
+  it("복수 정답 왕복 (MA20·§5.4): 문서 반입 → list_questions JSON 의 correct_choices · 마크다운 → 다시 반입해도 선지 정답 집합 그대로", async () => {
+    const mu = `복수 왕복 ${Date.now()}`;
+    const doc = `## ${mu}
+
+### 1.
+
+다음 중 연결 지향 프로토콜의 특징을 모두 고르시오.
+
+- [x] 3방향 핸드셰이크로 연결을 연다
+- [ ] 순서 보장이 없다
+- [x] 손실된 세그먼트를 다시 보낸다
+- [ ] 헤더가 8바이트로 고정이다
+- [x] 흐름 제어를 한다
+
+### 2.
+
+단일 정답 문항
+
+- [ ] 가
+- [x] 나
+- [ ] 다
+- [ ] 라
+`;
+    const commit = await run({ markdown: doc, subject_id: subject.id, mode: "commit", set_title: "복수 왕복" });
+    expect(commit.results).toEqual([{ subject: subject.name, inserted: 2, updated: 0 }]);
+    const marks = async () => {
+      const { data, error } = await serviceDb().schema("catalog").from("questions").select("prompt, correct_choice, choices(ord, is_correct)").eq("subject_id", subject.id).in("prompt", ["다음 중 연결 지향 프로토콜의 특징을 모두 고르시오.", "단일 정답 문항"]).order("prompt");
+      if (error) throw error;
+      return data!.map((q) => [q.prompt, q.correct_choice, q.choices.filter((ch) => ch.is_correct).map((ch) => ch.ord).sort()]);
+    };
+    const before = await marks();
+    expect(before).toEqual([["다음 중 연결 지향 프로토콜의 특징을 모두 고르시오.", null, [1, 3, 5]], ["단일 정답 문항", 2, [2]]]);
+
+    const { data: mu1 } = await serviceDb().schema("catalog").from("units").select("id").eq("subject_id", subject.id).eq("title", mu).single();
+    const listed = JSON.parse((await tools.list_questions.run(c, tools.list_questions.inputSchema.parse({ subject_id: subject.id, unit_id: mu1!.id }))).content[0].text);
+    expect(listed.questions.map((q: Record<string, unknown>) => [q.no, q.correct_choice, q.correct_choices])).toEqual([[1, null, [1, 3, 5]], [2, 2, undefined]]);
+    const md = (await tools.list_questions.run(c, tools.list_questions.inputSchema.parse({ subject_id: subject.id, unit_id: mu1!.id, format: "markdown" }))).content[0].text;
+    expect(md).toContain("- [x] 3방향 핸드셰이크로 연결을 연다\n- [ ] 순서 보장이 없다\n- [x] 손실된 세그먼트를 다시 보낸다\n- [ ] 헤더가 8바이트로 고정이다\n- [x] 흐름 제어를 한다");
+    const again = await run({ markdown: md, subject_id: subject.id, mode: "check" });
+    expect(again).toMatchObject({ received: 2, valid: 2, failed: 0, duplicates_with_existing: 2 });
+    expect(again.multi_answer).toBe("복수 정답 1문항(3개 1)");
+    const recommit = await run({ markdown: md, subject_id: subject.id, mode: "commit" });
+    expect(recommit.results).toEqual([{ subject: subject.name, inserted: 0, updated: 2 }]);
+    expect(await marks()).toEqual(before);
+  });
 });

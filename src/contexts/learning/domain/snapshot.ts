@@ -9,12 +9,14 @@
  * 퀴즈키 쪽에 다시 적는다 — 쓸지는 acceptAddressSnapshot 이 seed 로 가린다 (D-026).
  */
 import { hashString } from "./shuffle";
+import { selectedOrdsOf } from "./runner";
 
 export const SNAPSHOT_PREFIX = "mcquiz.quiz.";
 export const SNAPSHOT_MAX = 5;
 const VERSION = 1;
 
-export type SnapshotAnswer = { selectedOrd: number | null; isCorrect: boolean | null; confused: boolean; attemptId: string | null };
+/** selectedOrds = 고른 선지(원래 ord). 옛 스냅샷의 selectedOrd 하나도 읽는다 */
+export type SnapshotAnswer = { selectedOrds: number[]; isCorrect: boolean | null; confused: boolean; attemptId: string | null };
 
 export type QuizSnapshot = {
   v: typeof VERSION;
@@ -74,7 +76,7 @@ export function parseSnapshot(raw: string | null, listHash: string, questionCoun
   for (const [qid, a] of Object.entries(x.answers)) {
     if (!isObj(a)) continue;
     answers[qid] = {
-      selectedOrd: isNum(a.selectedOrd) ? a.selectedOrd : null,
+      selectedOrds: selectedOrdsOf(a),
       isCorrect: typeof a.isCorrect === "boolean" ? a.isCorrect : null,
       confused: a.confused === true,
       attemptId: typeof a.attemptId === "string" ? a.attemptId : null,

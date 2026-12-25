@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseRules } from "./parse";
 import { difficultyFromDoc, looksLikeQuestionDoc, parseQuestionDoc, pointsFromDoc, pointsText, QUESTION_DOC_RECORD_HEADING, toQuestionDoc, type QuestionDocItem } from "./question-doc";
 import type { ParsedQuestion } from "./types";
+import { answerList } from "../answer";
 
 const FENCE = "```";
 
@@ -38,7 +39,7 @@ describe("QuestionDoc 파서 (parseQuestionDoc)", () => {
     expect(q.subjectName).toBeNull(); // # 과목 은 반입에 쓰지 않는다
     expect(q.prompt).toBe("다음 중 **정규화**에 대한 설명으로 옳은 것은?\n\n| 형 | 조건 |\n|---|---|\n| 2NF | 부분 함수 종속 제거 |");
     expect(q.choices.map((c) => c.text)).toEqual(["선지 1", "선지 2", "선지 3", "선지 4"]);
-    expect(q.correct).toBe(2);
+    expect(q.correct).toEqual([2]);
     expect(q.explanation).toBe("선지 목록 다음 첫 문단 = 문항 해설.\n\n둘째 문단도 문항 해설.");
     expect(q.choices.map((c) => c.explanation)).toEqual([null, "이 문단은 2번 선지 해설.", null, null]);
     expect(q.difficulty).toBe("hard");
@@ -79,7 +80,7 @@ describe("QuestionDoc 파서 (parseQuestionDoc)", () => {
     expect(q.prompt).toContain("- [ ] 가짜 선지\n### 가짜 제목\n2) 가짜 해설");
     expect(q.prompt).toContain("$$\n- [x] x^2\n$$");
     expect(q.choices.map((c) => c.text)).toEqual(["1", "2", "3", "4"]);
-    expect(q.correct).toBe(1);
+    expect(q.correct).toEqual([1]);
     expect(q.explanation).toBe("~~~\n1) 울타리 안\n> 메타: 난이도 1\n~~~");
     expect(q.choices[0].explanation).toBe("진짜 1번 해설");
     expect(q.difficulty).toBeNull();
@@ -106,36 +107,37 @@ describe("QuestionDoc 파서 (parseQuestionDoc)", () => {
     ].join("\n");
     const [q] = parseQuestionDoc(doc).questions;
     expect(q.choices.map((c) => c.text)).toEqual(["첫 줄\n둘째 줄\n\n새 문단", FENCE + "sql\nSELECT 1;\n" + FENCE, "셋", "넷", "다섯"]);
-    expect(q.correct).toBe(3);
+    expect(q.correct).toEqual([3]);
     expect(q.explanation).toBe("해설 바로 붙음");
     expect(q.warnings).toEqual([]);
   });
 
-  it("정답 체크가 없으면 correct=null, 둘 이상이면 줄 번호와 함께 문제로", () => {
+  it("정답 체크가 없으면 정답 없음, [x] 가 여러 개면 복수 정답 (MA20) · `정답수 n` 은 대조값", () => {
     const none = parseQuestionDoc("### 1.\n질문\n\n- [ ] a\n- [ ] b\n- [ ] c\n- [ ] d\n").questions[0];
-    expect(none.correct).toBeNull();
+    expect(none.correct).toEqual([]);
     expect(none.warnings).toContain("정답이 없습니다. 미리보기에서 지정하세요.");
-    const two = parseQuestionDoc("### 1.\n질문\n\n- [x] a\n- [ ] b\n- [X] c\n- [ ] d\n").questions[0];
-    expect(two.correct).toBeNull();
-    expect(two.warnings[0]).toBe("6번째 줄: 정답 표시 [x] 가 2개입니다. 하나만 체크하세요.");
+    const two = parseQuestionDoc("### 1.\n질문\n\n- [x] a\n- [ ] b\n- [X] c\n- [ ] d\n\n> 메타: 정답수 2\n").questions[0];
+    expect([two.correct, two.answerCount, two.warnings]).toEqual([[1, 3], 2, []]);
+    expect(parseQuestionDoc("### 1.\n질문\n- [x] a\n- [ ] b\n> 메타: 정답수 둘\n").questions[0].warnings[0]).toMatch(/정답수 "둘"/);
   });
 
-  it("선지가 없거나 3개면 경고 (줄 번호), 6개면 5개까지", () => {
-    const r = parseQuestionDoc("### 1.\n선지 없음\n\n### 2.\n셋뿐\n\n- [x] a\n- [ ] b\n- [ ] c\n\n### 3.\n여섯\n\n- [x] 1\n- [ ] 2\n- [ ] 3\n- [ ] 4\n- [ ] 5\n- [ ] 6\n");
+  it("선지 2~10개를 그대로 읽는다 (채우기·자르기 없음), 범위 밖이면 경고", () => {
+    const r = parseQuestionDoc("### 1.\n선지 없음\n\n### 2.\n하나\n\n- [x] a\n\n### 3.\n여섯\n\n- [x] 1\n- [ ] 2\n- [ ] 3\n- [ ] 4\n- [ ] 5\n- [x] 6\n");
     expect(r.questions).toHaveLength(3);
     expect(r.questions[0].warnings[0]).toBe("1번째 줄: 선지(줄 머리의 체크박스 목록 `- [ ]`)가 없습니다.");
-    expect(r.questions[1].warnings[0]).toBe("7번째 줄: 선지가 3개뿐입니다 (4~5개).");
-    expect(r.questions[1].choices).toHaveLength(4);
-    expect(r.questions[2].choices).toHaveLength(5);
+    expect(r.questions[0].choices).toHaveLength(0);
+    expect(r.questions[1].warnings[0]).toBe("7번째 줄: 선지가 1개입니다 (2~10개).");
+    expect([r.questions[2].choices.length, r.questions[2].correct, r.questions[2].warnings]).toEqual([6, [1, 6], []]);
   });
+
 
   it("### 없이 ## 바로 아래 체크박스 목록 = 번호 없는 문항, # / ## 없이 ### 만 있어도 된다", () => {
     const a = parseQuestionDoc("## 3장 > 2절\n질문 A\n\n- [x] 1\n- [ ] 2\n- [ ] 3\n- [ ] 4\n").questions;
     expect(a).toHaveLength(1);
-    expect(a[0]).toMatchObject({ no: null, prompt: "질문 A", unitPath: ["3장", "2절"], correct: 1 });
+    expect(a[0]).toMatchObject({ no: null, prompt: "질문 A", unitPath: ["3장", "2절"], correct: [1] });
     const b = parseQuestionDoc("### 9) 제목은 첫 문단\n질문 B\n- [ ] 1\n- [x] 2\n- [ ] 3\n- [ ] 4\n").questions;
     // I5. 제목은 버리지 않고 질문문 첫 문단으로
-    expect(b[0]).toMatchObject({ no: 9, prompt: "제목은 첫 문단\n\n질문 B", unitPath: null, correct: 2 });
+    expect(b[0]).toMatchObject({ no: 9, prompt: "제목은 첫 문단\n\n질문 B", unitPath: null, correct: [2] });
   });
 
   it("제목만 있고 본문이 없으면 제목이 질문, 머리말(체크박스 없는 글)은 버린다", () => {
@@ -224,8 +226,41 @@ describe("QuestionDoc 파서 (parseQuestionDoc)", () => {
     expect(looksLikeQuestionDoc("### 1.\n질문\n① 가 ② 나")).toBe(false);
     expect(looksLikeQuestionDoc(`- [ ] a\n- [ ] b\n- [ ] c\n- [ ] d\n`.replace(/^/, `## ${QUESTION_DOC_RECORD_HEADING}\n`))).toBe(false);
     expect(looksLikeQuestionDoc(`${FENCE}\n- [ ] a\n${FENCE}`)).toBe(false);
+    // 복수 정답 8: `###` 없는 2·3지 문서는 `##` 단원 아래 [x] 가 든 2개 이상 연속이면 문서 (빈 할 일 목록·제목 없는 3개는 여전히 아님)
+    expect(looksLikeQuestionDoc("## 기초\n질문?\n- [x] a\n- [ ] b")).toBe(true);
+    expect(looksLikeQuestionDoc("# 과목\n## 1장 > 2절\n질문?\n- [ ] a\n- [x] b\n- [ ] c")).toBe(true);
+    expect(looksLikeQuestionDoc("## 메모\n- [ ] a\n- [ ] b\n- [ ] c")).toBe(false);
+    expect(looksLikeQuestionDoc("# 제목\n- [x] a\n- [ ] b")).toBe(false);
+    expect(looksLikeQuestionDoc("## 기초\n- [x] a\n글\n- [ ] b")).toBe(false);
+    expect(parseRules("## 기초\n질문?\n- [x] a\n- [ ] b").questions.map((q) => [q.prompt, q.correct])).toEqual([["질문?", [1]]]);
     expect(looksLikeQuestionDoc("  - [ ] 들여쓴 것")).toBe(false);
     expect(looksLikeQuestionDoc("1. 질문\n1) 가\n2) 나")).toBe(false);
+  });
+});
+
+describe("복수 정답 문서 (format-multi-answer §A)", () => {
+  it("덤프 표본 모양(질문 → 선지 → 해설 → 참고·근거 문단 → n) 선지 해설 → 메타 정답수)을 그대로 읽는다", () => {
+    const doc = ["# 지어낸 과목", "## 1장 > 2절", "", "### 12.", "다음 중 연결 지향 프로토콜의 특징을 모두 고르시오. (2개)", "",
+      "- [x] 3방향 핸드셰이크로 연결을 연다", "- [ ] 순서 보장이 없다", "- [x] 손실된 세그먼트를 다시 보낸다", "- [ ] 헤더가 8바이트로 고정이다", "- [ ] 브로드캐스트를 지원한다", "- [ ] 연결 없이 보낸다", "",
+      "연결 수립과 재전송으로 신뢰성을 보장한다.", "", "참고: 흐름 제어도 한다.", "", "근거: [표준 문서](https://example.com/spec)", "",
+      "2) 순서를 보장한다.", "", "> 메타: 정답수 2 · 난이도 2 · 검토필요", ""].join("\n");
+    const r = parseQuestionDoc(doc);
+    expect(r.warnings).toEqual([]);
+    const q = r.questions[0];
+    expect(q).toMatchObject({ no: 12, unitPath: ["1장", "2절"], correct: [1, 3], answerCount: 2, difficulty: "medium", needsReview: true, warnings: [] });
+    expect(q.choices).toHaveLength(6);
+    expect(q.explanation).toBe("연결 수립과 재전송으로 신뢰성을 보장한다.\n\n참고: 흐름 제어도 한다.\n\n근거: [표준 문서](https://example.com/spec)");
+    expect(q.choices[1].explanation).toBe("순서를 보장한다.");
+    // 출력은 정답 선지마다 [x], 정답수는 적지 않는다(개수는 [x] 로 센다)
+    const out = toQuestionDoc(null, [q]);
+    expect(out.match(/^- \[x\]/gm)).toHaveLength(2);
+    expect(out).not.toContain("정답수");
+    expect(parseQuestionDoc(out).questions[0].correct).toEqual([1, 3]);
+  });
+  it("공백만 있는 줄은 질문문·해설·선지 해설 모두 글자 그대로 왕복한다 — 같은 문항 판정이 글자 비교 (리뷰 PR #159 B1)", () => {
+    const q = item({ prompt: "가\n \n나", explanation: "첫\n \n둘", choices: ["a", "b", "c"].map((text, i) => ({ text, explanation: i === 1 ? "x\n \ny" : null })) });
+    const back = parseQuestionDoc(toQuestionDoc(null, [q])).questions[0];
+    expect([back.prompt, back.explanation, back.choices[1].explanation]).toEqual(["가\n \n나", "첫\n \n둘", "x\n \ny"]);
   });
 });
 
@@ -240,7 +275,7 @@ describe("반입 자동 감지 (parseRules)", () => {
     const r = parseRules(doc);
     expect(r.format).toBe("markdown");
     expect(r.questions).toHaveLength(1);
-    expect(r.questions[0].correct).toBe(1);
+    expect(r.questions[0].correct).toEqual([1]);
     const bad = parseRules('[{"prompt": "깨진 JSON",]');
     expect(bad.format).toBe("none");
     expect(bad.warnings[0]).toMatch(/^JSON 파싱 실패/);
@@ -255,7 +290,7 @@ const view = (q: QuestionDocItem | ParsedQuestion) => ({
   unitPath: q.unitPath?.length ? q.unitPath : null,
   prompt: norm(q.prompt),
   choices: q.choices.map((c) => ({ text: norm(c.text), explanation: norm(c.explanation) })),
-  correct: q.correct,
+  correct: answerList(q.correct),
   explanation: norm(q.explanation),
   difficulty: q.difficulty,
   tags: q.tags,
@@ -293,6 +328,8 @@ const CASES: [string, QuestionDocItem[]][] = [
   ["기본", [item()]],
   ["표·코드 속 가짜 마커·수식", [item({ prompt: `다음 표와 코드를 보라.\n\n${TABLE}\n\n${CODE_WITH_MARKERS}\n\n${MATH}`, explanation: `${CODE_WITH_MARKERS}\n\n인라인 $$x^2$$ 도`, correct: 3 })]],
   ["5지선다", [item({ choices: ["1", "2", "3", "4", "5"].map((text) => ({ text, explanation: null })), correct: 5 })]],
+  ["복수 정답 7지 (MA20)", [item({ choices: ["1", "2", "3", "4", "5", "6", "7"].map((text) => ({ text, explanation: null })), correct: [2, 5, 7] })]],
+  ["2지 단일 정답", [item({ choices: ["참", "거짓"].map((text) => ({ text, explanation: null })), correct: [2] })]],
   ["정답 없음", [item({ correct: null })]],
   ["해설 없음, 선지 해설만", [item({ choices: [1, 2, 3, 4].map((n) => ({ text: `선지 ${n}`, explanation: n % 2 ? `${n}번 해설\n\n둘째 문단` : null })) })]],
   ["메타 전부", [item({ difficulty: "very_hard", tags: ["정규화", "조인"], needsReview: true, format: "plain", topic: "제2정규형", trapTypes: ["scope_change", "reversal"], hint: "부분 함수 종속을 떠올려라", points: 2.5 })]],

@@ -10,7 +10,7 @@ import { serviceDb, tempSubject, userDb } from "../helpers";
  * 정답·해설·선지 해설·힌트·근거·단원·주제·난이도가 들어 있지 않다. 제출 뒤 결과에는 정답이 있다.
  * (로더·액션은 쿠키 세션이 필요해 여기서는 그 안의 use case 를 같은 deps 조립으로 부른다)
  */
-const FORBIDDEN = ["correct_choice", "correctChoice", "explanation", "hint", "source_quote", "sourceQuote", "source_page", "unit_id", "unitId", "topic", "difficulty", "SECRET_", "isCorrect", "correctCount"];
+const FORBIDDEN = ["correct_choice", "correctChoice", "explanation", "hint", "source_quote", "sourceQuote", "source_page", "unit_id", "unitId", "topic", "difficulty", "SECRET_", "isCorrect", "is_correct", "correctCount"];
 
 /** service role 로 단원·세트·문항 n개(정답 ord 1, 금지 필드에 값 채움)·선지 4개씩 */
 async function seedPaper(subjectId: string, n: number) {
@@ -63,8 +63,8 @@ describe("learning 모의고사 읽기 모델 (ME1)", () => {
     const s = await api.startExam({ subjectId: subject.id, setId: paper.setId, durationSec: 300 });
     if (!s.ok) throw new Error(s.error);
     const id = s.data.sittingId;
-    expect((await api.saveExamAnswer({ sittingId: id, questionId: paper.ids[0], selectedOrd: 1 })).ok).toBe(true);
-    expect((await api.saveExamAnswer({ sittingId: id, questionId: paper.ids[1], selectedOrd: 2, confused: true })).ok).toBe(true);
+    expect((await api.saveExamAnswer({ sittingId: id, questionId: paper.ids[0], selectedOrds: [1] })).ok).toBe(true);
+    expect((await api.saveExamAnswer({ sittingId: id, questionId: paper.ids[1], selectedOrds: [2], confused: true })).ok).toBe(true);
 
     const p = await api.getExamPaper({ id });
     if (!p.ok) throw new Error(p.error);
@@ -72,12 +72,14 @@ describe("learning 모의고사 읽기 모델 (ME1)", () => {
     for (const k of FORBIDDEN) expect(json, k).not.toContain(k);
     // 금지어 목록에 없는 새 필드도 막는다: 문항·선지는 정해진 키만
     for (const item of p.data.questions) {
-      expect(Object.keys(item.question ?? {}).sort()).toEqual(["choices", "format", "id", "prompt"]);
+      // answerCount = 정답 수만(Q-26 A). 어느 선지가 정답인지는 없다
+      expect(Object.keys(item.question ?? {}).sort()).toEqual(["answerCount", "choices", "format", "id", "prompt"]);
       for (const c of item.question?.choices ?? []) expect(Object.keys(c).sort()).toEqual(["ord", "text"]);
     }
     expect(p.data.questions.map((x) => [x.number, x.question?.id])).toEqual(paper.ids.map((q, i) => [i + 1, q]));
     expect(p.data.questions[0].question?.choices).toEqual([1, 2, 3, 4].map((ord) => ({ ord, text: `선지${ord}` })));
-    expect(p.data.answers.map((a) => [a.questionId, a.selectedOrd]).sort()).toEqual([[paper.ids[0], 1], [paper.ids[1], 2]].sort());
+    expect(p.data.questions.map((x) => x.question?.answerCount)).toEqual([1, 1, 1]);
+    expect(p.data.answers.map((a) => [a.questionId, a.selectedOrds]).sort()).toEqual([[paper.ids[0], [1]], [paper.ids[1], [2]]].sort());
 
     // 결과는 제출 전엔 없다
     expect((await api.getExamResult({ id })).ok).toBe(false);
@@ -94,6 +96,35 @@ describe("learning 모의고사 읽기 모델 (ME1)", () => {
     expect(r.data.rest.map((x) => x.number)).toEqual([1]);
     expect(r.data.rest[0].question).toMatchObject({ correct_choice: 1, explanation: "SECRET_EXPLANATION", hint: "SECRET_HINT" });
     expect(r.data.submitReason).toBe("manual");
+  });
+
+  it("복수 정답 문항(MA17·MA15): 응시 중 응답에 정답 표시가 없고, 제출 뒤 집합 채점·결과에 고른 선지 목록과 정답 표시", async () => {
+    const mp = await seedPaper(subject.id, 3);
+    const cat = serviceDb().schema("catalog");
+    // 문항 2·3 을 정답 1·3 인 복수 정답 문항으로 (옛 열 null 먼저 — 동기화 트리거가 커밋 때 선지를 옛 열에 맞춘다)
+    for (const id of mp.ids.slice(1)) {
+      expect((await cat.from("questions").update({ correct_choice: null }).eq("id", id)).error).toBeNull();
+      expect((await cat.from("choices").update({ is_correct: true }).eq("question_id", id).in("ord", [1, 3])).error).toBeNull();
+    }
+    const s = await api.startExam({ subjectId: subject.id, setId: mp.setId, durationSec: 300 });
+    if (!s.ok) throw new Error(s.error);
+    const id = s.data.sittingId;
+    for (const [i, selectedOrds] of [[0, [1]], [1, [3, 1]], [2, [1]]] as const) {
+      expect((await api.saveExamAnswer({ sittingId: id, questionId: mp.ids[i], selectedOrds: [...selectedOrds] })).ok).toBe(true);
+    }
+    const p = await api.getExamPaper({ id });
+    if (!p.ok) throw new Error(p.error);
+    for (const k of FORBIDDEN) expect(JSON.stringify(p), k).not.toContain(k);
+    expect(p.data.questions.map((x) => x.question?.answerCount)).toEqual([1, 2, 2]);
+    expect(p.data.answers.map((a) => [mp.ids.indexOf(a.questionId), a.selectedOrds]).sort()).toEqual([[0, [1]], [1, [1, 3]], [2, [1]]]);
+
+    expect((await api.submitExam({ sittingId: id })).ok).toBe(true);
+    const r = await api.getExamResult({ id });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.data.summary).toEqual({ total: 3, correct: 2, wrong: 1, unanswered: 0 });
+    const items = [...r.data.rest, ...r.data.review].sort((a, b) => a.number - b.number);
+    expect(items.map((x) => [x.status, x.answer.selectedOrds])).toEqual([["correct", [1]], ["correct", [1, 3]], ["wrong", [1]]]);
+    expect(items[1].question.choices.filter((c) => c.is_correct).map((c) => c.ord)).toEqual([1, 3]);
   });
 
   it("저장소 findOpen·lastDurationFor: paperRef jsonb 같음 필터가 PostgREST 에서 동작한다", async () => {

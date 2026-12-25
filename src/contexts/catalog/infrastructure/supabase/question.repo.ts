@@ -3,7 +3,7 @@ import { allRows } from "@/shared/paginate";
 import type { ImportWrite, QuestionBodies, QuestionInsert, QuestionRepo } from "../../application/ports";
 import type { OptionalField } from "../../domain/import/types";
 import { encodeEnvelope } from "../envelope";
-import { check, toChoice, toQuestion } from "./mappers";
+import { check, toChoice, toChoicesAndCorrect, toQuestion } from "./mappers";
 
 /** 선택 열 → 봉투의 열 이름 */
 const COLUMN: Record<OptionalField, string> = {
@@ -22,7 +22,8 @@ const fullRow = (q: QuestionInsert) => ({
   unit_id: q.unitId,
   unit_confidence: q.unitConfidence,
   prompt: q.prompt,
-  correct_choice: q.correct,
+  // 정답은 ord 목록으로 보낸다 (복수 정답, format-multi-answer §B). 빈 목록 = 정답 없음 → needs_review
+  correct_choices: q.correct,
   explanation: q.explanation,
   hint: q.hint,
   tags: q.tags,
@@ -57,21 +58,21 @@ export function questionRepo(db: Db): QuestionRepo {
   return {
     async byIds(ids) {
       if (ids.length === 0) return [];
+      // 선지(정답 표시 is_correct 포함)를 끼워 읽는 한 번의 조회 — 정답을 문항마다 따로 읽지 않는다 (MA18, §7-1)
       const { data, error } = await t().select("*, choices(*)").in("id", ids);
       if (error) throw new Error(error.message);
       return (data ?? []).map(toQuestion);
     },
     async printRowsByIds(ids) {
       if (ids.length === 0) return [];
-      const { data, error } = await t().select("id, unit_id, prompt, format, correct_choice, explanation, choices(ord, text, explanation)").in("id", ids);
+      const { data, error } = await t().select("id, unit_id, prompt, format, explanation, choices(ord, text, explanation, is_correct)").in("id", ids);
       if (error) throw new Error(error.message);
       return (data ?? []).map((r) => ({
         id: r.id,
         unitId: r.unit_id,
         prompt: r.prompt,
         format: r.format === "plain" ? ("plain" as const) : ("markdown" as const),
-        choices: [...(r.choices ?? [])].sort((a, b) => a.ord - b.ord).map(toChoice),
-        correctChoice: r.correct_choice,
+        ...toChoicesAndCorrect(r.choices),
         explanation: r.explanation,
       }));
     },
@@ -161,7 +162,7 @@ export function questionRepo(db: Db): QuestionRepo {
       const page = 500;
       let last: string | null = null;
       for (;;) {
-        let q = t().select("id, subject_id, set_id, ord, format, prompt, explanation, hint, choices(ord, text, explanation)");
+        let q = t().select("id, subject_id, set_id, ord, format, prompt, explanation, hint, choices(ord, text, explanation, is_correct)");
         if (subjectId) q = q.eq("subject_id", subjectId);
         if (last) q = q.gt("id", last);
         const { data, error } = await q.order("id").limit(page);

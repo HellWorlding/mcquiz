@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerCells, capIds, circled, parseUnitIds, parseWorksheetMode, unitHeadingFlags, unitRank, WORKSHEET_LIMIT } from "./worksheet";
+import { answerCells, capIds, circled, circledList, parseUnitIds, parseWorksheetMode, unitHeadingFlags, unitRank, WORKSHEET_LIMIT } from "./worksheet";
 
 describe("문제지 순수 규칙", () => {
   it("모드는 알려진 값만, 아니면 문제만", () => {
@@ -31,7 +31,14 @@ describe("문제지 순수 규칙", () => {
   it("정답표 칸: 번호-동그라미 숫자, 정답이 없으면 —", () => {
     expect(circled(3)).toBe("③");
     expect(circled(12)).toBe("12");
-    expect(answerCells([3, 1, null, 5])).toEqual(["1-③", "2-①", "3-—", "4-⑤"]);
+    expect(answerCells([[3], [1], [], [5]])).toEqual(["1-③", "2-①", "3-—", "4-⑤"]);
+  });
+  it("복수 정답 칸은 정답 번호를 오름차순으로 잇는다, ⑩ 까지 동그라미", () => {
+    expect(circled(10)).toBe("⑩");
+    expect(circled(11)).toBe("11");
+    expect(circledList([3, 1, 3])).toBe("①③");
+    expect(circledList([])).toBe("");
+    expect(answerCells([[3, 1], [10, 2, 6]])).toEqual(["1-①③", "2-②⑥⑩"]);
   });
   it("단원 제목은 바뀔 때만, 단원 없는 문항은 제목 없음", () => {
     expect(unitHeadingFlags(["u1", "u1", "u2", null, "u2"])).toEqual([true, false, true, false, true]);

@@ -3,7 +3,7 @@ import { unitLabel } from "@/shared/labels";
 import { savedBoxFilter } from "../domain/saved-box";
 import { pickWeakMix } from "../domain/weak-mix";
 import { clampElapsed, pickByOrder } from "../domain/quiz";
-import { carriedConfusedIds } from "../domain/runner";
+import { carriedConfusedIds, normalizeSessionAnswers } from "../domain/runner";
 import type { LearningFilter, QuizCount, QuizOrder, QuizScope, QuizSession, SessionAnswer, UnfinishedSession } from "../domain/types";
 import { hiddenUnitIdsFor } from "./hidden";
 import type { LearningDeps } from "./ports";
@@ -135,24 +135,29 @@ export async function scopeTitle(deps: LearningDeps, scope: QuizScope, fallback:
   return picked.length === 1 ? first : `${first} 외 ${picked.length - 1}개`;
 }
 
+/** 정오는 받지 않는다: 서버(learning.record_attempt)가 선지의 정답 표시로 채점한다 (MA16) */
 export type RecordAttemptInput = {
   questionId: string;
-  selectedOrd: number | null;
-  isCorrect: boolean | null;
+  /** 고른 선지(원래 ord). 빈 목록 = 헷갈림만 누른 풀이 */
+  selectedOrds: number[];
   confused: boolean;
   /** 이 문항에 쓴 시간(초). 0..3600 으로 자른다 */
   elapsedSec?: number | null;
 };
 
-/** L2. 답을 고르면 attempts 에 기록한다. 게스트는 저장하지 않고 null */
+export const BAD_SELECTION = "고른 선지가 올바르지 않습니다.";
+const MAX_CHOICES = 10;
+
+/** L2. 답을 고르면 풀이 + 고른 선지를 한 번에 기록한다(채점은 서버). 게스트는 저장하지 않고 null */
 export async function recordAttempt(deps: LearningDeps, input: RecordAttemptInput): Promise<Result<string | null>> {
   if (!deps.user) return ok(null);
+  const ords = Array.isArray(input.selectedOrds) ? [...new Set(input.selectedOrds)] : null;
+  if (!ords || ords.length > MAX_CHOICES || !ords.every((o) => Number.isInteger(o) && o >= 1 && o <= MAX_CHOICES)) return err(BAD_SELECTION);
   try {
-    const id = await deps.attempts.add({
+    const id = await deps.attempts.record({
       userId: deps.user.id,
       questionId: input.questionId,
-      selectedOrd: input.selectedOrd,
-      isCorrect: input.isCorrect,
+      selectedOrds: ords.sort((a, b) => a - b),
       confused: input.confused,
       elapsedSec: clampElapsed(input.elapsedSec),
     });
@@ -183,7 +188,10 @@ export type SaveProgressInput = {
   finished: boolean;
 };
 
-/** 진행 상태 저장. sessionId 가 없으면 새로 만들고 id 를 돌려준다. 게스트는 저장하지 않는다 (L2) */
+/**
+ * 진행 상태 저장. sessionId 가 없으면 새로 만들고 id 를 돌려준다. 게스트는 저장하지 않는다 (L2).
+ * 답 문서는 읽을 때와 같은 규칙(normalizeSessionAnswers)으로 정규화해 저장한다 — SQL unit_progress 의 "답함" 판정과 TS isAnswered 가 같은 모양을 본다 (PR #155 검토 사소 5)
+ */
 export async function saveProgress(deps: LearningDeps, input: SaveProgressInput): Promise<Result<string | null>> {
   if (!deps.user) return ok(null);
   try {
@@ -192,7 +200,7 @@ export async function saveProgress(deps: LearningDeps, input: SaveProgressInput)
       title: input.title,
       questionIds: input.questionIds,
       position: input.position,
-      answers: input.answers,
+      answers: normalizeSessionAnswers(input.answers),
       finished: input.finished,
       updatedAt: deps.clock.now(),
     };

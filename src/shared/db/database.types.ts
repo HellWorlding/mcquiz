@@ -287,14 +287,14 @@ isOneToOne: false
                   ]
                 },"choices": {
                   Row: {
-                    "explanation": string | null,"id": string,"ord": number,"question_id": string,"text": string
+                    "explanation": string | null,"id": string,"is_correct": boolean,"ord": number,"question_id": string,"text": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "explanation"?: string | null,"id"?: string,"ord": number,"question_id": string,"text": string
+                    "explanation"?: string | null,"id"?: string,"is_correct"?: boolean,"ord": number,"question_id": string,"text": string
                   }
                   Update: {
-                    "explanation"?: string | null,"id"?: string,"ord"?: number,"question_id"?: string,"text"?: string
+                    "explanation"?: string | null,"id"?: string,"is_correct"?: boolean,"ord"?: number,"question_id"?: string,"text"?: string
                   }
                   Relationships: [
                     {
@@ -490,6 +490,9 @@ isOneToOne: false
               "score": number,"unit_id": string
             }[]
                            },
+"correct_ords":
+{ Args: { "p_list": Json,"p_single": Json }; Returns: (number)[]
+                           },
 "delete_unrecorded_questions":
 { Args: { "p_question_ids": (string)[] }; Returns: number
                            },
@@ -642,7 +645,7 @@ isOneToOne: false
 { Args: { "p_question": string }; Returns: boolean
                            },
 "check_signature":
-{ Args: { "p_correct": number,"p_prompt": string,"p_texts": (string)[] }; Returns: string
+{ Args: { "p_correct": (number)[],"p_prompt": string,"p_texts": (string)[] }; Returns: string
                            },
 "editable_subject_ids":
 { Args: Record<PropertyKey, never>; Returns: string[]
@@ -781,7 +784,27 @@ isOneToOne: false
           }
         },"learning": {
           Tables: {
-            "attempts": {
+            "attempt_choices": {
+                  Row: {
+                    "attempt_id": string,"ord": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attempt_id": string,"ord": number
+                  }
+                  Update: {
+                    "attempt_id"?: string,"ord"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "attempt_choices_attempt_id_fkey"
+      columns: ["attempt_id"]
+isOneToOne: false
+      referencedRelation: "attempts"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"attempts": {
                   Row: {
                     "confused": boolean,"created_at": string,"elapsed_sec": number | null,"id": string,"is_correct": boolean | null,"question_id": string,"selected_ord": number | null,"user_id": string
                   }
@@ -794,6 +817,26 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"exam_answer_choices": {
+                  Row: {
+                    "ord": number,"question_id": string,"sitting_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "ord": number,"question_id": string,"sitting_id": string
+                  }
+                  Update: {
+                    "ord"?: number,"question_id"?: string,"sitting_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "exam_answer_choices_sitting_id_question_id_fkey"
+      columns: ["sitting_id","question_id"]
+isOneToOne: false
+      referencedRelation: "exam_answers"
+      referencedColumns: ["sitting_id","question_id"]
+    }
                   ]
                 },"exam_answers": {
                   Row: {
@@ -910,6 +953,8 @@ isOneToOne: false
                            },
 "exam_answer":
 { Args: { "p_confused"?: boolean,"p_ord": number,"p_question": string,"p_sitting": string }; Returns: undefined
+                           } |
+{ Args: { "p_confused"?: boolean,"p_ords": (number)[],"p_question": string,"p_sitting": string }; Returns: undefined
                            },
 "exam_finalize":
 { Args: { "p_sitting": string }; Returns: {
@@ -988,6 +1033,9 @@ isOneToOne: false
 { Args: { "p_subject": string,"p_user"?: string }; Returns: {
               "attempt_count": number,"confused_after": boolean,"difficulty": string,"kind": string,"last_correct": boolean,"last_graded_at": string,"last_weak_at": string,"question_id": string,"saved": boolean,"set_id": string,"tags": (string)[],"topic": string,"trap_types": (string)[],"unit_id": string,"wrong_after": boolean,"wrong_count": number
             }[]
+                           },
+"record_attempt":
+{ Args: { "p_confused"?: boolean,"p_elapsed_sec"?: number,"p_ords": (number)[],"p_question": string }; Returns: string
                            },
 "record_lesson_page":
 { Args: { "p_lesson": string,"p_page": number,"p_page_count": number }; Returns: {

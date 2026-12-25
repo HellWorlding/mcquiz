@@ -109,14 +109,69 @@ describe("개인 문항 쓰기 (add_personal_questions, UG7·UG31~34)", () => {
     }
   });
 
-  it("(e) 선지 3개 항목은 invalid, 나머지는 들어간다", async () => {
+  it("(e) 선지 1개 항목은 invalid, 나머지는 들어간다 (선지 2~10개)", async () => {
     const { base, a, aSub } = await setup("e");
     try {
-      const bad = item(1, { choices: [{ text: "a" }, { text: "b" }, { text: "c" }] });
+      const bad = item(1, { choices: [{ text: "a" }] });
       const r = await add(a, aSub, [bad, item(2), item(3, { correct: 9 }), item(4, { parent_question_id: "not-a-uuid" })]);
       const d = r.data as { inserted: string[]; skipped: { index: number; reason: string }[] };
       expect(d.inserted).toHaveLength(1);
       expect(d.skipped).toEqual([{ index: 0, reason: "invalid", field: "choices" }, { index: 2, reason: "invalid", field: "correct" }, { index: 3, reason: "invalid", field: "parent_question_id" }]);
+    } finally {
+      await base.cleanup();
+    }
+  });
+
+  it("복수 정답: correct_choices 를 선지 is_correct 로, 옛 열은 정답 1개일 때만 그 번호 (선지 2~10개)", async () => {
+    const { base, a, aSub } = await setup("m");
+    const cs = (n: number) => Array.from({ length: n }, (_, i) => ({ text: `선지 ${i + 1}`, explanation: `해설 ${i + 1}` }));
+    try {
+      const r = await add(a, aSub, [
+        item(1, { choices: cs(6), correct: undefined, correct_choices: [5, 1, 3] }),
+        item(2, { correct: undefined, correct_choices: [2] }),
+        item(3, { choices: cs(10), correct: 10 }),
+        item(4, { choices: cs(2), correct: 1 }),
+      ]);
+      expect(r.error).toBeNull();
+      const d = r.data as { inserted: string[]; skipped: unknown[] };
+      expect(d.skipped).toEqual([]);
+      const qs = await a.db.schema("catalog").from("questions").select("ord, choice_count, correct_choice, needs_review, choices(ord, is_correct, explanation)").eq("subject_id", aSub).order("ord");
+      const shape = qs.data!.map((q) => {
+        const sorted = [...q.choices].sort((x, y) => x.ord - y.ord);
+        return [q.choice_count, q.correct_choice, q.needs_review, sorted.filter((c) => c.is_correct).map((c) => c.ord), sorted.every((c) => c.explanation === `해설 ${c.ord}` || c.explanation === (c.ord === 2 ? "정답 해설" : null))];
+      });
+      expect(shape).toEqual([
+        [6, null, false, [1, 3, 5], true],
+        [4, 2, false, [2], true],
+        [10, 10, false, [10], true],
+        [2, 1, false, [1], true],
+      ]);
+    } finally {
+      await base.cleanup();
+    }
+  });
+
+  it("복수 정답 검사: 두 필드 함께·빈 목록·겹침·범위 밖·전부 정답·번호 아닌 값·선지 11개는 그 항목만 invalid", async () => {
+    const { base, a, aSub } = await setup("mv");
+    try {
+      const r = await add(a, aSub, [
+        item(1, { correct: 2, correct_choices: [1, 2] }),
+        item(2, { correct: undefined, correct_choices: [] }),
+        item(3, { correct: undefined, correct_choices: [2, 2] }),
+        item(4, { correct: undefined, correct_choices: [1, 5] }),
+        item(5, { correct: undefined, correct_choices: [1, 2, 3, 4] }),
+        item(6, { correct: undefined, correct_choices: ["1"] }),
+        item(7, { correct: undefined, correct_choices: 2 }),
+        item(8, { choices: Array.from({ length: 11 }, (_, i) => ({ text: `선지 ${i + 1}` })) }),
+        item(9, { correct: undefined }),
+        item(10, { correct: undefined, correct_choices: [1, 4] }),
+      ]);
+      expect(r.error).toBeNull();
+      const d = r.data as { inserted: string[]; skipped: { index: number; reason: string; field?: string }[] };
+      expect(d.inserted).toHaveLength(1);
+      expect(d.skipped.map((x) => [x.index, x.field])).toEqual([
+        [0, "correct"], [1, "correct"], [2, "correct"], [3, "correct"], [4, "correct"], [5, "correct"], [6, "correct"], [7, "choices"], [8, "correct"],
+      ]);
     } finally {
       await base.cleanup();
     }

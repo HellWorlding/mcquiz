@@ -44,17 +44,18 @@ export function examRepo(db: Db): ExamRepo {
     },
     async answers(id) {
       // max_rows(1000) 를 넘는 시험도 끝까지: 기본키 순 고정 정렬 + 페이지 조회
+      // 고른 선지는 복합 외래키 (sitting_id, question_id) 로 끼워 읽는다(§7-6, 답안마다 따로 읽지 않는다)
       const data = await allRows((from, to) =>
-        s().from("exam_answers").select("question_id, selected_ord, confused, answered_at, is_correct").eq("sitting_id", id).order("question_id", { ascending: true }).range(from, to),
+        s().from("exam_answers").select("question_id, confused, answered_at, is_correct, exam_answer_choices(ord)").eq("sitting_id", id).order("question_id", { ascending: true }).range(from, to),
       );
-      return data.map((a) => ({ questionId: a.question_id, selectedOrd: a.selected_ord, confused: a.confused, answeredAt: a.answered_at, isCorrect: a.is_correct }));
+      return data.map((a) => ({ questionId: a.question_id, selectedOrds: a.exam_answer_choices.map((c) => c.ord).sort((x, y) => x - y), confused: a.confused, answeredAt: a.answered_at, isCorrect: a.is_correct }));
     },
     async answer(i) {
-      // p_confused 를 빼면 DB 기본값(null) → 기존 헷갈림 표시 유지. p_ord 는 null 허용(선택 해제)이지만 생성 타입이 number 라 단언한다
+      // p_confused 를 빼면 DB 기본값(null) → 기존 헷갈림 표시 유지. p_ords 빈 목록 = 선택 해제
       const { error } = await s().rpc("exam_answer", {
         p_sitting: i.sittingId,
         p_question: i.questionId,
-        p_ord: i.selectedOrd as number,
+        p_ords: i.selectedOrds,
         ...(i.confused === undefined ? {} : { p_confused: i.confused }),
       });
       if (error) throw new Error(error.message);

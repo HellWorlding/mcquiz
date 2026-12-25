@@ -1,9 +1,11 @@
 /** 테스트용 인메모리 포트 (vitest 전용. 런타임 코드에서 import 하지 않는다) */
 import type { CurrentUser } from "@/contexts/access";
+import { gradeSelection } from "@/shared/answer";
 import { ok } from "@/shared/result";
 import { emptyStat } from "../domain/saved-box";
 import { roundScores } from "../domain/round-scores";
 import { examQuestionView } from "../domain/mock-exam";
+import { gradeQuizAnswer } from "../domain/runner";
 import type { LessonProgress } from "../domain/lesson-progress";
 import type { HiddenKind } from "../domain/hidden";
 import type { Attempt, LearningUnit, MarkKind, QuestionStat, QuizQuestion, QuizSession } from "../domain/types";
@@ -11,7 +13,8 @@ import type { ExamAnswerRow, ExamSittingRow, LearningDeps, SessionRow } from "./
 
 export const user: CurrentUser = { id: "u1", email: "u@x", displayName: null, isAdmin: false, aiLimit: null };
 
-export const makeQuestion = (id: string, over: Partial<QuizQuestion> = {}): QuizQuestion => ({
+/** 가짜 문항. 선지의 is_correct 를 주지 않으면 correct_choice 로 채운다 (catalog 에서 읽은 선지에는 늘 있다) */
+export const makeQuestion = (id: string, over: Partial<QuizQuestion> = {}): QuizQuestion => withCorrectMarks({
   id,
   subject_id: "S",
   unit_id: "unitA",
@@ -39,6 +42,10 @@ export const makeQuestion = (id: string, over: Partial<QuizQuestion> = {}): Quiz
   ...over,
 });
 
+function withCorrectMarks(q: QuizQuestion): QuizQuestion {
+  return { ...q, choices: q.choices.map((c) => ({ ...c, is_correct: c.is_correct ?? c.ord === q.correct_choice })) };
+}
+
 export type FakeState = {
   questions: QuizQuestion[];
   units: LearningUnit[];
@@ -51,10 +58,10 @@ export type FakeState = {
   stats: QuestionStat[];
   /** 레슨 진도 (판정은 DB 몫이라 가짜는 저장만 한다. finishResult 로 판정 결과를 지정) */
   lessonProgress: LessonProgress[];
-  /** 모의고사 응시·답안. examKey 는 채점용 정답표(문항 id → 정답 ord, 없으면 오답) */
+  /** 모의고사 응시·답안. examKey 는 채점용 정답표(문항 id → 정답 ord 또는 ord 목록, 없으면 오답) */
   exams: ExamSittingRow[];
   examAnswers: (ExamAnswerRow & { sittingId: string })[];
-  examKey: Record<string, number>;
+  examKey: Record<string, number | number[]>;
   sets: { id: string; title: string; subjectId?: string }[];
   collections: { id: string; subjectId: string }[];
   /** 묶음 id → 문항 id (questionIds({kind:"collection"}) 용) */
@@ -102,9 +109,16 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
   const deps: LearningDeps = {
     user: current,
     attempts: {
-      async add(a) {
+      // DB 함수 learning.record_attempt 흉내: 문항이 있어야 하고(읽기 권한), 고른 ord 는 그 문항의 선지(MA4), 채점은 선지의 is_correct (MA16)
+      async record(a) {
+        const q = st.questions.find((x) => x.id === a.questionId);
+        if (!q) throw new Error("question_not_found");
+        if (!a.selectedOrds.every((o) => q.choices.some((c) => c.ord === o))) throw new Error("invalid_choice");
+        const isCorrect = gradeQuizAnswer(q.choices, a.selectedOrds);
+        // 가짜 데이터에 정답 표시가 빠졌으면 조용히 미채점(null)으로 넘기지 않는다
+        if (isCorrect === "missing") throw new Error(`가짜 문항 ${q.id} 의 선지에 is_correct 가 없습니다`);
         const id = `att${++seq}`;
-        st.attempts.push({ id, ...a, createdAt: st.now });
+        st.attempts.push({ id, ...a, isCorrect, createdAt: st.now });
         return id;
       },
       async setConfused(id, userId, confused) {
@@ -224,24 +238,28 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
       async answers(id) {
         // RLS: 남의 응시 답안은 빈 목록
         if (!st.exams.some((x) => x.id === id && x.userId === current?.id)) return [];
-        return st.examAnswers.filter((a) => a.sittingId === id).map((a) => ({ questionId: a.questionId, selectedOrd: a.selectedOrd, confused: a.confused, answeredAt: a.answeredAt, isCorrect: a.isCorrect }));
+        return st.examAnswers.filter((a) => a.sittingId === id).map((a) => ({ questionId: a.questionId, selectedOrds: [...a.selectedOrds], confused: a.confused, answeredAt: a.answeredAt, isCorrect: a.isCorrect }));
       },
-      async answer({ sittingId, questionId, selectedOrd, confused }) {
+      async answer({ sittingId, questionId, selectedOrds, confused }) {
         const s = own(sittingId);
         if (s.submittedAt) throw new Error("이미 제출한 응시입니다");
         if (ms(st.now) > deadline(s) + 5000) throw new Error("시험 시간이 끝났습니다");
         if (!s.questionIds.includes(questionId)) throw new Error("시험지에 없는 문항입니다");
-        if (selectedOrd !== null && !(selectedOrd >= 1 && selectedOrd <= 5)) throw new Error("선지 번호는 1~5 입니다");
+        if (!selectedOrds.every((o) => o >= 1 && o <= 10)) throw new Error("선지 번호는 1~10 입니다");
+        // DB 와 같다: 새로 고른 ord 만 그 문항의 선지인지 본다(이미 저장된 ord 는 다시 검사하지 않음). 없는 문항이면 선지 0개로 본다
         const a = st.examAnswers.find((x) => x.sittingId === sittingId && x.questionId === questionId);
-        if (a) Object.assign(a, { selectedOrd, confused: confused ?? a.confused, answeredAt: st.now });
-        else st.examAnswers.push({ sittingId, questionId, selectedOrd, confused: confused ?? false, answeredAt: st.now, isCorrect: null });
+        const choices = st.questions.find((x) => x.id === questionId)?.choices ?? [];
+        if (!selectedOrds.every((o) => a?.selectedOrds.includes(o) || choices.some((c) => c.ord === o))) throw new Error("이 문항에 없는 선지입니다");
+        if (a) Object.assign(a, { selectedOrds: [...selectedOrds], confused: confused ?? a.confused, answeredAt: st.now });
+        else st.examAnswers.push({ sittingId, questionId, selectedOrds: [...selectedOrds], confused: confused ?? false, answeredAt: st.now, isCorrect: null });
       },
       async submit(id) {
         const s = own(id);
         if (s.submittedAt) return { ...s };
         let correct = 0;
         for (const a of st.examAnswers.filter((x) => x.sittingId === id)) {
-          a.isCorrect = a.selectedOrd !== null && a.selectedOrd === st.examKey[a.questionId];
+          // DB exam_finalize 와 같은 규칙: 집합이 같을 때만 정답, 고른 선지 없음·정답 미지정은 오답(MA15)
+          a.isCorrect = gradeSelection([st.examKey[a.questionId] ?? []].flat(), a.selectedOrds) === true;
           if (a.isCorrect) correct++;
         }
         const now = ms(st.now);

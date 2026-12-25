@@ -4,9 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { usePathname, useSearchParams } from "next/navigation";
 import type { QuizChoice as Choice, QuizQuestion as QuestionWithChoices, ResumeState, SessionAnswer } from "../../domain/types";
 import { hashString, shuffled } from "../../domain/shuffle";
-import { firstUnansweredIndex, unansweredCount, visibleMarks } from "../../domain/runner";
+import { firstUnansweredIndex, isAnswered, unansweredCount, visibleMarks } from "../../domain/runner";
 import { acceptAddressSnapshot, listHashOf, snapshotKey, type QuizSnapshot } from "../../domain/snapshot";
 import { readSnapshot, removeSnapshot, tabStore, writeSnapshot } from "../snapshot-store";
+import { choiceMark, cleanPicks, correctOrdsOf, gradeQuiz, pendingPicksOf, pickChoice, pickTarget, shortcutIndex } from "../choice-pick";
 import { dismissQuestionsAction, recordAttemptAction, saveProgressAction, saveQuestionAction, setConfusedAction, undismissQuestionsAction } from "../actions";
 import { QuestionBadges, SourceQuote } from "@/shared/ui/QuestionMeta";
 import { Markdown, formatOf } from "@/shared/ui/Markdown";
@@ -29,7 +30,7 @@ function explanationText(q: QuestionWithChoices): string | null {
 import type { VariantSlot } from "../variant-slot";
 
 /** AI 채팅에 넘기는 문항 모양 (Knowledge 의 ChatDockQuestion) */
-const toChatQuestion = (q: QuestionWithChoices): ChatDockQuestion => ({ id: q.id, prompt: q.prompt, explanation: q.explanation, correctChoice: q.correct_choice, choices: q.choices.map((c) => ({ ord: c.ord, text: c.text })), format: formatOf(q) });
+const toChatQuestion = (q: QuestionWithChoices): ChatDockQuestion => ({ id: q.id, prompt: q.prompt, explanation: q.explanation, correctChoice: q.correct_choice, choices: q.choices.map((c) => ({ ord: c.ord, text: c.text, isCorrect: c.is_correct })), format: formatOf(q) });
 
 type Props = {
   questions: QuestionWithChoices[];
@@ -111,7 +112,7 @@ function formatElapsed(sec: number, cap: string): string {
 }
 
 type Answer = {
-  selectedOrd: number | null; // 원본 선지 번호
+  selectedOrds: number[]; // 원본 선지 번호 (빈 목록 = 안 고름)
   isCorrect: boolean | null;
   confused: boolean;
   attemptId: string | null;
@@ -150,6 +151,16 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     // 주소로 열었는데 스냅샷에 세션이 있으면 같은 seed 일 때만 (첫 저장 직후 새로고침, D-026)
     return sid ? snap : acceptAddressSnapshot(snap, seed);
   });
+  // 복수 정답 문항에서 정답 수만큼 고르기 전의 "고르는 중" 선지 (문항 id → 원래 ord). 탭 스냅샷 글에 picks 로 함께 적어 복원한다
+  const [pending, setPending] = useState<Record<string, number[]>>(() => {
+    const store = restored ? tabStore() : null;
+    if (!store) return {};
+    try {
+      return pendingPicksOf(store.getItem(snapshotKey({ sessionId: resume?.id ?? urlSession, quizKey }, initial.map((x) => x.id))));
+    } catch {
+      return {};
+    }
+  });
   // 주소(?subject=…&seed=)로 연 화면인지. 세션이 생긴 뒤에도 주소 키에 사본을 남긴다 (D-026)
   const [fromAddress] = useState(() => !resume && !urlSession);
   const [questions, setQuestions] = useState(initial);
@@ -159,7 +170,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     const out: Record<string, Answer> = {};
     for (const [qid, a] of Object.entries(resume?.answers ?? {})) out[qid] = { ...a, attemptId: null };
     // 헷갈림은 다시 끄기 전까지 유지: 지난 풀이에서 켜 둔 문항은 켠 채로 시작한다 (답을 고르면 새 풀이에 이어진다)
-    for (const qid of confusedIds) out[qid] = out[qid] ? { ...out[qid], confused: true } : { selectedOrd: null, isCorrect: null, confused: true, attemptId: null };
+    for (const qid of confusedIds) out[qid] = out[qid] ? { ...out[qid], confused: true } : { selectedOrds: [], isCorrect: null, confused: true, attemptId: null };
     return out;
   });
   const [sessionId, setSessionId] = useState<string | null>(restored?.sessionId ?? resume?.id ?? null);
@@ -173,6 +184,8 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
   const [struck, setStruck] = useState<Set<string>>(() => new Set(restored?.struck ?? []));
   const toggleStrike = (qid: string, ord: number) => {
     const k = `${qid}:${ord}`;
+    // 고르는 중인 선지를 지우면 고름도 푼다
+    if (!struck.has(k)) setPending((p) => (p[qid]?.includes(ord) ? { ...p, [qid]: p[qid].filter((o) => o !== ord) } : p));
     setStruck((s) => {
       const n = new Set(s);
       if (n.has(k)) n.delete(k);
@@ -272,9 +285,9 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       if (isGuest) return;
       const compact: Record<string, SessionAnswer> = {};
       const times = elapsedRef.current;
-      for (const [qid, a] of Object.entries(ans)) compact[qid] = { selectedOrd: a.selectedOrd, isCorrect: a.isCorrect, confused: a.confused, elapsedSec: times[qid] ?? 0 };
+      for (const [qid, a] of Object.entries(ans)) compact[qid] = { selectedOrds: a.selectedOrds, isCorrect: a.isCorrect, confused: a.confused, elapsedSec: times[qid] ?? 0 };
       // 아직 답하지 않았지만 시간이 쌓인 문항도 시간만 저장해 둔다 (이어서 풀 때 전체 시간 보존)
-      for (const [qid, sec] of Object.entries(times)) if (!(qid in compact) && sec > 0) compact[qid] = { selectedOrd: null, isCorrect: null, confused: false, elapsedSec: sec };
+      for (const [qid, sec] of Object.entries(times)) if (!(qid in compact) && sec > 0) compact[qid] = { selectedOrds: [], isCorrect: null, confused: false, elapsedSec: sec };
       const run = async () => {
         let r: Awaited<ReturnType<typeof saveProgressAction>>;
         try {
@@ -313,7 +326,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
   const [showAll, setShowAll] = useState(false);
   const [finished, setFinished] = useState(restored?.finished ?? false);
   // 게스트 체험은 첫 답을 고른 순간 쿠키에 기록한다 (결과 화면까지 안 가고 다른 세트를 열어 상한을 넘기지 못하게 — 검토 N4)
-  const trialMarked = useRef(!!restored && Object.values(restored.answers).some((x) => x.selectedOrd !== null));
+  const trialMarked = useRef(!!restored && Object.values(restored.answers).some(isAnswered));
   const markTrial = useCallback(() => {
     if (!isGuest || trialMarked.current) return;
     trialMarked.current = true;
@@ -366,14 +379,21 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     for (const k of snapKeysRef.current) if (!keys.includes(k)) removeSnapshot(store, k);
     snapKeysRef.current = keys;
     const snap: QuizSnapshot = { v: 1, savedAt: Date.now(), listHash: listHashOf(ids), sessionId, idx, answers, elapsed, dismissed: [...dismissed], finished, salt, struck: [...struck] };
-    for (const k of keys) writeSnapshot(store, k, snap);
-  }, [hydrated, fromAddress, questions, sessionId, quizKey, idx, answers, elapsed, dismissed, finished, salt, struck]);
+    // picks(고르는 중)는 스냅샷 모양 밖의 덧붙임 — parseSnapshot 은 무시하고 pendingPicksOf 가 따로 읽는다
+    for (const k of keys) writeSnapshot(store, k, Object.assign({ picks: pending }, snap));
+  }, [hydrated, fromAddress, questions, sessionId, quizKey, idx, answers, elapsed, dismissed, finished, salt, struck, pending]);
 
   const q = questions[idx];
   const order = useMemo(() => (q ? shuffleChoices(q, salt) : []), [q, salt]);
   const a = q ? answers[q.id] : undefined;
-  const answered = !!a && a.selectedOrd !== null;
+  const answered = isAnswered(a);
   const qid = q?.id ?? null;
+  // 정답 선지(원래 ord)와 고를 개수. 정답이 2개 이상이면 그만큼 고를 때까지 토글로 고른다
+  const correctSet = useMemo(() => new Set(q ? correctOrdsOf(q) : []), [q]);
+  const target = q ? pickTarget(q) : 1;
+  const multi = correctSet.size > 1;
+  // 스냅샷에서 되살린 낡은 목록도 지금 문항의 선지·정답 수에 맞춰 쓴다
+  const picking = useMemo(() => (q ? cleanPicks(pending[q.id] ?? [], q.choices.map((c) => c.ord), target) : []), [q, pending, target]);
   const capped = qid ? (elapsed[qid] ?? 0) >= TIMER_CAP : true;
   useEffect(() => {
     if (!qid || answered || finished || capped) return;
@@ -424,10 +444,22 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     async (choice: Choice) => {
       // hydration 직후 첫 그림(서버 key)은 곧 새로 마운트되므로 거기서 고른 답은 사라진다 → 클라이언트 그림에서만 받는다 (T-054)
       if (!hydrated || !q || answered) return;
-      const isCorrect = q.correct_choice === null ? null : choice.ord === q.correct_choice;
+      // 정답 수(k)만큼 고르기 전에는 고름·해제만 한다. k 개가 되는 순간 채점·기록 (단일 정답은 누르면 바로)
+      const step = pickChoice(picking, choice.ord, target);
+      if ("pending" in step) {
+        setPending((p) => ({ ...p, [q.id]: step.pending }));
+        return;
+      }
+      const selectedOrds = step.submit;
+      setPending((p) => {
+        const n = { ...p };
+        delete n[q.id];
+        return n;
+      });
+      const isCorrect = gradeQuiz(q, selectedOrds);
       const prev = answers[q.id];
       const confused = prev?.confused ?? false;
-      const nextAnswers = { ...answers, [q.id]: { selectedOrd: choice.ord, isCorrect, confused, attemptId: prev?.attemptId ?? null } };
+      const nextAnswers = { ...answers, [q.id]: { selectedOrds, isCorrect, confused, attemptId: prev?.attemptId ?? null } };
       setAnswers(nextAnswers);
       if (isGuest) {
         markTrial();
@@ -438,14 +470,14 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
         // 플래시카드에서 먼저 헷갈림을 눌러 둔 경우: 기존 기록은 두고 새 기록을 남긴다
       }
       try {
-        const r = await recordAttemptAction({ questionId: q.id, selectedOrd: choice.ord, isCorrect, confused, elapsedSec: elapsed[q.id] ?? 0 });
+        const r = await recordAttemptAction({ questionId: q.id, selectedOrds, confused, elapsedSec: elapsed[q.id] ?? 0 });
         if (r.ok && r.data) setAnswers((s) => ({ ...s, [q.id]: { ...s[q.id], attemptId: r.data } }));
         else if (!r.ok) setSyncError(true);
       } catch {
         setSyncError(true);
       }
     },
-    [hydrated, q, answered, answers, isGuest, persist, questions, idx, elapsed, markTrial],
+    [hydrated, q, answered, picking, target, answers, isGuest, persist, questions, idx, elapsed, markTrial],
   );
 
   const toggleConfused = async () => {
@@ -454,7 +486,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     const next = !marksOf(q.id).confused;
     const nextAnswers = {
       ...answers,
-      [q.id]: { selectedOrd: cur?.selectedOrd ?? null, isCorrect: cur?.isCorrect ?? null, confused: next, attemptId: cur?.attemptId ?? null },
+      [q.id]: { selectedOrds: cur?.selectedOrds ?? [], isCorrect: cur?.isCorrect ?? null, confused: next, attemptId: cur?.attemptId ?? null },
     };
     setAnswers(nextAnswers);
     if (isGuest) return;
@@ -464,7 +496,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       if (cur?.attemptId) {
         await setConfusedAction(cur.attemptId, next);
       } else {
-        const r = await recordAttemptAction({ questionId: q.id, selectedOrd: null, isCorrect: null, confused: next });
+        const r = await recordAttemptAction({ questionId: q.id, selectedOrds: [], confused: next });
         if (r.ok && r.data) setAnswers((s) => ({ ...s, [q.id]: { ...s[q.id], attemptId: r.data } }));
       }
     } catch {
@@ -539,8 +571,9 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
         }
         return;
       }
-      if (/^[1-9]$/.test(e.key) && !answered) {
-        const c = order[Number(e.key) - 1];
+      const at = shortcutIndex(e.key);
+      if (at !== null && !answered && !e.repeat) {
+        const c = order[at];
         if (!c || struck.has(`${q.id}:${c.ord}`)) return;
         e.preventDefault();
         void select(c);
@@ -555,6 +588,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     if (wrong.length === 0) return;
     setQuestions(wrong);
     setAnswers({});
+    setPending({});
     goTo(0);
     setFinished(false);
     setSalt(Date.now() & 0xffff);
@@ -601,7 +635,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       questions.map((x) => x.id),
       answers,
     );
-    const graded = questions.filter((x) => answers[x.id]?.selectedOrd !== null && answers[x.id]?.selectedOrd !== undefined);
+    const graded = questions.filter((x) => isAnswered(answers[x.id]));
     const correct = graded.filter((x) => answers[x.id]?.isCorrect === true);
     const wrong = questions.filter((x) => answers[x.id]?.isCorrect === false);
     const confused = questions.filter((x) => marksOf(x.id).confused);
@@ -694,7 +728,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     <div className="grid grid-cols-6 gap-1.5 sm:grid-cols-8 lg:grid-cols-5">
       {questions.map((x, i) => {
         const an = answers[x.id];
-        const done = an?.selectedOrd !== null && an?.selectedOrd !== undefined;
+        const done = isAnswered(an);
         const cls = !done
           ? "bg-card border-border"
           : an?.isCorrect
@@ -787,21 +821,31 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
         <div className="card">
           {unitTitle && <div className="mb-1 truncate text-xs text-muted">{unitTitle}</div>}
           <QuestionBadges q={{ ...q, topic: answered ? q.topic : null }} showTraps={false} />
+          {multi && (
+            <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+              <span className="badge bg-accent-soft font-semibold text-accent">{t("quiz.multi_count", { n: target })}</span>
+              {!answered && <span className="tabular-nums text-muted">{t("quiz.multi_hint", { picked: picking.length, n: target })}</span>}
+            </p>
+          )}
           <Markdown text={q.prompt} format={formatOf(q)} className="mt-1 text-xl font-semibold leading-relaxed" />
-          {q.correct_choice === null && <p className="mt-2 text-sm text-warn">{t("quiz.no_answer_warn")}</p>}
-          {q.correct_choice !== null && q.needs_review && <p className="mt-2 text-sm text-warn">{t("quiz.needs_review_warn")}</p>}
+          {correctSet.size === 0 && <p className="mt-2 text-sm text-warn">{t("quiz.no_answer_warn")}</p>}
+          {correctSet.size > 0 && q.needs_review && <p className="mt-2 text-sm text-warn">{t("quiz.needs_review_warn")}</p>}
           <ul className="mt-4 flex flex-col gap-2">
             {order.map((c, i) => {
-              const picked = a?.selectedOrd === c.ord;
-              const isAns = q.correct_choice !== null && c.ord === q.correct_choice;
+              const picked = !!a?.selectedOrds.includes(c.ord);
+              const isAns = correctSet.has(c.ord);
               // 지운 선지는 모드를 꺼도 지워진 채로 둔다 (× 칸만 사라진다). 되살리려면 모드를 켜고 × 를 다시 누른다
               const out = !answered && struck.has(`${q.id}:${c.ord}`);
+              const held = !answered && picking.includes(c.ord); // 복수 정답: 고르는 중
+              // 복수 정답은 채점 뒤 정답 선지(고른 것·놓친 것 모두)에 "✓ 정답", 고른 오답에 "✗ 오답" 글도 붙인다 (단일 정답은 지금처럼 색만)
+              const mark = answered && multi ? choiceMark(isAns, picked) : "rest";
               let cls = "border-border bg-card";
               if (answered) {
                 if (isAns) cls = "border-ok bg-ok-soft";
                 else if (picked) cls = "border-bad bg-bad-soft";
                 else cls = "border-border opacity-70";
               } else if (out) cls = "border-border bg-background text-muted line-through opacity-60";
+              else if (held) cls = "border-accent bg-accent-soft";
               return (
                 <li key={c.ord} className="flex items-stretch gap-1.5">
                   {/* 지우기(소거) 칸: 선지 버튼과 겹치지 않게 왼쪽에 따로 둔다. 모바일에서도 항상 보인다 */}
@@ -823,10 +867,16 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
                     onClick={() => select(c)}
                     // 클라이언트 그림이 뜨기 전에는 누를 수 없다 (그 사이 고른 답은 새로 마운트되며 사라진다, T-054)
                     disabled={!hydrated || answered || out}
+                    aria-pressed={multi && !answered ? held : undefined}
                     className={`min-w-0 flex-1 rounded-xl border-2 px-4 py-3 text-left text-lg transition ${cls} ${!answered && !out ? "active:scale-[0.99] hover:border-accent" : ""}`}
                   >
                     <span className="mr-2 font-bold text-muted">{i + 1}</span>
                     <Markdown text={c.text} format={formatOf(q)} inline />
+                    {mark !== "rest" && (
+                      <span className={`ml-2 inline-block text-sm font-semibold ${mark === "wrong" ? "text-bad" : "text-ok"}`}>
+                        {t(mark === "correct" ? "quiz.mark_correct" : "quiz.mark_wrong")}
+                      </span>
+                    )}
                   </button>
                 </li>
               );
@@ -853,8 +903,8 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
                   </div>
                   <ul className="flex flex-col gap-1.5">
                     {order.map((c, i) => {
-                      const isAns = q.correct_choice !== null && c.ord === q.correct_choice;
-                      const picked = a?.selectedOrd === c.ord;
+                      const isAns = correctSet.has(c.ord);
+                      const picked = !!a?.selectedOrds.includes(c.ord);
                       if (!showAll && !isAns && !picked) return null;
                       const ex = cleanExplanation(c.explanation);
                       if (!ex) return null;
@@ -944,14 +994,14 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
         <Link href={backHref} className="btn-ghost btn-sm shrink-0 px-2 sm:px-3">
           {t("quiz.exit")}
         </Link>
-        <p className="hidden text-right text-xs text-muted sm:block">{t("quiz.shortcuts")}</p>
+        <p className="hidden text-right text-xs text-muted sm:block">{t("quiz.shortcuts_ten")}</p>
       </div>
       {showHint && q.hint && <Markdown text={q.hint} format={formatOf(q)} className="card text-base" />}
       <div className="card lg:hidden">
         <div className="mb-2 flex items-center justify-between text-xs text-muted">
           <span>{t("quiz.nav")}</span>
           <span className="tabular-nums">
-            {Object.values(answers).filter((a) => a.selectedOrd !== null).length}/{questions.length}
+            {Object.values(answers).filter(isAnswered).length}/{questions.length}
           </span>
         </div>
         {navGrid}
@@ -962,7 +1012,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
         <div className="mb-2 flex items-center justify-between text-xs text-muted">
           <span>{t("quiz.nav")}</span>
           <span className="tabular-nums">
-            {Object.values(answers).filter((a) => a.selectedOrd !== null).length}/{questions.length}
+            {Object.values(answers).filter(isAnswered).length}/{questions.length}
           </span>
         </div>
         {navGrid}
@@ -974,6 +1024,18 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
 }
 
 type ReviewFilter = "all" | "wrong" | "confused" | "saved";
+
+/** 선지 글 여러 개를 " · " 로 잇는다 (복수 정답의 정답·내 답). correct 를 주면 정답 선지는 초록, 나머지는 빨강 (내 답 줄) */
+function ChoiceTexts({ items, format, correct }: { items: Choice[]; format: ReturnType<typeof formatOf>; correct?: readonly number[] }) {
+  return items.map((c, i) => (
+    <span key={c.ord}>
+      {i > 0 && " · "}
+      <span className={correct ? (correct.includes(c.ord) ? "text-ok" : "text-bad") : undefined}>
+        <Markdown text={c.text} format={format} inline />
+      </span>
+    </span>
+  ));
+}
 
 /** 결과 화면: 틀림·헷갈림·저장 문항을 한 목록으로. 이유는 배지, 칩으로 거른다 */
 function ReviewList({
@@ -1121,8 +1183,10 @@ function ReviewList({
       <ol className="mt-3 flex flex-col gap-3">
         {shown.map((q, i) => {
           const ans = answers[q.id];
-          const correct = q.choices.find((c) => c.ord === q.correct_choice);
-          const picked = q.choices.find((c) => c.ord === ans?.selectedOrd);
+          // 정답·내 답은 선지 여러 개일 수 있다 (복수 정답). 원래 ord 순
+          const correctOrds = correctOrdsOf(q);
+          const correct = q.choices.filter((c) => correctOrds.includes(c.ord));
+          const picked = q.choices.filter((c) => !!ans?.selectedOrds.includes(c.ord));
           return (
             <li key={q.id} className={`border-t border-border pt-3 first:border-t-0 first:pt-0 ${selecting ? "flex gap-2" : ""}`}>
               {selecting && (
@@ -1144,17 +1208,17 @@ function ReviewList({
                   <span className="badge bg-background font-mono tabular-nums text-muted">⏱ {formatElapsed(elapsed[q.id] ?? 0, t("quiz.timer_cap"))}</span>
                 )}
               </p>
-              {picked && ans?.isCorrect === false && (
-                <div className="mt-1 text-sm text-bad">
-                  {t("quiz.my_answer")}: <Markdown text={picked.text} format={formatOf(q)} inline />
+              {picked.length > 0 && ans?.isCorrect === false && (
+                <div className="mt-1 text-sm">
+                  {t("quiz.my_answer")}: <ChoiceTexts items={picked} format={formatOf(q)} correct={correctOrds} />
                 </div>
               )}
-              {correct && (
+              {correct.length > 0 && (
                 <div className="mt-1 text-sm text-ok">
-                  {t("common.answer")}: <Markdown text={correct.text} format={formatOf(q)} inline />
+                  {t("common.answer")}: <ChoiceTexts items={correct} format={formatOf(q)} />
                 </div>
               )}
-              {correct?.explanation && <Markdown text={cleanExplanation(correct.explanation)} format={formatOf(q)} className="mt-1 text-sm text-muted" />}
+              {correct.map((c) => c.explanation && <Markdown key={c.ord} text={cleanExplanation(c.explanation)} format={formatOf(q)} className="mt-1 text-sm text-muted" />)}
               {q.explanation && <Markdown text={q.explanation} format={formatOf(q)} className="mt-1 text-sm text-muted" />}
               <SourceQuote q={q} className="mt-1" />
               <div className="mt-1 flex flex-wrap items-center gap-2">

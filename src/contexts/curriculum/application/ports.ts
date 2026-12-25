@@ -37,7 +37,9 @@ export type ContentResult<T> = { ok: true; data: T } | { ok: false; error: strin
 export type CheckQuestionInput = {
   prompt: string;
   choices: { ord: number; text: string; explanation: string | null }[];
-  correct_choice: number;
+  /** 단일 정답은 correct_choice (옛 모양, MA21), 복수 정답은 correct_choices — 둘 중 하나만 싣는다 */
+  correct_choice?: number;
+  correct_choices?: number[];
   explanation: string | null;
   hint: string | null;
   topic: string | null;

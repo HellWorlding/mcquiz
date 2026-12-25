@@ -85,7 +85,10 @@ describe("범위 병합", () => {
 
 describe("문항 → 질의, 쪽 안 조각 고르기", () => {
   it("evidenceQuery 는 주제어·문제·정답·근거 인용을 이어 붙인다", () => {
-    expect(evidenceQuery({ topic: "연수", prompt: "문제", correctText: "정답", sourceQuote: null })).toBe("연수 문제 정답 ");
+    expect(evidenceQuery({ topic: "연수", prompt: "문제", correctTexts: ["정답"], sourceQuote: null })).toBe("연수 문제 정답 ");
+    // 복수 정답: 정답 선지 글을 모두 잇는다. 정답이 없으면 빈 자리
+    expect(evidenceQuery({ topic: null, prompt: "문제", correctTexts: ["가", "나"], sourceQuote: "근거" })).toBe(" 문제 가 나 근거");
+    expect(evidenceQuery({ topic: null, prompt: "문제", correctTexts: [], sourceQuote: null })).toBe(" 문제  ");
   });
   it("pickChunkOnPage 는 단원 일치를 우선하고, 다음은 토큰 수", () => {
     const chunks = [

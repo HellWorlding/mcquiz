@@ -7,6 +7,7 @@ import { cleanExplanation, unitPathLabel } from "@/shared/labels";
 import { Markdown, formatOf } from "@/shared/ui/Markdown";
 import { QuestionBadges, SourceQuote } from "@/shared/ui/QuestionMeta";
 import type { ExamResultItem, ExamResultView } from "../../application/exam";
+import { gradeQuizAnswer } from "../../domain/runner";
 import { CIRCLED } from "./ExamQuestionCard";
 import { ReportButton } from "./ReportModal";
 
@@ -16,8 +17,11 @@ export type ExamResultUnit = { id: string; parent_id: string | null; no: number 
 type Props = { view: ExamResultView; units: ExamResultUnit[] };
 type ResultQuestion = ExamResultItem["question"];
 
-/** AI 채팅에 넘기는 문항 모양 (Knowledge 의 ChatDockQuestion) */
-const toChatQuestion = (q: ResultQuestion): ChatDockQuestion => ({ id: q.id, prompt: q.prompt, explanation: q.explanation, correctChoice: q.correct_choice, choices: q.choices.map((c) => ({ ord: c.ord, text: c.text })), format: formatOf(q) });
+/** AI 채팅에 넘기는 문항 모양 (Knowledge 의 ChatDockQuestion). 정답 표시는 선지의 is_correct (복수 정답) */
+const toChatQuestion = (q: ResultQuestion): ChatDockQuestion => ({ id: q.id, prompt: q.prompt, explanation: q.explanation, correctChoice: q.correct_choice, choices: q.choices.map((c) => ({ ord: c.ord, text: c.text, isCorrect: c.is_correct })), format: formatOf(q) });
+
+/** 이 선지가 (지금) 정답인가: 선지의 is_correct. 옛 모양(is_correct 없음)이면 correct_choice */
+const isAnswerChoice = (q: ResultQuestion, c: ResultQuestion["choices"][number]): boolean => c.is_correct ?? c.ord === q.correct_choice;
 
 function mmss(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -127,7 +131,7 @@ function ResultItem({ item, units, subjectId, onAsk }: { item: ExamResultItem; u
   const fmt = formatOf(q);
   const unit = q.unit_id ? unitPathLabel(units, q.unit_id) : null;
   // 채점은 제출 당시 정답(isCorrect), 표시는 현재 정답 — 둘이 어긋나면 알린다
-  const answerChanged = answer.selectedOrd !== null && answer.isCorrect !== (answer.selectedOrd === q.correct_choice);
+  const answerChanged = answer.selectedOrds.length > 0 && answer.isCorrect !== (gradeQuizAnswer(q.choices, answer.selectedOrds) === true);
   return (
     <li className="min-w-0 border-t border-border pt-4 first:border-t-0 first:pt-0">
       <p className="flex flex-wrap items-center gap-1 text-xs">
@@ -135,7 +139,7 @@ function ResultItem({ item, units, subjectId, onAsk }: { item: ExamResultItem; u
         {status === "wrong" && <span className="badge bg-bad-soft text-bad">{t("common.wrong")}</span>}
         {status === "unanswered" && <span className="badge bg-bad-soft text-bad">{t("exam.result.unanswered")}</span>}
         {answer.confused && <span className="badge bg-warn-soft text-warn">{t("quiz.confused_on")}</span>}
-        {q.correct_choice === null && <span className="badge bg-background text-muted">{t("exam.result.no_answer_set")}</span>}
+        {!q.choices.some((c) => isAnswerChoice(q, c)) && <span className="badge bg-background text-muted">{t("exam.result.no_answer_set")}</span>}
         {unit && <span className="min-w-0 break-words text-muted">{unit}</span>}
       </p>
       <div className="mt-1 flex gap-1 font-semibold">
@@ -144,8 +148,9 @@ function ResultItem({ item, units, subjectId, onAsk }: { item: ExamResultItem; u
       </div>
       <ul className="mt-2 flex flex-col gap-1.5">
         {q.choices.map((c, i) => {
-          const isAnswer = c.ord === q.correct_choice;
-          const isMine = c.ord === answer.selectedOrd;
+          // 고른 정답·놓친 정답 모두 초록, 고른 오답 빨강 (캡틴 확정 12-25)
+          const isAnswer = isAnswerChoice(q, c);
+          const isMine = answer.selectedOrds.includes(c.ord);
           const tone = isAnswer ? "border-ok bg-ok-soft" : isMine ? "border-bad bg-bad-soft" : "border-border";
           return (
             <li key={c.ord} className={`min-w-0 rounded-xl border px-3 py-2 ${tone}`}>

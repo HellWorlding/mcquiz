@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { roundScores, toUnitRoundScores, type RoundAttempt } from "./round-scores";
 
-const at = (id: string, questionId: string, unitId: string | null, isCorrect: boolean | null, createdAt: string, selectedOrd: number | null = 1): RoundAttempt => ({
+const at = (id: string, questionId: string, unitId: string | null, isCorrect: boolean | null, createdAt: string, selectedOrds: number[] = [1]): RoundAttempt => ({
   id,
   questionId,
   unitId,
   isCorrect,
   createdAt,
-  selectedOrd,
+  selectedOrds,
 });
 
 describe("L3 회독 점수", () => {
@@ -31,14 +31,18 @@ describe("L3 회독 점수", () => {
     ]);
   });
   it("채점되지 않은 풀이(헷갈림만 표시)는 회독에 들지 않는다", () => {
-    const rows = roundScores([at("a", "q1", "u", null, "2026-01-01", null), at("b", "q1", "u", true, "2026-01-02")]);
+    const rows = roundScores([at("a", "q1", "u", null, "2026-01-01", []), at("b", "q1", "u", true, "2026-01-02")]);
     expect(rows).toEqual([{ unitId: "u", roundNo: 1, n: 1, nCorrect: 1 }]);
   });
-  it("모의고사에서 안 푼 문항(selectedOrd null · isCorrect false)은 k회독의 틀림으로 센다", () => {
+  it("고른 선지가 2개인 풀이는 정답 없는 문항(isCorrect null)이어도 채점된 풀이다 (SQL 판정과 같다)", () => {
+    const rows = roundScores([at("a", "q1", "u", null, "2026-01-01", [1, 3]), at("b", "q1", "u", true, "2026-01-02", [1, 3])]);
+    expect(rows).toEqual([{ unitId: "u", roundNo: 1, n: 1, nCorrect: 0 }, { unitId: "u", roundNo: 2, n: 1, nCorrect: 1 }]);
+  });
+  it("모의고사에서 안 푼 문항(고른 선지 없음 · isCorrect false)은 k회독의 틀림으로 센다", () => {
     const rows = roundScores([
       at("a", "q1", "u", true, "2026-01-01"),
-      at("b", "q2", "u", false, "2026-01-01", null),
-      at("c", "q3", "u", false, "2026-01-01", null),
+      at("b", "q2", "u", false, "2026-01-01", []),
+      at("c", "q3", "u", false, "2026-01-01", []),
       at("d", "q2", "u", true, "2026-01-02"),
     ]);
     expect(rows).toEqual([

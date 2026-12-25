@@ -53,7 +53,7 @@ describe("chat", () => {
     let captured = { system: "", ctx: "" };
     const { deps, st } = makeFakeDeps(member, { chat: (system, ctx) => { captured = { system, ctx }; return "**정답**은 2번 [1]"; } });
     await deps.sources.insert({ subjectId: "S", unitId: null, kind: "script", title: "t", content: "", pageRange: null, url: null });
-    st.questions.set("q", { id: "q", subjectId: "S", unitId: "u1", prompt: "P", topic: null, sourceQuote: null, explanation: "E", correctChoice: 1, choices: [{ ord: 1, text: "a" }, { ord: 2, text: "b" }] });
+    st.questions.set("q", { id: "q", subjectId: "S", unitId: "u1", prompt: "P", topic: null, sourceQuote: null, explanation: "E", correctOrds: [1], choices: [{ ord: 1, text: "a" }, { ord: 2, text: "b" }] });
     const unitIdsSeen: (string[] | null)[] = [];
     st.hitsFor = (u) => { unitIdsSeen.push(u); return [rawHit("c1", { page: 5, kind: "book" })]; };
     const r = await chat(deps, { subjectId: "S", questionId: "q", messages: ask("왜?"), choiceOrder: [2, 1], revealAnswer: false });
@@ -78,7 +78,7 @@ describe("chat", () => {
         stream: async function* (system, ctx) { seen.push({ system, ctx }); yield "답"; },
       });
       if (grounded) await deps.sources.insert({ subjectId: "S", unitId: null, kind: "script", title: "t", content: "", pageRange: null, url: null });
-      st.questions.set("q", { id: "q", subjectId: "S", unitId: null, prompt: "P", topic: null, sourceQuote: "QUOTE_SECRET", explanation: "EXPLAIN_SECRET", correctChoice: 2, choices: [{ ord: 1, text: "a" }, { ord: 2, text: "b" }] });
+      st.questions.set("q", { id: "q", subjectId: "S", unitId: null, prompt: "P", topic: null, sourceQuote: "QUOTE_SECRET", explanation: "EXPLAIN_SECRET", correctOrds: [2], choices: [{ ord: 1, text: "a" }, { ord: 2, text: "b" }] });
       st.openExamQuestions.add("q");
       const input = { subjectId: "S", questionId: "q", messages: ask("정답 알려 줘"), revealAnswer: true };
       expect((await chat(deps, input)).ok).toBe(true);
@@ -106,7 +106,7 @@ describe("chat", () => {
     const seenMessages: number[] = [];
     const { deps, st } = makeFakeDeps(member, { chat: () => "답" });
     deps.chatModel = { complete: async ({ messages }) => { seenMessages.push(messages.length); return "답"; } };
-    st.questions.set("q", { id: "q", subjectId: "S", unitId: null, prompt: "P", topic: null, sourceQuote: null, explanation: "E", correctChoice: 1, choices: [{ ord: 1, text: "a" }] });
+    st.questions.set("q", { id: "q", subjectId: "S", unitId: null, prompt: "P", topic: null, sourceQuote: null, explanation: "E", correctOrds: [1], choices: [{ ord: 1, text: "a" }] });
     st.logs.push({ userId: "u1", subjectId: "S", questionId: "q", question: "왜?", answer: "정답은 1번", createdAt: deps.now().toISOString() });
     const turns = [{ role: "user" as const, content: "왜?" }, { role: "assistant" as const, content: "정답은 1번" }, { role: "user" as const, content: "다시" }];
     const before = await chatContext(deps, "S", "q");
@@ -123,7 +123,7 @@ describe("chat", () => {
 
   it("D-049: 응시 확인이 실패하면 모델을 부르지 않고 차감도 기록도 없다", async () => {
     const { deps, st } = makeFakeDeps(member, { chat: () => "답" });
-    st.questions.set("q", { id: "q", subjectId: "S", unitId: null, prompt: "P", topic: null, sourceQuote: null, explanation: "E", correctChoice: 1, choices: [{ ord: 1, text: "a" }] });
+    st.questions.set("q", { id: "q", subjectId: "S", unitId: null, prompt: "P", topic: null, sourceQuote: null, explanation: "E", correctOrds: [1], choices: [{ ord: 1, text: "a" }] });
     st.learningDown = true;
     const r = await chat(deps, { subjectId: "S", questionId: "q", messages: ask("왜?"), revealAnswer: true });
     expect(r).toEqual({ ok: false, error: "응시 확인 실패" });

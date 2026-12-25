@@ -50,6 +50,15 @@ describe("레슨 반입 use case", () => {
     expect((await importContent(deps, { kind: "lesson", mode: "check", text: JSON.stringify(doc) })).ok).toBe(true);
   });
 
+  it("확인 문항의 정답수 불일치(MD)·두 정답 필드 함께(JSON)는 거부한다 (리뷰 PR #159 I2)", async () => {
+    const { deps, imported } = fakeContentDeps(learner);
+    const md = LESSON_MD().replace("- [ ] 나\n", "- [x] 나\n> 메타: 정답수 3\n");
+    expect(await importContent(deps, { kind: "lesson", mode: "commit", text: md })).toMatchObject({ ok: false, error: expect.stringContaining("정답수 3 와 정답 표시 2개가 다름") });
+    const doc = { subject_id: SUBJECT, unit_path: ["1장", "나 절"], title: "JSON 레슨", body_md: "## 가\n글", check_questions: [{ prompt: "질문", choices: ["a", "b", "c", "d"], correct_choice: 1, correct_choices: [1, 3] }] };
+    expect(await importContent(deps, { kind: "lesson", mode: "commit", content: doc })).toMatchObject({ ok: false, error: expect.stringContaining("함께 쓸 수 없음") });
+    expect(imported).toHaveLength(0);
+  });
+
   it("단원 경로가 없으면 새 단원을 만들지 않고 실패한다", async () => {
     const { deps, imported } = fakeContentDeps(learner);
     const r = await importContent(deps, { kind: "lesson", mode: "commit", text: LESSON_MD({ unit: "1장 > 없는 절" }) });
@@ -197,6 +206,19 @@ describe("내보내기 use case", () => {
     if (!r.ok) return;
     expect((await importContent(deps, { kind: "lesson", mode: "commit", content: r.data.items[0].content })).ok).toBe(true);
     expect(imported[0].questions).toHaveLength(1);
+  });
+  it("복수 정답 확인 문항(선지 is_correct): MD 는 정답마다 [x], JSON 은 correct_choices — 다시 반입하면 목록으로 (단일은 옛 모양)", async () => {
+    const multi = { lessonId: "l1", ord: 2, question: { ...check.question, prompt: "모두 고르시오", choices: check.question.choices.map((c) => ({ ...c, is_correct: c.ord !== 2 && c.ord !== 4 })), correct_choice: null } };
+    const { deps, imported } = fakeContentDeps(learner, { lessons: [lesson], checks: [check, multi] });
+    for (const format of ["md", "json"] as const) {
+      const r = await exportContent(deps, { kind: "lesson", subjectId: SUBJECT, format });
+      if (!r.ok) throw new Error(r.error);
+      const content = r.data.items[0].content;
+      if (typeof content === "string") expect(content.match(/^- \[x\]/gm)).toHaveLength(3);
+      else expect((content.check_questions as Record<string, unknown>[]).map((q) => [q.correct_choice, q.correct_choices, (q.choices as object[])[0]])).toEqual([[2, undefined, check.question.choices[0]], [undefined, [1, 3], check.question.choices[0]]]);
+      expect((await importContent(deps, { kind: "lesson", mode: "commit", ...(typeof content === "string" ? { text: content } : { content }) })).ok).toBe(true);
+      expect(imported.at(-1)!.questions.map((q) => [q.correct_choice, q.correct_choices])).toEqual([[2, undefined], [undefined, [1, 3]]]);
+    }
   });
   it("요약을 내보내 다시 반입한다", async () => {
     const seeded = fakeContentDeps(learner);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { findEvidence, locateChunk, searchSources } from "./search";
 import { filePage, filePageUrl, splitBookFile, uploadWholeFile } from "./files";
 import { admin, bytes, makeFakeDeps, member, rawHit } from "./fakes.test-util";
@@ -47,13 +47,22 @@ describe("findEvidence", () => {
   it("정답 선지·주제어·근거 인용으로 질의하고 단원 라벨을 돌려준다", async () => {
     const { deps, st } = makeFakeDeps(member);
     st.units.push({ id: "u3", no: 3, title: "응용 연수", parentId: null });
-    st.questions.set("q", { id: "q", subjectId: "S", unitId: "u3", prompt: "연수의 종류는?", topic: "연수", sourceQuote: null, explanation: null, correctChoice: 2, choices: [{ ord: 1, text: "틀림" }, { ord: 2, text: "직무연수" }] });
+    st.questions.set("q", { id: "q", subjectId: "S", unitId: "u3", prompt: "연수의 종류는?", topic: "연수", sourceQuote: null, explanation: null, correctOrds: [2], choices: [{ ord: 1, text: "틀림" }, { ord: 2, text: "직무연수" }] });
     let seen: string[] | null = null;
     st.hitsFor = (unitIds) => { seen = unitIds; return [rawHit("c1", { unitId: "u3" }), rawHit("c2", { unitId: "u3" })]; };
     const r = await findEvidence(deps, "q");
     expect(r.ok && r.data.unitTitle).toBe("3강 - 응용 연수");
     expect(r.ok && r.data.hits.map((h) => h.scope)).toEqual(["unit", "unit"]);
     expect(seen).toEqual(["u3"]);
+  });
+  it("복수 정답 문항은 정답 선지 글을 모두 검색어에 넣는다 (오답 선지 글은 넣지 않는다)", async () => {
+    const { deps, st } = makeFakeDeps(member);
+    st.questions.set("q", { id: "q", subjectId: "S", unitId: null, prompt: "고르시오", topic: null, sourceQuote: null, explanation: null, correctOrds: [1, 3], choices: [{ ord: 3, text: "전보" }, { ord: 2, text: "오답글" }, { ord: 1, text: "직무연수" }] });
+    const spy = vi.spyOn(deps.chunks, "keywordSearch");
+    await findEvidence(deps, "q");
+    const tokens = spy.mock.calls[0][0].tokens;
+    expect(tokens).toEqual(expect.arrayContaining(["직무연수", "전보"]));
+    expect(tokens).not.toContain("오답글");
   });
 });
 

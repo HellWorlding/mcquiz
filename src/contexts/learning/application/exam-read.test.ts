@@ -37,13 +37,13 @@ const hide = (deps: Awaited<ReturnType<typeof started>>["deps"], gone: string) =
 describe("getExamPaper (응시 화면)", () => {
   it("ME1: 응답 JSON 에 정답·해설·힌트·근거·단원·주제·태그·난이도가 없다", async () => {
     const { deps, id } = await started();
-    await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrd: 2, confused: true });
+    await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrds: [2], confused: true });
     const r = await getExamPaper(deps, { id });
     expect(r.ok).toBe(true);
     const json = JSON.stringify(r);
     for (const k of FORBIDDEN) expect(json).not.toContain(k);
-    expect(r.ok && r.data.questions[0]).toEqual({ number: 1, question: { id: "q1", prompt: "문제 q1", format: "markdown", choices: [1, 2, 3, 4].map((ord) => ({ ord, text: `선지${ord}` })) } });
-    expect(r.ok && r.data.answers).toEqual([{ questionId: "q1", selectedOrd: 2, confused: true }]);
+    expect(r.ok && r.data.questions[0]).toEqual({ number: 1, question: { id: "q1", prompt: "문제 q1", format: "markdown", choices: [1, 2, 3, 4].map((ord) => ({ ord, text: `선지${ord}` })), answerCount: 1 } });
+    expect(r.ok && r.data.answers).toEqual([{ questionId: "q1", selectedOrds: [2], confused: true }]);
     expect(r.ok && r.data.remainingSec).toBe(600);
   });
 
@@ -84,9 +84,9 @@ describe("getExamResult (결과 화면)", () => {
   /** q1 맞음, q2 틀림, q3 안 품, q4 맞음+헷갈림 → 60초 뒤 제출 */
   async function submitted(opts: Parameters<typeof started>[0] = {}) {
     const f = await started(opts);
-    await saveExamAnswer(f.deps, { sittingId: f.id, questionId: "q1", selectedOrd: 1 });
-    await saveExamAnswer(f.deps, { sittingId: f.id, questionId: "q2", selectedOrd: 3 });
-    await saveExamAnswer(f.deps, { sittingId: f.id, questionId: "q4", selectedOrd: 4, confused: true });
+    await saveExamAnswer(f.deps, { sittingId: f.id, questionId: "q1", selectedOrds: [1] });
+    await saveExamAnswer(f.deps, { sittingId: f.id, questionId: "q2", selectedOrds: [3] });
+    await saveExamAnswer(f.deps, { sittingId: f.id, questionId: "q4", selectedOrds: [4], confused: true });
     f.st.now = at(60);
     await submitExam(f.deps, { sittingId: f.id });
     return f;
@@ -95,6 +95,24 @@ describe("getExamResult (결과 화면)", () => {
   it("미제출 응시는 err", async () => {
     const { deps, id } = await started();
     expect(await getExamResult(deps, { id })).toEqual({ ok: false, error: "아직 제출하지 않은 응시입니다" });
+  });
+
+  it("복수 정답(MA12·MA15): 고른 집합 = 정답 집합일 때만 맞음, 일부만 고르면 틀림, 고른 선지가 없으면 안 품(점수상 오답)", async () => {
+    const f = fakeDeps(user, { now: T0, questions: ids.map((id) => full(id)), examKey: { q1: [1, 3], q2: [1, 3], q3: 3, q4: [2, 4] } });
+    const s = await startExam(f.deps, { subjectId: "S", setId: "set1", durationSec: 600 });
+    if (!s.ok) throw new Error(s.error);
+    const id = s.data.sittingId;
+    for (const [questionId, selectedOrds] of [["q1", [3, 1]], ["q2", [1]], ["q4", []]] as const) await saveExamAnswer(f.deps, { sittingId: id, questionId, selectedOrds: [...selectedOrds], confused: questionId === "q4" });
+    expect((await submitExam(f.deps, { sittingId: id })).ok).toBe(true);
+    const r = await getExamResult(f.deps, { id });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.data.summary).toEqual({ total: 4, correct: 1, wrong: 1, unanswered: 2 });
+    expect([...r.data.rest, ...r.data.review].sort((x, y) => x.number - y.number).map((x) => [x.status, x.answer.selectedOrds])).toEqual([
+      ["correct", [1, 3]],
+      ["wrong", [1]],
+      ["unanswered", []],
+      ["unanswered", []],
+    ]);
   });
 
   it("배점이 없는 문항이 있으면 ratio, 요약·소요 시간·사유", async () => {
@@ -117,9 +135,9 @@ describe("getExamResult (결과 화면)", () => {
     const r = await getExamResult(deps, { id });
     if (!r.ok) throw new Error(r.error);
     expect(r.data.review.map((x) => [x.number, x.status, x.answer])).toEqual([
-      [2, "wrong", { selectedOrd: 3, confused: false, isCorrect: false }],
-      [3, "unanswered", { selectedOrd: null, confused: false, isCorrect: false }],
-      [4, "correct", { selectedOrd: 4, confused: true, isCorrect: true }],
+      [2, "wrong", { selectedOrds: [3], confused: false, isCorrect: false }],
+      [3, "unanswered", { selectedOrds: [], confused: false, isCorrect: false }],
+      [4, "correct", { selectedOrds: [4], confused: true, isCorrect: true }],
     ]);
     expect(r.data.rest.map((x) => x.number)).toEqual([1]);
     expect(r.data.rest[0].question).toMatchObject({ correct_choice: 1, explanation: "SECRET_EXPLANATION" });

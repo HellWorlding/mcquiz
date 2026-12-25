@@ -211,11 +211,12 @@ export type PublishRequest = {
   /** 요청 시점 세트 내용 해시(스냅샷) */
   contentHash: string | null;
 };
-/** 공개 대상 문항 값. correct 는 1부터 */
+/** 공개 대상 문항 값. 선지는 ord 순 */
 export type PublishQuestion = {
   prompt: string;
   choices: { text: string; explanation?: string }[];
-  correct: number | null;
+  /** 정답 선지 위치 목록 (1부터, 오름차순). 복수 정답이면 여럿, 빈 목록 = 정답 없음 (선지의 정답 표시 is_correct 로 계산) */
+  correct: number[];
   explanation?: string;
   hint?: string;
   difficulty?: 1 | 2 | 3 | 4;

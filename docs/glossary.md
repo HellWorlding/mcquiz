@@ -19,7 +19,8 @@
 | 문항 마크다운 문서 | QuestionDoc | 문항 묶음을 사람·AI 가 쓰고 읽는 마크다운 문서. `# 과목` / `## 단원` / `### 번호.` / 질문문 / 체크박스 선지(`- [x]` 정답) / 해설 / `n)` 선지 해설 / `> 메타:` 줄. 반입(MCP `markdown`, 파일)과 내보내기(저장함·`list_questions`)가 같은 형식 | parseQuestionDoc, toQuestionDoc | 왕복 불변식 R1 |
 | 풀이 기록 절 | RecordSection | 내보낸 문서 끝의 `## 풀이 기록` 이후. 내 풀이·메모·단원표. 재반입 때 무시 | QUESTION_DOC_RECORD_HEADING | |
 | 선지 | Choice | 문항의 보기 4~5개 | choices | |
-| 정답 | CorrectChoice | 정답 선지 번호(ord) | correct_choice | |
+| 정답 | CorrectChoice | 정답인 선지. 선지마다 정답 표시를 둔다(복수 정답 가능, 선지 2~10개) | choices.is_correct (옛 correct_choice 는 정답이 하나일 때만 그 ord, 아니면 null — 조각 12 에서 제거) | |
+| 정답 수 | AnswerCount | 문항의 정답 선지 개수. 응시 중에도 보여 준다(어느 선지인지는 숨김) | answerCount, 반입 `정답수`·answer_count | |
 | 해설 | Explanation | 문항·선지 해설 | explanation | |
 | 힌트 | Hint | | hint | |
 | 공개 / 제한 | public / restricted | 과목 가시성 | visibility | |
@@ -63,7 +64,7 @@
 | 한국어 | 영어 | 뜻 | 지금 코드 | 비고 |
 |---|---|---|---|---|
 | 풀이 | Attempt | 문항 하나에 대한 한 번의 응답 | attempts | |
-| 선택 | SelectedChoice | 고른 선지 ord | selected_ord | |
+| 고른 선지 | SelectedChoices | 풀이에서 고른 선지 ord 들. 정답 집합과 같아야 맞음 | attempt_choices(attempt_id, ord) (옛 selected_ord 는 하나일 때만) | |
 | 정답/오답 | correct / wrong | | is_correct | |
 | 헷갈림 | Confused | 풀이 때 표시한 불확실 | attempts.confused | |
 | 최근 헷갈림 | ConfusedAfter | 마지막 풀이 이후에도 헷갈림 상태 | confused_after | 뜻이 다르므로 이름 유지 |
@@ -91,7 +92,7 @@
 | 모의고사 전용 과목 | ExamOnlySubject (`subjects.exam_only`) | 첫 화면에 회차(세트)만 보이고 일반 퀴즈는 서버가 거부하는 과목. 관리자는 예외. 켜기는 CLI `subject exam-only` | catalog Subject.examOnly, learning quiz.ts EXAM_ONLY_ERROR | D-032 |
 | 시험지 | ExamPaper | 모의고사의 문항 목록. 종류 `fixed`(고정: 세트 그대로) / `drawn`(추출: 조건으로 뽑음) | exam_sittings.paper_kind, question_ids | 세트(QuestionSet)는 반입 단위로 유지. 1차는 `fixed` 만 |
 | 응시 | ExamSitting | 사용자가 시험지를 한 번 푸는 것(시작~제출) | exam_sittings, exam_start | Attempt(풀이)·QuizSession 과 다른 말. 이어서 풀기 목록에 안 나온다 |
-| 답안 | ExamAnswer | 응시 중 문항별 고른 선지 | exam_answers, exam_answer | SelectedChoice 와 같은 ord 를 쓴다 |
+| 답안 | ExamAnswer | 응시 중 문항별 고른 선지(여러 개) | exam_answers, exam_answer_choices, exam_answer | SelectedChoices 와 같은 ord 를 쓴다 |
 | 답안지(OMR) | OmrPanel | 번호×선지 버블 패널(UI 용어) | ExamRunner | UI 라벨 "답안지" |
 | 시험 시간 | TimeLimit (duration_sec) | 응시 제한 시간 | exam_sittings.duration_sec | 소요 시간(ElapsedSec)과 구분. 5~180분, 5분 단위 |
 | 마감 시각 | Deadline | started_at + 시험 시간(서버 시각) | deadlineOf | |
@@ -136,7 +137,7 @@
 | 동의 | OAuthConsent | 커넥터 허용 화면 | /oauth/consent |
 | 반입 형식 | ImportFormat | JSON 문항 형식 또는 문항 마크다운 문서(QuestionDoc). MCP `import_questions` 는 `questions`(JSON) 또는 `markdown` + `subject_id`, 1회 100문항 | parse-json, question-doc, get_authoring_guide |
 | 내보내기 형식 | SavedExportFormat | JSON, 또는 마크다운(QuestionDoc + `## 풀이 기록` 절) | export.ts |
-| 서버 버전 | ServerVersion | MCP 서버 버전. `list_subjects` 가 `server_version`·`tool_count` 로 알린다. 입력 모양이나 도구 메타데이터가 바뀌면 도구 목록 새로고침(안 되면 커넥터 재추가) | SERVER_VERSION (2.7.0) |
+| 서버 버전 | ServerVersion | MCP 서버 버전. `list_subjects` 가 `server_version`·`tool_count` 로 알린다. 입력 모양이나 도구 메타데이터가 바뀌면 도구 목록 새로고침(안 되면 커넥터 재추가) | SERVER_VERSION (2.9.0) |
 | 도구 힌트 | ToolHints | 도구 성격 표시. MCP ToolAnnotations 의 `readOnlyHint`·`destructiveHint`·`idempotentHint`·`openWorldHint`. 클라이언트가 읽기·쓰기를 가르는 데 쓰고, 권한 판단에는 쓰지 않는다(RLS) | ToolHints, READ_ONLY, WRITE |
 
 ## 6b. Authoring (출제) — 사용자 생성 (D-039, 2026-12-09)

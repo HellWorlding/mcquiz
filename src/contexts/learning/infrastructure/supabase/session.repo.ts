@@ -1,6 +1,6 @@
 import type { Db } from "@/shared/db/types";
 import type { SessionRepo } from "../../application/ports";
-import type { SessionAnswer } from "../../domain/types";
+import { normalizeSessionAnswers } from "../../domain/runner";
 
 export function sessionRepo(db: Db): SessionRepo {
   const t = () => db.schema("learning").from("quiz_sessions");
@@ -15,7 +15,7 @@ export function sessionRepo(db: Db): SessionRepo {
         title: data.title,
         questionIds: data.question_ids,
         position: data.position,
-        answers: (data.answers ?? {}) as Record<string, SessionAnswer>,
+        answers: normalizeSessionAnswers(data.answers),
         finished: data.finished,
         updatedAt: data.updated_at,
       };

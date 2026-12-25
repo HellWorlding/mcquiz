@@ -8,7 +8,7 @@ export type CatalogApiLike = {
   getSubject(id: string): Promise<{ id: string; name: string } | null>;
   listUnits(subjectId: string): Promise<{ id: string; no: number | null; title: string; parentId: string | null }[]>;
   questionsByIds(ids: string[]): Promise<
-    { id: string; subjectId: string; unitId: string | null; prompt: string; topic: string | null; sourceQuote: string | null; explanation: string | null; correctChoice: number | null; choices: { ord: number; text: string }[] }[]
+    { id: string; subjectId: string; unitId: string | null; prompt: string; topic: string | null; sourceQuote: string | null; explanation: string | null; choices: { ord: number; text: string; isCorrect?: boolean }[] }[]
   >;
   createUnit(input: { subjectId: string; parentId: string | null; title: string; no: number | null }): Promise<unknown>;
 };
@@ -27,7 +27,7 @@ export function catalogAdapter(catalog: CatalogApiLike): CatalogPort {
         topic: q.topic,
         sourceQuote: q.sourceQuote,
         explanation: q.explanation,
-        correctChoice: q.correctChoice,
+        correctOrds: [...new Set(q.choices.filter((c) => c.isCorrect === true).map((c) => c.ord))].sort((a, b) => a - b),
         choices: q.choices.map((c) => ({ ord: c.ord, text: c.text })),
       };
       return ref;

@@ -9,9 +9,11 @@ import { ExamQuestionCard } from "./ExamQuestionCard";
 import { OmrPanel, omrBubbleCount, type OmrRow } from "./OmrPanel";
 import { ExamSubmitModal } from "./ExamSubmitModal";
 import { ExamOmrSheet } from "./ExamOmrSheet";
+import { toggleExamPick } from "../exam-pick";
 
-type Answer = { selectedOrd: number | null; confused: boolean };
-const EMPTY: Answer = { selectedOrd: null, confused: false };
+type Answer = { selectedOrds: readonly number[]; confused: boolean };
+const EMPTY: Answer = { selectedOrds: [], confused: false };
+const ordsOf = (a: Answer): number[] => [...a.selectedOrds];
 const RETRY_MS = 1500;
 /** 클라이언트 마감을 서버 마감보다 앞당기는 안전 여유 */
 const SAFETY_MS = 1000;
@@ -72,9 +74,9 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
   const total = questions.length;
   const resultHref = `/exam/${sitting.id}/result`;
 
-  const [answers, setAnswers] = useState<Map<string, Answer>>(
-    () => new Map(paper.answers.map((a) => [a.questionId, { selectedOrd: a.selectedOrd, confused: a.confused }])),
-  );
+  const [answers, setAnswers] = useState<Map<string, Answer>>(() => new Map(paper.answers.map((a) => [a.questionId, { selectedOrds: a.selectedOrds, confused: a.confused }])));
+  /** 정답 수만큼 고른 뒤 다른 선지를 누른 문항 — 그 문항 카드에 안내를 띄운다(고르기·해제하면 지운다) */
+  const [fullId, setFullId] = useState<string | null>(null);
   const answersRef = useRef(answers);
   const [idx, setIdx] = useState(0);
   const [failed, setFailed] = useState<Map<string, SaveFail>>(() => new Map());
@@ -113,7 +115,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
   const saveOnce = (qid: string, failState: SaveFail): Promise<boolean> => {
     const a = answersRef.current.get(qid) ?? EMPTY;
     setPending((n) => n + 1);
-    const p = saveExamAnswerAction({ sittingId: sitting.id, questionId: qid, selectedOrd: a.selectedOrd, confused: a.confused })
+    const p = saveExamAnswerAction({ sittingId: sitting.id, questionId: qid, selectedOrds: ordsOf(a), confused: a.confused })
       .then((r) => r.ok)
       .catch(() => false)
       .then((ok) => {
@@ -173,20 +175,29 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
   };
 
   const locked = () => submittedRef.current || expiredRef.current;
-  /** ord 선택(라디오처럼: 같은 선지를 다시 눌러도 유지). 해제는 clearChoice */
+  /** 정답 수(응시용 문항이 싣는 개수, Q-26 A). 문항이 빠졌으면 1 */
+  const answerCountOf = (qid: string): number => questions[ids.indexOf(qid)]?.question?.answerCount ?? 1;
+  /** ord 고르기·해제(토글). 단일 정답은 다른 선지를 누르면 바꿔 고르고, 복수 정답은 정답 수까지만 (exam-pick) */
   const choose = (qid: string, ord: number) => {
-    if (locked() || answerOf(qid).selectedOrd === ord) return;
-    update(qid, { selectedOrd: ord });
+    if (locked()) return;
+    const step = toggleExamPick(answerOf(qid).selectedOrds, ord, answerCountOf(qid));
+    if ("full" in step) return setFullId(qid);
+    setFullId(null);
+    update(qid, { selectedOrds: step.ords });
   };
   const clearChoice = (qid: string) => {
-    if (locked() || answerOf(qid).selectedOrd === null) return;
-    update(qid, { selectedOrd: null });
+    if (locked() || answerOf(qid).selectedOrds.length === 0) return;
+    setFullId(null);
+    update(qid, { selectedOrds: [] });
   };
   const toggleConfused = (qid: string) => {
     if (locked()) return;
     update(qid, { confused: !answerOf(qid).confused });
   };
-  const goTo = (i: number) => setIdx(Math.min(Math.max(0, i), total - 1));
+  const goTo = (i: number) => {
+    setFullId(null);
+    setIdx(Math.min(Math.max(0, i), total - 1));
+  };
   // 문항이 바뀌면 화면 맨 위부터 — 머리 줄(←/→)과 새 문항 머리가 보이게(풀이 화면과 같다). 이동 경로(위·아래 버튼, 단축키, 답안지)가 모두 idx 를 바꾸므로 여기 한 곳에서.
   // 그리기 전(layout effect)에 옮겨 옛 위치에서 한 번 그려지는 튐을 막는다. 모바일 답안지 시트가 열려 있으면 뒤 본문을 움직이지 않는다.
   // 마지막으로 본 idx 와 비교하므로 첫 마운트(StrictMode 이중 실행 포함)·시트 닫힘에서는 스크롤하지 않는다
@@ -255,16 +266,14 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
 
   const left = useExamCountdown(sitting.startedAt, sitting.durationSec, paper.serverNow, handleTimeout);
 
-  const answerList = useMemo(() => [...answers].map(([questionId, a]) => ({ questionId, ...a })), [answers]);
+  const answerList = useMemo(() => [...answers].map(([questionId, a]) => ({ questionId, selectedOrds: ordsOf(a), confused: a.confused })), [answers]);
   const unanswered = useMemo(() => unansweredNumbers(ids, answerList), [ids, answerList]);
 
-  /** 화면 번호(선지 위치 1..) ↔ 저장 값(선지 ord). 문항이 빠졌으면 위치 = ord */
-  const posOf = (i: number, ord: number | null): number | null => {
-    if (ord === null) return null;
+  /** 화면 번호(선지 위치 1..) ↔ 저장 값(선지 ord). 문항이 빠졌으면 위치 = ord, 지금 선지에 없는 ord 는 뺀다 */
+  const positionsOf = (i: number, ords: readonly number[]): number[] => {
     const q = questions[i]?.question;
-    if (!q) return ord;
-    const p = q.choices.findIndex((c) => c.ord === ord);
-    return p < 0 ? null : p + 1;
+    if (!q) return [...ords];
+    return ords.map((o) => q.choices.findIndex((c) => c.ord === o) + 1).filter((p) => p > 0);
   };
   const ordAt = (i: number, pos: number): number | null => {
     const q = questions[i]?.question;
@@ -275,7 +284,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
   const rows: OmrRow[] = questions.map((item, i) => {
     const qid = ids[i];
     const a = answers.get(qid) ?? EMPTY;
-    return { number: item.number, selectedPos: posOf(i, a.selectedOrd), choiceCount: item.question?.choices.length ?? 0, confused: a.confused, saveFailed: failed.has(qid) };
+    return { number: item.number, selectedPositions: positionsOf(i, a.selectedOrds), choiceCount: item.question?.choices.length ?? 0, confused: a.confused, saveFailed: failed.has(qid) };
   });
   const bubbles = omrBubbleCount(questions.map((q) => q.question?.choices.length ?? 0));
 
@@ -307,7 +316,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
     return () => mq.removeEventListener("change", onChange);
   }, [sheetOpen]);
 
-  /** 단축키: 1~5 선지, ←/→ 이동, Q 헷갈림. Enter 는 쓰지 않는다(오제출 방지). 입력 중·모달/시트 열림 중엔 무시 */
+  /** 단축키: 1~9·0(10번) 선지 고르기·해제, ←/→ 이동, Q 헷갈림. Enter 는 쓰지 않는다(오제출 방지). 입력 중·모달/시트 열림 중엔 무시 */
   useEffect(() => {
     if (confirmOpen || sheetOpen || expired) return;
     const onKey = (e: KeyboardEvent) => {
@@ -327,8 +336,8 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
         toggleConfused(curId);
         return;
       }
-      if (/^[1-5]$/.test(e.key)) {
-        const c = cur?.question?.choices[Number(e.key) - 1];
+      if (/^[0-9]$/.test(e.key)) {
+        const c = cur?.question?.choices[e.key === "0" ? 9 : Number(e.key) - 1];
         if (!c) return;
         e.preventDefault();
         choose(curId, c.ord);
@@ -372,7 +381,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
           </span>
           <button
             type="button"
-            className={`${curAnswer.selectedOrd !== null ? "btn-primary" : "btn-secondary"} min-h-11 min-w-24 shrink-0 grow basis-0 px-3 text-lg leading-6 disabled:opacity-30`}
+            className={`${curAnswer.selectedOrds.length > 0 ? "btn-primary" : "btn-secondary"} min-h-11 min-w-24 shrink-0 grow basis-0 px-3 text-lg leading-6 disabled:opacity-30`}
             disabled={idx + 1 >= total}
             aria-label={t("common.next")}
             title={t("common.next")}
@@ -387,8 +396,9 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
             key={curId}
             number={cur.number}
             question={cur.question}
-            selectedOrd={curAnswer.selectedOrd}
+            selectedOrds={curAnswer.selectedOrds}
             confused={curAnswer.confused}
+            full={fullId === curId}
             saveFailed={failed.get(curId) ?? null}
             onSelect={(ord) => choose(curId, ord)}
             onClear={() => clearChoice(curId)}
@@ -417,9 +427,10 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
             {t("exam.run.submit")}
           </button>
         </div>
-        <p className="hidden text-xs text-muted md:block">{t("exam.run.shortcuts")}</p>
+        <p className="hidden text-xs text-muted md:block">{t("exam.run.shortcuts_ten")}</p>
       </section>
-      <aside className="sticky top-20 hidden w-56 shrink-0 md:block">
+      {/* 선지가 많은(6개 이상) 시험지는 버블 줄이 넓어지므로 최소 폭만 정한다 */}
+      <aside className="sticky top-20 hidden min-w-56 shrink-0 md:block">
         <OmrPanel rows={rows} bubbles={bubbles} currentIndex={idx} answeredCount={answeredCount} onPick={pickFromOmr} onJump={goTo} />
       </aside>
       <ExamOmrSheet open={sheetOpen} onClose={() => setSheetOpen(false)} rows={rows} bubbles={bubbles} currentIndex={idx} answeredCount={answeredCount} onPick={pickFromOmr} onJump={goTo} />

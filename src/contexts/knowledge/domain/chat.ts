@@ -9,7 +9,8 @@ export type ChatLang = "ko" | "en";
 export type ChatQuestionContext = {
   prompt: string;
   explanation: string | null;
-  correctChoice: number | null;
+  /** 정답 선지 ord 들 (복수 정답이면 여럿, 빈 목록 = 정답 없음) */
+  correctOrds: readonly number[];
   unitId: string | null;
   choices: { ord: number; text: string }[];
 };
@@ -43,11 +44,11 @@ export function answerDisclosure(revealRequested: boolean, inOpenExam: boolean):
   return revealRequested ? "shown" : "hint";
 }
 
-/** 문항 맥락 문자열. hint 면 정답 표시는 남기되 학습자에게 공개하지 말라고 적고, withheld 면 정답 표시도 해설도 넣지 않는다 */
+/** 문항 맥락 문자열. 정답 선지마다 표시한다(복수 정답). hint 면 정답 표시는 남기되 학습자에게 공개하지 말라고 적고, withheld 면 정답 표시도 해설도 넣지 않는다 */
 export function questionContextText(q: ChatQuestionContext, disclosure: AnswerDisclosure, choiceOrder?: number[] | null): string {
   const choices = orderChoices(q.choices, choiceOrder);
   const mark = disclosure === "shown" ? " (정답)" : disclosure === "hint" ? " (정답 — 학습자에게 아직 공개하지 말 것)" : "";
-  return `문항: ${q.prompt}\n${choices.map((c, i) => `${i + 1}) ${c.text}${c.ord === q.correctChoice ? mark : ""}`).join("\n")}${disclosure === "shown" && q.explanation ? `\n해설: ${q.explanation}` : ""}`;
+  return `문항: ${q.prompt}\n${choices.map((c, i) => `${i + 1}) ${c.text}${q.correctOrds.includes(c.ord) ? mark : ""}`).join("\n")}${disclosure === "shown" && q.explanation ? `\n해설: ${q.explanation}` : ""}`;
 }
 
 /** 검색 조각 → 프롬프트의 [자료] 본문 */

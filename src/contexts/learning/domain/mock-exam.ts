@@ -1,27 +1,32 @@
 /**
  * 모의고사(MockExam) 순수 규칙: 마감·남은 시간, 기본 시험 시간, 안 푼 번호, 채점, 결과 묶음, OMR 스크롤.
  * 시계는 인자로 받는다. DB·UI·추출(뽑기)·선지 섞기는 여기 없다.
- * 선지 ord 는 1 이상 정수만 고른 것으로 본다. 상한(1..5, 문항 선지 수)은 DB 제약과 use case 가 막는다.
+ * 선지 ord 는 1 이상 정수만 고른 것으로 본다. 상한(1..10, 문항 선지 수)은 DB 함수와 use case 가 막는다.
+ * 채점은 복수 정답 Q-25 A(고른 선지 집합 = 정답 집합일 때만 정답, @/shared/answer gradeSelection). 고른 선지가 없으면 안 푼 문항(점수상 오답, MA15).
  * 시험지 문항 id 는 서로 다르다(ME11: 시작 때 고정, DB 가 유일 보장) — 여기서 따로 검사하지 않는다.
  */
+import { gradeSelection } from "@/shared/answer";
 import type { QuizQuestion } from "./types";
 
 /**
  * 응시용 문항 (ME1, D-031). 정답·해설·선지 해설·힌트·근거·단원·주제·태그·난이도·배점은 타입에 없다 —
  * 화면에서 숨기는 것이 아니라 보내지 않는다.
+ * answerCount 는 정답 수(Q-26 A: 응시 중에도 개수는 보인다, MA17). 어느 선지가 정답인지는 싣지 않는다. 정답 미지정이면 0
  */
-export type ExamQuestionView = { id: string; prompt: string; format: QuizQuestion["format"]; choices: { ord: number; text: string }[] };
+export type ExamQuestionView = { id: string; prompt: string; format: QuizQuestion["format"]; choices: { ord: number; text: string }[]; answerCount: number };
 
-/** 풀이용 문항에서 응시에 보낼 필드만 골라 새 객체로 (복사 뒤 지우지 않는다) */
+/** 풀이용 문항에서 응시에 보낼 필드만 골라 새 객체로 (복사 뒤 지우지 않는다). 선지에 is_correct 가 빠진 옛 모양이면 correct_choice 로 센다 */
 export function examQuestionView(q: QuizQuestion): ExamQuestionView {
-  return { id: q.id, prompt: q.prompt, format: q.format, choices: q.choices.map((c) => ({ ord: c.ord, text: c.text })) };
+  const marked = q.choices.every((c) => typeof c.is_correct === "boolean");
+  const answerCount = marked ? q.choices.filter((c) => c.is_correct).length : q.correct_choice === null ? 0 : 1;
+  return { id: q.id, prompt: q.prompt, format: q.format, choices: q.choices.map((c) => ({ ord: c.ord, text: c.text })), answerCount };
 }
 
-/** 시험지의 한 문항. points 는 배점(없으면 null) */
-export type ExamQuestionRef = { id: string; correctOrd: number; points: number | null };
+/** 시험지의 한 문항. correctOrds 는 정답 선지 ord 들(빈 목록 = 정답 미지정 → 고르면 오답), points 는 배점(없으면 null) */
+export type ExamQuestionRef = { id: string; correctOrds: readonly number[]; points: number | null };
 
-/** 응시자의 답안 한 행. selectedOrd 가 null 이면 고르지 않은 것(헷갈림만 표시한 경우 등) */
-export type ExamAnswer = { questionId: string; selectedOrd: number | null; confused: boolean };
+/** 응시자의 답안 한 행. selectedOrds 가 비면 고르지 않은 것(헷갈림만 표시한 경우 등) */
+export type ExamAnswer = { questionId: string; selectedOrds: readonly number[]; confused: boolean };
 
 /** 응시 시각 정보. startedAt 은 ISO 문자열 */
 export type ExamSittingTiming = { startedAt: string; durationSec: number };
@@ -31,9 +36,10 @@ export type ExamQuestionStatus = "correct" | "wrong" | "unanswered";
 /** 문항별 채점 결과 (시험지 순서) */
 export type GradedExamQuestion = {
   questionId: string;
-  selectedOrd: number | null;
+  /** 고른 선지 ord 오름차순(중복·1 이상 정수가 아닌 값 제외). 빈 목록 = 안 품 */
+  selectedOrds: number[];
   /** gradeStored 는 정답 번호를 보지 않으므로 null */
-  correctOrd: number | null;
+  correctOrds: number[] | null;
   status: ExamQuestionStatus;
   confused: boolean;
 };
@@ -105,10 +111,10 @@ function answerMap(answers: readonly ExamAnswer[]): Map<string, ExamAnswer> {
   return new Map(answers.map((a) => [a.questionId, a]));
 }
 
-/** 고른 선지로 인정하는 ord: 1 이상 정수. 그 밖(null·0·음수·소수·NaN)은 안 푼 것 */
-function chosenOrd(a: ExamAnswer | undefined): number | null {
-  const ord = a?.selectedOrd;
-  return typeof ord === "number" && Number.isInteger(ord) && ord >= 1 ? ord : null;
+/** 고른 선지로 인정하는 ord: 1 이상 정수(중복 제거, 오름차순). 그 밖(0·음수·소수·NaN)은 버린다 — 남는 것이 없으면 안 푼 것 */
+function chosenOrds(a: ExamAnswer | undefined): number[] {
+  const ords = (a?.selectedOrds ?? []).filter((o) => typeof o === "number" && Number.isInteger(o) && o >= 1);
+  return [...new Set(ords)].sort((x, y) => x - y);
 }
 
 /** ME9. 답안이 없거나 고른 선지(1 이상 정수)가 없는 문항의 시험지 번호(1부터) 오름차순 */
@@ -116,21 +122,21 @@ export function unansweredNumbers(questionIds: readonly string[], answers: reado
   const byId = answerMap(answers);
   const out: number[] = [];
   questionIds.forEach((id, i) => {
-    if (chosenOrd(byId.get(id)) === null) out.push(i + 1);
+    if (chosenOrds(byId.get(id)).length === 0) out.push(i + 1);
   });
   return out;
 }
 
 const hasPoints = (q: Pick<ExamQuestionRef, "points">): boolean => typeof q.points === "number" && Number.isFinite(q.points) && q.points > 0;
 
-/** 채점. 답안에 없는 문항은 안 푼 것, 문항 목록에 없는 답안은 무시 */
+/** 채점(응시 중 화면·검증용, DB exam_finalize 와 같은 규칙). 답안에 없는 문항은 안 푼 것, 문항 목록에 없는 답안은 무시. 정답 미지정 문항을 고르면 오답 */
 export function grade(questions: readonly ExamQuestionRef[], answers: readonly ExamAnswer[]): ExamGrade {
   const byId = answerMap(answers);
   const perQuestion: GradedExamQuestion[] = questions.map((q) => {
     const a = byId.get(q.id);
-    const selectedOrd = chosenOrd(a);
-    const status: ExamQuestionStatus = selectedOrd === null ? "unanswered" : selectedOrd === q.correctOrd ? "correct" : "wrong";
-    return { questionId: q.id, selectedOrd, correctOrd: q.correctOrd, status, confused: a?.confused ?? false };
+    const selectedOrds = chosenOrds(a);
+    const status: ExamQuestionStatus = selectedOrds.length === 0 ? "unanswered" : gradeSelection(q.correctOrds, selectedOrds) === true ? "correct" : "wrong";
+    return { questionId: q.id, selectedOrds, correctOrds: [...new Set(q.correctOrds)].sort((x, y) => x - y), status, confused: a?.confused ?? false };
   });
   return tally(questions, perQuestion);
 }
@@ -143,9 +149,9 @@ export function gradeStored(
   const byId = new Map(answers.map((a) => [a.questionId, a]));
   const perQuestion: GradedExamQuestion[] = questions.map((q) => {
     const a = byId.get(q.id);
-    const selectedOrd = chosenOrd(a);
-    const status: ExamQuestionStatus = selectedOrd === null ? "unanswered" : a?.isCorrect === true ? "correct" : "wrong";
-    return { questionId: q.id, selectedOrd, correctOrd: null, status, confused: a?.confused ?? false };
+    const selectedOrds = chosenOrds(a);
+    const status: ExamQuestionStatus = selectedOrds.length === 0 ? "unanswered" : a?.isCorrect === true ? "correct" : "wrong";
+    return { questionId: q.id, selectedOrds, correctOrds: null, status, confused: a?.confused ?? false };
   });
   return tally(questions, perQuestion);
 }

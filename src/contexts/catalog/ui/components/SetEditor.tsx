@@ -10,11 +10,13 @@ import { QuestionBadges, SourceQuote } from "@/shared/ui/QuestionMeta";
 import { metaOf } from "./meta";
 import { Markdown, formatOf, type TextFormat } from "@/shared/ui/Markdown";
 import { useT } from "@/shared/i18n/client";
+import { correctOrds, isMultiAnswer } from "../../domain/answer";
 
 type Outcome = { ok: true } | { ok: false; error: string };
 
 export function SetEditor({ set, questions, unitTree }: { set: QuestionSet; questions: Question[]; unitTree: TreeNode<Unit>[] }) {
   const router = useRouter();
+  const t = useT();
   const [pending, startTransition] = useTransition();
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +45,10 @@ export function SetEditor({ set, questions, unitTree }: { set: QuestionSet; ques
       )}
       {questions.map((q, i) => {
         const low = q.unitConfidence !== null && q.unitConfidence < LOW_CONFIDENCE;
+        // 정답 표시는 선지의 isCorrect (복수 정답). 번호를 누르면 그 번호 하나를 정답으로 — 복수 정답 문항은 정답 집합을 한 번에 바꾸는 경로가 아직 없어
+        // 누르면 정답이 하나로 줄어들므로 막는다 (복수 정답 11/12 보고: 집합 교체 SQL 함수 필요)
+        const right = new Set(correctOrds(q.choices));
+        const multi = isMultiAnswer(q.choices);
         return (
           <div key={q.id} className={`card flex flex-col gap-2 ${q.needsReview ? "border-warn" : ""}`}>
             <div className="flex items-center justify-between text-sm text-muted">
@@ -61,12 +67,13 @@ export function SetEditor({ set, questions, unitTree }: { set: QuestionSet; ques
             <QuestionBadges q={metaOf(q)} />
             <EditableText value={q.prompt} format={formatOf(q)} className="font-semibold" onSave={(v) => run(() => updateQuestionAction({ id: q.id, prompt: v }))} />
             <SourceQuote q={metaOf(q)} />
+            {multi && <p className="text-xs text-muted">{t("editor.multi_answer_locked", { n: right.size })}</p>}
             <ul className="flex flex-col gap-1">
               {q.choices.map((c) => (
                 <li key={c.ord} className="flex items-start gap-2">
                   <button
-                    className={`mt-1 size-7 shrink-0 rounded-full border-2 text-xs font-bold ${q.correctChoice === c.ord ? "border-ok bg-ok-soft text-ok" : "border-border text-muted"}`}
-                    disabled={pending}
+                    className={`mt-1 size-7 shrink-0 rounded-full border-2 text-xs font-bold ${right.has(c.ord) ? "border-ok bg-ok-soft text-ok" : "border-border text-muted"}`}
+                    disabled={pending || multi}
                     onClick={() => run(() => updateQuestionAction({ id: q.id, correctChoice: c.ord }))}
                   >
                     {c.ord}

@@ -30,10 +30,14 @@ describe("출제 안내 (get_authoring_guide)", () => {
     expect(r.questions).toHaveLength(1);
     const q = r.questions[0];
     expect(q.warnings).toEqual([]);
-    expect(q).toMatchObject({ no: 1, unitPath: ["관계 데이터 모델", "관계 대수"], correct: 2, difficulty: "easy", tags: ["선택 연산"], topic: "선택 연산", hint: "WHERE 조건을 만족하는 행만 남긴다." });
+    expect(q).toMatchObject({ no: 1, unitPath: ["관계 데이터 모델", "관계 대수"], correct: [2], difficulty: "easy", tags: ["선택 연산"], topic: "선택 연산", hint: "WHERE 조건을 만족하는 행만 남긴다." });
     expect(q.prompt).toContain("```sql");
     expect(q.choices[3].explanation).toBe("조건을 만족하는 행이 있으므로 0 은 아니다.");
     expect(lintQuestionMarkdown(q)).toEqual([]);
+  });
+  it("복수 정답: 선지 2~10개, correct_choices·answer_count, 문서의 [x] 여러 개와 정답수 대조, 모두 고르시오", () => {
+    for (const s of ["2~10개", '"correct_choices": [1, 3]', '"answer_count": 2', "함께 쓰면 오류", "여러 개면 복수 정답", "`정답수 2`", "모두 고르시오", "multi_answer"]) expect(AUTHORING_GUIDE).toContain(s);
+    expect(AUTHORING_GUIDE).not.toContain("4~5개. 정답 하나만");
   });
   it("4차 리뷰: 따옴표 안 리터럴 역슬래시는 `\\\\` (예시는 그대로 읽힌다), 블록을 열지 않을 울타리 줄은 `\\~~~`", () => {
     expect(AUTHORING_GUIDE).toContain('글자 그대로의 역슬래시는 `\\\\` (예: `#"C:\\\\temp files"`)');

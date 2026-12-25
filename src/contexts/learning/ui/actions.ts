@@ -9,12 +9,14 @@ import { exportSavedBox, type SavedExportResult } from "../application/export";
 import { finishCheckRound, recordLessonPage } from "../application/lesson-progress";
 import type { LessonProgress } from "../domain/lesson-progress";
 import { hideItem, unhideItem, type HiddenInput } from "../application/hidden";
-import { saveExamAnswer, startExamForSet, submitExam } from "../application/exam";
+import { saveExamAnswer, startExamForSet, submitExam, type SaveExamAnswerInput } from "../application/exam";
 import type { ExamSittingRow } from "../application/ports";
 
-/** 답을 고르면 attempts 에 기록한다. 게스트는 저장하지 않고 null */
+/** 답을 고르면 풀이 + 고른 선지를 기록한다(채점은 서버). 게스트는 저장하지 않고 null. 클라이언트 값이라 모양부터 본다 */
 export async function recordAttemptAction(input: RecordAttemptInput): Promise<Result<string | null>> {
-  return recordAttempt(await sessionLearningDeps(), input);
+  const elapsedOk = input?.elapsedSec === undefined || input.elapsedSec === null || typeof input.elapsedSec === "number";
+  if (!str(input?.questionId) || !Array.isArray(input.selectedOrds) || typeof input.confused !== "boolean" || !elapsedOk) return BAD_INPUT;
+  return recordAttempt(await sessionLearningDeps(), { questionId: input.questionId, selectedOrds: input.selectedOrds, confused: input.confused, elapsedSec: input.elapsedSec });
 }
 
 export async function setConfusedAction(attemptId: string, confused: boolean): Promise<Result<void>> {
@@ -72,10 +74,10 @@ export async function startExamAction(input: { setId: string; durationSec: numbe
   return startExamForSet(await sessionLearningDeps(), { setId: input.setId, durationSec: input.durationSec });
 }
 
-/** 답안 저장 (고르는 즉시). 선지 번호 null 은 선택 해제 */
-export async function saveExamAnswerAction(input: { sittingId: string; questionId: string; selectedOrd: number | null; confused?: boolean }): Promise<Result<void>> {
-  if (!str(input?.sittingId) || !str(input.questionId) || !(input.selectedOrd === null || typeof input.selectedOrd === "number") || !(input.confused === undefined || typeof input.confused === "boolean")) return BAD_INPUT;
-  return saveExamAnswer(await sessionLearningDeps(), { sittingId: input.sittingId, questionId: input.questionId, selectedOrd: input.selectedOrd, confused: input.confused });
+/** 답안 저장 (고르는 즉시). 고른 선지 전부를 보낸다 — 빈 목록은 선택 해제 */
+export async function saveExamAnswerAction(input: SaveExamAnswerInput): Promise<Result<void>> {
+  if (!str(input?.sittingId) || !str(input.questionId) || !Array.isArray(input.selectedOrds) || !(input.confused === undefined || typeof input.confused === "boolean")) return BAD_INPUT;
+  return saveExamAnswer(await sessionLearningDeps(), { sittingId: input.sittingId, questionId: input.questionId, selectedOrds: input.selectedOrds, confused: input.confused });
 }
 
 /** 제출. 응답은 응시 행(요약)뿐 — 문항별 정답은 결과 화면 로더가 준다 */

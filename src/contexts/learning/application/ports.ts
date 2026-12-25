@@ -18,10 +18,16 @@ import type { ExamQuestionView } from "../domain/mock-exam";
 import type { LatestLesson, LessonProgress } from "../domain/lesson-progress";
 import type { HiddenItem, HiddenKind } from "../domain/hidden";
 
-export type NewAttempt = { userId: string; questionId: string; selectedOrd: number | null; isCorrect: boolean | null; confused: boolean; elapsedSec: number | null };
+/** 새 풀이. 정오(is_correct)는 넣지 않는다 — 기록 함수가 선지의 정답 표시로 채점한다 (MA16) */
+export type NewAttempt = { userId: string; questionId: string; selectedOrds: number[]; confused: boolean; elapsedSec: number | null };
 
 export type AttemptRepo = {
-  add(a: NewAttempt): Promise<string>;
+  /**
+   * 풀이 + 고른 선지를 한 호출(한 트랜잭션)로 기록하고 서버가 채점한다 (§7-5). 풀이 id 를 돌려준다.
+   * 읽을 수 없는 문항·그 문항의 선지가 아닌 ord(MA4) 는 throw 하고 아무것도 남기지 않는다.
+   * 세션·토큰 클라이언트 전용(사용자 = auth.uid). service role 클라이언트로는 기록하지 못한다(not_authenticated)
+   */
+  record(a: NewAttempt): Promise<string>;
   /** 자기 풀이에 한해 confused 만 바꾼다 (L1) */
   setConfused(attemptId: string, userId: string, confused: boolean): Promise<void>;
   /** 내 풀이 (내보내기용). created_at 순 */
@@ -119,8 +125,8 @@ export type ExamSittingRow = {
   total: number;
   createdAt: string;
 };
-/** 답안 한 행. isCorrect 는 제출 확정 때 DB 가 채운다(그 전엔 null) */
-export type ExamAnswerRow = { questionId: string; selectedOrd: number | null; confused: boolean; answeredAt: string; isCorrect: boolean | null };
+/** 답안 한 행. selectedOrds = 고른 선지 ord 오름차순(learning.exam_answer_choices, 빈 목록 = 안 고름). isCorrect 는 제출 확정 때 DB 가 채운다(그 전엔 null) */
+export type ExamAnswerRow = { questionId: string; selectedOrds: number[]; confused: boolean; answeredAt: string; isCorrect: boolean | null };
 export type ExamStartRow = { subjectId: string; title: string; paperKind: ExamSittingRow["paperKind"]; paperRef: Record<string, unknown>; questionIds: string[]; durationSec: number };
 /** DB 함수가 거부하면 그 메시지로 Error 를 던진다 */
 export type ExamRepo = {
@@ -128,9 +134,10 @@ export type ExamRepo = {
   start(i: ExamStartRow): Promise<string>;
   /** 본인 응시만 (RLS) */
   get(id: string): Promise<ExamSittingRow | null>;
+  /** 답안 선지를 끼워 읽는다(답안마다 따로 읽지 않는다, §7-6) */
   answers(id: string): Promise<ExamAnswerRow[]>;
-  /** rpc exam_answer. confused 를 생략하면 기존 헷갈림 표시를 유지한다 */
-  answer(i: { sittingId: string; questionId: string; selectedOrd: number | null; confused?: boolean }): Promise<void>;
+  /** rpc exam_answer. 답안 + 답안 선지 전체를 한 번에 교체한다(빈 목록 = 선택 해제). confused 를 생략하면 기존 헷갈림 표시를 유지한다 */
+  answer(i: { sittingId: string; questionId: string; selectedOrds: number[]; confused?: boolean }): Promise<void>;
   /** rpc exam_submit. 이미 제출됐으면 첫 결과를 그대로 돌려준다 (ME5) */
   submit(id: string, reason: "manual" | "timeout"): Promise<ExamSittingRow>;
   /** 최근 시작 순 */

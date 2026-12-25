@@ -24,8 +24,11 @@ export const isLearningFilter = (v: unknown): v is LearningFilter => typeof v ==
 export type QuizOrder = { kind: "seq"; offset: number } | { kind: "random"; seed: number };
 export type QuizCount = number | "all";
 
-/** 진행 상태(QuizSession)에 저장되는 문항 상태. 아직 답하지 않은 문항도 시간만 들고 있을 수 있다 */
-export type SessionAnswer = { selectedOrd: number | null; isCorrect: boolean | null; confused: boolean; elapsedSec?: number | null };
+/**
+ * 진행 상태(QuizSession)에 저장되는 문항 상태. 아직 답하지 않은 문항도 시간만 들고 있을 수 있다.
+ * selectedOrds = 고른 선지(원래 ord). 빈 목록 = 안 고름. 옛 문서의 selectedOrd 하나는 읽을 때 목록으로 바꾼다(normalizeSessionAnswers)
+ */
+export type SessionAnswer = { selectedOrds: number[]; isCorrect: boolean | null; confused: boolean; elapsedSec?: number | null };
 
 export type QuizSession = {
   id: SessionId;
@@ -42,11 +45,11 @@ export type QuizSession = {
 /** 이어서 풀기 목록의 한 줄 */
 export type UnfinishedSession = { id: SessionId; title: string; position: number; total: number; updatedAt: string };
 
-/** 풀이 (추가 전용) */
+/** 풀이 (추가 전용). selectedOrds = 고른 선지 ord 오름차순 (learning.attempt_choices), 빈 목록 = 안 고름(헷갈림만) */
 export type Attempt = {
   id: AttemptId;
   questionId: QuestionId;
-  selectedOrd: number | null;
+  selectedOrds: number[];
   isCorrect: boolean | null;
   confused: boolean;
   elapsedSec: number | null;
@@ -92,8 +95,8 @@ export type UnitRoundScores = Record<string, Record<number, { n: number; correct
 /** unit_id → 풀이 횟수 k → { n, correct } (화면용) */
 export type UnitAttemptCounts = Record<string, Record<number, { n: number; correct: number }>>;
 
-/** 선지: 해설은 선지 객체에 붙어 함께 움직인다 */
-export type QuizChoice = { ord: number; text: string; explanation: string | null };
+/** 선지: 해설·정답 표시(is_correct)는 선지 객체에 붙어 함께 움직인다 (MA19). Catalog 에서 읽은 선지에는 is_correct 가 늘 있다 */
+export type QuizChoice = { ord: number; text: string; explanation: string | null; is_correct?: boolean };
 
 /**
  * 풀이 화면이 쓰는 문항 모양. Catalog 의 Question 을 어댑터가 이 모양으로 바꿔 준다.
@@ -181,8 +184,10 @@ export type NoteItem = {
   /** "1강 7번" */
   noLabel: string;
   topic: string | null;
-  correctText: string | null;
-  correctExplanation: string | null;
+  /** 정답 선지 글들 (ord 순). 복수 정답이면 여러 개, 정답이 없으면 빈 목록 */
+  correctTexts: string[];
+  /** 정답 선지 해설들 (ord 순, 해설이 있는 것만) */
+  correctExplanations: string[];
   explanation: string | null;
   sourceQuote: string | null;
   sourcePage: number | null;
