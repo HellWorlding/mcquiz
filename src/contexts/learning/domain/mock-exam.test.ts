@@ -311,9 +311,18 @@ describe("examQuestionView (ME1)", () => {
       topic: "T", difficulty: "hard", trap_types: ["x"], tags: ["t"], points: 3, needs_review: false, source_quote: "Q", source_page: 4, source_url: "U",
       format: "plain", choices: [{ ord: 1, text: "가", explanation: "CE" }],
     });
-    expect(v).toEqual({ id: "q1", prompt: "P", format: "plain", choices: [{ ord: 1, text: "가" }] });
-    expect(Object.keys(v).sort()).toEqual(["choices", "format", "id", "prompt"]);
+    expect(v).toEqual({ id: "q1", prompt: "P", format: "plain", choices: [{ ord: 1, text: "가" }], answerCount: 1 });
+    expect(Object.keys(v).sort()).toEqual(["answerCount", "choices", "format", "id", "prompt"]);
     expect(Object.keys(v.choices[0]).sort()).toEqual(["ord", "text"]);
+  });
+  it("정답 수만 싣고 어느 선지가 정답인지는 싣지 않는다 (Q-26 A, MA17)", () => {
+    const base = { id: "q", subject_id: "S", unit_id: null, set_id: null, ord: 1, prompt: "P", explanation: null, hint: null, topic: null, difficulty: null, trap_types: [], tags: [], points: null, needs_review: false, source_quote: null, source_page: null, source_url: null, format: "markdown" as const };
+    const ch = (ord: number, is_correct?: boolean) => ({ ord, text: `t${ord}`, explanation: null, ...(is_correct === undefined ? {} : { is_correct }) });
+    const multi = examQuestionView({ ...base, correct_choice: null, choices: [ch(1, true), ch(2, false), ch(3, true), ch(4, true), ch(5, false), ch(6, false)] });
+    expect(multi.answerCount).toBe(3);
+    expect(JSON.stringify(multi)).not.toMatch(/is_correct|correct_choice|isCorrect/);
+    expect(examQuestionView({ ...base, correct_choice: null, choices: [ch(1, false), ch(2, false)] }).answerCount).toBe(0);
+    expect(examQuestionView({ ...base, correct_choice: 2, choices: [ch(1, false), ch(2, true)] }).answerCount).toBe(1);
   });
 });
 

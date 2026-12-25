@@ -401,6 +401,7 @@ const M = {
   "editor.preview": ["미리보기", "Preview"],
   "editor.preview_hide": ["미리보기 닫기", "Hide preview"],
   "editor.preview_empty": ["(비어 있음)", "(empty)"],
+  "editor.multi_answer_locked": ["복수 정답 문항(정답 {n}개): 여기서는 정답을 바꿀 수 없습니다. 문항 문서로 다시 반입해 고치세요.", "Multiple answers ({n}): answers cannot be changed here. Re-import the question document to edit them."],
 
   // 모의고사 (ME-T3: 문구만. 화면은 T6~T9)
   "exam.title": ["모의고사", "Mock exam"],
@@ -435,7 +436,12 @@ const M = {
   "exam.run.save_failed": ["답안 저장에 실패했습니다. 다시 시도합니다.", "Saving failed. Retrying."],
   "exam.run.missing": ["이 문항은 표시할 수 없습니다. 다음 문항으로 넘어가세요.", "This question cannot be shown. Move on to the next one."],
   "exam.run.save_failed_final": ["저장하지 못했습니다. 선지를 다시 눌러 주세요.", "Could not save. Tap the choice again."],
-  "exam.run.shortcuts": ["단축키: 1~5 선지 · ←/→ 이동 · Q 헷갈림", "Keys: 1–5 choose · ←/→ move · Q confusing"],
+  // 복수 정답 문항 (정답 수까지만 고름, 다시 누르면 해제. 제출 전에는 정오를 보이지 않는다)
+  "exam.run.multi_count": ["정답 {n}개", "{n} answers"],
+  "exam.run.multi_hint": ["{picked}/{n} 고름 · 다시 누르면 해제", "{picked}/{n} picked · tap again to unpick"],
+  "exam.run.multi_full": ["{n}개를 모두 골랐습니다. 바꾸려면 고른 선지를 다시 눌러 해제하세요.", "All {n} picked. Tap a picked choice to unpick it first."],
+  "exam.run.multi_over": ["{picked}개를 골랐습니다. {limit}개까지 고를 수 있으니 고른 선지를 다시 눌러 줄이세요.", "{picked} picked. Up to {limit} allowed — tap picked choices to unpick."],
+  "exam.run.shortcuts_ten": ["단축키: 1~9·0(10번) 선지 · 다시 누르면 해제 · ←/→ 이동 · Q 헷갈림", "Keys: 1–9, 0 (10th) choose · again to unpick · ←/→ move · Q confusing"],
   "exam.run.expired": ["시험 시간이 끝났습니다. 제출합니다.", "Time is up. Submitting."],
   "exam.submit.title": ["제출하시겠습니까?", "Submit now?"],
   "exam.submit.unanswered": ["안 푼 문항이 있습니다 ({list}번).", "Some questions are unanswered ({list})."],

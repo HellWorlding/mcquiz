@@ -3,11 +3,17 @@ import Link from "next/link";
 import { Markdown } from "@/shared/ui/Markdown";
 import { getT } from "@/shared/i18n/server";
 import { unitLabel } from "@/shared/labels";
-import type { Unit } from "@/contexts/catalog";
+import { correctOrds, type PrintQuestion, type Unit } from "@/contexts/catalog";
 import type { Worksheet } from "../../application/worksheet";
-import { answerCells, circled, unitHeadingFlags, WORKSHEET_LIMIT, WORKSHEET_MODES, type WorksheetMode } from "../../domain/worksheet";
+import { answerCells, circled, circledList, unitHeadingFlags, WORKSHEET_LIMIT, WORKSHEET_MODES, type WorksheetMode } from "../../domain/worksheet";
 
 const MODE_KEY = { questions: "worksheet.mode_questions", answers: "worksheet.mode_answers", explanations: "worksheet.mode_explanations" } as const;
+
+/** 정답 선지 ord 들 (선지의 isCorrect, 복수 정답). 옛 모양(isCorrect 없음)이면 correctChoice 하나 */
+function answerOrds(q: PrintQuestion): number[] {
+  if (q.choices.some((c) => typeof c.isCorrect === "boolean")) return correctOrds(q.choices);
+  return q.correctChoice === null ? [] : [q.correctChoice];
+}
 
 /** "상위 › 하위" 단원 라벨 */
 function unitTitle(units: Unit[], id: string): string {
@@ -83,7 +89,7 @@ export async function WorksheetSheet({ subjectName, subjectId, unitsParam, mode,
         <section data-testid="worksheet-answers" className="flex flex-col gap-3 break-before-page">
           <h2 className="text-lg font-bold">{t("worksheet.answers_heading")}</h2>
           <ul className="columns-3 gap-4 text-sm sm:columns-5 print:columns-6">
-            {answerCells(qs.map((q) => q.correctChoice)).map((cell) => (
+            {answerCells(qs.map(answerOrds)).map((cell) => (
               <li key={cell} className="break-inside-avoid tabular-nums">
                 {cell}
               </li>
@@ -97,10 +103,11 @@ export async function WorksheetSheet({ subjectName, subjectId, unitsParam, mode,
           <h2 className="text-lg font-bold">{t("worksheet.explanations_heading")}</h2>
           {qs.map((q, i) => {
             const perChoice = q.choices.filter((c) => c.explanation);
+            const answer = circledList(answerOrds(q));
             return (
               <div key={q.id} className="flex flex-col gap-1 print:break-inside-avoid">
                 <p className="font-semibold">
-                  {i + 1}. {q.correctChoice === null ? t("worksheet.no_answer") : `${t("worksheet.answer")} ${circled(q.correctChoice)}`}
+                  {i + 1}. {answer === "" ? t("worksheet.no_answer") : `${t("worksheet.answer")} ${answer}`}
                 </p>
                 <Markdown text={q.explanation} format={q.format} className="min-w-0 break-words text-sm leading-relaxed" />
                 {perChoice.length > 0 && (

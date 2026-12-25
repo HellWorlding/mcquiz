@@ -108,6 +108,8 @@ export type ChatPageData = {
   question: ChatQuestion | null;
   questionId: string | null;
   history: Turn[];
+  /** 정답·해설을 보여도 되는가. 진행 중 응시에 든 문항이면 false (응시 규칙 D-049) */
+  revealed: boolean;
 };
 
 /** /chat: 페이지 초기 데이터. 로그인 사용자가 아니면 null (페이지가 requireUser 로 먼저 막는다) */
@@ -117,12 +119,13 @@ export async function loadChatPage(subjectId: string, subjectName: string, quest
   const [quota, mode] = await Promise.all([aiQuota(deps, deps.user), aiMode(deps, subjectId)]);
   let question: ChatQuestion | null = null;
   let history: Turn[] = [];
+  let hidden = false;
   if (questionId) {
-    // 응시 중 문항의 지난 대화는 정답·해설을 담았을 수 있어 숨긴다 (D-049)
-    const hidden = await deps.learning.questionInOpenExam(questionId);
+    // 응시 중 문항은 지난 대화(정답·해설을 담았을 수 있음)·정답 표시·문항 해설을 모두 숨긴다 (D-049). 서버 프롬프트는 chat use case 가 따로 막는다
+    hidden = await deps.learning.questionInOpenExam(questionId);
     const [past, q] = await Promise.all([hidden ? Promise.resolve([]) : deps.chatLogs.recentForQuestion(deps.user.id, questionId, 6), catalog.questionsByIds([questionId]).then((r) => r[0] ?? null)]);
     history = past.flatMap((r): Turn[] => (r.answer ? [{ role: "user", content: r.question, saved: true }, { role: "assistant", content: plainText(r.answer), saved: true }] : [{ role: "user", content: r.question, saved: true }]));
-    if (q) question = { prompt: q.prompt, explanation: q.explanation, format: q.format, choices: [...q.choices].sort((a, b) => a.ord - b.ord).map((c) => ({ ord: c.ord, text: c.text, correct: c.isCorrect === true })) };
+    if (q) question = { prompt: q.prompt, explanation: hidden ? null : q.explanation, format: q.format, choices: [...q.choices].sort((a, b) => a.ord - b.ord).map((c) => ({ ord: c.ord, text: c.text, correct: !hidden && c.isCorrect === true })) };
   }
-  return { subjectId, subjectName, quota, mode, aiEnabled: deps.chatModel !== null, question, questionId: question ? questionId : null, history };
+  return { subjectId, subjectName, quota, mode, aiEnabled: deps.chatModel !== null, question, questionId: question ? questionId : null, history, revealed: !hidden };
 }

@@ -72,11 +72,13 @@ describe("learning 모의고사 읽기 모델 (ME1)", () => {
     for (const k of FORBIDDEN) expect(json, k).not.toContain(k);
     // 금지어 목록에 없는 새 필드도 막는다: 문항·선지는 정해진 키만
     for (const item of p.data.questions) {
-      expect(Object.keys(item.question ?? {}).sort()).toEqual(["choices", "format", "id", "prompt"]);
+      // answerCount = 정답 수만(Q-26 A). 어느 선지가 정답인지는 없다
+      expect(Object.keys(item.question ?? {}).sort()).toEqual(["answerCount", "choices", "format", "id", "prompt"]);
       for (const c of item.question?.choices ?? []) expect(Object.keys(c).sort()).toEqual(["ord", "text"]);
     }
     expect(p.data.questions.map((x) => [x.number, x.question?.id])).toEqual(paper.ids.map((q, i) => [i + 1, q]));
     expect(p.data.questions[0].question?.choices).toEqual([1, 2, 3, 4].map((ord) => ({ ord, text: `선지${ord}` })));
+    expect(p.data.questions.map((x) => x.question?.answerCount)).toEqual([1, 1, 1]);
     expect(p.data.answers.map((a) => [a.questionId, a.selectedOrds]).sort()).toEqual([[paper.ids[0], [1]], [paper.ids[1], [2]]].sort());
 
     // 결과는 제출 전엔 없다
@@ -113,6 +115,7 @@ describe("learning 모의고사 읽기 모델 (ME1)", () => {
     const p = await api.getExamPaper({ id });
     if (!p.ok) throw new Error(p.error);
     for (const k of FORBIDDEN) expect(JSON.stringify(p), k).not.toContain(k);
+    expect(p.data.questions.map((x) => x.question?.answerCount)).toEqual([1, 2, 2]);
     expect(p.data.answers.map((a) => [mp.ids.indexOf(a.questionId), a.selectedOrds]).sort()).toEqual([[0, [1]], [1, [1, 3]], [2, [1]]]);
 
     expect((await api.submitExam({ sittingId: id })).ok).toBe(true);
