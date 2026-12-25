@@ -9,7 +9,7 @@ import type { QuizQuestion } from "../../domain/types";
 import { roundsLeft, type LessonProgress } from "../../domain/lesson-progress";
 import { checkScore, completionKey, isFullRound, progressErrorKey, settleSaves, wrongIds, type CheckAnswer, type PendingSave } from "../../domain/lesson-check";
 import { finishCheckRoundAction, recordAttemptAction, setConfusedAction } from "../actions";
-import { choiceMark, correctOrdsOf, gradeQuiz, pickChoice, pickTarget, shortcutIndex } from "../choice-pick";
+import { choiceMark, cleanPicks, correctOrdsOf, gradeQuiz, pickChoice, pickTarget, shortcutIndex } from "../choice-pick";
 
 /** 화면 답: 점수 계산(CheckAnswer)에 고른 선지 전부를 덧붙인다 (복수 정답) */
 type Answer = CheckAnswer & { selectedOrds: number[] };
@@ -52,7 +52,7 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref, ne
   const last = idx + 1 >= order.length;
   const correctSet = useMemo(() => new Set(q ? correctOrdsOf(q) : []), [q]);
   const multi = correctSet.size > 1;
-  const picking = q ? (pending[q.id] ?? []) : [];
+  const picking = useMemo(() => (q ? cleanPicks(pending[q.id] ?? [], q.choices.map((c) => c.ord), pickTarget(q)) : []), [q, pending]);
 
   /** 저장 한 건. 실패해도 거부하지 않고 false (오류 문구는 화면에 낸다) */
   const save = useCallback(
@@ -74,7 +74,7 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref, ne
     (ord: number) => {
       if (!q || answers[q.id]) return;
       // 정답 수(k)만큼 고르기 전에는 고름·해제만, k 개가 되면 채점·저장 (단일 정답은 누르면 바로)
-      const step = pickChoice(pending[q.id] ?? [], ord, pickTarget(q));
+      const step = pickChoice(picking, ord, pickTarget(q));
       setPending((p) => ({ ...p, [q.id]: "pending" in step ? step.pending : [] }));
       if ("pending" in step) return;
       const selectedOrds = step.submit;
@@ -83,7 +83,7 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref, ne
       const payload: SavePayload = { questionId: q.id, selectedOrds, confused: !!confused[q.id] };
       saves.current.set(q.id, { payload, promise: save(payload) });
     },
-    [q, answers, pending, save, confused],
+    [q, answers, picking, save, confused],
   );
 
   /** 헷갈림 토글: 풀이 기록이 저장된 뒤 그 기록의 confused 를 바꾼다 (문제 풀기 화면과 같은 setConfusedAction). 다시 보내야 할 저장이 있으면 그 값도 같이 바꾼다 */
@@ -156,7 +156,9 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref, ne
       const el = e.target as HTMLElement | null;
       if (e.metaKey || e.ctrlKey || e.altKey || el?.closest("input, textarea, select, [contenteditable=true], [role=dialog]")) return;
       const at = shortcutIndex(e.key);
-      if (at !== null && q && q.choices[at]) select(q.choices[at].ord);
+      if (at !== null && q && q.choices[at]) {
+        if (!e.repeat) select(q.choices[at].ord); // 누르고 있어도 토글이 되풀이되지 않게
+      }
       else if ((e.key === "Enter" || e.key === "ArrowRight") && a && !busy) {
         if (el?.closest("button, a") && e.key === "Enter") return; // 버튼 위의 Enter 는 버튼이 처리
         goNext();
@@ -251,12 +253,14 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref, ne
                   disabled={!!a}
                   aria-label={t("check.choice_n", { n: i + 1 })}
                   aria-pressed={multi && !a ? held : undefined}
+                  // 이름은 "n번 선지"(aria-label) 라서 정답·오답 표시 글은 설명으로 잇는다
+                  aria-describedby={mark !== "rest" ? `mark-${q.id}-${c.ord}` : undefined}
                   className={`w-full min-w-0 rounded-xl border-2 px-4 py-3 text-left text-lg transition ${cls} ${a ? "" : "hover:border-accent active:scale-[0.99]"}`}
                 >
                   <span className="mr-2 font-bold text-muted">{i + 1}</span>
                   <Markdown text={c.text} format={formatOf(q)} inline className="[overflow-wrap:anywhere]" />
                   {mark !== "rest" && (
-                    <span className={`ml-2 inline-block text-sm font-semibold ${mark === "wrong" ? "text-bad" : "text-ok"}`}>
+                    <span id={`mark-${q.id}-${c.ord}`} className={`ml-2 inline-block text-sm font-semibold ${mark === "wrong" ? "text-bad" : "text-ok"}`}>
                       {t(mark === "correct" ? "quiz.mark_correct" : mark === "wrong" ? "quiz.mark_wrong" : "quiz.mark_missed")}
                     </span>
                   )}

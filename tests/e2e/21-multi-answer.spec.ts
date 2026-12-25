@@ -53,6 +53,10 @@ test.describe("21. 복수 정답 문항 풀이", () => {
     await pick(page, 1, 2).click();
     await expect(pick(page, 1, 2)).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByText("1/2 고름 · 다시 누르면 해제", { exact: true })).toBeVisible();
+    // 새로고침(첫 저장 전 = 주소 키 스냅샷) 뒤에도 고르는 중 선지가 돌아온다
+    await page.reload();
+    await expect(page.getByText("1/2 고름 · 다시 누르면 해제", { exact: true })).toBeVisible();
+    await expect(pick(page, 1, 2)).toHaveAttribute("aria-pressed", "true");
     // 다시 누르면 해제 (채점되지 않음)
     await pick(page, 1, 2).click();
     await expect(pick(page, 1, 2)).toHaveAttribute("aria-pressed", "false");
@@ -73,6 +77,12 @@ test.describe("21. 복수 정답 문항 풀이", () => {
     await expect(page.getByText("2 / 2", { exact: false })).toBeVisible();
     await pick(page, 2, 1).click();
     await expect(page.getByText("오답", { exact: true })).toHaveCount(0);
+    // 세션이 생긴 뒤(주소 /quiz?session=…) 새로고침: 세션 키 스냅샷에서 같은 자리·고르는 중 선지
+    await page.waitForURL(/\/quiz\?session=/);
+    await page.reload();
+    await expect(page.getByText("2 / 2", { exact: false })).toBeVisible();
+    await expect(page.getByText("1/2 고름 · 다시 누르면 해제", { exact: true })).toBeVisible();
+    await expect(pick(page, 2, 1)).toHaveAttribute("aria-pressed", "true");
     await pick(page, 2, 2).click();
     await expect(page.getByText("오답", { exact: true })).toBeVisible();
     await expect(page.getByText("✓ 정답", { exact: true })).toHaveCount(1);
@@ -97,5 +107,59 @@ test.describe("21. 복수 정답 문항 풀이", () => {
 
     await page.goto(`/saved?subject=${subjectId}`);
     await expect(page.getByRole("button", { name: "틀림 1", exact: true })).toBeVisible();
+  });
+});
+
+test.describe("21b. 레슨 개념 확인의 복수 정답", () => {
+  test("정답 수 표시 → 토글 → 정답 수만큼 고르면 채점, 표시 글은 선지 설명으로 읽힌다", async ({ page }) => {
+    const cat = serviceDb().schema("catalog");
+    const subj = await cat.from("subjects").insert({ name: `${PREFIX}복수정답레슨_${Date.now().toString(36)}`, visibility: "public" }).select("id").single();
+    if (subj.error) throw subj.error;
+    const sid = subj.data.id;
+    try {
+      const unit = await cat.from("units").insert({ subject_id: sid, no: 1, title: "지어낸 단원", sort: 1 }).select("id").single();
+      if (unit.error) throw unit.error;
+      const lesson = await serviceDb().schema("curriculum").from("lessons").insert({ subject_id: sid, unit_id: unit.data.id, title: "지어낸 복수 정답 레슨", body_md: "## 한 쪽\n지어낸 본문입니다.", status: "published" }).select("id").single();
+      if (lesson.error) throw lesson.error;
+      const q = await cat.from("questions").insert({ subject_id: sid, set_id: null, lesson_id: lesson.data.id, unit_id: unit.data.id, ord: 1, kind: "check", prompt: "확인 문항: 맞는 것을 모두 고르시오", correct_choice: null, choice_count: 4, needs_review: false }).select("id").single();
+      if (q.error) throw q.error;
+      const ch = await cat.from("choices").insert([1, 2, 3, 4].map((o) => ({ question_id: q.data.id, ord: o, text: `확인 선지 ${o}`, explanation: null, is_correct: o === 1 || o === 3 })));
+      if (ch.error) throw ch.error;
+
+      const settle = trackPosts(page);
+      await login(page, USER_EMAIL);
+      await page.goto(`/learn/roadmap/${sid}`);
+      await page.getByRole("link", { name: /지어낸 복수 정답 레슨/ }).first().click();
+      await page.waitForURL(/\/lesson\//);
+      await page.getByRole("button", { name: "개념 확인 풀기 ›" }).click();
+
+      await expect(page.getByText("정답 2개", { exact: true })).toBeVisible();
+      const c = (n: number) => page.getByRole("button", { name: `${n}번 선지`, exact: true });
+      await c(1).click();
+      await expect(c(1)).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByText("1/2 고름 · 다시 누르면 해제", { exact: true })).toBeVisible();
+      await c(1).click();
+      await expect(c(1)).toHaveAttribute("aria-pressed", "false");
+      await expect(page.getByText("정답!", { exact: true })).toHaveCount(0);
+      // 키를 누르고 있어도(자동 반복) 한 번만 고른다
+      await page.keyboard.down("2");
+      await page.keyboard.down("2");
+      await page.keyboard.up("2");
+      await expect(c(2)).toHaveAttribute("aria-pressed", "true");
+      await c(2).click();
+      await c(1).click();
+      await page.keyboard.press("3");
+      await expect(page.getByText("정답!", { exact: true })).toBeVisible();
+      await expect(c(1)).toHaveAccessibleDescription("✓ 정답");
+      await expect(c(3)).toHaveAccessibleDescription("✓ 정답");
+      await expect(c(1)).toBeDisabled();
+      await settle();
+
+      const rows = await serviceDb().schema("learning").from("attempts").select("is_correct, attempt_choices(ord)").eq("question_id", q.data.id);
+      if (rows.error) throw rows.error;
+      expect(rows.data.map((r) => ({ ok: r.is_correct, ords: r.attempt_choices.map((x) => x.ord).sort((a, b) => a - b) }))).toEqual([{ ok: true, ords: [1, 3] }]);
+    } finally {
+      await cat.from("subjects").delete().eq("id", sid);
+    }
   });
 });

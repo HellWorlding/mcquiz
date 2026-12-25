@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { shuffled } from "../domain/shuffle";
 import type { QuizChoice } from "../domain/types";
-import { choiceMark, correctOrdsOf, gradeQuiz, pendingPicksOf, pickChoice, pickTarget, shortcutIndex } from "./choice-pick";
+import { choiceMark, cleanPicks, correctOrdsOf, gradeQuiz, pendingPicksOf, pickChoice, pickTarget, shortcutIndex } from "./choice-pick";
 
 const choices = (n: number, correct: number[]): QuizChoice[] => Array.from({ length: n }, (_, i) => ({ ord: i + 1, text: `선지 ${i + 1}`, explanation: null, is_correct: correct.includes(i + 1) }));
 /** is_correct 가 빠진 옛 모양 (정답은 correct_choice 2) */
@@ -42,6 +42,24 @@ describe("pickChoice (k 개 전에는 토글, k 개가 되면 채점)", () => {
   });
   it("모두 해제하면 빈 목록 (아직 안 고름)", () => {
     expect(pickChoice([1], 1, 2)).toEqual({ pending: [] });
+  });
+});
+
+describe("cleanPicks (스냅샷에서 되살린 낡은 고르는 중 목록)", () => {
+  it("정답이 2개 → 1개로 바뀐 문항: 되살린 [3] 을 버려 다음 누름이 그 선지 하나로 바로 채점된다", () => {
+    const picks = cleanPicks([3], [1, 2, 3, 4], 1);
+    expect(picks).toEqual([]);
+    expect(pickChoice(picks, 2, 1)).toEqual({ submit: [2] });
+    expect(pickChoice(picks, 3, 1)).toEqual({ submit: [3] }); // 해제가 아니라 채점
+  });
+  it("문항에 없는 선지·중복은 버리고 target-1 개까지만 남긴다", () => {
+    expect(cleanPicks([7, 2, 2, 4, 1], [1, 2, 3, 4], 3)).toEqual([2, 4]);
+    expect(cleanPicks([1], [1, 2, 3, 4], 2)).toEqual([1]);
+  });
+  it("손질한 목록이면 pickChoice 가 target 을 넘겨 제출하지 않는다", () => {
+    const picks = cleanPicks([1, 2, 3], [1, 2, 3, 4, 5], 2);
+    expect(picks).toEqual([1]);
+    expect(pickChoice(picks, 4, 2)).toEqual({ submit: [1, 4] });
   });
 });
 

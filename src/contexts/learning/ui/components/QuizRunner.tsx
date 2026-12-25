@@ -7,7 +7,7 @@ import { hashString, shuffled } from "../../domain/shuffle";
 import { firstUnansweredIndex, isAnswered, unansweredCount, visibleMarks } from "../../domain/runner";
 import { acceptAddressSnapshot, listHashOf, snapshotKey, type QuizSnapshot } from "../../domain/snapshot";
 import { readSnapshot, removeSnapshot, tabStore, writeSnapshot } from "../snapshot-store";
-import { choiceMark, correctOrdsOf, gradeQuiz, pendingPicksOf, pickChoice, pickTarget, shortcutIndex } from "../choice-pick";
+import { choiceMark, cleanPicks, correctOrdsOf, gradeQuiz, pendingPicksOf, pickChoice, pickTarget, shortcutIndex } from "../choice-pick";
 import { dismissQuestionsAction, recordAttemptAction, saveProgressAction, saveQuestionAction, setConfusedAction, undismissQuestionsAction } from "../actions";
 import { QuestionBadges, SourceQuote } from "@/shared/ui/QuestionMeta";
 import { Markdown, formatOf } from "@/shared/ui/Markdown";
@@ -392,7 +392,8 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
   const correctSet = useMemo(() => new Set(q ? correctOrdsOf(q) : []), [q]);
   const target = q ? pickTarget(q) : 1;
   const multi = correctSet.size > 1;
-  const picking = qid ? (pending[qid] ?? []) : [];
+  // 스냅샷에서 되살린 낡은 목록도 지금 문항의 선지·정답 수에 맞춰 쓴다
+  const picking = useMemo(() => (q ? cleanPicks(pending[q.id] ?? [], q.choices.map((c) => c.ord), target) : []), [q, pending, target]);
   const capped = qid ? (elapsed[qid] ?? 0) >= TIMER_CAP : true;
   useEffect(() => {
     if (!qid || answered || finished || capped) return;
@@ -444,7 +445,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       // hydration 직후 첫 그림(서버 key)은 곧 새로 마운트되므로 거기서 고른 답은 사라진다 → 클라이언트 그림에서만 받는다 (T-054)
       if (!hydrated || !q || answered) return;
       // 정답 수(k)만큼 고르기 전에는 고름·해제만 한다. k 개가 되는 순간 채점·기록 (단일 정답은 누르면 바로)
-      const step = pickChoice(pending[q.id] ?? [], choice.ord, target);
+      const step = pickChoice(picking, choice.ord, target);
       if ("pending" in step) {
         setPending((p) => ({ ...p, [q.id]: step.pending }));
         return;
@@ -476,7 +477,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
         setSyncError(true);
       }
     },
-    [hydrated, q, answered, pending, target, answers, isGuest, persist, questions, idx, elapsed, markTrial],
+    [hydrated, q, answered, picking, target, answers, isGuest, persist, questions, idx, elapsed, markTrial],
   );
 
   const toggleConfused = async () => {
@@ -571,7 +572,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
         return;
       }
       const at = shortcutIndex(e.key);
-      if (at !== null && !answered) {
+      if (at !== null && !answered && !e.repeat) {
         const c = order[at];
         if (!c || struck.has(`${q.id}:${c.ord}`)) return;
         e.preventDefault();

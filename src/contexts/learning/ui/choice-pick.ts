@@ -28,6 +28,15 @@ export function pickChoice(pending: readonly number[], ord: number, target: numb
   return next.length >= target ? { submit: [...next].sort((a, b) => a - b) } : { pending: next };
 }
 
+/**
+ * 고르는 중 목록을 지금 문항에 맞춘다: 그 문항의 선지 ord 만, 중복 없이, 많아야 target-1 개.
+ * 탭 스냅샷에서 되살린 목록이 낡았을 때(그 사이 정답 수·선지가 바뀜) 단일 문항이 두 선지로 제출되거나 첫 누름이 해제가 되지 않게
+ */
+export function cleanPicks(pending: readonly number[], choiceOrds: readonly number[], target: number): number[] {
+  const ok = new Set(choiceOrds);
+  return [...new Set(pending.filter((o) => ok.has(o)))].slice(0, Math.max(0, target - 1));
+}
+
 /** 화면에 먼저 보일 채점 (MA12·MA13). is_correct 가 빠진 옛 모양이면 correct_choice 로 */
 export function gradeQuiz(q: Q, selected: readonly number[]): boolean | null {
   const g = gradeQuizAnswer(q.choices, selected);
