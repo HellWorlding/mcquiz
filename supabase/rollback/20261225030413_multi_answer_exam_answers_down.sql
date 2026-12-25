@@ -1,10 +1,10 @@
 -- 되돌리기(수동 실행): 복수 정답 7/12 모의고사 답안·채점.
--- 실행: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/rollback/20261224224033_multi_answer_exam_answers_down.sql
--- 그다음: npx supabase migration repair --status reverted 20261224224033
+-- 실행: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/rollback/20261225030413_multi_answer_exam_answers_down.sql
+-- 그다음: npx supabase migration repair --status reverted 20261225030413
 -- 순서: ① 앱을 이 조각 이전 빌드로 먼저 되돌리고 배포를 확인한다 — 이 조각의 앱은 답안을 exam_answer(p_ords) 로만 저장하므로,
 --          DB 를 먼저 내리면 앱을 되돌릴 때까지 모의고사 답안 저장이 모두 실패한다(옛 앱은 새 DB 에서도 돈다: 옛 서명 껍데기).
 --       ② 이 파일(이 뒤 조각의 롤백이 있으면 그것을 먼저) → ③ 접두어 역순으로 앞 조각 롤백
---          (… → 20261224220147_multi_answer_record_attempt_down.sql → … → 20261224203411_multi_answer_expand_down.sql).
+--          (… → 20261225030410_multi_answer_record_attempt_down.sql → … → 20261225030407_multi_answer_expand_down.sql).
 -- 잃는 것: 행은 지우지 않는다(답안·답안 선지·풀이 행은 남는다). 다만 미제출 응시에서 고른 선지가 2개 이상인 답안(selected_ord = null)은
 --          옛 exam_finalize 가 오답으로 채점하고 풀이 기록에 고른 선지 없음(selected_ord null)으로 복사한다 — 그 응시에서는 답을 잃는 셈이다.
 -- 열 검사(selected_ord 1~10)는 좁히지 않고 그대로 둔다. 1~5 로 다시 붙이면(not valid 라도) 확정의 update 가 6~10 을 고른 미제출 응시

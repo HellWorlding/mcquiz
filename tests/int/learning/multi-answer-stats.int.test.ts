@@ -10,7 +10,7 @@ import { sql } from "../authoring/_psql";
  * selected_ord 대신 learning.attempt_choices 를 본다.
  * MA5·MA14: 단일 선택 기록에서는 옛 정의와 결과가 같다 · 복수 선택 풀이도 채점된 풀이로 센다 · 판정은 세미조인(행별 함수 호출 없음).
  */
-const MIGRATION = "20261224213222_multi_answer_stats_semijoin";
+const MIGRATION = "20261225030408_multi_answer_stats_semijoin";
 const FNS = ["question_stats", "unit_attempt_counts", "unit_round_scores", "unsolved_questions"] as const;
 type Db = Awaited<ReturnType<typeof userDb>>["db"];
 

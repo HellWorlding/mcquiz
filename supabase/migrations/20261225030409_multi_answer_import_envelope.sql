@@ -9,7 +9,7 @@
 --         → 확장 마이그레이션의 deferred 동기화 트리거는 아무 일도 하지 않는다.
 --       - needs_review 는 정답이 0개일 때 true(기존 "correct_choice 가 null 이면" 과 같은 뜻, MA2).
 -- 개인 문항 함수(add_personal_questions·personal_item_problem)는 조각 4b 에서 바꾼다.
--- 롤백: supabase/rollback/20261224214634_multi_answer_import_envelope_down.sql
+-- 롤백: supabase/rollback/20261225030409_multi_answer_import_envelope_down.sql
 
 set local lock_timeout = '5s';
 

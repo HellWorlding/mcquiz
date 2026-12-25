@@ -1,47 +1,67 @@
--- 되돌리기(수동 실행): 복수 정답 5/12 공개 요청·레슨 함수의 정답 표기.
--- 실행: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/rollback/20261224222355_multi_answer_publish_lesson_down.sql
--- 그다음: npx supabase migration repair --status reverted 20261224222355
--- 순서: 이 파일보다 뒤 타임스탬프의 롤백을 먼저(지금은 없음), 4b(20261224221713)·4a(20261224214634) 롤백보다는 먼저 실행한다(4a 롤백이 catalog.correct_ords 를 지운다).
--- 4a 롤백은 이 롤백 뒤에만: 이 PR 의 승인 함수는 봉투에 correct_choices 만 보내므로, 이 롤백 없이 4a 만 되돌리면 옛 apply_import 가 그 키를 무시해
---   단일 정답 승인까지 공개본 정답이 조용히 사라진다(정답 0개·needs_review true).
--- 앱 먼저: 이 조각은 앱(TS)을 바꾸지 않는다. 다만 뒤 조각의 앱이 import_lesson 에 correct_choices 만 보내기 시작했다면
---          앱을 그 이전 배포로 되돌린 뒤에 실행한다(옛 import_lesson 은 그 항목을 "정답 번호가 없음" 으로 거부한다 — 소리 나는 실패).
--- 잃는 것·바뀌는 것(복수 정답 문항이 있을 때만. 단일 정답·정답 없음 문항은 해시·열쇠가 같아 영향 없음):
---   · 공개 승인이 다시 correct_choice 만 복사 → 복수 정답 개인 문항을 승인하면 공개본은 정답 0개·needs_review true 로 조용히 들어간다.
---   · 복수 정답 문항이 든 대기 공개 요청은 해시가 바뀌어 승인이 content_changed 로 막힌다(요청을 다시 내면 된다).
---   · 복수 정답 확인 문항은 재반입 때 정답이 "없음(0)" 으로 비교돼 keep 판정이 바뀔 수 있고, lesson_checks·미리보기의 is_correct 가 빠진다.
---   · 이미 저장된 복수 정답 확인 문항(선지 정답 표시 2개 이상, correct_choice null)은 그대로 남는다.
---   · 레슨 확인 문항 선지 수가 다시 4~5 만 허용된다. 이미 저장된 2~3·6~10지 확인 문항은 남고, 그 레슨을 같은 문서로 재반입하면 거부된다.
--- 아래 함수 정의는 옛 파일을 그대로 옮긴 것이다: check_signature = 20261213043852, plan_check_import·import_lesson·lesson_checks = 20261212205156,
---   set_content_hash = 20261210051343, pending_request_preview·approve_publish_request = 20261210013835.
-begin;
+-- 복수 정답 5/12: 공개 요청·레슨 함수의 정답 표기를 선지 정답 표시(choices.is_correct)로 바꾼다 (PRD-multi-answer §4.2·§7-11).
+--   · 정답 표기 = 정답 ord 를 오름차순으로 ',' 로 이은 글자. 정답이 하나면 옛 correct_choice::text 와 같은 글자,
+--     없으면 옛 null 과 같은 빈 글자/0 → 단일 정답 문항의 해시·서명이 바뀌지 않는다(MA10). 대기 요청 해시는 다시 찍지 않는다.
+--   · authoring.set_content_hash: 정답 부분을 선지에서 읽는다(선지 글과 같은 집계 한 번).
+--   · curriculum.check_signature: 정답 인자를 int → int[]. 1개 이하면 옛 jsonb 숫자 그대로, 2개 이상이면 "1,3" 글자.
+--   · curriculum.plan_check_import: 새 문항은 catalog.correct_ords(correct_choice | correct_choices), 옛 문항은 선지 정답 표시.
+--   · curriculum.import_lesson: 개념 확인 문항도 복수 정답 허용(팀장 결정 U4). 정답 검사는 apply_import 와 같은 규칙
+--     (두 필드 함께 오류·번호 배열·범위·중복·전부 정답 오류) + 개념 확인은 정답 1개 이상 필수(기존). 선지 수 4~5 → 2~10(팀장 결정).
+--     선지 insert 에서 is_correct 를 함께 넣고 옛 열 correct_choice 는 MA9 값(정답 1개면 그 번호, 아니면 null).
+--   · curriculum.lesson_checks·authoring.pending_request_preview: 선지 JSON 에 is_correct 를 싣고, correct_choice 는 선지에서 계산한 MA9 값.
+--   · authoring.approve_publish_request: 복사 봉투의 정답을 correct_choices(선지 정답 표시 목록)로 보낸다 → 복수 정답도 그대로 공개된다.
+-- 각 함수는 최신 정의를 옮겨 정답 관련 줄만 바꿨다(create or replace 라 권한·설명 유지. check_signature 만 인자 형이 바뀌어 새로 만든다).
+-- 롤백: supabase/rollback/20261225030412_multi_answer_publish_lesson_down.sql
+
 set local lock_timeout = '5s';
 
-create function curriculum.check_signature(p_prompt text, p_correct int, p_texts text[])
+-- 1. 공개 요청 내용 해시 (최신: 20261210051343) -------------------------------------------
+create or replace function authoring.set_content_hash(p_set uuid)
+returns text language sql stable security definer set search_path = '' as $$
+  select md5(coalesce(string_agg(
+    q.id::text || E'\x01' || q.prompt || E'\x01' || coalesce(ch.correct, '') || E'\x01' || coalesce(q.explanation, '') || E'\x01' || coalesce(q.hint, '')
+      || E'\x01' || coalesce(q.difficulty, '') || E'\x01' || coalesce(array_to_string(q.tags, ','), '') || E'\x01'
+      || coalesce(ch.texts, ''),
+    E'\x03' order by q.ord, q.id), ''))
+  from catalog.questions q
+  left join lateral (
+    select string_agg(c.ord::text || ':' || c.text || ':' || coalesce(c.explanation, ''), E'\x02' order by c.ord) as texts,
+           string_agg(c.ord::text, ',' order by c.ord) filter (where c.is_correct) as correct
+    from catalog.choices c where c.question_id = q.id
+  ) ch on true
+  where q.set_id = p_set
+$$;
+
+-- 2. 확인 문항 비교 열쇠 (최신: 20261213043852) --------------------------------------------
+create function curriculum.check_signature(p_prompt text, p_correct int[], p_texts text[])
 returns text language sql immutable set search_path = '' as $$
   select md5(jsonb_build_array(
     lower(regexp_replace(coalesce(p_prompt, ''), '\s+', '', 'g')),
-    coalesce(p_correct, 0),
+    case when coalesce(cardinality(p_correct), 0) <= 1 then to_jsonb(coalesce(p_correct[1], 0))
+         else to_jsonb((select string_agg(o::text, ',' order by o) from unnest(p_correct) o)) end,
     coalesce((select jsonb_agg(lower(regexp_replace(coalesce(t, ''), '\s+', '', 'g')) order by o) from unnest(p_texts) with ordinality as u(t, o)), '[]'::jsonb)
   )::text)
 $$;
-revoke all on function curriculum.check_signature(text, int, text[]) from public, anon, authenticated;
+revoke all on function curriculum.check_signature(text, int[], text[]) from public, anon, authenticated;
 
+-- 3. 재반입 계획 (최신: 20261212205156) ------------------------------------------------------
 create or replace function curriculum.plan_check_import(p_lesson uuid, p_questions jsonb)
 returns table (action text, idx int, question_id uuid)
 language sql stable security definer set search_path = '' as $$
   with inc as (
     select i.n::int as idx,
-           curriculum.check_signature(i.q->>'prompt', (i.q->>'correct_choice')::int,
+           curriculum.check_signature(i.q->>'prompt', catalog.correct_ords(i.q->'correct_choice', i.q->'correct_choices'),
              array(select c->>'text' from jsonb_array_elements(i.q->'choices') c order by (c->>'ord')::int)) as sig
     from jsonb_array_elements(coalesce(p_questions, '[]'::jsonb)) with ordinality as i(q, n)
   ), inc2 as (
     select inc.*, row_number() over (partition by sig order by idx) as rn from inc
   ), old as (
-    select q.id, q.ord,
-           curriculum.check_signature(q.prompt, q.correct_choice, array(select ch.text from catalog.choices ch where ch.question_id = q.id order by ch.ord)) as sig,
+    select q.id, q.ord, curriculum.check_signature(q.prompt, ch.correct, ch.texts) as sig,
            curriculum.check_question_used(q.id) as used
     from catalog.questions q
+    left join lateral (
+      select array_agg(c.text order by c.ord) as texts, array_agg(c.ord order by c.ord) filter (where c.is_correct) as correct
+      from catalog.choices c where c.question_id = q.id
+    ) ch on true
     where p_lesson is not null and q.lesson_id = p_lesson and q.kind = 'check'
   ), old2 as (
     select old.*, row_number() over (partition by sig order by ord, id) as rn from old
@@ -54,8 +74,11 @@ language sql stable security definer set search_path = '' as $$
   from old2 where not exists (select 1 from inc2 where inc2.sig = old2.sig and inc2.rn = old2.rn)
 $$;
 
-drop function curriculum.check_signature(text, int[], text[]);
+-- 옛 서명(정답 int)은 위 계획 함수만 불렀다
+drop function curriculum.check_signature(text, int, text[]);
 
+-- 4. 레슨 반입 (최신: 20261212205156) ---------------------------------------------------------
+-- p_questions: [{prompt, choices:[{ord,text,explanation}], correct_choice | correct_choices, explanation, hint, topic, difficulty, tags, format}]
 create or replace function curriculum.import_lesson(
   p_subject uuid, p_unit uuid, p_track uuid, p_title text, p_body_md text, p_status text,
   p_page_count int, p_questions jsonb, p_dry_run boolean default false
@@ -70,6 +93,7 @@ declare
   v_n int;
   v_i int := 0;
   v_ords int[];
+  v_correct int[];
   v_qid uuid;
   r record;
   c_add int := 0; c_keep int := 0; c_detach int := 0; c_delete int := 0;
@@ -107,8 +131,8 @@ begin
       raise exception '개념 확인 %: choices 가 배열이 아님', v_i using errcode = '22023';
     end if;
     v_n := jsonb_array_length(v_q->'choices');
-    if v_n not in (4, 5) then
-      raise exception '개념 확인 %: 선지가 %개 (4개 또는 5개여야 함)', v_i, v_n using errcode = '22023';
+    if v_n not between 2 and 10 then
+      raise exception '개념 확인 %: 선지가 %개 (2~10개여야 함)', v_i, v_n using errcode = '22023';
     end if;
     select array_agg((c->>'ord')::int order by (c->>'ord')::int) into v_ords from jsonb_array_elements(v_q->'choices') c;
     if v_ords is distinct from (select array_agg(g order by g) from generate_series(1, v_n) g) then
@@ -117,8 +141,26 @@ begin
     if exists (select 1 from jsonb_array_elements(v_q->'choices') c where coalesce(btrim(c->>'text'), '') = '') then
       raise exception '개념 확인 %: 빈 선지가 있음', v_i using errcode = '22023';
     end if;
-    if v_q->>'correct_choice' is null or (v_q->>'correct_choice')::int < 1 or (v_q->>'correct_choice')::int > v_n then
+    -- 정답: correct_choices(번호 배열) 또는 correct_choice(번호 하나). 검사 규칙은 catalog.apply_import 와 같다
+    if coalesce(jsonb_typeof(v_q->'correct_choices'), 'null') <> 'null' then
+      if v_q->>'correct_choice' is not null then
+        raise exception '개념 확인 %: correct_choice 와 correct_choices 를 함께 쓸 수 없음', v_i using errcode = '22023';
+      end if;
+      if jsonb_typeof(v_q->'correct_choices') <> 'array' or exists (
+        select 1 from jsonb_array_elements(v_q->'correct_choices') e where jsonb_typeof(e) <> 'number' or (e #>> '{}') !~ '^[0-9]{1,3}$'
+      ) then
+        raise exception '개념 확인 %: correct_choices 는 선지 번호 배열이어야 함', v_i using errcode = '22023';
+      end if;
+    end if;
+    v_correct := catalog.correct_ords(v_q->'correct_choice', v_q->'correct_choices');
+    if cardinality(v_correct) = 0 or exists (select 1 from unnest(v_correct) o where o < 1 or o > v_n) then
       raise exception '개념 확인 %: 정답 번호가 없거나 선지 범위를 벗어남', v_i using errcode = '22023';
+    end if;
+    if cardinality(v_correct) <> (select count(distinct o) from unnest(v_correct) o) then
+      raise exception '개념 확인 %: 정답 번호가 겹침 (%)', v_i, array_to_string(v_correct, ',') using errcode = '22023';
+    end if;
+    if cardinality(v_correct) = v_n then
+      raise exception '개념 확인 %: 선지 %개가 모두 정답임 (정답은 선지 수보다 적어야 함)', v_i, v_n using errcode = '22023';
     end if;
     if coalesce(nullif(v_q->>'format', ''), 'markdown') not in ('markdown', 'plain') then
       raise exception '개념 확인 %: format 은 markdown 또는 plain 이어야 함', v_i using errcode = '22023';
@@ -175,17 +217,20 @@ begin
         from jsonb_array_elements(v_q->'choices') c
         where ch.question_id = r.question_id and ch.ord = (c->>'ord')::int;
       else
+        v_correct := catalog.correct_ords(v_q->'correct_choice', v_q->'correct_choices');
         insert into catalog.questions (
           set_id, subject_id, unit_id, ord, prompt, choice_count, correct_choice, explanation, hint, tags, topic, difficulty,
           needs_review, format, kind, lesson_id
         ) values (
-          null, p_subject, p_unit, r.idx, v_q->>'prompt', jsonb_array_length(v_q->'choices'), (v_q->>'correct_choice')::int,
+          null, p_subject, p_unit, r.idx, v_q->>'prompt', jsonb_array_length(v_q->'choices'),
+          case when cardinality(v_correct) = 1 then v_correct[1] end,  -- 옛 열: MA9
           v_q->>'explanation', v_q->>'hint',
           coalesce(array(select jsonb_array_elements_text(coalesce(nullif(v_q->'tags', 'null'::jsonb), '[]'))), '{}'),
           v_q->>'topic', nullif(v_q->>'difficulty', ''), false, coalesce(nullif(v_q->>'format', ''), 'markdown'), 'check', v_id
         ) returning id into v_qid;
-        insert into catalog.choices (question_id, ord, text, explanation)
-        select v_qid, (c->>'ord')::int, c->>'text', c->>'explanation' from jsonb_array_elements(v_q->'choices') c;
+        insert into catalog.choices (question_id, ord, text, explanation, is_correct)
+        select v_qid, (c->>'ord')::int, c->>'text', c->>'explanation', (c->>'ord')::int = any(v_correct)
+        from jsonb_array_elements(v_q->'choices') c;
       end if;
     end loop;
 
@@ -201,46 +246,48 @@ begin
   );
 end $$;
 
+-- 5. 내보내기용 확인 문항 읽기 (최신: 20261212205156) ----------------------------------------
 create or replace function curriculum.lesson_checks(p_subject uuid)
 returns table (lesson_id uuid, ord int, question jsonb)
 language sql stable security invoker set search_path = '' as $$
   select q.lesson_id, q.ord,
     jsonb_build_object(
       'prompt', q.prompt,
-      'choices', (select coalesce(jsonb_agg(jsonb_build_object('ord', c.ord, 'text', c.text, 'explanation', c.explanation) order by c.ord), '[]'::jsonb)
-                  from catalog.choices c where c.question_id = q.id),
-      'correct_choice', q.correct_choice, 'explanation', q.explanation, 'hint', q.hint, 'topic', q.topic,
+      'choices', coalesce(ch.choices, '[]'::jsonb),
+      'correct_choice', case when cardinality(ch.correct) = 1 then ch.correct[1] end,  -- 옛 키: MA9
+      'explanation', q.explanation, 'hint', q.hint, 'topic', q.topic,
       'difficulty', q.difficulty, 'tags', to_jsonb(q.tags), 'format', q.format)
   from catalog.questions q
+  left join lateral (
+    select jsonb_agg(jsonb_build_object('ord', c.ord, 'text', c.text, 'explanation', c.explanation, 'is_correct', c.is_correct) order by c.ord) as choices,
+           array_agg(c.ord order by c.ord) filter (where c.is_correct) as correct
+    from catalog.choices c where c.question_id = q.id
+  ) ch on true
   where q.subject_id = p_subject and q.kind = 'check' and q.lesson_id is not null
   order by q.lesson_id, q.ord, q.id
 $$;
 
-create or replace function authoring.set_content_hash(p_set uuid)
-returns text language sql stable security definer set search_path = '' as $$
-  select md5(coalesce(string_agg(
-    q.id::text || E'\x01' || q.prompt || E'\x01' || coalesce(q.correct_choice::text, '') || E'\x01' || coalesce(q.explanation, '') || E'\x01' || coalesce(q.hint, '')
-      || E'\x01' || coalesce(q.difficulty, '') || E'\x01' || coalesce(array_to_string(q.tags, ','), '') || E'\x01'
-      || coalesce((select string_agg(c.ord::text || ':' || c.text || ':' || coalesce(c.explanation, ''), E'\x02' order by c.ord)
-                   from catalog.choices c where c.question_id = q.id), ''),
-    E'\x03' order by q.ord, q.id), ''))
-  from catalog.questions q where q.set_id = p_set
-$$;
-
+-- 6. 공개 요청 미리보기 (최신: 20261210013835) -----------------------------------------------
 create or replace function authoring.pending_request_preview(p_request_id uuid)
 returns table (question_id uuid, ord int, prompt text, format text, correct_choice int, explanation text, choices jsonb,
                hint text, difficulty text, tags text[], source_quote text, content_hash text)
 language sql stable security definer set search_path = '' as $$
-  select q.id, q.ord, q.prompt, q.format, q.correct_choice, q.explanation,
-         coalesce((select jsonb_agg(jsonb_build_object('ord', c.ord, 'text', c.text, 'explanation', c.explanation) order by c.ord)
-                   from catalog.choices c where c.question_id = q.id), '[]'::jsonb),
+  select q.id, q.ord, q.prompt, q.format,
+         case when cardinality(ch.correct) = 1 then ch.correct[1] end,  -- 옛 열: MA9
+         q.explanation, coalesce(ch.choices, '[]'::jsonb),
          q.hint, q.difficulty, q.tags, q.source_quote, r.content_hash
   from authoring.publish_requests r
   join catalog.questions q on q.set_id = r.set_id
+  left join lateral (
+    select jsonb_agg(jsonb_build_object('ord', c.ord, 'text', c.text, 'explanation', c.explanation, 'is_correct', c.is_correct) order by c.ord) as choices,
+           array_agg(c.ord order by c.ord) filter (where c.is_correct) as correct
+    from catalog.choices c where c.question_id = q.id
+  ) ch on true
   where r.id = p_request_id and r.status = 'pending' and (select access.is_admin())
   order by q.ord
 $$;
 
+-- 7. 공개 승인 (최신: 20261210013835) ---------------------------------------------------------
 create or replace function authoring.approve_publish_request(p_request_id uuid, p_subject uuid, p_unit_path text[], p_title text, p_content_hash text, p_memo text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -325,10 +372,16 @@ begin
   end loop;
 
   -- 새 문항만: 과목 안 정규화 질문문(공백 제거·소문자)이 같으면 보류, 세트 안 중복도 한 번만
+  -- 정답은 선지 정답 표시 목록(correct_choices)으로 복사한다 — 복수 정답도 그대로 옮긴다
   for v_q in
-    select q.*, coalesce((select jsonb_agg(jsonb_build_object('ord', c.ord, 'text', c.text, 'explanation', c.explanation) order by c.ord)
-                          from catalog.choices c where c.question_id = q.id), '[]'::jsonb) as choices_json
-    from catalog.questions q where q.set_id = v_req.set_id order by q.ord, q.id
+    select q.*, coalesce(ch.choices_json, '[]'::jsonb) as choices_json, coalesce(ch.correct, '[]'::jsonb) as correct_json
+    from catalog.questions q
+    left join lateral (
+      select jsonb_agg(jsonb_build_object('ord', c.ord, 'text', c.text, 'explanation', c.explanation) order by c.ord) as choices_json,
+             jsonb_agg(c.ord order by c.ord) filter (where c.is_correct) as correct
+      from catalog.choices c where c.question_id = q.id
+    ) ch on true
+    where q.set_id = v_req.set_id order by q.ord, q.id
   loop
     v_key := lower(regexp_replace(v_q.prompt, '\s+', '', 'g'));
     if v_key = any (v_seen) or exists (
@@ -340,7 +393,7 @@ begin
     v_ord := v_ord + 1;
     v_inserts := v_inserts || jsonb_build_object(
       'unit_id', v_unit, 'unit_confidence', 1, 'ord', v_ord, 'prompt', v_q.prompt, 'choices', v_q.choices_json,
-      'correct_choice', v_q.correct_choice, 'explanation', v_q.explanation, 'hint', v_q.hint, 'tags', to_jsonb(v_q.tags),
+      'correct_choices', v_q.correct_json, 'explanation', v_q.explanation, 'hint', v_q.hint, 'tags', to_jsonb(v_q.tags),
       'difficulty', v_q.difficulty, 'format', v_q.format, 'source_quote', null);
   end loop;
   v_held := v_total - v_ord;
@@ -358,5 +411,3 @@ begin
 
   return jsonb_build_object('published_set_id', v_result->>'set_id', 'inserted', (v_result->>'inserted')::int, 'held', v_held);
 end $$;
-
-commit;

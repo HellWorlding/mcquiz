@@ -107,7 +107,7 @@ export function publishSetReader(db: Db, user: CurrentUser | null): PublishSetRe
       return ok({
         contentHash: rows[0]?.content_hash ?? null,
         questions: rows.map((r) => {
-          // 선지 JSON 은 ord 순이고 정답 표시(is_correct)를 싣는다 (20261224222355_multi_answer_publish_lesson)
+          // 선지 JSON 은 ord 순이고 정답 표시(is_correct)를 싣는다 (20261225030412_multi_answer_publish_lesson)
           const choices = (Array.isArray(r.choices) ? r.choices : []) as { text?: string; explanation?: string | null; is_correct?: boolean }[];
           const diff = difficultyOf(r.difficulty);
           return {

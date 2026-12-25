@@ -1,7 +1,7 @@
 -- 되돌리기(수동 실행): 복수 정답 4a/12 반입 함수 정답 목록.
--- 실행: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/rollback/20261224214634_multi_answer_import_envelope_down.sql
--- 그다음: npx supabase migration repair --status reverted 20261224214634
--- 순서: 이 뒤 조각(4b 이후)의 롤백을 먼저, 확장 마이그레이션(20261224203411) 롤백보다는 먼저 실행한다.
+-- 실행: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/rollback/20261225030409_multi_answer_import_envelope_down.sql
+-- 그다음: npx supabase migration repair --status reverted 20261225030409
+-- 순서: 이 뒤 조각(4b 이후)의 롤백을 먼저, 확장 마이그레이션(20261225030407) 롤백보다는 먼저 실행한다.
 -- 앱 먼저: 이 PR 이후의 앱은 정답을 correct_choices 로만 보낸다. 옛 apply_import 는 그 키를 모르고 무시하므로,
 --          새 앱이 떠 있는 채로 이 롤백을 실행하면 반입·덮어쓰기마다 정답이 null(needs_review)이 되고
 --          동기화 트리거가 선지 정답 표시까지 지운다(오류 없이 조용히). 반드시 앱을 이 PR 이전 배포로 되돌린 뒤에 실행한다.

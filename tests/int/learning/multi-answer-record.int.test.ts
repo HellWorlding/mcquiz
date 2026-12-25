@@ -11,7 +11,7 @@ import { sql } from "../authoring/_psql";
  * 복수 정답 6/12 풀이 기록 (PRD-multi-answer §7-4·§7-5, MA4·MA6·MA9·MA12·MA13·MA16).
  * learning.record_attempt 가 풀이 + 고른 선지를 한 트랜잭션으로 쓰고 선지의 정답 표시로 채점한다. 읽기는 끼워 읽기 한 번.
  */
-const MIGRATION = "20261224220147_multi_answer_record_attempt";
+const MIGRATION = "20261225030410_multi_answer_record_attempt";
 type U = Awaited<ReturnType<typeof userDb>>;
 
 describe("복수 정답: 풀이 기록 함수", () => {

@@ -402,7 +402,7 @@ describe("learning 모의고사 응시·답안", () => {
   });
 
   describe("복수 정답 답안·채점 (복수 정답 7/12, MA4·MA9·MA12·MA15·MA17)", () => {
-    const MIGRATION = "20261224224033_multi_answer_exam_answers";
+    const MIGRATION = "20261225030413_multi_answer_exam_answers";
     const attemptsOf = async (ids: string[]) => {
       const { data, error } = await raw(serviceDb()).schema("learning").from("attempts").select("question_id, selected_ord, is_correct, attempt_choices(ord)").in("question_id", ids);
       if (error) throw error;

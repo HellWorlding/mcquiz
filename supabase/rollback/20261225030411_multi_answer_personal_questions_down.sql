@@ -1,16 +1,12 @@
--- 복수 정답 4b/12: 개인 문항 함수가 정답 목록을 받아 선지에 저장 (PRD-multi-answer §4.2·§7-10, format-multi-answer 원칙 3).
---   · catalog.personal_item_problem: 최신 정의(20261209075155)를 옮겨 선지 수·정답 검사만 바꾼다.
---       - 선지 2~10개(전에는 4~5개).
---       - 정답은 correct(번호 하나) 또는 correct_choices(번호 배열) 중 하나만. 둘 다 있으면 invalid:correct.
---       - 정답 0개(빈 목록·둘 다 없음)는 받지 않는다(지금 동작 유지). 범위 밖·겹친 번호·전부 정답도 invalid:correct.
---   · catalog.add_personal_questions: 최신 정의(20261212161745)를 옮겨 정답 줄만 바꾼다.
---       - 선지 insert 문에서 is_correct 를 함께 넣는다(선지마다 update 하지 않는다, §7-10).
---       - 옛 열 correct_choice 는 같은 트랜잭션에서 MA9 값(정답 1개면 그 번호, 아니면 null)으로 채운다
---         → 확장 마이그레이션의 deferred 동기화 트리거는 아무 일도 하지 않는다.
---   정답 표기 정규화는 4a 의 catalog.correct_ords 를 쓴다.
--- 롤백: supabase/rollback/20261224221713_multi_answer_personal_questions_down.sql
-
--- 항목 검증(순수): 문제가 있으면 'invalid:<필드>', 없으면 null. 타입은 jsonb_typeof 로 먼저 본다.
+-- 되돌리기(수동 실행): 복수 정답 4b/12 개인 문항 함수 정답 목록.
+-- 실행: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/rollback/20261225030411_multi_answer_personal_questions_down.sql
+-- 그다음: npx supabase migration repair --status reverted 20261225030411
+-- 순서: 이 뒤 조각(5 이후)의 롤백을 먼저, 4a(20261225030409) 롤백보다는 먼저 실행한다.
+-- 앱: 지금 앱은 개인 문항을 correct(번호 하나)로 보내므로 옛 함수로 되돌려도 그대로 동작한다.
+--     앱이 correct_choices 를 보내기 시작한 뒤라면 앱을 먼저 되돌린다(옛 함수는 그 항목을 invalid:correct 로 건너뛴다).
+-- 남는 것: 이미 저장된 개인 복수 정답 문항·2~3·6~10지 문항은 그대로 남는다(correct_choice null 또는 그 번호).
+-- 아래 두 함수는 20261209075155_catalog_personal_questions.sql·20261212161745_catalog_check_questions.sql 의 정의를 그대로 옮긴 것이다.
+begin;
 create or replace function catalog.personal_item_problem(v jsonb)
 returns text language plpgsql immutable set search_path = '' as $$
 declare
@@ -18,31 +14,19 @@ declare
   t jsonb;
   n int;
   k text;
-  r int[];
 begin
   if jsonb_typeof(v) is distinct from 'object' then return 'invalid:item'; end if;
   if jsonb_typeof(v->'prompt') is distinct from 'string' or btrim(v->>'prompt') = '' or char_length(v->>'prompt') > 2000 then return 'invalid:prompt'; end if;
   if jsonb_typeof(v->'choices') is distinct from 'array' then return 'invalid:choices'; end if;
   n := jsonb_array_length(v->'choices');
-  if n not between 2 and 10 then return 'invalid:choices'; end if;
+  if n not in (4, 5) then return 'invalid:choices'; end if;
   for c in select * from jsonb_array_elements(v->'choices') loop
     if jsonb_typeof(c) is distinct from 'object' or jsonb_typeof(c->'text') is distinct from 'string'
        or btrim(c->>'text') = '' or char_length(c->>'text') > 500 then return 'invalid:choices.text'; end if;
     if coalesce(jsonb_typeof(c->'explanation'), 'null') not in ('string', 'null')
        or char_length(coalesce(c->>'explanation', '')) > 2000 then return 'invalid:choices.explanation'; end if;
   end loop;
-  -- 정답: correct(번호 하나) 또는 correct_choices(번호 배열) 중 하나만. 정답 0개·범위 밖·겹침·전부 정답은 받지 않는다
-  if coalesce(jsonb_typeof(v->'correct_choices'), 'null') <> 'null' then
-    if coalesce(jsonb_typeof(v->'correct'), 'null') <> 'null' or jsonb_typeof(v->'correct_choices') <> 'array' then return 'invalid:correct'; end if;
-    for t in select * from jsonb_array_elements(v->'correct_choices') loop
-      if jsonb_typeof(t) is distinct from 'number' or (t #>> '{}') !~ '^[0-9]{1,3}$' then return 'invalid:correct'; end if;
-    end loop;
-  elsif jsonb_typeof(v->'correct') is distinct from 'number' or (v->>'correct') !~ '^[0-9]+$' then
-    return 'invalid:correct';
-  end if;
-  r := catalog.correct_ords(v->'correct', v->'correct_choices');
-  if cardinality(r) = 0 or cardinality(r) >= n or exists (select 1 from unnest(r) o where o not between 1 and n)
-     or cardinality(r) <> (select count(distinct o) from unnest(r) o) then
+  if jsonb_typeof(v->'correct') is distinct from 'number' or (v->>'correct') !~ '^[0-9]+$' or (v->>'correct')::int not between 1 and n then
     return 'invalid:correct';
   end if;
   if coalesce(jsonb_typeof(v->'explanation'), 'null') not in ('string', 'null') or char_length(coalesce(v->>'explanation', '')) > 2000 then return 'invalid:explanation'; end if;
@@ -87,7 +71,6 @@ declare
   v_item jsonb;
   v_qid uuid;
   v_ord int;
-  v_correct int[];
   v_key text;
   v_reason text;
   v_inserted uuid[] := '{}';
@@ -190,20 +173,18 @@ begin
       end if;
       if v_reason is null then
         v_n := jsonb_array_length(v_item->'choices');
-        v_correct := catalog.correct_ords(v_item->'correct', v_item->'correct_choices');
         insert into catalog.questions (
           set_id, subject_id, unit_id, ord, prompt, choice_count, correct_choice, explanation, hint,
           tags, difficulty, needs_review, format, parent_question_id
         ) values (
-          v_set_id, p_subject, v_unit_id, v_ord + 1, btrim(v_item->>'prompt'), v_n,
-          case when cardinality(v_correct) = 1 then v_correct[1] end,  -- 옛 열: MA9
+          v_set_id, p_subject, v_unit_id, v_ord + 1, btrim(v_item->>'prompt'), v_n, (v_item->>'correct')::int,
           v_item->>'explanation', v_item->>'hint',
           coalesce(array(select jsonb_array_elements_text(coalesce(nullif(v_item->'tags', 'null'::jsonb), '[]'))), '{}'),
           case (v_item->>'difficulty')::int when 1 then 'easy' when 2 then 'medium' when 3 then 'hard' when 4 then 'very_hard' end,
           false, coalesce(nullif(v_item->>'format', ''), 'markdown'), v_parent
         ) returning id into v_qid;
-        insert into catalog.choices (question_id, ord, text, explanation, is_correct)
-        select v_qid, c.ord, c.val->>'text', c.val->>'explanation', c.ord::int = any(v_correct)
+        insert into catalog.choices (question_id, ord, text, explanation)
+        select v_qid, c.ord, c.val->>'text', c.val->>'explanation'
         from jsonb_array_elements(v_item->'choices') with ordinality as c(val, ord);
         v_ord := v_ord + 1;
         v_inserted := v_inserted || v_qid;
@@ -218,3 +199,4 @@ begin
 
   return jsonb_build_object('set_id', v_set_id, 'inserted', to_jsonb(v_inserted), 'skipped', v_skipped);
 end $function$;
+commit;

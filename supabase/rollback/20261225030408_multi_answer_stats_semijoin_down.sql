@@ -1,7 +1,7 @@
 -- 되돌리기(수동 실행): 복수 정답 3/12 통계 SQL 전환. 다섯 함수를 옛 정의(selected_ord 판정)로 되돌린다.
--- 실행: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/rollback/20261224213222_multi_answer_stats_semijoin_down.sql
--- 그다음: npx supabase migration repair --status reverted 20261224213222
--- 순서: 확장 마이그레이션(20261224203411_multi_answer_expand_down.sql)보다 **먼저** 실행한다 — 이 함수들이 attempt_choices 를 읽는다.
+-- 실행: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/rollback/20261225030408_multi_answer_stats_semijoin_down.sql
+-- 그다음: npx supabase migration repair --status reverted 20261225030408
+-- 순서: 확장 마이그레이션(20261225030407_multi_answer_expand_down.sql)보다 **먼저** 실행한다 — 이 함수들이 attempt_choices 를 읽는다.
 --       뒤 조각(6 풀이 기록·7 모의고사 답안)이 selected_ord 를 비운 복수 선택 풀이를 쓰고 있다면 그 조각을 먼저 되돌린다.
 -- 잃는 것: 없음(함수 정의만 바뀐다). 다만 고른 선지가 2개 이상인 풀이(selected_ord = null)는 옛 판정으로 다시 "안 푼 것" 이 된다.
 begin;

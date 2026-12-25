@@ -1,5 +1,5 @@
 /**
- * 복수 정답 5/12 (20261224222355_multi_answer_publish_lesson): 공개 요청 해시 불변(MA10)·미리보기 선지 정답 표시·복수 정답 개인 문항 승인 복사.
+ * 복수 정답 5/12 (20261225030412_multi_answer_publish_lesson): 공개 요청 해시 불변(MA10)·미리보기 선지 정답 표시·복수 정답 개인 문항 승인 복사.
  * 복수 정답 개인 문항은 행을 직접 넣어 준비한다(옛 열 correct_choice = null, 선지 is_correct 여러 개 — MA9 상태).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

@@ -12,7 +12,7 @@ import { sql } from "../authoring/_psql";
  * 동기화: 옛 경로(correct_choice·selected_ord 만 쓰는 쓰기)가 새 구조에 반영된다.
  */
 type Db = Awaited<ReturnType<typeof userDb>>["db"];
-const MIGRATION = "20261224203411_multi_answer_expand";
+const MIGRATION = "20261225030407_multi_answer_expand";
 const anon = () => createClient<Database>(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
 
 /** 문항별 {정답 ord}·풀이별 {고른 ord}·답안별 {고른 ord} 가 옛 열과 다른 행 수 (MA8). where 로 범위를 좁힌다 */

@@ -3,7 +3,7 @@ import { serviceDb, tempSubject, userDb } from "../helpers";
 import { sql } from "../authoring/_psql";
 
 /**
- * 복수 정답 5/12 (20261224222355_multi_answer_publish_lesson): 확인 문항 비교 열쇠 불변(MA10), 레슨 반입의 복수 정답(팀장 결정 U4: 허용),
+ * 복수 정답 5/12 (20261225030412_multi_answer_publish_lesson): 확인 문항 비교 열쇠 불변(MA10), 레슨 반입의 복수 정답(팀장 결정 U4: 허용),
  * 재반입 keep 판정이 정답 집합을 보는지, lesson_checks 의 선지 정답 표시. 이름·문장은 지어낸 것이다.
  */
 const tag = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
