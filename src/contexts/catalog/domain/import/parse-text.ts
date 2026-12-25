@@ -60,7 +60,8 @@ function segmentLine(line: string, keyOnly = false): Segment[] {
     first = false;
   };
   let cur: Segment["marker"] = marker;
-  INLINE_MARKER.lastIndex = answer ? rest.length - answer.tail.length : 0;
+  // 이어 번호를 해설로 넘긴 정답 줄(cut)은 꼬리도 쪼개지 않는다 — 넘긴 `(4)` 가 선지 표시로 잘리면 경고 근거가 사라진다
+  INLINE_MARKER.lastIndex = answer ? (answer.cut ? rest.length : rest.length - answer.tail.length) : 0;
   let m: RegExpExecArray | null;
   while ((m = INLINE_MARKER.exec(rest))) {
     pushSeg(cur, rest.slice(last, m.index));
@@ -95,20 +96,24 @@ const ANSWERISH = /^\s*(?:\d|\(|\[|[A-J](?![\p{L}\p{N}]))/u;
 const ANSWER_WARN = "정답 표기";
 
 /**
- * 이어 읽을 번호가 해설 속 참조처럼 보이는가 — 목록에 넣지 않고 그 앞에서 끊는다 (리뷰 PR #160 M1, 팀장 결정):
- * 뒤에 한글이 바로 붙었거나(`2번은` · `②은` · `(2) 번은`), `번` 이 붙었는데 뒤에 글이 더 있을 때(`②번 오답`). 줄 끝의 `③번` 은 목록이다.
- * 원문자는 normalizeText 가 뒤에 공백 하나를 넣으므로 괄호 번호 뒤 공백 하나까지는 붙은 것으로 본다.
+ * 이어 읽을 번호가 해설 속 참조처럼 보이는가 — 목록에 넣지 않고 그 앞에서 끊는다 (리뷰 PR #160 M1·r2, 팀장 결정).
+ * "ref": 한글이 바로 붙은 참조(`2번은` · `(2)은` · `2)은` · `2.번`) — 경고 없이 해설.
+ * "unsure": 복수 정답을 뜻했을 수도 있는 모양(`④번 해설` 처럼 `번` 뒤에 글, 괄호 번호 뒤 공백 하나 + 한글 `(3) 해설` · `②은`,
+ *   `2) 해설`). 문장 끝 마침표(`1, 3. 해설`)는 목록 그대로 — 정답은 같게 두되 경고 + 검토 필요. 줄 끝의 `③번` 은 목록이다.
+ * 원문자는 normalizeText 가 뒤에 공백 하나를 넣으므로 괄호 번호 뒤 공백 하나 + 한글은 "unsure" 로 본다.
  */
-function glued(m: RegExpExecArray, after: string): boolean {
-  if (/번\s*$/.test(m[0]) && after.trim()) return true;
-  if (!/^\p{Script=Hangul}/u.test(after)) return false;
+function glued(m: RegExpExecArray, after: string): "ref" | "unsure" | false {
   const core = m[0].replace(/\s+$/, "");
   const ws = m[0].length - core.length;
-  return ws === 0 || (ws === 1 && /^[(\[].*[)\]]$/.test(core));
+  if (ws === 0 && /^[).]?\p{Script=Hangul}/u.test(after)) return "ref";
+  if (ws === 0 && /^\)\s+\S/u.test(after)) return "unsure";
+  if (/번$/.test(core) && after.trim()) return "unsure";
+  if (ws === 1 && /^[(\[].*[)\]]$/.test(core) && /^\p{Script=Hangul}/u.test(after)) return "unsure";
+  return false;
 }
 
 /** ords: 읽은 번호 · bad: 구분자 없는 여러 자리 숫자 · unclear: 목록으로 읽지 못한 표기(경고 + 정답 없음) · tail: 목록 뒤 글 */
-type AnswerValue = { ords: number[]; bad: string[]; unclear?: string; tail: string };
+type AnswerValue = { ords: number[]; bad: string[]; unclear?: string; tail: string; /** 해설로 넘긴 이어 번호가 복수 정답이었을 수도 있음 (경고 + 검토 필요) */ cut?: boolean };
 
 /**
  * 정답 번호 목록을 앞에서 읽는다 (format-multi-answer §C). 번호는 쉼표(`,`·`、`)로 잇고, 첫 비번호 글에서 멈춰 그 뒤는 tail(해설).
@@ -137,7 +142,9 @@ function readAnswerValue(s: string, whole = false): AnswerValue | null {
     const sep = LIST_SEP.exec(out.tail);
     const rest = sep ? out.tail.slice(sep[0].length) : "";
     const next = sep ? re.exec(rest) : null;
-    if (sep && next && !glued(next, rest.slice(next[0].length))) {
+    const cut = next ? glued(next, rest.slice(next[0].length)) : false;
+    if (cut === "unsure") out.cut = true;
+    if (sep && next && !cut) {
       commas = true;
       out.tail = out.tail.slice(sep[0].length);
       m = next;
@@ -145,7 +152,10 @@ function readAnswerValue(s: string, whole = false): AnswerValue | null {
     }
     // 공백으로 이은 번호(TOKEN 이 뒤 공백을 이미 먹었다)는 원문자·[n]·영문끼리만. 아라비아 숫자는 공백으로 잇지 않는다
     const spaced: RegExpExecArray | null = letters || m[3] === undefined ? re.exec(out.tail) : null;
-    if (!spaced || (!letters && spaced[3] !== undefined) || glued(spaced, out.tail.slice(spaced[0].length))) break;
+    if (!spaced || (!letters && spaced[3] !== undefined)) break;
+    const spacedCut = glued(spaced, out.tail.slice(spaced[0].length));
+    if (spacedCut === "unsure") out.cut = true;
+    if (spacedCut) break;
     m = spaced;
   }
   out.tail = out.tail.replace(LIST_SEP, "");
@@ -239,6 +249,11 @@ function applyAnswer(st: State, q: ParsedQuestion | null, a: AnswerValue, tail: 
   else {
     q.correct = [...new Set(a.ords)].sort((x, y) => x - y);
     if (q.correct.length < a.ords.length) q.warnings.push(`${ANSWER_WARN}: 같은 번호가 여러 번 있어 한 번으로 읽었습니다 (${a.ords.join(", ")}).`);
+    if (a.cut) {
+      // 정답은 base 처럼 앞 번호만 두고, 복수 정답을 뜻했을 수 있으니 알리고 검토 필요로 둔다 (리뷰 PR #160 r2 I1)
+      q.warnings.push(`${ANSWER_WARN}: 정답 ${q.correct.join(", ")} 뒤의 번호는 해설로 보았습니다 — 복수 정답이면 1, 3 처럼 쉼표로만 쓰세요.`);
+      q.needsReview = true;
+    }
   }
   st.mode = "answers";
   st.target = q;
@@ -492,6 +507,7 @@ export function mergeAnswerKey(questions: ParsedQuestion[], answerText: string):
     if (out.length) warnings.push(`정답지의 ${k.no}번: 정답 번호 ${out.join(", ")} 가 선지 ${q.choices.length}개를 벗어나 붙이지 않았습니다.`);
     else if (k.correct.length) {
       q.correct = k.correct;
+      if (k.needsReview) q.needsReview = true;
       q.warnings = q.warnings.filter((w) => !w.startsWith("정답이 없습니다"));
       merged++;
     } else if (keyErrors.length && q.correct.length) {

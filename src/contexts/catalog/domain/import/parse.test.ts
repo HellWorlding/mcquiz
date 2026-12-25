@@ -215,6 +215,29 @@ describe("정답 목록 (format-multi-answer §C)", () => {
     expect(one("정답: 1, 3번 맞음").correct).toEqual([1]);
     for (const a of ["정답: ①, ③번", "정답 ①③ 해설: 둘", "정답: 1, 3 맞음"]) expect(one(a).correct, a).toEqual([1, 3]);
   });
+  it("리뷰 r2 I1: 쉼표 목록이 해설 앞에서 끊기면 정답은 그대로(앞 번호) + 경고 + 검토 필요", () => {
+    const warn = /^정답 표기: 정답 \d 뒤의 번호는 해설로 보았습니다/;
+    for (const [a, want] of [["정답: ②번, ④번 해설: x", [2]], ["정답: (1), (3) 해설: 둘", [1]], ["정답: 2번, 4번 해설: x", [2]], ["정답: 1, 3번 맞음", [1]], ["정답: 3, 2) 해설: x", [3]]] as const) {
+      const q = one(a);
+      expect(q.correct, a).toEqual(want);
+      expect(q.warnings.some((w) => warn.test(w)), a).toBe(true);
+      expect(q.needsReview, a).toBe(true);
+    }
+    const q = parseQuestionText(SHEET).questions;
+    const m = mergeAnswerKey(q, "1. 정답: ②번, ④번 해설: x");
+    expect([q[0].correct, q[0].needsReview]).toEqual([[2], true]);
+    expect(m.warnings).toEqual([expect.stringMatching(/^정답지의 1번: 정답 표기: 정답 2 뒤의 번호는 해설로 보았습니다/)]);
+    // 한글이 바로 붙은 참조·문장 끝 마침표·보통 목록에는 경고가 없다
+    expect(one("정답: 3, 2번은 오답").warnings).toEqual([]);
+    expect(one("정답: 1, 3. 해설은 생략")).toMatchObject({ correct: [1, 3], warnings: [] });
+    expect(one("정답: 1, 3 해설: x").needsReview).toBeUndefined();
+  });
+  it("리뷰 r2 m1: 쉼표 뒤 번호에 `)`·`.` 와 한글이 붙으면 참조로 보고 뺀다 — base 처럼 단일 정답, 경고 없음", () => {
+    for (const a of ["정답: 3, 2)은 오답", "정답: 3,2.번 오답", "정답: 3, 2)번은 오답"]) {
+      const q = one(a);
+      expect([q.correct, q.warnings], a).toEqual([[3], []]);
+    }
+  });
   it("리뷰 B1: 접속어로 이은 목록(`①과 ③` · `1 및 3` · `1;3`)은 추측하지 않고 경고 + 정답 없음", () => {
     for (const a of ["정답: ①과 ③", "정답: 1 및 3", "정답: 1;3"]) {
       const q = one(a);
