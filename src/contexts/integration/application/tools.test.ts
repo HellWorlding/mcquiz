@@ -94,7 +94,7 @@ describe("도구 목록", () => {
   });
   it("M8 도구 집합 스냅숏: 이름 목록이 바뀌면 이 테스트가 깨진다 → SERVER_VERSION 을 올리고 여기 둘 다 고친다", () => {
     expect({ version: SERVER_VERSION, names: TOOL_NAMES.join(",") }).toEqual({
-      version: "2.8.0",
+      version: "2.9.0",
       names: "list_subjects,list_units,list_questions,get_question,search_questions,get_learning_summary,get_authoring_guide,import_questions,create_subject,grant_member,list_sources,search_sources,get_source,import_content,export_content",
     });
   });
@@ -222,6 +222,43 @@ describe("get_question", () => {
     expect(md).toContain("> 메타: 난이도 2 · 주제 주제 · 함정 scope_change · format plain");
     expect(md).toContain("내 메모: 메모");
     expect(parseQuestionDoc(md).questions).toHaveLength(1);
+  });
+});
+
+describe("복수 정답 응답 (PRD-multi-answer §5.4, MA21)", () => {
+  // DB 에서 읽은 문항처럼 선지에 정답 표시(isCorrect)가 있다. correctChoice 는 MA9 값
+  const marked = (n: number, correct: number[]) => question(n, { correctChoice: correct.length === 1 ? correct[0] : null, choices: [1, 2, 3, 4].map((o) => ({ ord: o, text: `선지 ${o}`, explanation: null, isCorrect: correct.includes(o) })) });
+  const qs = [marked(1, [1]), marked(2, [2, 4]), marked(3, [])];
+  const c = ctx({
+    catalog: { getSubject: async () => ({ id: SUBJECT, name: "과목", visibility: "public", createdAt: "", examOnly: false }), listUnits: async () => units, questionsByIds: async (ids) => ids.map((id) => qs.find((q) => q.id === id)!).filter(Boolean) },
+    learning: { savedBoxIds: async () => ({ ok: true as const, data: qs.map((q) => q.id) }), questionStats: async () => [], notesFor: async () => new Map() },
+  });
+  const run = async (format: "json" | "markdown") => tools.list_questions.run(c, { subject_id: SUBJECT, filter: "all", limit: 50, offset: 0, format, include_check: true });
+
+  it("list_questions: 복수 정답만 correct_choices 를 덧붙이고 correct_choice 는 null, 단일·정답 없음은 지금 모양 그대로", async () => {
+    const out = parse(await run("json"));
+    const byNo = new Map(out.questions.map((q: { no: number }) => [q.no, q]));
+    expect(byNo.get(2)).toMatchObject({ correct_choice: null, correct_choices: [2, 4] });
+    expect(byNo.get(1)).toMatchObject({ correct_choice: 1 });
+    expect(byNo.get(3)).toMatchObject({ correct_choice: null });
+    for (const n of [1, 3]) expect(byNo.get(n)).not.toHaveProperty("correct_choices");
+    // 선지 모양은 그대로 (정답 표시를 선지에 싣지 않는다)
+    for (const q of out.questions) for (const ch of q.choices) expect(Object.keys(ch)).toEqual(["ord", "text", "explanation"]);
+  });
+  it("get_question: 같은 모양 (+ id)", async () => {
+    const one = parse(await tools.get_question.run(c, { question_id: qid(2), format: "json" }));
+    expect(one).toMatchObject({ id: qid(2), correct_choice: null, correct_choices: [2, 4] });
+    const single = parse(await tools.get_question.run(c, { question_id: qid(1), format: "json" }));
+    expect(single.correct_choice).toBe(1);
+    expect(single).not.toHaveProperty("correct_choices");
+  });
+  it("markdown: 정답 선지마다 [x] — 다시 읽으면 같은 정답 (MA20)", async () => {
+    const md = (await run("markdown")).content[0].text;
+    expect(md).toContain("### 2.\n\n문제 2\n\n- [ ] 선지 1\n- [x] 선지 2\n- [ ] 선지 3\n- [x] 선지 4");
+    const back = parseQuestionDoc(md);
+    expect(back.questions.map((q) => [q.no, q.correct])).toEqual([[1, [1]], [2, [2, 4]], [3, []]]);
+    const gq = (await tools.get_question.run(c, { question_id: qid(2), format: "markdown" })).content[0].text;
+    expect(parseQuestionDoc(gq).questions[0].correct).toEqual([2, 4]);
   });
 });
 

@@ -144,6 +144,47 @@ describe("MCP import_content · export_content (토큰 사용자 권한)", () =>
     expect(await summary(true)).toContain(checkPrompt);
   });
 
+  it("복수 정답 (PRD-multi-answer §5.4): list_questions·get_question 에 correct_choices, 단일은 지금 모양, 학습 요약·메모 목록은 정답 선지마다", async () => {
+    const c = ctxFor(owner, false);
+    const { data: set, error: setErr } = await admin.schema("catalog").from("question_sets").insert({ subject_id: personal, title: `복수 세트 ${tag}` }).select("id").single();
+    if (setErr) throw setErr;
+    const add = async (ord: number, prompt: string, correct: number[]) => {
+      // 옛 열 correct_choice 는 MA9 값(정답 1개면 그 번호, 아니면 null)
+      const q = await admin.schema("catalog").from("questions").insert({ subject_id: personal, set_id: set.id, kind: "normal", ord, prompt, correct_choice: correct.length === 1 ? correct[0] : null }).select("id").single();
+      if (q.error) throw q.error;
+      const ch = await admin.schema("catalog").from("choices").insert([1, 2, 3, 4].map((o) => ({ question_id: q.data.id, ord: o, text: `${prompt} 선지${o}`, explanation: correct.includes(o) ? `해설${o}` : null, is_correct: correct.includes(o) })));
+      if (ch.error) throw ch.error;
+      return q.data.id as string;
+    };
+    const multi = await add(21, `복수 문항 ${tag}`, [1, 3]);
+    const single = await add(22, `단일 문항 ${tag}`, [2]);
+    // 일부만 맞게 고른 틀린 풀이: 1(정답)·2(오답)
+    const rec = await c.learning.recordAttempt({ questionId: multi, selectedOrds: [1, 2], confused: false });
+    expect(rec.ok).toBe(true);
+    expect((await c.learning.saveNote(multi, "복수 메모")).ok).toBe(true);
+
+    const listed = parse(await tools.list_questions.run(c, tools.list_questions.inputSchema.parse({ subject_id: personal, filter: "all", limit: 200 }))).questions as Record<string, unknown>[];
+    const byPrompt = new Map(listed.map((q) => [q.prompt, q]));
+    expect(byPrompt.get(`복수 문항 ${tag}`)).toMatchObject({ correct_choice: null, correct_choices: [1, 3] });
+    expect(byPrompt.get(`단일 문항 ${tag}`)).toMatchObject({ correct_choice: 2 });
+    expect(byPrompt.get(`단일 문항 ${tag}`)).not.toHaveProperty("correct_choices");
+    for (const q of listed) for (const ch of q.choices as object[]) expect(Object.keys(ch)).toEqual(["ord", "text", "explanation"]);
+    expect(parse(await tools.get_question.run(c, { question_id: multi, format: "json" }))).toMatchObject({ id: multi, correct_choice: null, correct_choices: [1, 3] });
+    expect(parse(await tools.get_question.run(c, { question_id: single, format: "json" }))).not.toHaveProperty("correct_choices");
+
+    const md = (await tools.get_question.run(c, { question_id: multi, format: "markdown" })).content[0].text;
+    expect(md).toContain(`- [x] 복수 문항 ${tag} 선지1\n- [ ] 복수 문항 ${tag} 선지2\n- [x] 복수 문항 ${tag} 선지3`);
+    // 학습 요약(질문별 Markdown): 정답 선지마다 ← 정답, 틀린 풀이에서 고른 정답 선지는 오답으로 적지 않는다
+    const summary = (await tools.get_learning_summary.run(c, tools.get_learning_summary.inputSchema.parse({ subject_id: personal }))).content[0].text;
+    expect(summary).toContain(`1) 복수 문항 ${tag} 선지1  ← 정답`);
+    expect(summary).toContain(`2) 복수 문항 ${tag} 선지2  ← 오답으로 1회 고름`);
+    expect(summary).toContain(`3) 복수 문항 ${tag} 선지3  ← 정답`);
+    expect(summary).toContain("해설: 해설1 / 해설3");
+    // 메모 목록: 정답 선지 글·해설을 모두
+    const note = (await c.learning.listNotes(personal)).find((n) => n.questionId === multi);
+    expect(note).toMatchObject({ correctTexts: [`복수 문항 ${tag} 선지1`, `복수 문항 ${tag} 선지3`], correctExplanations: ["해설1", "해설3"] });
+  });
+
   it("관리자 토큰은 관리 과목에 넣고 꺼낸다 · 같은 호출에서 하나라도 틀리면 아무것도 저장되지 않는다", async () => {
     const c = ctxFor(boss, true);
     const good = lessonMd(restricted, unitTitle);

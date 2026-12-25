@@ -15,7 +15,7 @@ import { importSources, importUnits, type Doc, type KindArgs, type KindOutcome }
  */
 
 /** 도구 집합(이름)이나 응답 모양이 바뀌면 반드시 올린다 (M8 — tools.test.ts 의 스냅숏이 이름 목록과 함께 고정한다) */
-export const SERVER_VERSION = "2.8.0";
+export const SERVER_VERSION = "2.9.0";
 
 /** MCP import_questions 한 번에 받는 문항 수 상한 (D-020). 넘으면 저장하지 않고 나눠 보내라고 안내한다 */
 export const IMPORT_BATCH_LIMIT = 100;
@@ -95,7 +95,8 @@ const toExportQuestion = (q: Question): ExportQuestion => ({
   source_page: q.sourcePage,
   format: q.format,
   needs_review: q.needsReview,
-  choices: q.choices.map((c) => ({ ord: c.ord, text: c.text, explanation: c.explanation })),
+  // 정답 표시는 선지에 실어 넘기고(MA19), 응답의 correct_choice·correct_choices 는 내보내기가 여기서 계산한다 (§5.4)
+  choices: q.choices.map((c) => ({ ord: c.ord, text: c.text, explanation: c.explanation, ...(c.isCorrect === undefined ? {} : { is_correct: c.isCorrect }) })),
 });
 
 const statMap = (stats: QuestionStat[]) => new Map(stats.map((s) => [s.questionId, s]));
