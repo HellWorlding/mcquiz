@@ -8,6 +8,7 @@ import { getGuestSummaryView, getSummaryView } from "../application/summaries";
 import { lessonPageImages } from "../application/images";
 import { getLessonPrintView } from "../application/print";
 import { sessionDeps, sessionImageDeps } from "../infrastructure/session-deps";
+import { withoutHiddenLessons } from "./print-hidden";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -45,10 +46,13 @@ export async function loadLessonPageImages(lessonId: string, page: number) {
   return lessonPageImages(await sessionImageDeps(), { lessonId, page });
 }
 
-/** 레슨 인쇄 화면: 과목의 레슨 본문과 그림 서명 주소를 한 번에. 단원 목록(다른 컨텍스트 로더가 준 것)을 기다리는 동안 함께 읽는다 */
-export async function loadLessonPrint(subjectId: string, units: Promise<SummaryUnitRef[]>) {
-  const [deps, unitList] = await Promise.all([sessionImageDeps(), units]);
-  return getLessonPrintView(deps, { subjectId, units: unitList });
+/**
+ * 레슨 인쇄 화면: 과목의 레슨 본문과 그림 서명 주소를 한 번에. 단원 목록(다른 컨텍스트 로더가 준 것)을 기다리는 동안 함께 읽는다.
+ * hiddenUnitIds = 내가 숨긴 단원(하위 포함, learning 로더가 준 것). 그 단원의 레슨은 인쇄하지 않는다 (로드맵 지도와 같게, D-053)
+ */
+export async function loadLessonPrint(subjectId: string, units: Promise<SummaryUnitRef[]>, hiddenUnitIds?: Promise<ReadonlySet<string>>) {
+  const [deps, unitList, gone] = await Promise.all([sessionImageDeps(), units, hiddenUnitIds ?? new Set<string>()]);
+  return getLessonPrintView(withoutHiddenLessons(deps, gone), { subjectId, units: unitList });
 }
 
 /**

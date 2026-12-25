@@ -67,4 +67,9 @@ describe("hideInOverview (개인 숨기기, D-053)", () => {
     expect(v.practice).toEqual([{ id: "c1", name: "갈래1", subjects: [subj("b", 2)] }, { id: null, name: null, subjects: [subj("d", 1)] }]);
     expect(v.exam).toEqual([]);
   });
+  it("숨기고 과목이 하나만 남으면 모드 목록 단계는 그 과목으로 넘긴다 (첫 화면 → /learn/<mode> 가 과목 화면으로)", () => {
+    const v = hideInOverview(ov, { categoryIds: ["c2"], subjectIds: ["a", "d"] });
+    expect(resolveModeStep(v.practice, null, { showEmpty: true })).toEqual({ kind: "subject", subjectId: "b" });
+    expect(modeHasContent(v, "practice")).toBe(true);
+  });
 });
