@@ -49,6 +49,7 @@ export async function listNotes(deps: LearningDeps, subjectId: string | null): P
       if (!q) return null;
       const u = q.unit_id ? units.get(q.unit_id) : null;
       const top = topOf(q.unit_id);
+      const correct = [...q.choices].sort((a, b) => a.ord - b.ord).filter((c) => c.is_correct === true);
       const isTree = !!(u && top && top.id !== u.id);
       return {
         questionId: n.questionId,
@@ -62,8 +63,8 @@ export async function listNotes(deps: LearningDeps, subjectId: string | null): P
         groupLabel: isTree ? top!.title : null,
         noLabel: !u ? `${q.ord}번` : !isKoreanTitle(u.title) ? `${u.title} ${qNoLabel(q.ord, false)}` : u.no !== null ? `${u.no}강 ${q.ord}번` : `${q.ord}번`,
         topic: q.topic,
-        correctText: q.choices.find((c) => c.ord === q.correct_choice)?.text ?? null,
-        correctExplanation: q.choices.find((c) => c.ord === q.correct_choice)?.explanation ?? null,
+        correctTexts: correct.map((c) => c.text),
+        correctExplanations: correct.flatMap((c) => (c.explanation ? [c.explanation] : [])),
         explanation: q.explanation,
         sourceQuote: q.source_quote,
         sourcePage: q.source_page,

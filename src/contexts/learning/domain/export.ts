@@ -5,6 +5,7 @@
  * Markdown 은 문항 마크다운 문서(QuestionDoc, D-023) — 그대로 다시 반입되고, 풀이 기록은 끝의 `## 풀이 기록` 절(반입 때 무시)에 둔다.
  * 문서 출력기는 catalog 것이라 domain 은 import 하지 않고 인자(QuestionDocWriter)로 받는다.
  * v1 → v2: version 2, unit_path 는 배열(최상위 → 말단), source_url 은 있을 때만 실린다.
+ * 복수 정답(PRD-multi-answer §5.4): 정답이 2개 이상이면 correct_choices 를 덧붙이고 correct_choice 는 null (MA9). 단일·정답 없음은 모양 그대로 (MA21). 버전은 v2 유지.
  * 순수 함수라 use case 와 테스트에서 함께 쓴다.
  */
 import { DIFFICULTIES, difficultyLabel, trapLabel, unitLabel, type Difficulty } from "@/shared/labels";
@@ -15,11 +16,15 @@ export const SAVED_EXPORT_VERSION = 2;
 
 export type ExportUnit = { id: string; no: number | null; title: string; parent_id: string | null };
 
+/** 선지. is_correct 는 정답 표시 — 선지 객체에 붙어 함께 움직인다 (MA19). catalog 에서 읽은 선지에는 늘 있다 */
+export type ExportChoice = { ord: number; text: string; explanation: string | null; is_correct?: boolean };
+
 export type ExportQuestion = {
   id: string;
   unit_id: string | null;
   ord: number;
   prompt: string;
+  /** 전환 기간 호환값 (MA9). 정답의 원본은 choices[].is_correct — exportCorrectOrds 로 읽는다 */
   correct_choice: number | null;
   topic: string | null;
   difficulty: string | null;
@@ -35,8 +40,17 @@ export type ExportQuestion = {
   format?: "markdown" | "plain";
   /** 검토 필요 (catalog M6). Markdown 문서의 `> 메타: 검토필요` 로만 실린다 (JSON 은 그대로) */
   needs_review?: boolean;
-  choices: { ord: number; text: string; explanation: string | null }[];
+  choices: ExportChoice[];
 };
+
+/**
+ * 정답 선지 ord (오름차순, 중복 없음). 빈 목록 = 정답 없음.
+ * 선지에 정답 표시(is_correct)가 실려 있으면 그것으로 계산하고, 없으면(옛 모양 입력) correct_choice 하나로 본다
+ */
+export function exportCorrectOrds(q: Pick<ExportQuestion, "choices" | "correct_choice">): number[] {
+  if (q.choices.some((c) => typeof c.is_correct === "boolean")) return [...new Set(q.choices.filter((c) => c.is_correct === true).map((c) => c.ord))].sort((a, b) => a - b);
+  return q.correct_choice === null ? [] : [q.correct_choice];
+}
 
 /** 한 문항에 대한 내 기록 (attempts·marks·notes 를 모아 만든다) */
 export type ExportRecord = {
@@ -45,7 +59,7 @@ export type ExportRecord = {
   confused: number;
   last: boolean | null;
   lastAt: string | null;
-  /** 오답으로 고른 선지 번호 → 횟수 */
+  /** 틀린 풀이에서 고른 선지 번호 → 횟수 (복수 선택이면 고른 선지마다 +1 — 정답 선지도 들어갈 수 있다, §5.4) */
   wrongPicks: Record<number, number>;
   avgSec: number | null;
   saved: boolean;
@@ -155,6 +169,7 @@ export function sortExportRows(rows: readonly ExportRow[]): ExportRow[] {
 
 /** 문항 하나를 JSON 항목으로 (반입 형식 + my_record) */
 export function exportQuestionJson(subjectName: string, units: readonly ExportUnit[], { q, r }: ExportRow): Record<string, unknown> {
+  const correct = exportCorrectOrds(q);
   return {
     subject: subjectName,
     unit_path: unitPathOf(units, q.unit_id),
@@ -164,7 +179,8 @@ export function exportQuestionJson(subjectName: string, units: readonly ExportUn
     difficulty: q.difficulty,
     trap_types: q.trap_types ?? [],
     tags: q.tags ?? [],
-    correct_choice: q.correct_choice,
+    correct_choice: correct.length === 1 ? correct[0] : null,
+    ...(correct.length >= 2 ? { correct_choices: correct } : {}),
     explanation: q.explanation,
     hint: q.hint,
     source_quote: q.source_quote,
@@ -210,18 +226,29 @@ export function questionMarkdownLines(units: readonly ExportUnit[], { q, r }: Ex
   ].filter(Boolean);
   if (meta.length) L.push(`- ${meta.join(" · ")}`);
   L.push(`- 문제: ${oneLine(q.prompt)}`);
+  const correct = new Set(exportCorrectOrds(q));
   for (const c of [...q.choices].sort((a, b) => a.ord - b.ord)) {
     const picks = r.wrongPicks[c.ord];
-    const mark = c.ord === q.correct_choice ? "정답" : picks ? `오답으로 ${picks}회 고름` : "";
+    // 정답 선지는 틀린 풀이(복수 정답에서 일부만 맞게 고름)에서 골랐어도 "정답" 으로만 적는다 (오답으로 적지 않는다)
+    const mark = correct.has(c.ord) ? "정답" : picks ? `오답으로 ${picks}회 고름` : "";
     L.push(`  - ${c.ord}) ${oneLine(c.text)}${mark ? `  ← ${mark}` : ""}`);
   }
-  const expl = q.explanation ?? q.choices.find((c) => c.ord === q.correct_choice)?.explanation;
+  const expl = q.explanation ?? (correctExplanations(q, correct) || null);
   if (expl) L.push(`- 해설: ${oneLine(expl).slice(0, 400)}`);
   if (q.source_quote) L.push(`- 근거: ${oneLine(q.source_quote).slice(0, 200)}`);
   if (q.source_url) L.push(`- 출처: ${q.source_url}`);
   if (r.note) L.push(`- 내 메모: ${oneLine(r.note).slice(0, 300)}`);
   L.push(``);
   return L;
+}
+
+/** 정답 선지들의 해설을 ord 순으로 " / " 로 이은 글 (없으면 빈 글자) */
+function correctExplanations(q: ExportQuestion, correct: ReadonlySet<number>): string {
+  return [...q.choices]
+    .sort((a, b) => a.ord - b.ord)
+    .filter((c) => correct.has(c.ord) && c.explanation)
+    .map((c) => c.explanation as string)
+    .join(" / ");
 }
 
 /** 단원별 표 (문항·오답·헷갈림). 단원이 둘 이상일 때만 */
@@ -251,8 +278,8 @@ export type DocQuestion = {
   unitPath: string[] | null;
   prompt: string;
   choices: { text: string; explanation: string | null }[];
-  /** 정답 선지 위치 (1부터) */
-  correct: number | null;
+  /** 정답 선지 위치 (1부터). 정답이 하나면 숫자, 둘 이상이면 위치 목록(오름차순), 없으면 null — catalog QuestionDocItem 과 같은 표기 */
+  correct: number | number[] | null;
   explanation: string | null;
   difficulty: Difficulty | null;
   tags: string[];
@@ -271,17 +298,18 @@ export type QuestionDocWriter = {
 
 const isDifficulty = (d: string | null): d is Difficulty => d !== null && (DIFFICULTIES as readonly string[]).includes(d);
 
-/** 내보내기 문항 → 문서 문항. 선지는 ord 순, 정답은 그 순서의 위치, 단원은 저장된 제목 경로 (번호 라벨 없음 — 재반입 왕복) */
+/** 내보내기 문항 → 문서 문항. 선지는 ord 순, 정답은 그 순서의 위치(복수 정답이면 위치마다 `[x]`, MA20), 단원은 저장된 제목 경로 (번호 라벨 없음 — 재반입 왕복) */
 export function docQuestionOf(units: readonly ExportUnit[], q: ExportQuestion): DocQuestion {
   const choices = [...q.choices].sort((a, b) => a.ord - b.ord);
-  const at = choices.findIndex((c) => c.ord === q.correct_choice);
+  const correctSet = new Set(exportCorrectOrds(q));
+  const at = choices.flatMap((c, i) => (correctSet.has(c.ord) ? [i + 1] : []));
   const path = unitTitlePathOf(units, q.unit_id);
   return {
     no: q.ord,
     unitPath: path.length ? path : null,
     prompt: q.prompt,
     choices: choices.map((c) => ({ text: c.text, explanation: c.explanation })),
-    correct: at >= 0 ? at + 1 : null,
+    correct: at.length === 0 ? null : at.length === 1 ? at[0] : at,
     explanation: q.explanation,
     difficulty: isDifficulty(q.difficulty) ? q.difficulty : null,
     tags: q.tags ?? [],
@@ -302,6 +330,7 @@ function docOrder(units: readonly ExportUnit[], rows: readonly ExportRow[]): Exp
 /** 풀이 기록 절의 문항 한 줄: 어느 문항인지 + 상태 + 분석용 정보(주제·함정·근거·메모) */
 export function recordLine(units: readonly ExportUnit[], { q, r }: ExportRow): string {
   const path = unitPathOf(units, q.unit_id);
+  const correct = new Set(exportCorrectOrds(q));
   const parts: string[] = [];
   if (r.wrong) parts.push(`${r.wrong}회 틀림 / ${r.attempts}회 풀이`);
   else if (r.attempts) parts.push(`${r.attempts}회 풀이, 틀린 적 없음`);
@@ -310,8 +339,10 @@ export function recordLine(units: readonly ExportUnit[], { q, r }: ExportRow): s
   if (r.saved) parts.push(`직접 저장`);
   if (r.last !== null) parts.push(`최근 ${r.last ? "정답" : "오답"}${r.lastAt ? ` (${fmtKstTime(r.lastAt)})` : ""}`);
   if (r.avgSec) parts.push(`평균 ${r.avgSec}초`);
+  // 정답 선지는 틀린 풀이에서 골랐어도 "오답으로 고른 선지" 에 넣지 않는다 (복수 정답에서 일부만 맞게 고른 경우)
   const picks = Object.entries(r.wrongPicks)
     .map(([ord, n]) => ({ ord: Number(ord), n }))
+    .filter(({ ord }) => !correct.has(ord))
     .sort((a, b) => b.n - a.n)
     .map(({ ord, n }) => `"${oneLine(q.choices.find((c) => c.ord === ord)?.text ?? "").slice(0, 60)}" ${n}회`);
   if (picks.length) parts.push(`오답으로 고른 선지: ${picks.join(", ")}`);

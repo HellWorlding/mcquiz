@@ -184,8 +184,10 @@ export type NoteItem = {
   /** "1강 7번" */
   noLabel: string;
   topic: string | null;
-  correctText: string | null;
-  correctExplanation: string | null;
+  /** 정답 선지 글들 (ord 순). 복수 정답이면 여러 개, 정답이 없으면 빈 목록 */
+  correctTexts: string[];
+  /** 정답 선지 해설들 (ord 순, 해설이 있는 것만) */
+  correctExplanations: string[];
   explanation: string | null;
   sourceQuote: string | null;
   sourcePage: number | null;

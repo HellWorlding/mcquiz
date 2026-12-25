@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRecord, buildSavedExport, docQuestionOf, exportFileBase, recordFromStat, unitPathOf, unitTitlePathOf, type DocQuestion, type ExportQuestion, type ExportRecord, type QuestionDocWriter } from "./export";
+import { buildRecord, buildSavedExport, docQuestionOf, exportCorrectOrds, exportFileBase, exportQuestionJson, questionMarkdownLines, recordFromStat, recordLine, unitPathOf, unitTitlePathOf, type DocQuestion, type ExportQuestion, type ExportRecord, type QuestionDocWriter } from "./export";
 
 /** 가짜 문서 출력기: domain 은 catalog 를 import 하지 않으므로 받은 문항을 그대로 적는다 (실제 출력기는 application 테스트에서) */
 const seen: DocQuestion[][] = [];
@@ -166,5 +166,75 @@ describe("buildRecord / recordFromStat", () => {
       note: null,
     });
     expect(recordFromStat(undefined).attempts).toBe(0);
+  });
+});
+
+describe("복수 정답 (PRD-multi-answer §5.4, MA21)", () => {
+  // 선지의 정답 표시(is_correct)가 정답의 원본이다. 2·4 가 정답, correct_choice 는 MA9 값(null)
+  const marked = (correct: number[]) => [4, 3, 2, 1].map((ord) => ({ ord, text: `선지 ${ord}`, explanation: correct.includes(ord) ? `해설 ${ord}` : null, is_correct: correct.includes(ord) }));
+  const multi = q({ correct_choice: null, explanation: null, choices: marked([2, 4]) });
+  const single = q({ correct_choice: 3, explanation: null, choices: marked([3]) });
+  const pickedWrong = r({ wrongPicks: { 1: 1, 2: 2, 4: 1 } });
+
+  it("exportCorrectOrds: 선지의 정답 표시로 계산, 표시가 없으면 옛 correct_choice 하나", () => {
+    expect(exportCorrectOrds(multi)).toEqual([2, 4]);
+    expect(exportCorrectOrds(single)).toEqual([3]);
+    expect(exportCorrectOrds(q({ choices: marked([]) }))).toEqual([]);
+    expect(exportCorrectOrds(q({ correct_choice: 2 }))).toEqual([2]);
+    expect(exportCorrectOrds(q({ correct_choice: null }))).toEqual([]);
+  });
+  it("MA21 단일 정답·정답 없음 JSON 은 지금 모양 그대로 (correct_choices 없음, 선지에 is_correct 를 싣지 않음)", () => {
+    const keys = ["subject", "unit_path", "no", "prompt", "topic", "difficulty", "trap_types", "tags", "correct_choice", "explanation", "hint", "source_quote", "source_page", "choices", "my_record"];
+    const one = exportQuestionJson("과목", units, { q: single, r: r() });
+    expect(Object.keys(one)).toEqual(keys);
+    expect(one.correct_choice).toBe(3);
+    expect(one.choices).toEqual([4, 3, 2, 1].map((ord) => ({ ord, text: `선지 ${ord}`, explanation: ord === 3 ? "해설 3" : null })));
+    const none = exportQuestionJson("과목", units, { q: q({ correct_choice: null, choices: marked([]) }), r: r() });
+    expect(Object.keys(none)).toEqual(keys);
+    expect(none.correct_choice).toBeNull();
+    // 옛 모양 입력(정답 표시 없는 선지)도 같은 결과
+    expect(exportQuestionJson("과목", units, { q: q(), r: r() })).toMatchObject({ correct_choice: 1 });
+    expect(exportQuestionJson("과목", units, { q: q(), r: r() })).not.toHaveProperty("correct_choices");
+  });
+  it("복수 정답 JSON: correct_choice 는 null(MA9), correct_choices 를 correct_choice 바로 뒤에 덧붙인다. 버전은 2 그대로", () => {
+    const j = exportQuestionJson("과목", units, { q: multi, r: pickedWrong });
+    const keys = Object.keys(j);
+    expect(keys.indexOf("correct_choices")).toBe(keys.indexOf("correct_choice") + 1);
+    expect(j).toMatchObject({ correct_choice: null, correct_choices: [2, 4] });
+    expect((j.choices as object[]).every((c) => !("is_correct" in c))).toBe(true);
+    // wrong_picks 는 §5.4 정의대로 틀린 풀이에서 고른 선지 전부 (정답 선지 포함)
+    expect((j.my_record as { wrong_picks: { ord: number }[] }).wrong_picks.map((w) => w.ord)).toEqual([2, 1, 4]);
+    const out = buildSavedExport({ subjectName: "과목", exportedAt: "2026-12-25T00:00:00Z", filterLabel: null, units, rows: [{ q: multi, r: pickedWrong }] }, writer);
+    expect((out.json as { version: number }).version).toBe(2);
+  });
+  it("Markdown 요약: 정답 선지마다 ← 정답, 틀린 풀이에서 고른 정답 선지를 오답으로 적지 않는다 (PR #155 검토 사소 7)", () => {
+    const L = questionMarkdownLines(units, { q: multi, r: pickedWrong });
+    expect(L).toContain("  - 1) 선지 1  ← 오답으로 1회 고름");
+    expect(L).toContain("  - 2) 선지 2  ← 정답");
+    expect(L).toContain("  - 3) 선지 3");
+    expect(L).toContain("  - 4) 선지 4  ← 정답");
+    // 문항 해설이 없으면 정답 선지 해설들을 잇는다
+    expect(L).toContain("- 해설: 해설 2 / 해설 4");
+    // 단일 정답은 그대로
+    const S = questionMarkdownLines(units, { q: single, r: r({ wrongPicks: { 1: 2 } }) });
+    expect(S).toContain("  - 1) 선지 1  ← 오답으로 2회 고름");
+    expect(S).toContain("  - 3) 선지 3  ← 정답");
+    expect(S).toContain("- 해설: 해설 3");
+  });
+  it("풀이 기록 줄: 오답으로 고른 선지에 정답 선지를 넣지 않는다", () => {
+    const line = recordLine(units, { q: multi, r: pickedWrong });
+    expect(line).toContain('오답으로 고른 선지: "선지 1" 1회');
+    expect(line).not.toContain('"선지 2"');
+    expect(line).not.toContain('"선지 4"');
+    // 정답 선지만 고른 틀린 풀이(일부만 고름)는 오답 선지 줄이 없다
+    expect(recordLine(units, { q: multi, r: r({ wrongPicks: { 2: 1 } }) })).not.toContain("오답으로 고른 선지");
+  });
+  it("docQuestionOf: 복수 정답은 ord 순 위치 목록(MA20), 단일은 숫자, 없으면 null", () => {
+    expect(docQuestionOf(units, multi).correct).toEqual([2, 4]);
+    expect(docQuestionOf(units, single).correct).toBe(3);
+    expect(docQuestionOf(units, q({ correct_choice: null, choices: marked([]) })).correct).toBeNull();
+    // 선지 ord 가 1부터 이어지지 않아도 위치로 바꾼다
+    const gap = q({ correct_choice: null, choices: [{ ord: 5, text: "e", explanation: null, is_correct: true }, { ord: 2, text: "b", explanation: null, is_correct: false }, { ord: 3, text: "c", explanation: null, is_correct: true }] });
+    expect(docQuestionOf(units, gap)).toMatchObject({ choices: [{ text: "b" }, { text: "c" }, { text: "e" }], correct: [2, 3] });
   });
 });
