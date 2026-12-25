@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRecord, buildSavedExport, docQuestionOf, exportCorrectOrds, exportFileBase, exportQuestionJson, questionMarkdownLines, recordFromStat, recordLine, unitPathOf, unitTitlePathOf, type DocQuestion, type ExportQuestion, type ExportRecord, type QuestionDocWriter } from "./export";
+import { buildRecord, buildSavedExport, docQuestionOf, exportCorrectOrds, exportFileBase, exportQuestionJson, fmtKstDate, fmtKstTime, questionMarkdownLines, recordFromStat, recordLine, unitPathOf, unitTitlePathOf, type DocQuestion, type ExportQuestion, type ExportRecord, type QuestionDocWriter } from "./export";
 
 /** 가짜 문서 출력기: domain 은 catalog 를 import 하지 않으므로 받은 문항을 그대로 적는다 (실제 출력기는 application 테스트에서) */
 const seen: DocQuestion[][] = [];
@@ -97,7 +97,7 @@ describe("내보내기 형식 v2 (buildSavedExport)", () => {
   });
   it("D-023 Markdown = # 과목 + 머리말 + 문항 마크다운 문서(단원→번호 순) + 끝의 ## 풀이 기록", () => {
     const md = out.markdown;
-    expect(md).toMatch(/^# 빅데이터분석기사 실기\n\nmcquiz 저장함 내보내기 · 기준 2026\.11\.27\.? \(KST\) · 문항 2개 · 조건: 틀림\. /);
+    expect(md).toMatch(/^# 빅데이터분석기사 실기\n\nmcquiz 저장함 내보내기 · 기준 2026\.11\.27\. \(KST\) · 문항 2개 · 조건: 틀림\. /);
     // 문서는 출력기에 맡기고 과목 이름은 넘기지 않는다 (# 과목 줄은 내보내기가 머리말과 함께 쓴다)
     const docQs = seen[seen.length - 1];
     expect(docQs.map((x) => x.no)).toEqual([1, 3]); // 1강 - 기초 < 작업형… (단원 경로 순)
@@ -236,5 +236,17 @@ describe("복수 정답 (PRD-multi-answer §5.4, MA21)", () => {
     // 선지 ord 가 1부터 이어지지 않아도 위치로 바꾼다
     const gap = q({ correct_choice: null, choices: [{ ord: 5, text: "e", explanation: null, is_correct: true }, { ord: 2, text: "b", explanation: null, is_correct: false }, { ord: 3, text: "c", explanation: null, is_correct: true }] });
     expect(docQuestionOf(units, gap)).toMatchObject({ choices: [{ text: "b" }, { text: "c" }, { text: "e" }], correct: [2, 3] });
+  });
+});
+
+describe("KST 날짜·시각 (런타임 ICU 판과 무관한 모양)", () => {
+  it("날짜는 2026.11.27., 시각은 2026. 11. 27. 10:02", () => {
+    expect(fmtKstDate("2026-11-27T01:02:03Z")).toBe("2026.11.27.");
+    expect(fmtKstTime("2026-11-27T01:02:03Z")).toBe("2026. 11. 27. 10:02");
+  });
+  it("UTC 15시는 KST 다음 날 0시 (24시로 적지 않는다)", () => {
+    expect(fmtKstDate("2026-11-26T15:00:00Z")).toBe("2026.11.27.");
+    expect(fmtKstTime("2026-11-26T15:00:00Z")).toBe("2026. 11. 27. 00:00");
+    expect(fmtKstTime("2026-12-31T23:59:00Z")).toBe("2027. 01. 01. 08:59");
   });
 });

@@ -11,7 +11,7 @@ const user: CurrentUser = { ...admin, isAdmin: false };
 const parse = (r: { content: { text: string }[] }) => JSON.parse(r.content[0].text);
 
 /** 인메모리 가짜: 단원 경로는 Set, 자료는 제목 목록 */
-function setup(u: CurrentUser = admin, opts: { titles?: string[]; unitPaths?: string[]; embed?: { total: number; done: number; skipped?: boolean } } = {}) {
+function setup(u: CurrentUser = admin, opts: { titles?: string[]; unitPaths?: string[]; embed?: { total: number; done: number; skipped?: boolean; failed?: string } } = {}) {
   const have = new Set(opts.unitPaths ?? []);
   const ensureUnitPaths = vi.fn(async (_s: string, paths: string[][]) => {
     let created = 0;
@@ -41,7 +41,7 @@ function setup(u: CurrentUser = admin, opts: { titles?: string[]; unitPaths?: st
     );
   });
   const registerSource = vi.fn(async (i: { filename: string }) => ok({ filename: i.filename, status: "source" as const, sourceId: `src:${i.filename}`, message: "" }));
-  const embedPending = vi.fn(async () => ({ total: opts.embed?.total ?? 3, done: opts.embed?.done ?? 3, skipped: opts.embed?.skipped ?? false, failed: null }));
+  const embedPending = vi.fn(async () => ({ total: opts.embed?.total ?? 3, done: opts.embed?.done ?? 3, skipped: opts.embed?.skipped ?? false, failed: opts.embed?.failed ?? null }));
   const c = {
     user: u,
     catalog: { getSubject: async () => ({ id: SUBJECT }), planUnitPaths, ensureUnitPaths } as unknown as CatalogApi,
@@ -171,6 +171,15 @@ describe("kind=source", () => {
     expect(f.embedPending).toHaveBeenCalledTimes(1);
     expect(r.remaining_chunks).toBe(3);
     expect(r.results[0]).toMatchObject({ embedded: 2, remaining_chunks: 3 });
+  });
+  it("임베딩이 도중에 실패하면 실제로 저장한 조각은 남은 수에서 뺀다", async () => {
+    const body = Array.from({ length: 40 }, (_, i) => `${i + 1}문단 ${"가나다라마바사 ".repeat(40)}`).join("\n\n");
+    const f = setup(admin, { embed: { total: 0, done: 1, failed: "statement timeout" } });
+    const r = parse(await run(f.c, { kind: "source", documents: [md("a", "", body)], mode: "commit", embed: true }));
+    const chunks = r.results[0].chunks as number;
+    expect(chunks).toBeGreaterThan(1);
+    expect(r.results[0]).toMatchObject({ embedded: 1, remaining_chunks: chunks - 1, embed_note: "임베딩 실패: statement timeout" });
+    expect(r.remaining_chunks).toBe(chunks - 1);
   });
   it("틀린 문서(제목 없음·없는 단원·겹치는 제목)가 하나라도 있으면 commit 도 저장 0, 관리자 아님은 거부", async () => {
     const f = setup(admin);
