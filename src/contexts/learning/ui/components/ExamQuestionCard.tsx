@@ -37,8 +37,16 @@ export function ExamQuestionCard({ number, question, selectedOrds, confused, ful
   }
   const fmt = formatOf(question);
   const n = question.answerCount;
+  // 되살린 답안이 고를 수 있는 수보다 많다(응시 중 정답 수가 줄었음) — 지우지 않고 알린다
+  const limit = Math.max(1, n);
+  const over = selectedOrds.length > limit;
   return (
     <div className="card min-w-0">
+      {over && (
+        <p role="status" className="mb-2 rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">
+          {t("exam.run.multi_over", { picked: selectedOrds.length, limit })}
+        </p>
+      )}
       {n >= 2 && (
         <p className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
           <span className="badge bg-accent-soft font-semibold text-accent">{t("exam.run.multi_count", { n })}</span>

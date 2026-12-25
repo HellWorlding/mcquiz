@@ -28,9 +28,12 @@ test.beforeAll(async () => {
   const set = await cat.from("question_sets").insert({ subject_id: subjectId, title: `${PREFIX}복수정답회차` }).select("id").single();
   if (set.error) throw set.error;
   setId = set.data.id;
+  // 문제지 인쇄는 단원 있는 문항만 싣는다
+  const unit = await cat.from("units").insert({ subject_id: subjectId, no: 1, title: "복수정답단원" }).select("id").single();
+  if (unit.error) throw unit.error;
   for (const [i, q] of QS.entries()) {
     const single = q.correct.length === 1 ? q.correct[0] : null;
-    const row = await cat.from("questions").insert({ subject_id: subjectId, set_id: setId, ord: i + 1, prompt: q.prompt, explanation: explain(i + 1), correct_choice: single, choice_count: q.n, needs_review: false }).select("id").single();
+    const row = await cat.from("questions").insert({ subject_id: subjectId, set_id: setId, unit_id: unit.data.id, ord: i + 1, prompt: q.prompt, explanation: explain(i + 1), correct_choice: single, choice_count: q.n, needs_review: false }).select("id").single();
     if (row.error) throw row.error;
     const choices = Array.from({ length: q.n }, (_, k) => ({ question_id: row.data.id, ord: k + 1, text: text(i + 1, k + 1), explanation: null, is_correct: q.correct.includes(k + 1) }));
     const { error } = await cat.from("choices").insert(choices);
@@ -84,6 +87,18 @@ test.describe("22. 복수 정답 모의고사", () => {
     await expect(page.getByText("3/3 고름 · 다시 누르면 해제", { exact: true })).toBeVisible();
     await pressed(page, 1, [1, 2, 5]);
 
+    // 응시 중 정답 수가 줄면(3 → 2) 되살린 3개를 지우지 않고 넘친다고 알린다. 되돌리면 안내도 사라진다
+    const choicesDb = () => serviceDb().schema("catalog").from("choices");
+    const over = page.getByText("3개를 골랐습니다. 2개까지 고를 수 있으니 고른 선지를 다시 눌러 줄이세요.", { exact: true });
+    expect((await choicesDb().update({ is_correct: false }).eq("question_id", ids[0]).eq("ord", 3)).error).toBeNull();
+    await page.reload();
+    await expect(over).toBeVisible();
+    await pressed(page, 1, [1, 2, 5]);
+    expect((await choicesDb().update({ is_correct: true }).eq("question_id", ids[0]).eq("ord", 3)).error).toBeNull();
+    await page.reload();
+    await expect(page.getByText("3/3 고름 · 다시 누르면 해제", { exact: true })).toBeVisible();
+    await expect(over).toHaveCount(0);
+
     // 응시 중: 정답·정오·해설이 응답 어디에도 없다
     const res = await page.goto(sittingUrl);
     await expect(page.getByText("정답 3개", { exact: true })).toBeVisible();
@@ -105,11 +120,15 @@ test.describe("22. 복수 정답 모의고사", () => {
     await pressed(page, 2, [2]);
     await settle();
 
-    // 응시 중 문항을 /chat 으로 열어도 정답 표시·해설이 없다
-    await page.goto(`/chat?subject=${subjectId}&question=${ids[0]}`);
+    // 응시 중 문항을 /chat 으로 열어도 정답 표시·해설이 없다 — 화면뿐 아니라 응답 본문(HTML·RSC)에도
+    const chat = await page.goto(`/chat?subject=${subjectId}&question=${ids[0]}`);
     await expect(page.getByText(text(1, 1))).toBeVisible();
     await expect(page.getByText(/✓/)).toHaveCount(0);
     await expect(page.getByText(explain(1))).toHaveCount(0);
+    for (const body of [(await chat?.text()) ?? "", await page.content()]) {
+      expect(body).toContain(text(1, 1));
+      for (const b of [explain(1), '"correct":true', '\\"correct\\":true', "is_correct", "isCorrect"]) expect(body, `/chat 응답에 "${b}"`).not.toContain(b);
+    }
 
     // 제출 → 결과
     await page.goto(sittingUrl);
@@ -129,5 +148,14 @@ test.describe("22. 복수 정답 모의고사", () => {
     await expect(row(2, 2)).toHaveClass(/border-ok bg-ok-soft/);
     await expect(page.getByText(explain(1))).toBeVisible();
     await expect(page.getByText("1 / 2문항 · 50점", { exact: true })).toBeVisible();
+
+    // 문제지 인쇄 정답표·정답 해설: 복수 정답은 번호를 이어서 (모의고사 전용 과목은 문제 풀기 화면이 없으므로 잠깐 일반 과목으로)
+    expect((await serviceDb().schema("catalog").from("subjects").update({ exam_only: false }).eq("id", subjectId)).error).toBeNull();
+    await page.goto(`/learn/practice/${subjectId}/print?mode=answers`);
+    const key = page.getByTestId("worksheet-answers");
+    await expect(key.getByText("1-①③⑤", { exact: true })).toBeVisible();
+    await expect(key.getByText("2-②", { exact: true })).toBeVisible();
+    await page.goto(`/learn/practice/${subjectId}/print?mode=explanations`);
+    await expect(page.getByTestId("worksheet-answers").getByText("1. 정답 ①③⑤", { exact: true })).toBeVisible();
   });
 });
