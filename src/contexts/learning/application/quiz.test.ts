@@ -204,6 +204,15 @@ describe("풀이 기록·진행 상태", () => {
     await deleteSession(deps, "ses2");
     expect(await listUnfinishedSessions(deps, "S")).toEqual([]);
   });
+  it("saveProgress: 답 문서를 정규화해 저장한다 — 정수가 아닌 고른 선지는 버리고 옛 selectedOrd 는 목록으로 (PR #155 검토 사소 5)", async () => {
+    const { deps, st } = fakeDeps(user);
+    const answers = { q1: { selectedOrds: [null, "x", 3, 1, 3], isCorrect: "yes", confused: 1, elapsedSec: 12 }, q2: { selectedOrd: 2, isCorrect: false, confused: true }, q3: null } as never;
+    await saveProgress(deps, { sessionId: null, subjectId: "S", title: "t", questionIds: ["q1", "q2", "q3"], position: 0, answers, finished: false });
+    expect(st.sessions[0].answers).toEqual({
+      q1: { selectedOrds: [1, 3], isCorrect: null, confused: false, elapsedSec: 12 },
+      q2: { selectedOrds: [2], isCorrect: false, confused: true, elapsedSec: null },
+    });
+  });
   it("다른 사용자의 세션은 갱신하지 못한다 (err)", async () => {
     const { deps } = fakeDeps(user, { sessions: [{ id: "x", userId: "someone", subjectId: "S", title: "", questionIds: [], position: 0, answers: {}, finished: false, updatedAt: "" }] });
     const r = await saveProgress(deps, { sessionId: "x", subjectId: "S", title: "", questionIds: [], position: 0, answers: {}, finished: false });

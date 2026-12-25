@@ -117,10 +117,20 @@ describe("메모", () => {
     await saveNote(deps, "z9", "다른 과목");
     const mine = await listNotes(deps, "S");
     expect(mine).toHaveLength(1);
-    expect(mine[0]).toMatchObject({ questionId: "q2", unitLabel: "1강 - 기초", noLabel: "1강 2번", correctText: "가", groupId: null });
+    expect(mine[0]).toMatchObject({ questionId: "q2", unitLabel: "1강 - 기초", noLabel: "1강 2번", correctTexts: ["가"], correctExplanations: [], groupId: null });
     expect((await listNotes(deps, null)).map((n) => n.questionId).sort()).toEqual(["q2", "z9"]);
     expect((await listNotes(deps, null)).find((n) => n.questionId === "z9")?.unitLabel).toBe("단원 없음");
     // D-022 본문 형식이 메모 항목에 실린다
     expect((await listNotes(deps, null)).map((n) => [n.questionId, n.format]).sort()).toEqual([["q2", "markdown"], ["z9", "plain"]]);
+  });
+  it("listNotes: 복수 정답 문항은 정답 선지 글·해설을 ord 순으로 모두 싣는다 (정답 없음은 빈 목록)", async () => {
+    const multi = makeQuestion("q7", { correct_choice: null, choices: [3, 1, 2].map((ord) => ({ ord, text: `선지 ${ord}`, explanation: ord === 3 ? "셋" : null, is_correct: ord !== 2 })) });
+    const none = makeQuestion("q8", { correct_choice: null });
+    const { deps } = fakeDeps(user, { questions: [multi, none] });
+    await saveNote(deps, "q7", "복수");
+    await saveNote(deps, "q8", "없음");
+    const byId = new Map((await listNotes(deps, null)).map((n) => [n.questionId, n]));
+    expect(byId.get("q7")).toMatchObject({ correctTexts: ["선지 1", "선지 3"], correctExplanations: ["셋"] });
+    expect(byId.get("q8")).toMatchObject({ correctTexts: [], correctExplanations: [] });
   });
 });

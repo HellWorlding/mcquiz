@@ -82,7 +82,7 @@ export function publishSetReader(db: Db, user: CurrentUser | null): PublishSetRe
         const questions: PublishQuestion[] = qs.map((q) => ({
           prompt: q.prompt,
           choices: q.choices.map((c) => ({ text: c.text, ...(c.explanation ? { explanation: c.explanation } : {}) })),
-          correct: q.correctChoice,
+          correct: correctPositions(q.choices.map((c) => c.isCorrect)),
           ...(q.explanation ? { explanation: q.explanation } : {}),
           ...(q.hint ? { hint: q.hint } : {}),
           ...(difficultyOf(q.difficulty) ? { difficulty: difficultyOf(q.difficulty)! } : {}),
@@ -107,12 +107,13 @@ export function publishSetReader(db: Db, user: CurrentUser | null): PublishSetRe
       return ok({
         contentHash: rows[0]?.content_hash ?? null,
         questions: rows.map((r) => {
-          const choices = (Array.isArray(r.choices) ? r.choices : []) as { text?: string; explanation?: string | null }[];
+          // 선지 JSON 은 ord 순이고 정답 표시(is_correct)를 싣는다 (20261224222355_multi_answer_publish_lesson)
+          const choices = (Array.isArray(r.choices) ? r.choices : []) as { text?: string; explanation?: string | null; is_correct?: boolean }[];
           const diff = difficultyOf(r.difficulty);
           return {
             prompt: r.prompt,
             choices: choices.map((c) => ({ text: String(c.text ?? ""), ...(c.explanation ? { explanation: c.explanation } : {}) })),
-            correct: r.correct_choice ?? null,
+            correct: correctPositions(choices.map((c) => c.is_correct)),
             ...(r.explanation ? { explanation: r.explanation } : {}),
             ...(r.hint ? { hint: r.hint } : {}),
             ...(diff ? { difficulty: diff } : {}),
@@ -123,6 +124,11 @@ export function publishSetReader(db: Db, user: CurrentUser | null): PublishSetRe
       });
     },
   };
+}
+
+/** 선지(ord 순)의 정답 표시 → 정답 위치 목록 (1부터) */
+function correctPositions(marks: (boolean | undefined)[]): number[] {
+  return marks.flatMap((m, i) => (m === true ? [i + 1] : []));
 }
 
 function difficultyOf(name: string | null): 1 | 2 | 3 | 4 | null {

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Fragment } from "react";
 import { requireUser } from "@/contexts/access/server";
 import { listSubjectsByActivity as listSubjects } from "@/contexts/learning/ui/loaders";
 import { checkIdsAmong, listMyNotes } from "@/contexts/learning/ui/loaders";
@@ -132,9 +133,15 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
                     {t("common.solve")}
                   </Link>
                 </div>
-                {n.correctText && (
+                {n.correctTexts.length > 0 && (
                   <div className="text-xs text-ok">
-                    {t("common.answer")}: <Markdown text={n.correctText} format={formatOf(n)} inline />
+                    {t("common.answer")}:{" "}
+                    {n.correctTexts.map((text, i) => (
+                      <Fragment key={i}>
+                        {i > 0 && " · "}
+                        <Markdown text={text} format={formatOf(n)} inline />
+                      </Fragment>
+                    ))}
                   </div>
                 )}
                 <NoteBox
@@ -143,10 +150,12 @@ export default async function NotesPage({ searchParams }: { searchParams: Promis
                   showFontControl={false}
                   importText={[n.explanation, n.sourceQuote ? `${t("quiz.evidence_label")}${n.sourcePage ? ` (${t("quiz.book_page", { n: n.sourcePage })})` : ""}: ${n.sourceQuote}` : null].filter(Boolean).join("\n\n") || null}
                 />
-                {(n.explanation || n.correctExplanation || n.sourceQuote) && (
+                {(n.explanation || n.correctExplanations.length > 0 || n.sourceQuote) && (
                   <details className="rounded-lg bg-background px-3 py-2 text-sm">
                     <summary className="cursor-pointer text-muted">{t("notes.show_explanation")}</summary>
-                    {n.correctExplanation && <Markdown text={cleanExplanation(n.correctExplanation)} format={formatOf(n)} className="mt-2 text-ok" />}
+                    {n.correctExplanations.map((e, i) => (
+                      <Markdown key={i} text={cleanExplanation(e)} format={formatOf(n)} className="mt-2 text-ok" />
+                    ))}
                     {n.explanation && <Markdown text={n.explanation} format={formatOf(n)} className="mt-2" />}
                     {n.sourceQuote && (
                       <p className="mt-2 whitespace-pre-wrap text-muted">

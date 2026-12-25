@@ -3,7 +3,7 @@ import { unitLabel } from "@/shared/labels";
 import { savedBoxFilter } from "../domain/saved-box";
 import { pickWeakMix } from "../domain/weak-mix";
 import { clampElapsed, pickByOrder } from "../domain/quiz";
-import { carriedConfusedIds } from "../domain/runner";
+import { carriedConfusedIds, normalizeSessionAnswers } from "../domain/runner";
 import type { LearningFilter, QuizCount, QuizOrder, QuizScope, QuizSession, SessionAnswer, UnfinishedSession } from "../domain/types";
 import { hiddenUnitIdsFor } from "./hidden";
 import type { LearningDeps } from "./ports";
@@ -188,7 +188,10 @@ export type SaveProgressInput = {
   finished: boolean;
 };
 
-/** 진행 상태 저장. sessionId 가 없으면 새로 만들고 id 를 돌려준다. 게스트는 저장하지 않는다 (L2) */
+/**
+ * 진행 상태 저장. sessionId 가 없으면 새로 만들고 id 를 돌려준다. 게스트는 저장하지 않는다 (L2).
+ * 답 문서는 읽을 때와 같은 규칙(normalizeSessionAnswers)으로 정규화해 저장한다 — SQL unit_progress 의 "답함" 판정과 TS isAnswered 가 같은 모양을 본다 (PR #155 검토 사소 5)
+ */
 export async function saveProgress(deps: LearningDeps, input: SaveProgressInput): Promise<Result<string | null>> {
   if (!deps.user) return ok(null);
   try {
@@ -197,7 +200,7 @@ export async function saveProgress(deps: LearningDeps, input: SaveProgressInput)
       title: input.title,
       questionIds: input.questionIds,
       position: input.position,
-      answers: input.answers,
+      answers: normalizeSessionAnswers(input.answers),
       finished: input.finished,
       updatedAt: deps.clock.now(),
     };

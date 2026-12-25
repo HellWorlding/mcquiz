@@ -44,6 +44,28 @@ describe("exportSavedBox", () => {
     expect(back.questions.flatMap((q) => q.warnings)).toEqual([]);
     expect(r.data.markdown).toContain("## 풀이 기록");
   });
+  it("복수 정답: JSON 에 correct_choices, 문서는 정답마다 [x] 라 catalog 파서로 다시 읽으면 같은 정답 (MA20), 단일 문항 모양은 그대로", async () => {
+    const multi = makeQuestion("q9", { correct_choice: null, choices: [1, 2, 3, 4].map((ord) => ({ ord, text: `선지 ${ord}`, explanation: null, is_correct: ord === 1 || ord === 3 })) });
+    const { deps } = fakeDeps(user, {
+      questions: [multi, qs[0]],
+      now,
+      attempts: [{ id: "a1", userId: "u1", questionId: "q9", selectedOrds: [1, 2], isCorrect: false, confused: false, elapsedSec: 10, createdAt: "2026-01-01" } as never],
+    });
+    const r = await exportSavedBox(deps, { subjectId: "S", questionIds: ["q9", "q1"], filterLabel: null });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const json = JSON.parse(r.data.json);
+    const byNo = new Map(json.questions.map((q: { no: number }) => [q.no, q]));
+    expect(byNo.get(9)).toMatchObject({ correct_choice: null, correct_choices: [1, 3] });
+    expect(byNo.get(1)).toMatchObject({ correct_choice: 1 });
+    expect(byNo.get(1)).not.toHaveProperty("correct_choices");
+    const back = parseQuestionDoc(r.data.markdown);
+    expect(back.questions.map((q) => [q.no, q.correct])).toEqual([[1, [1]], [9, [1, 3]]]);
+    expect(back.questions.flatMap((q) => q.warnings)).toEqual([]);
+    // 풀이 기록 절: 정답 선지(1)는 오답으로 고른 선지에 들어가지 않는다
+    expect(r.data.markdown).toContain('오답으로 고른 선지: "선지 2" 1회');
+    expect(r.data.markdown).not.toContain('"선지 1" 1회');
+  });
 });
 
 describe("learningSummary", () => {
