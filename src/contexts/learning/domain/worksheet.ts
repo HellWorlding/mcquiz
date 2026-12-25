@@ -23,15 +23,20 @@ export function capIds(ids: string[], limit = WORKSHEET_LIMIT): { ids: string[];
   return { ids: ids.slice(0, limit), total: ids.length, truncated: ids.length > limit };
 }
 
-const CIRCLED = "①②③④⑤⑥⑦⑧⑨";
-/** 선지 번호 표시: 1~9 는 ①~⑨, 그 밖은 숫자 그대로 */
+const CIRCLED = [..."①②③④⑤⑥⑦⑧⑨⑩"];
+/** 선지 번호 표시: 1~10 은 ①~⑩, 그 밖은 숫자 그대로 */
 export function circled(n: number): string {
   return n >= 1 && n <= CIRCLED.length ? CIRCLED[n - 1] : String(n);
 }
 
-/** 정답표 칸 "1-③" (정답이 없으면 "1-—"). 번호는 1부터, 칸 순서는 문제 번호 순서 그대로 */
-export function answerCells(correct: (number | null)[]): string[] {
-  return correct.map((c, i) => `${i + 1}-${c === null ? "—" : circled(c)}`);
+/** 정답 ord 목록 → "①③" (오름차순·중복 없이). 비면 "" */
+export function circledList(ords: readonly number[]): string {
+  return [...new Set(ords)].sort((a, b) => a - b).map(circled).join("");
+}
+
+/** 정답표 칸 "1-③", 복수 정답 "3-①③" (정답이 없으면 "1-—"). 번호는 1부터, 칸 순서는 문제 번호 순서 그대로 */
+export function answerCells(correct: readonly (readonly number[])[]): string[] {
+  return correct.map((c, i) => `${i + 1}-${c.length === 0 ? "—" : circledList(c)}`);
 }
 
 /** 단원 제목을 보일 문항: 앞 문항과 단원이 다를 때만(첫 문항 포함, 단원 없는 문항은 제목 없음) */

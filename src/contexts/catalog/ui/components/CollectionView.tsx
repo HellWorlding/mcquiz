@@ -7,6 +7,7 @@ import type { Collection, Question } from "../../domain/types";
 import { removeFromCollectionAction } from "../actions";
 import { useT } from "@/shared/i18n/client";
 import { Markdown, formatOf } from "@/shared/ui/Markdown";
+import { correctOrds } from "../../domain/answer";
 
 export function CollectionView({ collection, questions, canEdit }: { collection: Collection; questions: Question[]; canEdit: boolean }) {
   const router = useRouter();
@@ -56,7 +57,9 @@ export function CollectionView({ collection, questions, canEdit }: { collection:
       ) : (
         <ol className="card flex flex-col gap-3">
           {questions.map((q, i) => {
-            const correct = q.choices.find((c) => c.ord === q.correctChoice);
+            // 정답 선지 전부 (복수 정답, 선지의 isCorrect)
+            const right = new Set(correctOrds(q.choices));
+            const corrects = q.choices.filter((c) => right.has(c.ord));
             return (
               <li key={q.id} className="border-t border-border pt-3 first:border-t-0 first:pt-0">
                 <div className="flex items-start justify-between gap-2">
@@ -71,12 +74,18 @@ export function CollectionView({ collection, questions, canEdit }: { collection:
                     </button>
                   )}
                 </div>
-                {correct && (
+                {corrects.length > 0 && (
                   <div className="mt-1 text-sm text-ok">
-                    {t("common.answer")}: <Markdown text={correct.text} format={formatOf(q)} inline />
+                    {t("common.answer")}:{" "}
+                    {corrects.map((c, k) => (
+                      <span key={c.ord}>
+                        {k > 0 && " · "}
+                        <Markdown text={c.text} format={formatOf(q)} inline />
+                      </span>
+                    ))}
                   </div>
                 )}
-                {correct?.explanation && <Markdown text={cleanExplanation(correct.explanation)} format={formatOf(q)} className="mt-1 text-sm text-muted" />}
+                {corrects.map((c) => c.explanation && <Markdown key={c.ord} text={cleanExplanation(c.explanation)} format={formatOf(q)} className="mt-1 text-sm text-muted" />)}
                 {q.explanation && <Markdown text={q.explanation} format={formatOf(q)} className="mt-1 text-sm text-muted" />}
               </li>
             );

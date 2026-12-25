@@ -556,7 +556,8 @@ function SavedList({
             <ol className="flex flex-col gap-3">
         {g.items.map((it) => {
           const q = byId.get(it.questionId)!;
-          const correct = q.choices.find((c) => c.ord === q.correct_choice);
+          // 정답 선지 전부 (복수 정답). 옛 모양(is_correct 없음)이면 correct_choice 하나
+          const corrects = q.choices.filter((c) => c.is_correct ?? c.ord === q.correct_choice);
           return (
             <li key={q.id} className={`border-t border-border pt-3 first:border-t-0 first:pt-0 ${selecting && picked.has(q.id) ? "-mx-2 rounded-lg bg-accent-soft/40 px-2" : ""}`}>
               <div className="flex items-start justify-between gap-2">
@@ -593,12 +594,18 @@ function SavedList({
                   </span>
                 )}
               </p>
-              {correct && (
+              {corrects.length > 0 && (
                 <div className="mt-1 text-sm text-ok">
-                  {t("common.answer")}: <Markdown text={correct.text} format={formatOf(q)} inline />
+                  {t("common.answer")}:{" "}
+                  {corrects.map((c, k) => (
+                    <span key={c.ord}>
+                      {k > 0 && " · "}
+                      <Markdown text={c.text} format={formatOf(q)} inline />
+                    </span>
+                  ))}
                 </div>
               )}
-              {correct?.explanation && <Markdown text={cleanExplanation(correct.explanation)} format={formatOf(q)} className="mt-1 text-sm text-muted" />}
+              {corrects.map((c) => c.explanation && <Markdown key={c.ord} text={cleanExplanation(c.explanation)} format={formatOf(q)} className="mt-1 text-sm text-muted" />)}
               {q.explanation && <Markdown text={q.explanation} format={formatOf(q)} className="mt-1 text-sm text-muted" />}
               <SourceQuote q={q} className="mt-1" />
               <div className="mt-1">

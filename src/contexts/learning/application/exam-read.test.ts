@@ -42,7 +42,7 @@ describe("getExamPaper (응시 화면)", () => {
     expect(r.ok).toBe(true);
     const json = JSON.stringify(r);
     for (const k of FORBIDDEN) expect(json).not.toContain(k);
-    expect(r.ok && r.data.questions[0]).toEqual({ number: 1, question: { id: "q1", prompt: "문제 q1", format: "markdown", choices: [1, 2, 3, 4].map((ord) => ({ ord, text: `선지${ord}` })) } });
+    expect(r.ok && r.data.questions[0]).toEqual({ number: 1, question: { id: "q1", prompt: "문제 q1", format: "markdown", choices: [1, 2, 3, 4].map((ord) => ({ ord, text: `선지${ord}` })), answerCount: 1 } });
     expect(r.ok && r.data.answers).toEqual([{ questionId: "q1", selectedOrds: [2], confused: true }]);
     expect(r.ok && r.data.remainingSec).toBe(600);
   });

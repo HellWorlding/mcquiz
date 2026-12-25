@@ -4,9 +4,9 @@ import { useT } from "@/shared/i18n/client";
 import { omrScrollStart } from "../../domain/mock-exam";
 import { CIRCLED } from "./ExamQuestionCard";
 
-/** 보이는 높이 20행, 5문항 묶음. 버블 수는 시험지 최대 선지 수(4~5, 팀장 결정) */
+/** 보이는 높이 20행, 5문항 묶음. 버블 수는 시험지 최대 선지 수(최소 4, 최대 10 — 선지 2~10개) */
 export function omrBubbleCount(choiceCounts: readonly number[]): number {
-  return Math.min(5, Math.max(4, ...choiceCounts));
+  return Math.min(10, Math.max(4, ...choiceCounts));
 }
 export const OMR_VISIBLE_ROWS = 20;
 export const OMR_BLOCK = 5;
@@ -19,15 +19,15 @@ const SIZES = {
   lg: { rowPx: 40, visible: 12, row: "h-10 gap-1.5", num: "w-10 text-sm", mark: "w-4 text-xs", bubble: "h-8 w-8 text-2xl" },
 } as const;
 
-/** choiceCount: 그 문항 선지 수(빠진 문항 0) — 넘는 버블은 비활성 */
-export type OmrRow = { number: number; selectedPos: number | null; choiceCount: number; confused: boolean; saveFailed: boolean };
+/** selectedPositions: 고른 선지 위치들(1..), 복수 정답 문항은 여럿. choiceCount: 그 문항 선지 수(빠진 문항 0) — 넘는 버블은 비활성 */
+export type OmrRow = { number: number; selectedPositions: readonly number[]; choiceCount: number; confused: boolean; saveFailed: boolean };
 
 type Props = {
   rows: OmrRow[];
   bubbles: number;
   currentIndex: number;
   answeredCount: number;
-  /** 버블을 누름: 그 문항으로 이동 + pos(1..4)번 선택 */
+  /** 버블을 누름: 그 문항으로 이동 + pos(1..)번 고르기·해제 (문항 카드와 같은 규칙) */
   onPick: (index: number, pos: number) => void;
   /** 번호를 누름: 그 문항으로 이동만 */
   onJump: (index: number) => void;
@@ -82,7 +82,7 @@ export function OmrPanel({ rows, bubbles, currentIndex, answeredCount, onPick, o
               <span className={`${z.mark} shrink-0 text-center font-bold text-warn`}>{r.confused ? "?" : ""}</span>
               {Array.from({ length: bubbles }, (_, k) => {
                 const pos = k + 1;
-                const on = r.selectedPos === pos;
+                const on = r.selectedPositions.includes(pos);
                 const off = pos > r.choiceCount;
                 return (
                   <button

@@ -11,12 +11,15 @@ import type { QuizQuestion } from "./types";
 /**
  * 응시용 문항 (ME1, D-031). 정답·해설·선지 해설·힌트·근거·단원·주제·태그·난이도·배점은 타입에 없다 —
  * 화면에서 숨기는 것이 아니라 보내지 않는다.
+ * answerCount 는 정답 수(Q-26 A: 응시 중에도 개수는 보인다, MA17). 어느 선지가 정답인지는 싣지 않는다. 정답 미지정이면 0
  */
-export type ExamQuestionView = { id: string; prompt: string; format: QuizQuestion["format"]; choices: { ord: number; text: string }[] };
+export type ExamQuestionView = { id: string; prompt: string; format: QuizQuestion["format"]; choices: { ord: number; text: string }[]; answerCount: number };
 
-/** 풀이용 문항에서 응시에 보낼 필드만 골라 새 객체로 (복사 뒤 지우지 않는다) */
+/** 풀이용 문항에서 응시에 보낼 필드만 골라 새 객체로 (복사 뒤 지우지 않는다). 선지에 is_correct 가 빠진 옛 모양이면 correct_choice 로 센다 */
 export function examQuestionView(q: QuizQuestion): ExamQuestionView {
-  return { id: q.id, prompt: q.prompt, format: q.format, choices: q.choices.map((c) => ({ ord: c.ord, text: c.text })) };
+  const marked = q.choices.every((c) => typeof c.is_correct === "boolean");
+  const answerCount = marked ? q.choices.filter((c) => c.is_correct).length : q.correct_choice === null ? 0 : 1;
+  return { id: q.id, prompt: q.prompt, format: q.format, choices: q.choices.map((c) => ({ ord: c.ord, text: c.text })), answerCount };
 }
 
 /** 시험지의 한 문항. correctOrds 는 정답 선지 ord 들(빈 목록 = 정답 미지정 → 고르면 오답), points 는 배점(없으면 null) */

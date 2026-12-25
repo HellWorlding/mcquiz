@@ -17,8 +17,11 @@ export type ExamResultUnit = { id: string; parent_id: string | null; no: number 
 type Props = { view: ExamResultView; units: ExamResultUnit[] };
 type ResultQuestion = ExamResultItem["question"];
 
-/** AI 채팅에 넘기는 문항 모양 (Knowledge 의 ChatDockQuestion) */
-const toChatQuestion = (q: ResultQuestion): ChatDockQuestion => ({ id: q.id, prompt: q.prompt, explanation: q.explanation, correctChoice: q.correct_choice, choices: q.choices.map((c) => ({ ord: c.ord, text: c.text })), format: formatOf(q) });
+/** AI 채팅에 넘기는 문항 모양 (Knowledge 의 ChatDockQuestion). 정답 표시는 선지의 is_correct (복수 정답) */
+const toChatQuestion = (q: ResultQuestion): ChatDockQuestion => ({ id: q.id, prompt: q.prompt, explanation: q.explanation, correctChoice: q.correct_choice, choices: q.choices.map((c) => ({ ord: c.ord, text: c.text, isCorrect: c.is_correct })), format: formatOf(q) });
+
+/** 이 선지가 (지금) 정답인가: 선지의 is_correct. 옛 모양(is_correct 없음)이면 correct_choice */
+const isAnswerChoice = (q: ResultQuestion, c: ResultQuestion["choices"][number]): boolean => c.is_correct ?? c.ord === q.correct_choice;
 
 function mmss(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -136,7 +139,7 @@ function ResultItem({ item, units, subjectId, onAsk }: { item: ExamResultItem; u
         {status === "wrong" && <span className="badge bg-bad-soft text-bad">{t("common.wrong")}</span>}
         {status === "unanswered" && <span className="badge bg-bad-soft text-bad">{t("exam.result.unanswered")}</span>}
         {answer.confused && <span className="badge bg-warn-soft text-warn">{t("quiz.confused_on")}</span>}
-        {q.correct_choice === null && <span className="badge bg-background text-muted">{t("exam.result.no_answer_set")}</span>}
+        {!q.choices.some((c) => isAnswerChoice(q, c)) && <span className="badge bg-background text-muted">{t("exam.result.no_answer_set")}</span>}
         {unit && <span className="min-w-0 break-words text-muted">{unit}</span>}
       </p>
       <div className="mt-1 flex gap-1 font-semibold">
@@ -145,7 +148,8 @@ function ResultItem({ item, units, subjectId, onAsk }: { item: ExamResultItem; u
       </div>
       <ul className="mt-2 flex flex-col gap-1.5">
         {q.choices.map((c, i) => {
-          const isAnswer = c.ord === q.correct_choice;
+          // 고른 정답·놓친 정답 모두 초록, 고른 오답 빨강 (캡틴 확정 12-25)
+          const isAnswer = isAnswerChoice(q, c);
           const isMine = answer.selectedOrds.includes(c.ord);
           const tone = isAnswer ? "border-ok bg-ok-soft" : isMine ? "border-bad bg-bad-soft" : "border-border";
           return (

@@ -24,6 +24,7 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
       initialQuota={data.quota}
       mode={data.mode}
       initialTurns={data.history}
+      revealed={data.revealed}
     />
   );
 }
