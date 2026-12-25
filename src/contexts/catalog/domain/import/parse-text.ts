@@ -85,9 +85,10 @@ const NUM_SRC = "\\((\\d{1,2})\\)|\\[(\\d{1,2})\\]|(\\d+)(?=번|[^\\p{L}\\p{N}]|
 const NUM_TOKEN = new RegExp(`^(?:${NUM_SRC})\\s*번?`, "u");
 /** 영문 A~J 묶음 하나 (붙여 쓴 BD 도) */
 const LETTER_TOKEN = /^([A-J]+)(?=번|[^\p{L}\p{N}]|$)\s*번?/u;
-const LIST_SEP = /^\s*[,，/·]\s*/;
+/** 목록 구분자는 쉼표만 (팀장 결정 2026-12-25: `/`·`·`·공백으로 이은 아라비아 숫자는 목록으로 읽지 않는다 — base 와 같게 첫 번호 + 해설) */
+const LIST_SEP = /^\s*[,，、]\s*/;
 /** 목록을 접속어로 이은 표기(`①과 ③` · `1 및 3` · `1;3`)는 추측하지 않는다 */
-const CONNECTOR = new RegExp(`^\\s*(?:과|와|및|&|;|、)\\s*(?:${NUM_SRC}|[A-J](?![\\p{L}\\p{N}]))`, "u");
+const CONNECTOR = new RegExp(`^\\s*(?:과|와|및|&|;)\\s*(?:${NUM_SRC}|[A-J](?![\\p{L}\\p{N}]))`, "u");
 /** 정답 단어 뒤가 번호처럼 시작하면(숫자 · `(` · `[` · 영문 한 글자) 읽지 못해도 정답 줄로 보고 경고한다 */
 const ANSWERISH = /^\s*(?:\d|\(|\[|[A-J](?![\p{L}\p{N}]))/u;
 /** 정답 표기 경고의 머리 (정답지 병합이 이 경고를 문항 경고로 옮긴다) */
@@ -97,8 +98,8 @@ const ANSWER_WARN = "정답 표기";
 type AnswerValue = { ords: number[]; bad: string[]; unclear?: string; tail: string };
 
 /**
- * 정답 번호 목록을 앞에서 읽는다 (format-multi-answer §C). 번호는 쉼표·`/`·`·`·공백으로 잇고, 첫 비번호 글에서 멈춰 그 뒤는 tail(해설).
- * 원문자는 normalizeText 뒤 `(n)` 이라 공백 목록이다. 10 을 넘는 여러 자리 숫자는 bad (구분자 없는 `13` 을 추측하지 않는다).
+ * 정답 번호 목록을 앞에서 읽는다 (format-multi-answer §C). 번호는 쉼표(`,`·`、`)로 잇고, 첫 비번호 글에서 멈춰 그 뒤는 tail(해설).
+ * 공백으로 이은 번호는 원문자(normalizeText 뒤 `(n)`)·`[n]`·영문만 목록으로 읽는다 — `정답: 3 2번은 오답` 은 3 + 해설(base 와 같다). 10 을 넘는 여러 자리 숫자는 bad (구분자 없는 `13` 을 추측하지 않는다).
  * 영문은 쉼표로 이었거나 뒤에 글이 없을 때만, 붙여 쓴 묶음은 알파벳 순(BD)일 때만 읽는다. 접속어로 이은 목록은 unclear. whole 이면 뒤에 글이 없어야 한다.
  */
 function readAnswerValue(s: string, whole = false): AnswerValue | null {
@@ -128,9 +129,9 @@ function readAnswerValue(s: string, whole = false): AnswerValue | null {
       m = next;
       continue;
     }
-    // 공백으로 이은 번호 (TOKEN 이 뒤 공백을 이미 먹었다), 괄호 번호는 붙어 있어도 된다
-    const spaced: RegExpExecArray | null = /[\s)\]]$/.test(m[0]) ? re.exec(out.tail) : null;
-    if (!spaced) break;
+    // 공백으로 이은 번호(TOKEN 이 뒤 공백을 이미 먹었다)는 원문자·[n]·영문끼리만. 아라비아 숫자는 공백으로 잇지 않는다
+    const spaced: RegExpExecArray | null = letters || m[3] === undefined ? re.exec(out.tail) : null;
+    if (!spaced || (!letters && spaced[3] !== undefined)) break;
     m = spaced;
   }
   out.tail = out.tail.replace(LIST_SEP, "");

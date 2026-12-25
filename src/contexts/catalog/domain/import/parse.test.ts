@@ -158,7 +158,7 @@ describe("정답 목록 (format-multi-answer §C)", () => {
   const SHEET = `1. 질문?\n1) 가\n2) 나\n3) 다\n4) 라\n5) 마\n`;
   const one = (answer: string) => parseQuestionText(`${SHEET}${answer}\n`).questions[0];
   it("같은 파일의 정답 줄: 쉼표·공백·원문자·영문(A~J)으로 여러 정답, 뒤 글은 해설", () => {
-    for (const a of ["정답: 1, 3", "정답: 1,3", "정답 1 3", "정답 ①③", "정답: ①, ③번", "정답: A, C", "Answer: AC"]) expect(one(a).correct, a).toEqual([1, 3]);
+    for (const a of ["정답: 1, 3", "정답: 1,3", "정답: 1、3", "정답 ①③", "정답: ①, ③번", "정답: A, C", "Answer: AC"]) expect(one(a).correct, a).toEqual([1, 3]);
     expect(one("정답: 2, 4 해설: 둘 다 맞다")).toMatchObject({ correct: [2, 4], explanation: "둘 다 맞다" });
     expect(one("정답: 4 12월에 바뀌었다")).toMatchObject({ correct: [4], explanation: "12월에 바뀌었다" });
     expect(one("Answer A or B").correct).toEqual([]);
@@ -185,7 +185,7 @@ describe("정답 목록 (format-multi-answer §C)", () => {
   });
   it("리뷰 B1: 공백·원문자 목록 뒤에 글이 있어도 목록을 끝까지 읽고 뒤 글은 해설", () => {
     expect(one("정답 ①③ 해설: 하나 셋")).toMatchObject({ correct: [1, 3], explanation: "하나 셋" });
-    expect(one("정답 1 3 해설 생략")).toMatchObject({ correct: [1, 3], explanation: "해설 생략" });
+    expect(one("정답: 1, 3 해설 생략")).toMatchObject({ correct: [1, 3], explanation: "해설 생략" });
     const two = one("정답 ① ③ (2개)");
     expect(two.correct).toEqual([1, 3]);
     expect(two.explanation).toBe("(2개)");
@@ -193,6 +193,14 @@ describe("정답 목록 (format-multi-answer §C)", () => {
     const q = parseQuestionText(SHEET).questions;
     mergeAnswerKey(q, "1. 정답 ①③ 해설: 하나와 셋");
     expect(q[0]).toMatchObject({ correct: [1, 3], explanation: "하나와 셋" });
+  });
+  it("팀장 결정(N1): 공백·`/`·`·` 로 이은 아라비아 숫자는 목록이 아니다 — base 처럼 첫 번호 하나 + 나머지는 해설", () => {
+    expect(one("정답: 3 2번은 오답")).toMatchObject({ correct: [3], explanation: "2번은 오답", warnings: [] });
+    expect(one("정답: 4 1번과 헷갈림")).toMatchObject({ correct: [4], explanation: "1번과 헷갈림", warnings: [] });
+    expect(one("정답 1 3")).toMatchObject({ correct: [1], explanation: "3" });
+    expect(one("정답: 2 3")).toMatchObject({ correct: [2], explanation: "3" });
+    expect(one("정답: 1/2 이다").correct).toEqual([1]);
+    expect(one("정답: 1·3").correct).toEqual([1]);
   });
   it("리뷰 B1: 접속어로 이은 목록(`①과 ③` · `1 및 3` · `1;3`)은 추측하지 않고 경고 + 정답 없음", () => {
     for (const a of ["정답: ①과 ③", "정답: 1 및 3", "정답: 1;3"]) {
