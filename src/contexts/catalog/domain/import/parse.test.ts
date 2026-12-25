@@ -232,6 +232,18 @@ describe("정답 목록 (format-multi-answer §C)", () => {
     expect(one("정답: 1, 3. 해설은 생략")).toMatchObject({ correct: [1, 3], warnings: [] });
     expect(one("정답: 1, 3 해설: x").needsReview).toBeUndefined();
   });
+  it("리뷰 r3 I1: 쉼표 목록 끝 번호에 `번이`·`번입니다` 가 붙으면 앞 번호를 정답으로 두고 경고 + 검토 필요", () => {
+    const warn = /^정답 표기: 정답 \d 뒤의 번호는 해설로 보았습니다/;
+    for (const [a, want] of [["정답: 1, 3번입니다", [1]], ["정답 ②, ④번이 맞다", [2]], ["정답: 2, 4번이 정답", [2]], ["정답: ①, ③번이다.", [1]]] as const) {
+      const q = one(a);
+      expect(q.correct, a).toEqual(want);
+      expect(q.warnings.some((w) => warn.test(w)), a).toBe(true);
+      expect(q.needsReview, a).toBe(true);
+    }
+    const q = parseQuestionText(SHEET).questions;
+    mergeAnswerKey(q, "1. 정답 ②, ④번이 맞다");
+    expect([q[0].correct, q[0].needsReview]).toEqual([[2], true]);
+  });
   it("리뷰 r2 m1: 쉼표 뒤 번호에 `)`·`.` 와 한글이 붙으면 참조로 보고 뺀다 — base 처럼 단일 정답, 경고 없음", () => {
     for (const a of ["정답: 3, 2)은 오답", "정답: 3,2.번 오답", "정답: 3, 2)번은 오답"]) {
       const q = one(a);

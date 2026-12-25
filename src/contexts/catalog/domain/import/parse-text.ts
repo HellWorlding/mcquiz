@@ -102,9 +102,11 @@ const ANSWER_WARN = "정답 표기";
  *   `2) 해설`). 문장 끝 마침표(`1, 3. 해설`)는 목록 그대로 — 정답은 같게 두되 경고 + 검토 필요. 줄 끝의 `③번` 은 목록이다.
  * 원문자는 normalizeText 가 뒤에 공백 하나를 넣으므로 괄호 번호 뒤 공백 하나 + 한글은 "unsure" 로 본다.
  */
-function glued(m: RegExpExecArray, after: string): "ref" | "unsure" | false {
+function glued(m: RegExpExecArray, after: string, comma = false): "ref" | "unsure" | false {
   const core = m[0].replace(/\s+$/, "");
   const ws = m[0].length - core.length;
+  // 쉼표 목록 끝의 `번이`·`번입니다`(`1, 3번입니다` · `②, ④번이 맞다`)는 정답을 말하는 문장일 수 있다 — 경고 + 검토 필요 (리뷰 PR #160 r3 I1)
+  if (comma && ws === 0 && /번$/.test(core) && /^[이입]/u.test(after)) return "unsure";
   if (ws === 0 && /^[).]?\p{Script=Hangul}/u.test(after)) return "ref";
   if (ws === 0 && /^\)\s+\S/u.test(after)) return "unsure";
   if (/번$/.test(core) && after.trim()) return "unsure";
@@ -142,7 +144,7 @@ function readAnswerValue(s: string, whole = false): AnswerValue | null {
     const sep = LIST_SEP.exec(out.tail);
     const rest = sep ? out.tail.slice(sep[0].length) : "";
     const next = sep ? re.exec(rest) : null;
-    const cut = next ? glued(next, rest.slice(next[0].length)) : false;
+    const cut = next ? glued(next, rest.slice(next[0].length), true) : false;
     if (cut === "unsure") out.cut = true;
     if (sep && next && !cut) {
       commas = true;
