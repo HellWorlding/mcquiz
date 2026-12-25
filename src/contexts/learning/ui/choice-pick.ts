@@ -43,11 +43,11 @@ export function gradeQuiz(q: Q, selected: readonly number[]): boolean | null {
   return g === "missing" ? gradeSelection(correctOrdsOf(q), selected) : g;
 }
 
-/** 채점 뒤 선지 하나의 표시: 맞게 고름 · 잘못 고름 · 놓친 정답 · 그 밖 */
-export type ChoiceMark = "correct" | "wrong" | "missed" | "rest";
+/** 채점 뒤 선지 하나의 표시 (캡틴 확정): 정답 선지는 고른 것이든 놓친 것이든 "정답", 고른 오답은 "오답", 그 밖은 표시 없음 */
+export type ChoiceMark = "correct" | "wrong" | "rest";
 export function choiceMark(isAnswer: boolean, picked: boolean): ChoiceMark {
-  if (picked) return isAnswer ? "correct" : "wrong";
-  return isAnswer ? "missed" : "rest";
+  if (isAnswer) return "correct";
+  return picked ? "wrong" : "rest";
 }
 
 /** 단축키 → 보이는 자리(0부터). 1~9 → 0~8, 0 → 9 (10번 선지). 그 밖은 null */

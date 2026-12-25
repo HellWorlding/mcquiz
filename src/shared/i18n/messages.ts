@@ -158,7 +158,6 @@ const M = {
   "quiz.multi_hint": ["{picked}/{n} 고름 · 다시 누르면 해제", "{picked}/{n} picked · tap again to unpick"],
   "quiz.mark_correct": ["✓ 정답", "✓ Correct"],
   "quiz.mark_wrong": ["✗ 오답", "✗ Wrong"],
-  "quiz.mark_missed": ["놓친 정답", "Missed"],
   "quiz.shortcuts_ten": ["단축키: 1~9·0(10번) 선지 · ←/→ 이동 · Q 헷갈림 · W 저장 · X 저장함에서 빼기 · ⌘/Ctrl+Enter 마지막에서 결과 보기", "Keys: 1–9, 0 (10th) choose · ←/→ move · Q confusing · W save · X remove from saved · ⌘/Ctrl+Enter results on last question"],
   "quiz.choice_explanations": ["선지별 해설", "Explanations by choice"],
   "quiz.hint_show": ["힌트 보기", "Show hint"],

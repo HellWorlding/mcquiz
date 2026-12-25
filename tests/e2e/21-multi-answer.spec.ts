@@ -73,7 +73,7 @@ test.describe("21. 복수 정답 문항 풀이", () => {
     await settle();
     await next(page, false);
 
-    // 문항 2: 정답 하나 + 오답 하나 → 오답, 고른 오답·놓친 정답 표시
+    // 문항 2: 정답 하나 + 오답 하나 → 오답. 정답 선지는 고른 것·놓친 것 모두 "✓ 정답", 고른 오답만 "✗ 오답"
     await expect(page.getByText("2 / 2", { exact: false })).toBeVisible();
     await pick(page, 2, 1).click();
     await expect(page.getByText("오답", { exact: true })).toHaveCount(0);
@@ -85,9 +85,11 @@ test.describe("21. 복수 정답 문항 풀이", () => {
     await expect(pick(page, 2, 1)).toHaveAttribute("aria-pressed", "true");
     await pick(page, 2, 2).click();
     await expect(page.getByText("오답", { exact: true })).toBeVisible();
-    await expect(page.getByText("✓ 정답", { exact: true })).toHaveCount(1);
+    await expect(page.getByText("✓ 정답", { exact: true })).toHaveCount(2);
     await expect(page.getByText("✗ 오답", { exact: true })).toHaveCount(1);
-    await expect(page.getByText("놓친 정답", { exact: true })).toHaveCount(1);
+    await expect(page.getByText("놓친 정답", { exact: true })).toHaveCount(0);
+    await expect(pick(page, 2, 3)).toHaveClass(/bg-ok-soft/);
+    await expect(pick(page, 2, 3)).not.toHaveClass(/border-dashed/);
     await settle();
 
     // 서버 기록: 고른 선지 전부와 서버 채점

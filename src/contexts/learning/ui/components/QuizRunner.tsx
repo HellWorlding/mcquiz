@@ -837,12 +837,11 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
               // 지운 선지는 모드를 꺼도 지워진 채로 둔다 (× 칸만 사라진다). 되살리려면 모드를 켜고 × 를 다시 누른다
               const out = !answered && struck.has(`${q.id}:${c.ord}`);
               const held = !answered && picking.includes(c.ord); // 복수 정답: 고르는 중
-              // 복수 정답은 채점 뒤 선지마다 맞게 고름·잘못 고름·놓친 정답을 글로도 적는다 (단일 정답은 지금처럼 색만)
+              // 복수 정답은 채점 뒤 정답 선지(고른 것·놓친 것 모두)에 "✓ 정답", 고른 오답에 "✗ 오답" 글도 붙인다 (단일 정답은 지금처럼 색만)
               const mark = answered && multi ? choiceMark(isAns, picked) : "rest";
               let cls = "border-border bg-card";
               if (answered) {
-                if (mark === "missed") cls = "border-dashed border-ok bg-card";
-                else if (isAns) cls = "border-ok bg-ok-soft";
+                if (isAns) cls = "border-ok bg-ok-soft";
                 else if (picked) cls = "border-bad bg-bad-soft";
                 else cls = "border-border opacity-70";
               } else if (out) cls = "border-border bg-background text-muted line-through opacity-60";
@@ -875,7 +874,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
                     <Markdown text={c.text} format={formatOf(q)} inline />
                     {mark !== "rest" && (
                       <span className={`ml-2 inline-block text-sm font-semibold ${mark === "wrong" ? "text-bad" : "text-ok"}`}>
-                        {t(mark === "correct" ? "quiz.mark_correct" : mark === "wrong" ? "quiz.mark_wrong" : "quiz.mark_missed")}
+                        {t(mark === "correct" ? "quiz.mark_correct" : "quiz.mark_wrong")}
                       </span>
                     )}
                   </button>
@@ -1026,12 +1025,14 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
 
 type ReviewFilter = "all" | "wrong" | "confused" | "saved";
 
-/** 선지 글 여러 개를 " · " 로 잇는다 (복수 정답의 정답·내 답) */
-function ChoiceTexts({ items, format }: { items: Choice[]; format: ReturnType<typeof formatOf> }) {
+/** 선지 글 여러 개를 " · " 로 잇는다 (복수 정답의 정답·내 답). correct 를 주면 정답 선지는 초록, 나머지는 빨강 (내 답 줄) */
+function ChoiceTexts({ items, format, correct }: { items: Choice[]; format: ReturnType<typeof formatOf>; correct?: readonly number[] }) {
   return items.map((c, i) => (
     <span key={c.ord}>
       {i > 0 && " · "}
-      <Markdown text={c.text} format={format} inline />
+      <span className={correct ? (correct.includes(c.ord) ? "text-ok" : "text-bad") : undefined}>
+        <Markdown text={c.text} format={format} inline />
+      </span>
     </span>
   ));
 }
@@ -1208,8 +1209,8 @@ function ReviewList({
                 )}
               </p>
               {picked.length > 0 && ans?.isCorrect === false && (
-                <div className="mt-1 text-sm text-bad">
-                  {t("quiz.my_answer")}: <ChoiceTexts items={picked} format={formatOf(q)} />
+                <div className="mt-1 text-sm">
+                  {t("quiz.my_answer")}: <ChoiceTexts items={picked} format={formatOf(q)} correct={correctOrds} />
                 </div>
               )}
               {correct.length > 0 && (

@@ -94,10 +94,10 @@ describe("gradeQuiz (MA12·MA13·MA14)", () => {
 });
 
 describe("choiceMark", () => {
-  it("맞게 고름 · 잘못 고름 · 놓친 정답 · 그 밖", () => {
+  it("정답 선지는 고르지 않았어도 정답과 똑같이, 고른 오답만 오답, 그 밖은 표시 없음", () => {
     expect(choiceMark(true, true)).toBe("correct");
     expect(choiceMark(false, true)).toBe("wrong");
-    expect(choiceMark(true, false)).toBe("missed");
+    expect(choiceMark(true, false)).toBe("correct");
     expect(choiceMark(false, false)).toBe("rest");
   });
 });

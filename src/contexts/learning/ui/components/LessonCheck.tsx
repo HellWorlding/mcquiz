@@ -244,7 +244,7 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref, ne
             const held = !a && picking.includes(c.ord);
             const mark = a && multi ? choiceMark(isAns, picked) : "rest";
             let cls = held ? "border-accent bg-accent-soft" : "border-border bg-card";
-            if (a) cls = mark === "missed" ? "border-dashed border-ok bg-card" : isAns ? "border-ok bg-ok-soft" : picked ? "border-bad bg-bad-soft" : "border-border opacity-70";
+            if (a) cls = isAns ? "border-ok bg-ok-soft" : picked ? "border-bad bg-bad-soft" : "border-border opacity-70";
             return (
               <li key={c.ord}>
                 <button
@@ -261,7 +261,7 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref, ne
                   <Markdown text={c.text} format={formatOf(q)} inline className="[overflow-wrap:anywhere]" />
                   {mark !== "rest" && (
                     <span id={`mark-${q.id}-${c.ord}`} className={`ml-2 inline-block text-sm font-semibold ${mark === "wrong" ? "text-bad" : "text-ok"}`}>
-                      {t(mark === "correct" ? "quiz.mark_correct" : mark === "wrong" ? "quiz.mark_wrong" : "quiz.mark_missed")}
+                      {t(mark === "correct" ? "quiz.mark_correct" : "quiz.mark_wrong")}
                     </span>
                   )}
                 </button>
