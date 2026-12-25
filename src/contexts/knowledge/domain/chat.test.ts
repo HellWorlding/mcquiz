@@ -4,12 +4,19 @@ import { plainText } from "./plain";
 
 describe("챗봇 프롬프트 (순수)", () => {
   it("선지는 화면 순서대로 1번부터 다시 번호를 매기고 정답을 표시한다", () => {
-    const q = { prompt: "P", explanation: "E", correctChoice: 2, unitId: null, choices: [{ ord: 1, text: "a" }, { ord: 2, text: "b" }, { ord: 3, text: "c" }] };
+    const q = { prompt: "P", explanation: "E", correctOrds: [2], unitId: null, choices: [{ ord: 1, text: "a" }, { ord: 2, text: "b" }, { ord: 3, text: "c" }] };
     expect(questionContextText(q, "shown", [3, 2, 1])).toBe("문항: P\n1) c\n2) b (정답)\n3) a\n해설: E");
     expect(questionContextText(q, "hint")).toBe("문항: P\n1) a\n2) b (정답 — 학습자에게 아직 공개하지 말 것)\n3) c");
     // 진행 중 응시 문항: 정답 표시도 해설도 없다
     expect(questionContextText(q, "withheld")).toBe("문항: P\n1) a\n2) b\n3) c");
     expect(orderChoices(q.choices, [9, 9, 9]).map((c) => c.ord)).toEqual([1, 2, 3]);
+  });
+  it("복수 정답: 정답 선지마다 표시한다 (화면 순서로 번호를 다시 매겨도 정답 표시는 선지를 따라간다), 정답 없음은 표시 없음", () => {
+    const q = { prompt: "P", explanation: "E", correctOrds: [1, 3], unitId: null, choices: [{ ord: 1, text: "a" }, { ord: 2, text: "b" }, { ord: 3, text: "c" }] };
+    expect(questionContextText(q, "shown", [2, 3, 1])).toBe("문항: P\n1) b\n2) c (정답)\n3) a (정답)\n해설: E");
+    expect(questionContextText(q, "hint")).toBe("문항: P\n1) a (정답 — 학습자에게 아직 공개하지 말 것)\n2) b\n3) c (정답 — 학습자에게 아직 공개하지 말 것)");
+    expect(questionContextText(q, "withheld")).toBe("문항: P\n1) a\n2) b\n3) c");
+    expect(questionContextText({ ...q, correctOrds: [] }, "shown")).toBe("문항: P\n1) a\n2) b\n3) c\n해설: E");
   });
   it("grounded 는 [자료] 를, open 은 문항 맥락만 넣는다", () => {
     const g = buildChatPrompt({ mode: "grounded", lang: "ko", disclosure: "shown", context: "C", passages: "" });

@@ -159,7 +159,8 @@ export type QuestionRef = {
   topic: string | null;
   sourceQuote: string | null;
   explanation: string | null;
-  correctChoice: number | null;
+  /** 정답 선지 ord 들 (오름차순, 빈 목록 = 정답 없음). catalog 선지의 정답 표시(is_correct)로 계산 */
+  correctOrds: number[];
   choices: { ord: number; text: string }[];
 };
 export type CatalogPort = {

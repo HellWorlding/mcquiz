@@ -78,8 +78,9 @@ export async function findEvidence(deps: KnowledgeDeps, questionId: string): Pro
   try {
     const q = await deps.catalog.questionById(questionId);
     if (!q) return err("문항을 찾을 수 없습니다.");
-    const correct = q.choices.find((c) => c.ord === q.correctChoice);
-    const query = evidenceQuery({ topic: q.topic, prompt: q.prompt, correctText: correct?.text ?? null, sourceQuote: q.sourceQuote });
+    // 근거 검색어: 정답 선지 글을 ord 순으로 모두 잇는다 (복수 정답)
+    const correctTexts = [...q.choices].sort((a, b) => a.ord - b.ord).filter((c) => q.correctOrds.includes(c.ord)).map((c) => c.text);
+    const query = evidenceQuery({ topic: q.topic, prompt: q.prompt, correctTexts, sourceQuote: q.sourceQuote });
     let unitTitle: string | null = null;
     if (q.unitId) {
       const u = (await deps.catalog.listUnits(q.subjectId)).find((x) => x.id === q.unitId);

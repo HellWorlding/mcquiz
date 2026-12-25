@@ -81,8 +81,8 @@ export function needsWiderSearch(unitHitCount: number, limit: number): boolean {
 }
 
 /** 문항 → 근거 질의문 (주제어 + 문제 + 정답 선지 + 근거 인용) */
-export function evidenceQuery(q: { topic: string | null; prompt: string; correctText: string | null; sourceQuote: string | null }): string {
-  return [q.topic ?? "", q.prompt, q.correctText ?? "", q.sourceQuote ?? ""].join(" ");
+export function evidenceQuery(q: { topic: string | null; prompt: string; correctTexts: readonly string[]; sourceQuote: string | null }): string {
+  return [q.topic ?? "", q.prompt, q.correctTexts.join(" "), q.sourceQuote ?? ""].join(" ");
 }
 
 /** 같은 쪽의 조각이 여럿일 때 고르기: 단원이 맞고(1000점), 근거 문장의 단어가 가장 많이 든 조각 */

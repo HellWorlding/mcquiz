@@ -122,7 +122,7 @@ export async function loadChatPage(subjectId: string, subjectName: string, quest
     const hidden = await deps.learning.questionInOpenExam(questionId);
     const [past, q] = await Promise.all([hidden ? Promise.resolve([]) : deps.chatLogs.recentForQuestion(deps.user.id, questionId, 6), catalog.questionsByIds([questionId]).then((r) => r[0] ?? null)]);
     history = past.flatMap((r): Turn[] => (r.answer ? [{ role: "user", content: r.question, saved: true }, { role: "assistant", content: plainText(r.answer), saved: true }] : [{ role: "user", content: r.question, saved: true }]));
-    if (q) question = { prompt: q.prompt, explanation: q.explanation, format: q.format, choices: [...q.choices].sort((a, b) => a.ord - b.ord).map((c) => ({ ord: c.ord, text: c.text, correct: c.ord === q.correctChoice })) };
+    if (q) question = { prompt: q.prompt, explanation: q.explanation, format: q.format, choices: [...q.choices].sort((a, b) => a.ord - b.ord).map((c) => ({ ord: c.ord, text: c.text, correct: c.isCorrect === true })) };
   }
   return { subjectId, subjectName, quota, mode, aiEnabled: deps.chatModel !== null, question, questionId: question ? questionId : null, history };
 }
