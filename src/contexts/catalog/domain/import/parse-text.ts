@@ -153,11 +153,14 @@ function readAnswerValue(s: string, whole = false): AnswerValue | null {
       continue;
     }
     // 공백으로 이은 번호(TOKEN 이 뒤 공백을 이미 먹었다)는 원문자·[n]·영문끼리만. 아라비아 숫자는 공백으로 잇지 않는다
-    const spaced: RegExpExecArray | null = letters || m[3] === undefined ? re.exec(out.tail) : null;
+    // `①번 ③번` 처럼 `번` 뒤의 공백은 TOKEN 이 먹지 않으므로 여기서 건너뛴다 (Codex P2)
+    const lead = /^\s*/.exec(out.tail)![0];
+    const spaced: RegExpExecArray | null = letters || m[3] === undefined ? re.exec(out.tail.slice(lead.length)) : null;
     if (!spaced || (!letters && spaced[3] !== undefined)) break;
-    const spacedCut = glued(spaced, out.tail.slice(spaced[0].length));
+    const spacedCut = glued(spaced, out.tail.slice(lead.length + spaced[0].length));
     if (spacedCut === "unsure") out.cut = true;
     if (spacedCut) break;
+    out.tail = out.tail.slice(lead.length);
     m = spaced;
   }
   out.tail = out.tail.replace(LIST_SEP, "");

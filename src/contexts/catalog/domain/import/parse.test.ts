@@ -244,6 +244,17 @@ describe("정답 목록 (format-multi-answer §C)", () => {
     mergeAnswerKey(q, "1. 정답 ②, ④번이 맞다");
     expect([q[0].correct, q[0].needsReview]).toEqual([[2], true]);
   });
+  it("Codex P2: `번` 을 붙인 원문자·[n] 을 공백으로 이으면(`①번 ③번` · `[1]번 [3]번`) 목록, 뒤에 글이 있으면 경고 + 검토 필요 — 조용히 첫 번호만 남지 않는다", () => {
+    for (const a of ["정답: ①번 ③번", "정답: [1]번 [3]번"]) expect(one(a).correct, a).toEqual([1, 3]);
+    const q = parseQuestionText(SHEET).questions;
+    mergeAnswerKey(q, "1. 정답: ①번 ③번");
+    expect(q[0].correct).toEqual([1, 3]);
+    for (const a of ["정답: ①번 ③번 해설: 둘", "정답: [1]번 [3]번 해설: 둘"]) {
+      const t = one(a);
+      expect([t.correct, t.needsReview], a).toEqual([[1], true]);
+      expect(t.warnings.some((w) => /^정답 표기: 정답 1 뒤의 번호는 해설로 보았습니다/.test(w)), a).toBe(true);
+    }
+  });
   it("리뷰 r2 m1: 쉼표 뒤 번호에 `)`·`.` 와 한글이 붙으면 참조로 보고 뺀다 — base 처럼 단일 정답, 경고 없음", () => {
     for (const a of ["정답: 3, 2)은 오답", "정답: 3,2.번 오답", "정답: 3, 2)번은 오답"]) {
       const q = one(a);
