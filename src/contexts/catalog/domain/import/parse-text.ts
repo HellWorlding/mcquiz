@@ -94,6 +94,19 @@ const ANSWERISH = /^\s*(?:\d|\(|\[|[A-J](?![\p{L}\p{N}]))/u;
 /** 정답 표기 경고의 머리 (정답지 병합이 이 경고를 문항 경고로 옮긴다) */
 const ANSWER_WARN = "정답 표기";
 
+/**
+ * 이어 읽을 번호가 해설 속 참조처럼 보이는가 — 목록에 넣지 않고 그 앞에서 끊는다 (리뷰 PR #160 M1, 팀장 결정):
+ * 뒤에 한글이 바로 붙었거나(`2번은` · `②은` · `(2) 번은`), `번` 이 붙었는데 뒤에 글이 더 있을 때(`②번 오답`). 줄 끝의 `③번` 은 목록이다.
+ * 원문자는 normalizeText 가 뒤에 공백 하나를 넣으므로 괄호 번호 뒤 공백 하나까지는 붙은 것으로 본다.
+ */
+function glued(m: RegExpExecArray, after: string): boolean {
+  if (/번\s*$/.test(m[0]) && after.trim()) return true;
+  if (!/^\p{Script=Hangul}/u.test(after)) return false;
+  const core = m[0].replace(/\s+$/, "");
+  const ws = m[0].length - core.length;
+  return ws === 0 || (ws === 1 && /^[(\[].*[)\]]$/.test(core));
+}
+
 /** ords: 읽은 번호 · bad: 구분자 없는 여러 자리 숫자 · unclear: 목록으로 읽지 못한 표기(경고 + 정답 없음) · tail: 목록 뒤 글 */
 type AnswerValue = { ords: number[]; bad: string[]; unclear?: string; tail: string };
 
@@ -122,8 +135,9 @@ function readAnswerValue(s: string, whole = false): AnswerValue | null {
     }
     out.tail = out.tail.slice(m[0].length);
     const sep = LIST_SEP.exec(out.tail);
-    const next = sep ? re.exec(out.tail.slice(sep[0].length)) : null;
-    if (sep && next) {
+    const rest = sep ? out.tail.slice(sep[0].length) : "";
+    const next = sep ? re.exec(rest) : null;
+    if (sep && next && !glued(next, rest.slice(next[0].length))) {
       commas = true;
       out.tail = out.tail.slice(sep[0].length);
       m = next;
@@ -131,7 +145,7 @@ function readAnswerValue(s: string, whole = false): AnswerValue | null {
     }
     // 공백으로 이은 번호(TOKEN 이 뒤 공백을 이미 먹었다)는 원문자·[n]·영문끼리만. 아라비아 숫자는 공백으로 잇지 않는다
     const spaced: RegExpExecArray | null = letters || m[3] === undefined ? re.exec(out.tail) : null;
-    if (!spaced || (!letters && spaced[3] !== undefined)) break;
+    if (!spaced || (!letters && spaced[3] !== undefined) || glued(spaced, out.tail.slice(spaced[0].length))) break;
     m = spaced;
   }
   out.tail = out.tail.replace(LIST_SEP, "");

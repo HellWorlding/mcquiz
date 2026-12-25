@@ -202,6 +202,19 @@ describe("정답 목록 (format-multi-answer §C)", () => {
     expect(one("정답: 1/2 이다").correct).toEqual([1]);
     expect(one("정답: 1·3").correct).toEqual([1]);
   });
+  it("리뷰 M1: 이어 읽을 번호에 `번`·조사가 바로 붙으면(`2번은` · `②은` · `(2)은`) 목록에서 빼고 그 뒤는 해설 — base 처럼 단일 정답", () => {
+    for (const a of ["정답: 3, 2번은 오답", "정답: 3,(2) 은 오답", "정답: 3,②번 오답", "정답 ③ ②번은 함정", "정답 ③ ②은 오답", "정답: ③, ②번은 함정", "정답:(3) ②은 오답", "정답 [3] (2)은 오답"])
+      expect(one(a).correct, a).toEqual([3]);
+    expect(one("정답: 3, 2번은 오답")).toMatchObject({ explanation: "2번은 오답", warnings: [] });
+    const q = parseQuestionText(SHEET).questions;
+    mergeAnswerKey(q, "1. 정답 (3) ②번은 오답");
+    expect(q[0].correct).toEqual([3]);
+    mergeAnswerKey(q, "1. 정답 [3] (2)은 오답");
+    expect(q[0].correct).toEqual([3]);
+    // `번` 뒤에 글이 더 있으면 참조로 보고 뺀다 · 줄 끝의 `번`, 공백 뒤 해설은 그대로 목록
+    expect(one("정답: 1, 3번 맞음").correct).toEqual([1]);
+    for (const a of ["정답: ①, ③번", "정답 ①③ 해설: 둘", "정답: 1, 3 맞음"]) expect(one(a).correct, a).toEqual([1, 3]);
+  });
   it("리뷰 B1: 접속어로 이은 목록(`①과 ③` · `1 및 3` · `1;3`)은 추측하지 않고 경고 + 정답 없음", () => {
     for (const a of ["정답: ①과 ③", "정답: 1 및 3", "정답: 1;3"]) {
       const q = one(a);
