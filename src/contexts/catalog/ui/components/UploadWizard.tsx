@@ -224,7 +224,8 @@ function QuestionCard({
   const setChoice = (i: number, patch: Partial<PreviewQuestion["choices"][number]>) =>
     onChange({ choices: q.choices.map((c, j) => (j === i ? { ...c, ...patch } : c)) });
   // 번호를 누르면 그 선지의 정답 표시를 켜고 끈다 (정답 여러 개 가능, 복수 정답)
-  const toggleCorrect = (ord: number) => onChange({ correct: q.correct.includes(ord) ? q.correct.filter((o) => o !== ord) : [...q.correct, ord].sort((a, b) => a - b) });
+  // 손으로 정답을 바꾸면 파일의 정답수 대조값은 더 이상 맞지 않으니 버린다 (Codex PR #162)
+  const toggleCorrect = (ord: number) => onChange({ correct: q.correct.includes(ord) ? q.correct.filter((o) => o !== ord) : [...q.correct, ord].sort((a, b) => a - b), answerCount: undefined });
   const n = q.choices.length;
   return (
     <div className={`card flex flex-col gap-2 ${!q.correct.length ? "border-warn" : ""}`}>
@@ -270,7 +271,7 @@ function QuestionCard({
           </button>
         )}
         {n > MIN_CHOICES && (
-          <button type="button" className="btn-ghost btn-sm" onClick={() => onChange({ choices: q.choices.slice(0, n - 1), correct: q.correct.filter((o) => o !== n) })}>
+          <button type="button" className="btn-ghost btn-sm" onClick={() => onChange({ choices: q.choices.slice(0, n - 1), correct: q.correct.filter((o) => o !== n), answerCount: undefined })}>
             {n}번 선지 제거
           </button>
         )}
