@@ -4,7 +4,7 @@ import { catalogQuestionReader, knowledgeEvidence, learningRecords, type Catalog
 const unit = (id: string, parentId: string | null, no: number | null, title: string) => ({ id, subjectId: "s1", parentId, no, title, sort: 0, priority: null });
 const q = (over: Record<string, unknown> = {}) => ({
   id: "q1", subjectId: "s1", unitId: "u2", prompt: "문제", correctChoice: 2, explanation: "해설", difficulty: "hard",
-  choices: [{ ord: 2, text: "B", explanation: "b해" }, { ord: 1, text: "A", explanation: null }],
+  choices: [{ ord: 2, text: "B", explanation: "b해", isCorrect: true }, { ord: 1, text: "A", explanation: null, isCorrect: false }],
   ...over,
 });
 const catalog = (over: Partial<Record<keyof CatalogReadApi, unknown>> = {}) =>
@@ -34,9 +34,16 @@ describe("원 문항 읽기 어댑터", () => {
     expect(p.ok && p.data[0].unitPath).toBeUndefined();
   });
   it("과목을 못 읽거나 정답이 없는 문항은 결과에서 빠진다", async () => {
-    const c = catalog({ questionsByIds: async () => [q({ id: "a", subjectId: "zz" }), q({ id: "b", correctChoice: null }), q({ id: "c", correctChoice: 9 }), q({ id: "d" })] });
+    const noMark = [{ ord: 1, text: "A", explanation: null, isCorrect: false }, { ord: 2, text: "B", explanation: null, isCorrect: false }];
+    const c = catalog({ questionsByIds: async () => [q({ id: "a", subjectId: "zz" }), q({ id: "b", correctChoice: null, choices: noMark }), q({ id: "c", correctChoice: 9, choices: noMark }), q({ id: "d" })] });
     const r = await catalogQuestionReader(c).getQuestions(["a", "b", "c", "d"]);
     expect(r.ok && r.data.map((x) => x.id)).toEqual(["d"]);
+  });
+  it("복수 정답 문항은 변형 원본에서 빠진다 (생성기는 단일 정답만, PRD-multi-answer §5.5). 정답은 선지의 정답 표시로 정한다", async () => {
+    const marks = (correct: number[]) => [3, 1, 2].map((ord) => ({ ord, text: `선지 ${ord}`, explanation: null, isCorrect: correct.includes(ord) }));
+    const c = catalog({ questionsByIds: async () => [q({ id: "m", correctChoice: null, choices: marks([1, 3]) }), q({ id: "s", correctChoice: null, choices: marks([3]) })] });
+    const r = await catalogQuestionReader(c).getQuestions(["m", "s"]);
+    expect(r.ok && r.data.map((x) => [x.id, x.correctIndex, x.choices.map((ch) => ch.text)])).toEqual([["s", 2, ["선지 1", "선지 2", "선지 3"]]]);
   });
   it("개념 확인 문항은 변형 원본으로 읽히지 않는다", async () => {
     const c = catalog({ questionsByIds: async () => [q({ id: "a", kind: "check" }), q({ id: "b", kind: "normal" })] });

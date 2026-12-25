@@ -1,4 +1,4 @@
-import { difficultyToDoc, unitPathOf, type CatalogApi } from "@/contexts/catalog";
+import { correctOrds, difficultyToDoc, unitPathOf, type CatalogApi } from "@/contexts/catalog";
 import type { KnowledgeApi } from "@/contexts/knowledge";
 import type { LearningApi } from "@/contexts/learning";
 import { err, ok } from "@/shared/result";
@@ -11,7 +11,10 @@ export type LearningRecordApi = Pick<LearningApi, "hasRecords">;
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** 원 문항 읽기: 읽을 수 없는 문항(RLS)·정답 없는 문항은 결과에서 빠진다. 지문형은 catalog 에 아직 없어 passage=false */
+/**
+ * 원 문항 읽기: 읽을 수 없는 문항(RLS)·정답 없는 문항·복수 정답 문항은 결과에서 빠진다(생성기는 단일 정답만 만든다, PRD-multi-answer §5.5).
+ * 지문형은 catalog 에 아직 없어 passage=false
+ */
 export function catalogQuestionReader(catalog: CatalogReadApi): QuestionReadPort {
   return {
     async getQuestions(ids) {
@@ -27,8 +30,10 @@ export function catalogQuestionReader(catalog: CatalogReadApi): QuestionReadPort
           // 개념 확인 문항은 변형 원본이 될 수 없다 → 읽을 수 없는 문항으로 다룬다
           if (q.kind === "check") continue;
           const choices = [...q.choices].sort((a, b) => a.ord - b.ord);
-          const correctIndex = choices.findIndex((c) => c.ord === q.correctChoice);
-          if (correctIndex < 0) continue;
+          // 정답은 선지의 정답 표시(isCorrect)로 정한다. 정답이 정확히 하나일 때만 원본이 된다
+          const correct = correctOrds(choices);
+          if (correct.length !== 1) continue;
+          const correctIndex = choices.findIndex((c) => c.ord === correct[0]);
           if (!units.has(q.subjectId)) units.set(q.subjectId, await catalog.listUnits(q.subjectId));
           const unitPath = q.unitId ? unitPathOf(units.get(q.subjectId)!, q.unitId) : [];
           const difficulty = q.difficulty ? difficultyToDoc(q.difficulty as Parameters<typeof difficultyToDoc>[0]) : undefined;

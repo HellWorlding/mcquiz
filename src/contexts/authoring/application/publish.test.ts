@@ -4,7 +4,7 @@ import { admin, fakePublish, owner } from "./fakes.test-util";
 import type { PublishQuestion } from "./ports";
 
 const q = (prompt: string, extra: Partial<PublishQuestion> = {}): PublishQuestion => ({
-  prompt, choices: [{ text: "가" }, { text: "나" }, { text: "다" }, { text: "라" }], correct: 1, tags: [], ...extra,
+  prompt, choices: [{ text: "가" }, { text: "나" }, { text: "다" }, { text: "라" }], correct: [1], tags: [], ...extra,
 });
 const sets = {
   s1: { owner: owner.id, title: "내 변형 세트", questions: [q("질문 1"), q("질문 2")] },

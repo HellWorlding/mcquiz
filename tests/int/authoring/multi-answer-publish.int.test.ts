@@ -3,10 +3,14 @@
  * 복수 정답 개인 문항은 행을 직접 넣어 준비한다(옛 열 correct_choice = null, 선지 is_correct 여러 개 — MA9 상태).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { CurrentUser } from "@/contexts/access";
+import { publishSetReader } from "@/contexts/authoring/infrastructure/supabase/publish.repo";
 import { serviceDb, userDb } from "../helpers";
 import { sql } from "./_psql";
 
 let owner: string, admin: string, personalId: string, pubId: string;
+let ownerDb: Awaited<ReturnType<typeof userDb>>["db"], adminDb: Awaited<ReturnType<typeof userDb>>["db"];
+const asUser = (id: string, isAdmin: boolean): CurrentUser => ({ id, email: `${id}@x`, displayName: null, isAdmin, aiLimit: null });
 const tag = `map${Date.now()}`;
 const svc = () => serviceDb().schema("catalog");
 
@@ -46,8 +50,8 @@ const approve = (id: string, title: string) =>
   sql(`select authoring.approve_publish_request('${id}', '${pubId}', array['1장'], '${title}', (select content_hash from authoring.publish_requests where id = '${id}'))`, admin);
 
 beforeAll(async () => {
-  owner = (await userDb("map-owner@test.local")).id;
-  admin = (await userDb("map-admin@test.local", undefined, { admin: true })).id;
+  ({ id: owner, db: ownerDb } = await userDb("map-owner@test.local"));
+  ({ id: admin, db: adminDb } = await userDb("map-admin@test.local", undefined, { admin: true }));
   const mk = async (name: string, visibility: string, extra: Record<string, unknown> = {}) => {
     const r = await svc().from("subjects").insert({ name: `__${name}_${tag}`, visibility, ...extra }).select("id").single();
     if (r.error) throw r.error;
@@ -98,5 +102,13 @@ describe("미리보기·승인 복사", () => {
     // 해설은 선지 객체와 함께 옮겨진다
     expect(sql(`select string_agg(c.explanation || '=' || c.is_correct, ',' order by c.ord) from catalog.choices c join catalog.questions q on q.id = c.question_id where q.set_id = '${pubSet}' and q.ord = 1`).rows[0])
       .toBe("e1=true,e2=false,e3=true,e4=false,e5=true,e6=false");
+  });
+  it("미리보기·요청 화면용 데이터(publishSetReader)의 정답은 선지 정답 표시로 계산한 위치 목록 (복수 정답 9/12)", async () => {
+    const set = await addSet([{ prompt: "화면 복수", correct: [1, 4] }, { prompt: "화면 단일", correct: [3], single: true }, { prompt: "화면 없음", correct: [] }]);
+    const own = await publishSetReader(ownerDb, asUser(owner, false)).ownSet(set);
+    expect(own.ok && own.data?.questions.map((q) => [q.prompt, q.correct])).toEqual([["화면 복수", [1, 4]], ["화면 단일", [3]], ["화면 없음", []]]);
+    const id = request(set);
+    const preview = await publishSetReader(adminDb, asUser(admin, true)).pendingPreview(id);
+    expect(preview.ok && preview.data.questions.map((q) => [q.prompt, q.correct, q.choices.length])).toEqual([["화면 복수", [1, 4], 4], ["화면 단일", [3], 4], ["화면 없음", [], 4]]);
   });
 });
