@@ -63,10 +63,17 @@ export type SavedExportInput = {
   rows: ExportRow[];
 };
 
-const KST_DATE = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" });
-const KST_TIME = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
-export const fmtKstDate = (iso: string) => KST_DATE.format(new Date(iso)).replace(/\s/g, "");
-export const fmtKstTime = (iso: string) => KST_TIME.format(new Date(iso)).replace(/\s/g, " ");
+/**
+ * KST 날짜·시각. ko-KR 의 format() 결과 모양은 런타임 ICU 판에 따라 다르므로("2026. 11. 27." / "2026/11/27")
+ * 숫자 조각만 받아 모양은 여기서 정한다: 날짜 "2026.11.27.", 시각 "2026. 11. 27. 10:02".
+ */
+const KST_PARTS = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+function kstParts(iso: string): Record<"year" | "month" | "day" | "hour" | "minute", string> {
+  const p = Object.fromEntries(KST_PARTS.formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+  return { year: p.year, month: p.month, day: p.day, hour: p.hour, minute: p.minute };
+}
+export const fmtKstDate = (iso: string) => { const p = kstParts(iso); return `${p.year}.${p.month}.${p.day}.`; };
+export const fmtKstTime = (iso: string) => { const p = kstParts(iso); return `${p.year}. ${p.month}. ${p.day}. ${p.hour}:${p.minute}`; };
 export const oneLine = (s: string) => s.replace(/\s*\n\s*/g, " ").trim();
 
 /** 단원 경로: 최상위 → 말단 (제목에 번호가 없으면 "N강" 식으로 붙인다) */

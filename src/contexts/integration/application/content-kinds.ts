@@ -155,7 +155,8 @@ export async function importSources(ctx: KindCtx, a: KindArgs): Promise<KindOutc
       }
       const p = await ctx.knowledge.embedPending({ sourceId: o.source_id }, { budgetMs: left });
       o.embedded = p.done;
-      o.remaining_chunks = p.skipped || p.failed ? o.chunks : p.total - p.done;
+      // 실패해도 embedPending 이 실제로 저장한 개수(done)를 주므로 그만큼은 잔여에서 뺀다
+      o.remaining_chunks = p.skipped ? o.chunks : p.failed ? Math.max(Number(o.chunks) - p.done, 0) : p.total - p.done;
       if (p.skipped) o.embed_note = "임베딩 제공자가 설정되어 있지 않아 임베딩하지 않았습니다.";
       if (p.failed) o.embed_note = `임베딩 실패: ${p.failed}`;
     }
