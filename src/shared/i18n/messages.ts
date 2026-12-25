@@ -153,6 +153,13 @@ const M = {
   "quiz.correct": ["정답!", "Correct!"],
   "quiz.wrong": ["오답", "Wrong"],
   "quiz.ungraded": ["채점 불가", "Not graded"],
+  // 복수 정답 문항 (정답 수만큼 고르면 채점, 그 전에는 다시 누르면 해제)
+  "quiz.multi_count": ["정답 {n}개", "{n} answers"],
+  "quiz.multi_hint": ["{picked}/{n} 고름 · 다시 누르면 해제", "{picked}/{n} picked · tap again to unpick"],
+  "quiz.mark_correct": ["✓ 정답", "✓ Correct"],
+  "quiz.mark_wrong": ["✗ 오답", "✗ Wrong"],
+  "quiz.mark_missed": ["놓친 정답", "Missed"],
+  "quiz.shortcuts_ten": ["단축키: 1~9·0(10번) 선지 · ←/→ 이동 · Q 헷갈림 · W 저장 · X 저장함에서 빼기 · ⌘/Ctrl+Enter 마지막에서 결과 보기", "Keys: 1–9, 0 (10th) choose · ←/→ move · Q confusing · W save · X remove from saved · ⌘/Ctrl+Enter results on last question"],
   "quiz.choice_explanations": ["선지별 해설", "Explanations by choice"],
   "quiz.hint_show": ["힌트 보기", "Show hint"],
   "quiz.hint_hide": ["힌트 숨기기", "Hide hint"],

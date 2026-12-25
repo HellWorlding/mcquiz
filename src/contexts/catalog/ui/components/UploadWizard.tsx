@@ -6,6 +6,7 @@ import { flattenTree, type TreeNode } from "../../domain/tree";
 import Link from "next/link";
 import { previewImportAction, saveImportAction, type ImportPreview as PreviewResult, type SaveSummary } from "../actions";
 import { LOW_CONFIDENCE, type PreviewQuestion } from "../../domain/import/types";
+import { MAX_CHOICES, MIN_CHOICES } from "../../domain/question";
 import { QuestionBadges, SourceQuote } from "@/shared/ui/QuestionMeta";
 import { previewMetaOf } from "./meta";
 
@@ -222,6 +223,9 @@ function QuestionCard({
   const low = q.unitConfidence !== null && q.unitConfidence < LOW_CONFIDENCE;
   const setChoice = (i: number, patch: Partial<PreviewQuestion["choices"][number]>) =>
     onChange({ choices: q.choices.map((c, j) => (j === i ? { ...c, ...patch } : c)) });
+  // 번호를 누르면 그 선지의 정답 표시를 켜고 끈다 (정답 여러 개 가능, 복수 정답)
+  const toggleCorrect = (ord: number) => onChange({ correct: q.correct.includes(ord) ? q.correct.filter((o) => o !== ord) : [...q.correct, ord].sort((a, b) => a - b) });
+  const n = q.choices.length;
   return (
     <div className={`card flex flex-col gap-2 ${!q.correct.length ? "border-warn" : ""}`}>
       <div className="flex items-center justify-between text-sm text-muted">
@@ -241,9 +245,10 @@ function QuestionCard({
             <div className="flex items-start gap-2">
               <button
                 type="button"
-                onClick={() => onChange({ correct: [i + 1] })}
+                onClick={() => toggleCorrect(i + 1)}
                 className={`mt-1 size-8 shrink-0 rounded-full border-2 text-sm font-bold ${q.correct.includes(i + 1) ? "border-ok bg-ok-soft text-ok" : "border-border text-muted"}`}
-                aria-label={`${i + 1}번을 정답으로`}
+                aria-label={`${i + 1}번 정답 표시`}
+                aria-pressed={q.correct.includes(i + 1)}
               >
                 {i + 1}
               </button>
@@ -259,20 +264,17 @@ function QuestionCard({
         ))}
       </ul>
       <div className="flex flex-wrap gap-2">
-        {q.choices.length < 5 && (
+        {n < MAX_CHOICES && (
           <button type="button" className="btn-ghost btn-sm" onClick={() => onChange({ choices: [...q.choices, { text: "", explanation: null }] })}>
-            선지 추가 (5지선다)
+            선지 추가 ({n + 1}지선다)
           </button>
         )}
-        {q.choices.length === 5 && (
-          <button
-            type="button"
-            className="btn-ghost btn-sm"
-            onClick={() => onChange({ choices: q.choices.slice(0, 4), correct: q.correct.filter((o) => o !== 5) })}
-          >
-            5번 선지 제거
+        {n > MIN_CHOICES && (
+          <button type="button" className="btn-ghost btn-sm" onClick={() => onChange({ choices: q.choices.slice(0, n - 1), correct: q.correct.filter((o) => o !== n) })}>
+            {n}번 선지 제거
           </button>
         )}
+        {q.correct.length > 1 && <span className="badge bg-accent-soft text-accent">정답 {q.correct.length}개</span>}
       </div>
       <textarea
         className="input py-2 text-sm"
@@ -292,7 +294,7 @@ function QuestionCard({
           ))}
         </select>
         {low && <span className="badge bg-warn-soft text-warn">단원 확인 필요 ({Math.round((q.unitConfidence ?? 0) * 100)}%)</span>}
-        {!q.correct.length && <span className="badge bg-warn-soft text-warn">정답 없음 — 번호를 눌러 지정</span>}
+        {!q.correct.length && <span className="badge bg-warn-soft text-warn">정답 없음 — 번호를 눌러 지정 (여러 개 가능)</span>}
         {q.warnings
           .filter((w) => !w.startsWith("정답이 없습니다"))
           .map((w, i) => (

@@ -9,6 +9,10 @@ import type { QuizQuestion } from "../../domain/types";
 import { roundsLeft, type LessonProgress } from "../../domain/lesson-progress";
 import { checkScore, completionKey, isFullRound, progressErrorKey, settleSaves, wrongIds, type CheckAnswer, type PendingSave } from "../../domain/lesson-check";
 import { finishCheckRoundAction, recordAttemptAction, setConfusedAction } from "../actions";
+import { choiceMark, correctOrdsOf, gradeQuiz, pickChoice, pickTarget, shortcutIndex } from "../choice-pick";
+
+/** 화면 답: 점수 계산(CheckAnswer)에 고른 선지 전부를 덧붙인다 (복수 정답) */
+type Answer = CheckAnswer & { selectedOrds: number[] };
 
 /**
  * 레슨 개념 확인 풀이 (학습 모드 15/19): 한 문항씩 풀고 바로 맞고 틀림·해설을 본다. 마지막 문항 뒤 "결과 보기" 가 한 바퀴를 마쳤다고 DB 에 알린다.
@@ -21,7 +25,9 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref, ne
   const allIds = useMemo(() => questions.map((q) => q.id), [questions]);
   const byId = useMemo(() => new Map(questions.map((q) => [q.id, q])), [questions]);
   const [order, setOrder] = useState<string[]>(allIds);
-  const [answers, setAnswers] = useState<Record<string, CheckAnswer>>({});
+  const [answers, setAnswers] = useState<Record<string, Answer>>({});
+  // 복수 정답 문항에서 정답 수만큼 고르기 전의 선지 (문항 id → ord). 풀이 화면과 같은 동작
+  const [pending, setPending] = useState<Record<string, number[]>>({});
   const [idx, setIdx] = useState(0);
   const [phase, setPhase] = useState<"run" | "result">("run");
   const [progress, setProgress] = useState<LessonProgress | null>(initialProgress);
@@ -44,6 +50,9 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref, ne
   const q = byId.get(order[idx] ?? "");
   const a = q ? answers[q.id] : undefined;
   const last = idx + 1 >= order.length;
+  const correctSet = useMemo(() => new Set(q ? correctOrdsOf(q) : []), [q]);
+  const multi = correctSet.size > 1;
+  const picking = q ? (pending[q.id] ?? []) : [];
 
   /** 저장 한 건. 실패해도 거부하지 않고 false (오류 문구는 화면에 낸다) */
   const save = useCallback(
@@ -64,14 +73,17 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref, ne
   const select = useCallback(
     (ord: number) => {
       if (!q || answers[q.id]) return;
-      const graded = q.correct_choice !== null;
-      const correct = graded && ord === q.correct_choice;
-      setAnswers((s) => ({ ...s, [q.id]: { selectedOrd: ord, correct } }));
+      // 정답 수(k)만큼 고르기 전에는 고름·해제만, k 개가 되면 채점·저장 (단일 정답은 누르면 바로)
+      const step = pickChoice(pending[q.id] ?? [], ord, pickTarget(q));
+      setPending((p) => ({ ...p, [q.id]: "pending" in step ? step.pending : [] }));
+      if ("pending" in step) return;
+      const selectedOrds = step.submit;
+      setAnswers((s) => ({ ...s, [q.id]: { selectedOrd: selectedOrds[0], selectedOrds, correct: gradeQuiz(q, selectedOrds) === true } }));
       setError(null);
-      const payload: SavePayload = { questionId: q.id, selectedOrds: [ord], confused: !!confused[q.id] };
+      const payload: SavePayload = { questionId: q.id, selectedOrds, confused: !!confused[q.id] };
       saves.current.set(q.id, { payload, promise: save(payload) });
     },
-    [q, answers, save, confused],
+    [q, answers, pending, save, confused],
   );
 
   /** 헷갈림 토글: 풀이 기록이 저장된 뒤 그 기록의 confused 를 바꾼다 (문제 풀기 화면과 같은 setConfusedAction). 다시 보내야 할 저장이 있으면 그 값도 같이 바꾼다 */
@@ -129,6 +141,7 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref, ne
   const restart = (ids: string[]) => {
     setOrder(ids);
     setAnswers({});
+    setPending({});
     setConfused({});
     attemptIds.current.clear();
     setIdx(0);
@@ -136,13 +149,14 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref, ne
     setError(null);
   };
 
-  // 단축키: 1~9 선지, Enter·→ 다음 (글 입력 중이거나 조합키가 눌렸으면 무시)
+  // 단축키: 1~9·0(10번) 선지, Enter·→ 다음 (글 입력 중이거나 조합키가 눌렸으면 무시)
   useEffect(() => {
     if (phase !== "run") return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (e.metaKey || e.ctrlKey || e.altKey || el?.closest("input, textarea, select, [contenteditable=true], [role=dialog]")) return;
-      if (/^[1-9]$/.test(e.key) && q && q.choices[Number(e.key) - 1]) select(q.choices[Number(e.key) - 1].ord);
+      const at = shortcutIndex(e.key);
+      if (at !== null && q && q.choices[at]) select(q.choices[at].ord);
       else if ((e.key === "Enter" || e.key === "ArrowRight") && a && !busy) {
         if (el?.closest("button, a") && e.key === "Enter") return; // 버튼 위의 Enter 는 버튼이 처리
         goNext();
@@ -214,13 +228,21 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref, ne
         {partial && <span className="badge">{t("check.retry_label")}</span>}
       </div>
       <div className="card">
+        {multi && (
+          <p className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+            <span className="badge bg-accent-soft font-semibold text-accent">{t("quiz.multi_count", { n: correctSet.size })}</span>
+            {!a && <span className="tabular-nums text-muted">{t("quiz.multi_hint", { picked: picking.length, n: correctSet.size })}</span>}
+          </p>
+        )}
         <Markdown text={q.prompt} format={formatOf(q)} className="text-xl font-semibold leading-relaxed [overflow-wrap:anywhere]" />
         <ul className="mt-4 flex flex-col gap-2">
           {q.choices.map((c, i) => {
-            const picked = a?.selectedOrd === c.ord;
-            const isAns = q.correct_choice !== null && c.ord === q.correct_choice;
-            let cls = "border-border bg-card";
-            if (a) cls = isAns ? "border-ok bg-ok-soft" : picked ? "border-bad bg-bad-soft" : "border-border opacity-70";
+            const picked = !!a?.selectedOrds.includes(c.ord);
+            const isAns = correctSet.has(c.ord);
+            const held = !a && picking.includes(c.ord);
+            const mark = a && multi ? choiceMark(isAns, picked) : "rest";
+            let cls = held ? "border-accent bg-accent-soft" : "border-border bg-card";
+            if (a) cls = mark === "missed" ? "border-dashed border-ok bg-card" : isAns ? "border-ok bg-ok-soft" : picked ? "border-bad bg-bad-soft" : "border-border opacity-70";
             return (
               <li key={c.ord}>
                 <button
@@ -228,10 +250,16 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref, ne
                   onClick={() => select(c.ord)}
                   disabled={!!a}
                   aria-label={t("check.choice_n", { n: i + 1 })}
+                  aria-pressed={multi && !a ? held : undefined}
                   className={`w-full min-w-0 rounded-xl border-2 px-4 py-3 text-left text-lg transition ${cls} ${a ? "" : "hover:border-accent active:scale-[0.99]"}`}
                 >
                   <span className="mr-2 font-bold text-muted">{i + 1}</span>
                   <Markdown text={c.text} format={formatOf(q)} inline className="[overflow-wrap:anywhere]" />
+                  {mark !== "rest" && (
+                    <span className={`ml-2 inline-block text-sm font-semibold ${mark === "wrong" ? "text-bad" : "text-ok"}`}>
+                      {t(mark === "correct" ? "quiz.mark_correct" : mark === "wrong" ? "quiz.mark_wrong" : "quiz.mark_missed")}
+                    </span>
+                  )}
                 </button>
               </li>
             );
@@ -239,18 +267,18 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref, ne
         </ul>
         {a && (
           <div className="mt-3 flex flex-col gap-2">
-            <div className={`text-lg font-bold ${a.correct ? "text-ok" : q.correct_choice === null ? "text-warn" : "text-bad"}`}>{a.correct ? t("quiz.correct") : q.correct_choice === null ? t("quiz.ungraded") : t("quiz.wrong")}</div>
+            <div className={`text-lg font-bold ${a.correct ? "text-ok" : correctSet.size === 0 ? "text-warn" : "text-bad"}`}>{a.correct ? t("quiz.correct") : correctSet.size === 0 ? t("quiz.ungraded") : t("quiz.wrong")}</div>
             {q.explanation && (
               <div className="rounded-xl bg-background p-3">
                 <Markdown text={q.explanation} format={formatOf(q)} className="text-base [overflow-wrap:anywhere]" />
               </div>
             )}
             {q.choices
-              .filter((c) => c.ord === a.selectedOrd || c.ord === q.correct_choice)
+              .filter((c) => a.selectedOrds.includes(c.ord) || correctSet.has(c.ord))
               .map((c) => ({ c, ex: cleanExplanation(c.explanation) }))
               .filter((x) => x.ex)
               .map(({ c, ex }) => (
-                <div key={c.ord} className={`text-sm ${c.ord === q.correct_choice ? "text-ok" : "text-bad"}`}>
+                <div key={c.ord} className={`text-sm ${correctSet.has(c.ord) ? "text-ok" : "text-bad"}`}>
                   <span className="mr-1 font-bold">{q.choices.findIndex((x) => x.ord === c.ord) + 1}</span>
                   <Markdown text={ex} format={formatOf(q)} inline />
                 </div>
