@@ -2,7 +2,7 @@
 import Script from "next/script";
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
-import { analyticsPath, type Audience } from "../analytics";
+import { analyticsPath, analyticsReferrer, type Audience } from "../analytics";
 
 declare global {
   interface Window {
@@ -19,8 +19,15 @@ declare global {
 export function Analytics({ measurementId, audience }: { measurementId: string; audience: Audience | null }) {
   const pathname = usePathname();
   useEffect(() => {
-    // 첫 실행에서 gtag 를 준비한다. gtag.js 가 아직 안 왔어도 dataLayer 에 순서대로 쌓였다가 처리된다(설정 → page_view 순서 보장)
+    const path = analyticsPath(pathname ?? "/");
+    // 보내지 않는 경로(인증·OAuth·API)에서는 gtag 를 시작하지도 않고 아무것도 보내지 않는다
+    if (!path) return;
+    const origin = window.location.origin;
+    const location = `${origin}${path}`;
+    // 자동 수집 이벤트에도 다듬은 주소가 실리도록 page_location·page_referrer 를 전역으로 먼저 덮어쓴다
+    const page = { page_location: location, page_referrer: analyticsReferrer(document.referrer, origin), page_title: "MCQuiz" };
     if (!window.gtag) {
+      // 첫 실행에서 gtag 를 준비한다. gtag.js 가 아직 안 왔어도 dataLayer 에 순서대로 쌓였다가 처리된다(설정 → page_view 순서 보장)
       window.dataLayer = window.dataLayer || [];
       window.gtag = function gtag() {
         // gtag 는 배열이 아니라 arguments 객체를 받아야 한다
@@ -28,12 +35,14 @@ export function Analytics({ measurementId, audience }: { measurementId: string; 
         window.dataLayer!.push(arguments);
       };
       window.gtag("js", new Date());
+      window.gtag("set", page);
       window.gtag("set", "user_properties", { audience: audience ?? "public" });
-      window.gtag("config", measurementId, { send_page_view: false, page_title: "MCQuiz", ...(audience === "me" ? { traffic_type: "internal" } : {}) });
+      window.gtag("config", measurementId, { send_page_view: false, ...page, ...(audience === "me" ? { traffic_type: "internal" } : {}) });
+    } else {
+      window.gtag("set", page);
     }
-    const path = analyticsPath(pathname ?? "/");
-    if (!path) return;
-    window.gtag("event", "page_view", { page_path: path, page_location: `${window.location.origin}${path}`, page_title: "MCQuiz" });
+    window.gtag("event", "page_view", { page_path: path, ...page });
   }, [pathname, measurementId, audience]);
+  if (!analyticsPath(pathname ?? "/")) return null;
   return <Script src={`https://www.googletagmanager.com/gtag/js?id=${measurementId}`} strategy="afterInteractive" />;
 }

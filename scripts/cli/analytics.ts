@@ -67,7 +67,8 @@ export async function run(argv: string[]): Promise<void> {
     fail(`서비스 계정 키 파일을 읽지 못했습니다: ${keyFile}`);
   }
   const token = await accessToken(key);
-  const dateRanges = [{ startDate: `${days}daysAgo`, endDate: "today" }];
+  // GA4 DateRange 는 양 끝을 포함한다: 오늘을 포함한 N일 = (N-1)일 전 ~ 오늘
+  const dateRanges = [{ startDate: days === 1 ? "today" : `${days - 1}daysAgo`, endDate: "today" }];
 
   if (sub === "summary") {
     const metrics = [{ name: "activeUsers" }, { name: "newUsers" }, { name: "sessions" }, { name: "screenPageViews" }];

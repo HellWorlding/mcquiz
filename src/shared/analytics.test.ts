@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analyticsEnabled, analyticsPath, audienceOf, parseGroupCodes } from "./analytics";
+import { analyticsEnabled, analyticsPath, analyticsReferrer, audienceOf, parseGroupCodes } from "./analytics";
 
 describe("analyticsPath", () => {
   it("쿼리·해시를 떼고 끝 슬래시를 없앤다", () => {
@@ -34,11 +34,22 @@ describe("기기 구분", () => {
       ["eeeeFFFFgggg_-HH", "near"],
     ]);
     expect(parseGroupCodes("").size).toBe(0);
+    expect(parseGroupCodes("aaaaBBBBccccDDDD:me:extra").size).toBe(0);
   });
   it("쿠키 값은 아는 구분만 받는다", () => {
     expect(audienceOf("me")).toBe("me");
     expect(audienceOf("near")).toBe("near");
     expect(audienceOf("admin")).toBeNull();
     expect(audienceOf(undefined)).toBeNull();
+  });
+});
+
+describe("analyticsReferrer", () => {
+  it("같은 사이트는 다듬은 경로, 다른 사이트는 출처만, 깨진 값은 빈 글자", () => {
+    const o = "https://mcquiz.site";
+    expect(analyticsReferrer("https://mcquiz.site/learn/practice?cat=x#a", o)).toBe("https://mcquiz.site/learn/practice");
+    expect(analyticsReferrer("https://mcquiz.site/auth/callback?code=1", o)).toBe("https://mcquiz.site");
+    expect(analyticsReferrer("https://www.google.com/search?q=secret", o)).toBe("https://www.google.com");
+    expect(analyticsReferrer("", o)).toBe("");
   });
 });

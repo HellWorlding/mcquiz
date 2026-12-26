@@ -37,8 +37,22 @@ export function audienceOf(cookieValue: string | undefined): Audience | null {
 export function parseGroupCodes(raw: string): Map<string, Audience> {
   const map = new Map<string, Audience>();
   for (const part of raw.split(",")) {
-    const [code = "", label = ""] = part.trim().split(":").map((s) => s.trim());
+    const fields = part.trim().split(":").map((s) => s.trim());
+    if (fields.length !== 2) continue; // "코드:me:extra" 같은 항목은 버린다
+    const [code, label] = fields as [string, string];
     if (/^[A-Za-z0-9_-]{16,}$/.test(code) && isAudience(label)) map.set(code, label);
   }
   return map;
+}
+
+/** 들어온 곳(referrer)도 쿼리·해시를 떼고 출처+경로만 남긴다. 다른 사이트면 출처만 */
+export function analyticsReferrer(referrer: string, origin: string): string {
+  try {
+    const u = new URL(referrer);
+    if (u.origin !== origin) return u.origin;
+    const path = analyticsPath(u.pathname);
+    return path ? `${u.origin}${path}` : u.origin;
+  } catch {
+    return "";
+  }
 }
