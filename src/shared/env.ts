@@ -3,6 +3,8 @@ export const env = {
   supabaseAnonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "",
   serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY ?? "",
   adminEmail: (process.env.ADMIN_EMAIL ?? "").trim().toLowerCase(),
+  /** GA4 측정 ID (G-…). 운영 배포에서만 쓴다 — analyticsEnabled */
+  gaMeasurementId: (process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID ?? "").trim(),
   publicGuestAccess: (process.env.PUBLIC_GUEST_ACCESS ?? "true").toLowerCase() === "true",
   openaiApiKey: process.env.OPENAI_API_KEY ?? "",
   openaiModel: process.env.OPENAI_MODEL || "gpt-6-luna",
