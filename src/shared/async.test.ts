@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chunk, mapLimit, memoAsync } from "./async";
+import { chunk, createLimiter, mapLimit, memoAsync } from "./async";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -118,5 +118,67 @@ describe("memoAsync", () => {
     const a = await f();
     a.sort();
     expect(await f()).toEqual([3, 1, 2]);
+  });
+  it("배열을 객체(Result)에 감싸면 사본을 만들지 않는다: 호출한 쪽끼리 같은 배열을 나눠 쓴다 (주석의 한계)", async () => {
+    const f = memoAsync(async () => ({ ok: true as const, data: [3, 1, 2] }));
+    const a = await f();
+    const b = await f();
+    expect(a.data).toBe(b.data);
+  });
+  it("clear() 뒤에는 다시 부른다", async () => {
+    let calls = 0;
+    const f = memoAsync(async () => ++calls);
+    expect(await f()).toBe(1);
+    expect(await f()).toBe(1);
+    f.clear();
+    expect(await f()).toBe(2);
+  });
+});
+
+describe("createLimiter", () => {
+  it("같은 실행기를 지나는 호출은 모두 합쳐 limit 개를 넘지 않고, 결과는 각 호출에 그대로 돌아간다", async () => {
+    const limit = createLimiter(4);
+    let running = 0;
+    let peak = 0;
+    const job = (x: number) =>
+      limit(async () => {
+        running++;
+        peak = Math.max(peak, running);
+        await tick();
+        running--;
+        return x;
+      });
+    // 서로 다른 곳에서 따로 보낸 호출(미리 읽기 3개 + 조각 4개)이 한 상한을 나눠 쓴다
+    const a = Promise.all([job(1), job(2), job(3)]);
+    const b = Promise.all([job(4), job(5), job(6), job(7)]);
+    expect(await a).toEqual([1, 2, 3]);
+    expect(await b).toEqual([4, 5, 6, 7]);
+    expect(peak).toBe(4);
+  });
+  it("실패도 그 호출에만 돌아가고 자리를 돌려준다", async () => {
+    const limit = createLimiter(1);
+    await expect(limit(async () => Promise.reject(new Error("boom")))).rejects.toThrow("boom");
+    await expect(
+      limit((() => {
+        throw new Error("sync");
+      }) as () => Promise<number>),
+    ).rejects.toThrow("sync");
+    expect(await limit(async () => "ok")).toBe("ok");
+  });
+  it("limit 이 1 보다 작으면 하나씩 돈다", async () => {
+    const limit = createLimiter(0);
+    let running = 0;
+    let peak = 0;
+    await Promise.all(
+      [1, 2, 3].map(() =>
+        limit(async () => {
+          running++;
+          peak = Math.max(peak, running);
+          await tick();
+          running--;
+        }),
+      ),
+    );
+    expect(peak).toBe(1);
   });
 });

@@ -333,7 +333,7 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
         return st.units;
       },
       async listSets() {
-        return ok(st.sets);
+        return ok(st.sets.map((s) => ({ ...s, createdAt: "2026-01-01T00:00:00Z" })));
       },
       async getSet(setId) {
         const s = st.sets.find((x) => x.id === setId);

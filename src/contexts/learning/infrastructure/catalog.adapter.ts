@@ -11,7 +11,7 @@ export type CatalogApiSubset = {
   getSubject(id: string): Promise<{ id: string; name: string; examOnly: boolean } | null>;
   getCollection(id: string): Promise<{ id: string; subjectId: string } | null>;
   listUnits(subjectId: string): Promise<{ id: string; parentId: string | null; no: number | null; title: string; sort: number; priority: number | null }[]>;
-  listSets(subjectId: string): Promise<Result<{ id: string; title: string }[]>>;
+  listSets(subjectId: string): Promise<Result<{ id: string; title: string; createdAt: string }[]>>;
   getSet(id: string): Promise<{ id: string; title: string; subjectId: string } | null>;
   questionIds(scope: CatalogScope): Promise<string[]>;
   questionsByIds(ids: string[]): Promise<CatalogQuestionShape[]>;

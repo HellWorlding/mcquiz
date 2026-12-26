@@ -3,6 +3,7 @@ import { cache } from "react";
 import type { Result } from "@/shared/result";
 import { guarded } from "./guarded";
 import { sessionDb } from "@/shared/db/server";
+import { requestLimiter } from "@/shared/request-limit";
 import { getCurrentUser } from "@/contexts/access/server";
 import type { Collection, Question, QuestionSet, Subject, Unit } from "../domain/types";
 import type { Category } from "../domain/category";
@@ -45,8 +46,10 @@ export async function listLessonCheckIds(lessonId: string): Promise<string[]> {
 export async function listUnits(subjectId: string): Promise<Unit[]> {
   return (await catalogApi()).listUnits(subjectId);
 }
+/** 단원 트리. 같은 화면의 다른 로더와 요청당 동시 상한(requestLimiter)을 나눠 쓴다 */
 export async function getUnitTree(subjectId: string): Promise<TreeNode<Unit>[]> {
-  return (await catalogApi()).unitTree(subjectId);
+  const api = await catalogApi();
+  return requestLimiter()(() => api.unitTree(subjectId));
 }
 export async function expandUnitIds(unitIds: string[]): Promise<string[]> {
   return (await catalogApi()).expandUnitIds(unitIds);
@@ -69,8 +72,10 @@ export async function getSet(id: string): Promise<QuestionSet | null> {
   return (await catalogApi()).getSet(id);
 }
 /** 단원별 문항 수 (하위 단원 미포함, 화면에서 합산). 단원 없는 문항은 "__none__" */
+/** 단원별 문항 수. 같은 화면의 다른 로더와 요청당 동시 상한(requestLimiter)을 나눠 쓴다 */
 export async function countQuestionsByUnit(subjectId: string): Promise<Record<string, number>> {
-  return Object.fromEntries(await (await catalogApi()).questionCountsByUnit(subjectId));
+  const api = await catalogApi();
+  return Object.fromEntries(await requestLimiter()(() => api.questionCountsByUnit(subjectId)));
 }
 export async function countQuestionsByCollection(subjectId: string): Promise<Result<Record<string, number>>> {
   return guarded(async () => Object.fromEntries(await (await catalogApi()).questionCountsByCollection(subjectId)));

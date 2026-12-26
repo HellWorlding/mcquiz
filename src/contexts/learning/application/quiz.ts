@@ -23,6 +23,15 @@ export type AssembleQuizInput = {
   under?: number | null;
 };
 
+/**
+ * 이 퀴즈가 내가 숨긴 단원(하위 포함)의 문항을 빼는가 (D-053): 로그인 + 과목 전체·단원 범위 + 약점 섞기 아님 + 필터 all·unsolved.
+ * 저장함·약점 필터(틀림·헷갈림·저장)는 기록이라 숨김과 무관하다. resolveQuizIds 와 화면 로더의 숨김 미리 읽기가 함께 쓴다
+ */
+export function hidesUnits(input: Pick<AssembleQuizInput, "scope" | "filter" | "weakMix">, loggedIn: boolean): boolean {
+  const { scope, filter } = input;
+  return loggedIn && (scope.kind === "subject" || scope.kind === "units") && !input.weakMix && (filter === "all" || filter === "unsolved");
+}
+
 /** 범위의 과목 id (필터·회수 제한에 집계가 필요할 때) */
 function subjectOf(scope: QuizScope): string | null {
   return scope.kind === "subject" || scope.kind === "units" ? scope.subjectId : null;
@@ -58,8 +67,8 @@ export async function resolveQuizIds(deps: LearningDeps, input: AssembleQuizInpu
       if (blocked) return err(blocked);
     }
     let ids: string[] = scope.kind === "ids" ? [...new Set(scope.ids)] : await deps.catalog.questionIds(scope);
-    // 내가 숨긴 단원(하위 포함)의 문항은 과목 전체·단원 풀기에서 뺀다 (D-053). 저장함·약점 필터(틀림·헷갈림·저장)는 기록이라 숨김과 무관
-    if (deps.user && (scope.kind === "subject" || scope.kind === "units") && !input.weakMix && (filter === "all" || filter === "unsolved")) {
+    // 내가 숨긴 단원(하위 포함)의 문항은 과목 전체·단원 풀기에서 뺀다 (D-053, hidesUnits)
+    if (hidesUnits(input, !!deps.user) && (scope.kind === "subject" || scope.kind === "units")) {
       const hiddenUnits = await hiddenUnitIdsFor(deps, scope.subjectId);
       if (hiddenUnits.length && ids.length) {
         const drop = new Set(await deps.catalog.questionIds({ kind: "units", subjectId: scope.subjectId, unitIds: hiddenUnits, includeCheck: true }));

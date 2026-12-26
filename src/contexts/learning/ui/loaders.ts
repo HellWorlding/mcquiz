@@ -10,7 +10,7 @@ import { checkAttemptedCount, checkIdsOf, withCheckScope } from "./check-questio
 import { questionNumbers as numberLabels } from "../domain/runner";
 import type { LearningUnit, NoteItem, QuizQuestion, ResumeState, SavedBoxSummary, SubjectActivity, UnfinishedSession, UnitAttemptCounts, UnitProgressRow, UnitRoundScores } from "../domain/types";
 import { pageLearningDeps, sessionCatalogApi } from "../infrastructure/session-deps";
-import { confusedCarryIds, examOnlyBlock, getSession, listUnfinishedSessions as listUnfinished, resolveQuizIds, scopeTitle, EXAM_ONLY_ERROR } from "../application/quiz";
+import { confusedCarryIds, examOnlyBlock, getSession, hidesUnits, listUnfinishedSessions as listUnfinished, resolveQuizIds, scopeTitle, EXAM_ONLY_ERROR } from "../application/quiz";
 import { savedBoxSummary as summary, savedIdsFor, visibleSavedIds } from "../application/saved-box";
 import { listNotes, notesFor } from "../application/notes";
 import { latestLesson, listLessonProgress } from "../application/lesson-progress";
@@ -91,8 +91,9 @@ export async function loadQuiz(params: QuizSearchParams): Promise<ResolvedQuiz> 
   let resolvedSeed = seed;
   let error: string | null = null;
 
-  // 서로 상관없는 읽기(과목·단원·통계·숨김)를 먼저 함께 보낸다. 결과는 요청 기억(pageLearningDeps)에 남아 아래 단계가 다시 읽지 않는다
-  if (p.subjectId) prefetchQuizReads(deps, p.subjectId, { hidden: hiddenFilterApplies(p) });
+  // 서로 상관없는 읽기(과목·단원·통계·숨김)를 먼저 함께 보낸다. 결과는 요청 기억(pageLearningDeps)에 남아 아래 단계가 다시 읽지 않는다.
+  // 미리 읽기·문항 조각·뒤의 묶음은 모두 요청당 실행기 하나를 지나므로 겹쳐도 같은 순간 DB 로 가는 Learning 읽기는 DB_CONCURRENCY 개 이하다
+  if (p.subjectId) prefetchQuizReads(deps, p.subjectId, { hidden: !!p.scope && hidesUnits({ scope: p.scope, filter: p.filter, weakMix: p.weakMix }, !!deps.user) });
   const ses = p.sessionId ? await getSession(deps, p.sessionId) : null;
   if (ses) {
     if (!p.subjectId && ses.subjectId) prefetchQuizReads(deps, ses.subjectId, { hidden: false });
@@ -134,13 +135,9 @@ export async function loadQuiz(params: QuizSearchParams): Promise<ResolvedQuiz> 
   return { questions, total, title, subjectId, seed: resolvedSeed, resume, notes: Object.fromEntries(notes), savedIds, unitLabels, confusedIds, questionNumbers, guestLocked: false, guestLimit: isGuest ? GUEST_TRIAL_LIMIT : null, guestQuizKey, quizKey: guestQuizKey, error };
 }
 
-/** resolveQuizIds 가 숨긴 단원을 빼는 경우와 같은 조건 (그때만 숨김을 미리 읽는다) */
-function hiddenFilterApplies(p: ReturnType<typeof parseQuizParams>): boolean {
-  return !!p.scope && (p.scope.kind === "subject" || p.scope.kind === "units") && !p.weakMix && (p.filter === "all" || p.filter === "unsolved");
-}
-
 /**
- * 풀이 화면이 뒤에서 차례로 읽을 것을 미리 함께 보낸다(동시 최대 4개: 단원·과목·통계·숨김).
+ * 풀이 화면이 뒤에서 차례로 읽을 것(단원·과목·통계·숨김, 최대 4개)을 미리 보낸다. 기다리지 않는다.
+ * 동시 상한은 여기서가 아니라 pageLearningDeps 의 요청당 실행기가 지킨다: 미리 읽기와 문항 조각 읽기가 겹쳐도 합쳐서 DB_CONCURRENCY 개까지만 돌고 나머지는 줄을 선다.
  * 결과는 쓰지 않는다: 같은 요청의 기억(withReadMemo)에 남아 실제로 쓰는 단계가 기다리지 않고 받는다.
  * 실패는 여기서 삼킨다 — 기억은 실패를 남기지 않으므로 쓰는 단계가 다시 읽고 원래대로 처리한다.
  */
@@ -209,21 +206,25 @@ export type SavedBoxData = {
   checkIds: string[];
   /** 통계에 든 개념 확인 문항 수 (답을 고른 것) */
   checkAttempted: number;
+  /** 모의고사 전용 과목의 세트(회차) 목록 (회차 묶기용). 그 밖의 과목이거나 못 읽으면 빈 목록(단원 묶기로 후퇴) */
+  sets: { id: string; title: string; createdAt: string }[];
 };
 
 /** 저장함 페이지에 필요한 것 한 번에: 요약 + 목록 문항 본문 + 단원 + 회독 점수 + 개념 확인 문항 표시 */
 export async function loadSavedBox(subjectId: string, opts: { examOnly?: boolean } = {}): Promise<Result<SavedBoxData>> {
   try {
     const deps = await pageLearningDeps();
-    const [s, units, roundScores, stats] = await Promise.all([
+    const [s, units, roundScores, stats, sets] = await Promise.all([
       summary(deps, subjectId, { bySet: !!opts.examOnly }),
       deps.catalog.listUnits(subjectId),
       unitRoundScoreMap(deps, subjectId),
       // 집계의 kind 로 배지를 단다 (저장함 항목은 모두 집계 행이 있다)
       deps.user ? deps.stats.questionStats(subjectId) : Promise.resolve([]),
+      // 요약(bySet)이 읽은 세트 목록을 요청 기억에서 그대로 받는다(다시 읽지 않는다). 못 읽어도 저장함은 뜬다
+      opts.examOnly ? deps.catalog.listSets(subjectId).then((r) => (r.ok ? r.data : []), () => []) : Promise.resolve([]),
     ]);
     const questions = s ? await deps.catalog.questionsByIds(s.items.map((i) => i.questionId)) : [];
-    return ok({ summary: s, questions, units, roundScores, checkIds: checkIdsOf(stats), checkAttempted: checkAttemptedCount(stats) });
+    return ok({ summary: s, questions, units, roundScores, checkIds: checkIdsOf(stats), checkAttempted: checkAttemptedCount(stats), sets });
   } catch (e) {
     return err(e instanceof Error ? e.message : String(e));
   }

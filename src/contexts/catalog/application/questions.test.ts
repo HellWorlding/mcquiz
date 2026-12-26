@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { admin, fakeDeps, unit, user } from "./fakes.test-util";
-import { lessonCheckIds, questionIds, questionsByIds, searchQuestions, updateChoice, updateQuestion } from "./questions";
+import { lessonCheckIds, printQuestionsByIds, questionIds, questionsByIds, searchQuestions, updateChoice, updateQuestion } from "./questions";
 import type { Question } from "../domain/types";
 
 const q = (id: string, unitId: string | null, setId: string, ord: number): Question => ({
@@ -69,6 +69,28 @@ describe("questions use cases", () => {
     expect(r.map((x) => x.id)).toEqual(want);
     expect(sizes).toEqual([200, 200, 200, 200, 200, 1]);
     expect(peak).toBe(4);
+  });
+  it("printQuestionsByIds 도 200개씩 나눠 동시에 최대 4조각만 읽고, 늦게 온 조각이 있어도 요청 순서를 지킨다", async () => {
+    const many = Array.from({ length: 1001 }, (_, i) => q(`p${i}`, "a", "set1", i));
+    const f = fakeDeps(user, { questions: many });
+    const real = f.deps.questions.printRowsByIds.bind(f.deps.questions);
+    const sizes: number[] = [];
+    let running = 0;
+    let peak = 0;
+    f.deps.questions.printRowsByIds = async (ids) => {
+      sizes.push(ids.length);
+      running++;
+      peak = Math.max(peak, running);
+      await new Promise((r) => setTimeout(r, 10 - sizes.length));
+      running--;
+      return real(ids);
+    };
+    const want = [...many].reverse().map((x) => x.id);
+    const r = await printQuestionsByIds(f.deps, want);
+    expect(r.map((x) => x.id)).toEqual(want);
+    expect(sizes).toEqual([200, 200, 200, 200, 200, 1]);
+    expect(peak).toBe(4);
+    expect(await printQuestionsByIds(f.deps, [])).toEqual([]);
   });
   it("searchQuestions 는 빈 질의면 빈 결과", async () => {
     const f = fakeDeps(user, { questions });

@@ -3,6 +3,7 @@ import { cache } from "react";
 import { getCurrentUser } from "@/contexts/access/server";
 import { makeCatalogApi } from "@/contexts/catalog/server";
 import { sessionDb } from "@/shared/db/server";
+import { requestLimiter } from "@/shared/request-limit";
 import type { LearningDeps } from "../application/ports";
 import { learningApiFrom, type LearningApi } from "../application/api";
 import { makeLearningDeps } from "./make-deps";
@@ -15,10 +16,11 @@ export const sessionLearningDeps = cache(async (): Promise<LearningDeps> => {
 });
 
 /**
- * 페이지 로더 전용 deps: 같은 요청 안에서 과목·단원·세트·통계·숨김 읽기를 한 번만 보낸다(withReadMemo).
+ * 페이지 로더 전용 deps: 같은 요청 안에서 과목·단원·세트·통계·숨김·문항 본문 읽기를 한 번만 보내고(withReadMemo),
+ * 읽기는 요청 하나가 나눠 쓰는 실행기(requestLimiter)를 지나 동시 상한을 지킨다.
  * 서버 액션은 쓰고 다시 읽을 수 있으므로 sessionLearningDeps 를 쓴다
  */
-export const pageLearningDeps = cache(async (): Promise<LearningDeps> => withReadMemo(await sessionLearningDeps()));
+export const pageLearningDeps = cache(async (): Promise<LearningDeps> => withReadMemo(await sessionLearningDeps(), requestLimiter()));
 
 export async function sessionLearningApi(): Promise<LearningApi> {
   return learningApiFrom(await sessionLearningDeps());
