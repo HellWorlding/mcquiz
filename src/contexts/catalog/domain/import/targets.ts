@@ -1,4 +1,5 @@
 import type { Unit } from "../types";
+import { UNIT_NO, UNIT_NO_MARKED } from "./unit-no";
 
 /** 예전 파일에 적힌 한글 주제 이름 → 지금 쓰는 이름 */
 const SUBJECT_ALIASES: Record<string, string> = { 토익: "TOEIC" };
@@ -39,12 +40,21 @@ export function normalizeTarget(subject: string | null, unitPath: string[] | nul
   return { subject: name, unitPath: path };
 }
 
-/** "파트3", "Part 3", "Day12", "세트07", "Set 7", "3강" → 3. "1. 머신러닝" → 1, "1.3 평가 지표" → 3 (점 번호는 마지막 자리) */
+const DOTTED_NO = new RegExp(String.raw`^${UNIT_NO}(?:\.(\d{1,3}))?[.)]?\s`);
+const WORD_NO = new RegExp(
+  String.raw`(?:파트|part|day|unit|set|세트|lesson|chapter|챕터|회차|강|회|장)\s*[-_ ]?${UNIT_NO_MARKED}|${UNIT_NO_MARKED}\s*(?:강|회|장|과|세트|일차)`,
+  "i",
+);
+
+/**
+ * "파트3", "Part 3", "Day12", "세트07", "Set 7", "3강" → 3. "1. 머신러닝" → 1, "1.3 평가 지표" → 3 (점 번호는 마지막 자리).
+ * 연도는 번호가 아니다: "2019 개정 지침", "2024학년도 기출", "15 개정" → null (UNIT_NO).
+ * 표지 뒤 숫자는 뒤에 개정·년이 와도 번호다: "Part 2 개정 교육과정" → 2 (UNIT_NO_MARKED)
+ */
 export function unitNoFromTitle(title: string): number | null {
-  const dotted = /^(\d{1,3})(?:\.(\d{1,3}))?[.)]?\s/.exec(title.trim());
+  const dotted = DOTTED_NO.exec(title.trim());
   if (dotted) return +(dotted[2] ?? dotted[1]);
-  const m =
-    /(?:파트|part|day|unit|set|세트|lesson|chapter|챕터|회차|강|회|장)\s*[-_ ]?(\d{1,3})|(\d{1,3})\s*(?:강|회|장|과|세트|일차)/i.exec(title);
+  const m = WORD_NO.exec(title);
   if (m) return +(m[1] ?? m[2]);
   return null;
 }
