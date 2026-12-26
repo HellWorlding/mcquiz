@@ -8,11 +8,13 @@ import { loadContinueLines, loadHidden } from "@/contexts/learning/ui/loaders";
 import { ContinueLines } from "@/contexts/learning/ui/components/ContinueLines";
 import { env } from "@/shared/env";
 import { getT } from "@/shared/i18n/server";
-import { ContinueSkeleton, ModeBadgeSkeleton } from "./skeletons";
+import { ContinueSkeleton, ModeBadgeSkeleton } from "./_ui/HomeSkeletons";
 
 /**
  * 첫 화면: 학습 모드 2x2 와 이어서 줄 (D-049). 과목 목록은 모드 안(/learn/<mode>)에서 고른다.
- * 네 모드 칸은 데이터를 기다리지 않고 바로 그린다. 칸의 활성("준비 중")·이어서 줄·숨긴 항목 링크는 Suspense 로 뒤따라 온다 (2026-12-26 결정).
+ * 네 모드 칸은 데이터를 기다리지 않고 바로 그린다(바로 누를 수 있는 링크). 칸의 활성("준비 중")·이어서 줄·숨긴 항목 링크는 Suspense 로 뒤따라 온다 (2026-12-26 결정).
+ * 경로 틀(loading.tsx)을 두지 않는다: 이 화면은 데이터를 기다리지 않으므로, 누르면 이전 화면이 진행 막대와 함께 남아 있다가 바로 이 화면으로 바뀐다
+ * (경로 틀이 있으면 누르는 즉시 본문이 비고, 안쪽 Suspense 틀이 다시 놓여 React 공개 지연이 두 번 쌓인다).
  */
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const [{ error }, t] = await Promise.all([searchParams, getT()]);

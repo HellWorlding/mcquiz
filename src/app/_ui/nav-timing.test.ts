@@ -1,5 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
-import { NAV_TIMING, holdRemainingMs, isInternalNavigation, orNullAfter, shellDelayMs, type LinkClick } from "./nav-timing";
+import {
+  NAV_TIMING,
+  REACT_REVEAL_SLACK_MS,
+  REACT_REVEAL_THROTTLE_MS,
+  SHELL_DELAY_MS,
+  SHELL_SEEN_OPACITY,
+  holdRemainingMs,
+  isInternalNavigation,
+  isTransparentColor,
+  orNullAfter,
+  type LinkClick,
+} from "./nav-timing";
 
 describe("NAV_TIMING", () => {
   it("2026-12-26 결정 값: 0.3초 뒤 틀, 보이면 0.2초 이상", () => {
@@ -7,44 +18,56 @@ describe("NAV_TIMING", () => {
   });
 });
 
-describe("shellDelayMs", () => {
-  it("이동 시작 시각을 모르면 규칙 그대로 0.3초", () => {
-    expect(shellDelayMs(null)).toBe(300);
-    expect(shellDelayMs(Number.NaN)).toBe(300);
-    expect(shellDelayMs(-5)).toBe(300);
-  });
-  it("이미 기다린 만큼 뺀다", () => {
-    expect(shellDelayMs(0)).toBe(300);
-    expect(shellDelayMs(120)).toBe(180);
-  });
-  it("0.3초가 이미 지났으면 0 이하 = 바로 보인다", () => {
-    expect(shellDelayMs(300)).toBe(0);
-    expect(shellDelayMs(800)).toBeLessThan(0);
-  });
-  it("다른 숫자도 받는다", () => {
-    expect(shellDelayMs(50, { showShellAfterMs: 100, minShellVisibleMs: 0 })).toBe(50);
+describe("SHELL_DELAY_MS", () => {
+  it("결정 숫자(0.3초)는 그대로 두고, React 공개 지연(300ms)과 겹치지 않게 여유를 더한다", () => {
+    expect(REACT_REVEAL_THROTTLE_MS).toBe(300);
+    expect(REACT_REVEAL_SLACK_MS).toBeGreaterThanOrEqual(17); // 한 프레임 이상
+    expect(SHELL_DELAY_MS).toBe(NAV_TIMING.showShellAfterMs + REACT_REVEAL_SLACK_MS);
+    expect(SHELL_DELAY_MS).toBeGreaterThan(REACT_REVEAL_THROTTLE_MS);
   });
 });
 
 describe("holdRemainingMs", () => {
   it("틀이 보이기 전에 내용이 오면 붙잡지 않는다 (깜박임 없음)", () => {
-    expect(holdRemainingMs(0, 300)).toBe(0);
-    expect(holdRemainingMs(299, 300)).toBe(0);
+    expect(holdRemainingMs(0, null)).toBe(0);
+    expect(holdRemainingMs(0, 0)).toBe(0);
   });
-  it("보인 직후 내용이 오면 0.2초를 채운다", () => {
-    expect(holdRemainingMs(300, 300)).toBe(200);
-    expect(holdRemainingMs(350, 300)).toBe(150);
+  it("300ms 경계에서 막 나타나기 시작한 틀(거의 투명)은 붙잡지 않는다 — React 공개 지연과 겹친 빠른 이동", () => {
+    // 예전 계산은 (마운트 300ms, 지연 300ms) 에서 200ms 를 붙잡아 빠른 이동에 틀을 0.2초 보였다
+    expect(holdRemainingMs(0.05, 5)).toBe(0);
+    expect(holdRemainingMs(0.49, 30)).toBe(0);
+  });
+  it("실제로 보인 직후 내용이 오면 0.2초를 채운다", () => {
+    expect(holdRemainingMs(1, 0)).toBe(200);
+    expect(holdRemainingMs(0.8, 50)).toBe(150);
   });
   it("0.2초 이상 보였으면 바로 바꾼다", () => {
-    expect(holdRemainingMs(500, 300)).toBe(0);
-    expect(holdRemainingMs(2000, 300)).toBe(0);
+    expect(holdRemainingMs(1, 200)).toBe(0);
+    expect(holdRemainingMs(1, 1700)).toBe(0);
   });
-  it("바로 보인 틀(지연 0 이하)은 마운트부터 센다", () => {
-    expect(holdRemainingMs(50, -400)).toBe(150);
-    expect(holdRemainingMs(250, 0)).toBe(0);
+  it("나타난 시각을 모르거나 NaN 이면 붙잡지 않는다 (느리게 하지 않는 쪽)", () => {
+    expect(holdRemainingMs(1, null)).toBe(0);
+    expect(holdRemainingMs(Number.NaN, 0)).toBe(0);
+    expect(holdRemainingMs(1, Number.NaN)).toBe(0);
   });
-  it("NaN 은 붙잡지 않는다", () => {
-    expect(holdRemainingMs(Number.NaN, 300)).toBe(0);
+  it("문턱 불투명도는 0.5", () => {
+    expect(SHELL_SEEN_OPACITY).toBe(0.5);
+    expect(holdRemainingMs(0.5, 0)).toBe(200);
+  });
+});
+
+describe("isTransparentColor", () => {
+  it("투명한 계산 색", () => {
+    expect(isTransparentColor("")).toBe(true);
+    expect(isTransparentColor("transparent")).toBe(true);
+    expect(isTransparentColor("rgba(0, 0, 0, 0)")).toBe(true);
+    expect(isTransparentColor("oklch(0.5 0.1 200 / 0)")).toBe(true);
+  });
+  it("보이는 색 (파랑 0 인 rgb·반투명 포함)", () => {
+    expect(isTransparentColor("rgb(10, 20, 0)")).toBe(false);
+    expect(isTransparentColor("rgba(0, 0, 0, 0.5)")).toBe(false);
+    expect(isTransparentColor("oklch(0.98 0 0)")).toBe(false);
+    expect(isTransparentColor("oklch(0.5 0.1 200 / 0.6)")).toBe(false);
   });
 });
 

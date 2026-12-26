@@ -158,7 +158,10 @@ export function UploadWizard({ subjects, currentSubjectId, unitTree }: Props) {
       <div className="card flex flex-col gap-3">
         <div>
           <label className="label">주제</label>
-          <select name="subject_id" className="input" value={currentSubjectId} onChange={(e) => router.push(`/admin/upload?subject=${e.target.value}`)}>
+          <select name="subject_id" className="input" value={currentSubjectId} onChange={(e) => {
+              window.dispatchEvent(new CustomEvent("mcquiz:nav-start")); // 위쪽 진행 막대를 바로 켠다 (app/_ui/NavProgress)
+              router.push(`/admin/upload?subject=${e.target.value}`);
+            }}>
             {subjects.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}

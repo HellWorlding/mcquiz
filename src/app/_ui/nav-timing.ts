@@ -2,6 +2,7 @@
  * 화면 전환 체감 규칙 (2026-12-26 결정). 순수 함수만 둔다 — 시계·DOM 은 부르는 쪽이 넘긴다.
  * - 누르면 바로 위쪽 진행 막대가 움직인다.
  * - 내용이 showShellAfterMs 안에 오면 틀(자리표시)을 보이지 않고 바로 내용을 보인다.
+ *   (실제 틀 지연은 SHELL_DELAY_MS: React 의 공개 지연과 겹치지 않게 여유를 더하고, 틀이 놓인 순간부터 센다)
  * - 더 걸리면 틀을 보이고, 한 번 보인 틀은 적어도 minShellVisibleMs 동안 둔 뒤 내용으로 바꾼다(깜박임 방지).
  */
 export type NavTiming = {
@@ -17,28 +18,49 @@ export const NAV_TIMING: NavTiming = { showShellAfterMs: 300, minShellVisibleMs:
 /** 틀이 공개 목록(요청 간 캐시)을 기다리는 최대 시간. 캐시가 비어 늦으면 회색 틀로 간다 — 틀 자체가 늦어지지 않게 */
 export const SHELL_DATA_WAIT_MS = 150;
 
+/**
+ * 링크가 아닌 이동(router.push)을 시작한다고 알리는 window 이벤트 이름. 컨텍스트 화면은 app/_ui 를 import 할 수 없어(경계 규칙)
+ * 이 글자로만 약속한다: `window.dispatchEvent(new CustomEvent("mcquiz:nav-start", { detail: { title } }))` 를 router.push 직전에.
+ */
+export const NAV_START_EVENT = "mcquiz:nav-start";
+
 /** 누른 뒤 이만큼 지나도 주소가 바뀌지 않으면(취소된 이동 등) 진행 막대를 거둔다 */
 export const NAV_PROGRESS_GIVE_UP_MS = 15_000;
 
 /**
- * 틀이 지금 마운트될 때 보이기까지 기다릴 시간.
- * sinceNavStartMs: 이번 이동이 시작된 뒤 지난 시간(누른 순간 또는 첫 틀이 뜬 순간부터). 모르면 null → 규칙 그대로.
- * 이미 기다린 만큼 뺀다: 경로 틀 뒤에 이어 뜨는 안쪽 틀이 다시 0.3초 비었다가 나타나지 않게. 음수면 바로 보인다.
+ * React 가 Suspense 내용 공개를 미루는 시간 (react-dom 19 의 FALLBACK_THROTTLE_MS). 결정 숫자가 아니라 React 의 동작이다.
+ * React 는 자리표시(fallback)가 그려진 뒤 이 시간이 지나기 전에는 그 안의 내용을 공개하지 않는다 — 서버가 50ms 에 보내도
+ * 실제 교체는 틀이 놓인 뒤 약 300ms 에 일어난다. 그래서 틀의 지연은 "누른 순간" 이 아니라 "틀이 놓인 순간" 부터 센다.
  */
-export function shellDelayMs(sinceNavStartMs: number | null, t: NavTiming = NAV_TIMING): number {
-  if (sinceNavStartMs === null || !Number.isFinite(sinceNavStartMs) || sinceNavStartMs < 0) return t.showShellAfterMs;
-  return t.showShellAfterMs - sinceNavStartMs;
-}
+export const REACT_REVEAL_THROTTLE_MS = 300;
 
 /**
- * 내용이 도착해 틀이 사라지려는 순간, 틀을 더 붙잡아 둘 시간.
- * mountedForMs: 틀이 마운트된 뒤 지난 시간, delayMs: 그 틀이 보이기까지 기다린 시간(shellDelayMs).
- * 아직 보이지 않았으면 0(바로 내용), 보였으면 최소 노출 시간까지 남은 만큼.
+ * 틀 지연에 더하는 여유. React 공개 지연(300ms)과 틀 보이기(300ms)가 같은 순간에 겹치면, 내용이 바로 왔는데도
+ * 틀이 막 나타나기 시작한 순간에 교체가 일어나 틀이 번쩍인다. 한 프레임 이상(약 3프레임) 늦게 나타나게 해 그 경쟁을 없앤다.
  */
-export function holdRemainingMs(mountedForMs: number, delayMs: number, t: NavTiming = NAV_TIMING): number {
-  const visibleFor = mountedForMs - Math.max(0, delayMs);
-  if (!(visibleFor >= 0)) return 0;
-  return Math.max(0, t.minShellVisibleMs - visibleFor);
+export const REACT_REVEAL_SLACK_MS = 50;
+
+/** 틀이 놓인 뒤 보이기 시작할 때까지 기다리는 시간 (CSS --shell-delay). 서버·클라이언트 모두 이 값을 그린다 */
+export const SHELL_DELAY_MS = Math.max(NAV_TIMING.showShellAfterMs, REACT_REVEAL_THROTTLE_MS) + REACT_REVEAL_SLACK_MS;
+
+/** 내려가는 틀의 실제 불투명도가 이 값보다 낮으면 "보이지 않았다" 로 본다 (나타나기 시작한 직후의 옅은 틀은 붙잡지 않는다) */
+export const SHELL_SEEN_OPACITY = 0.5;
+
+/**
+ * 내용이 도착해 틀이 사라지려는 순간, 틀을 더 붙잡아 둘 시간. 시각 계산이 아니라 틀의 실제 상태로 판단한다.
+ * opacity: 그 순간 틀의 실제(계산된) 불투명도 0~1. visibleForMs: 틀이 나타나기 시작한 뒤 지난 시간(아직 시작 전이면 null).
+ * 거의 투명했으면 0(바로 내용, 깜박임 없음). 보였으면 최소 노출 시간까지 남은 만큼.
+ */
+export function holdRemainingMs(opacity: number, visibleForMs: number | null, t: NavTiming = NAV_TIMING): number {
+  if (!(opacity >= SHELL_SEEN_OPACITY)) return 0;
+  if (visibleForMs === null || !(visibleForMs >= 0)) return 0;
+  return Math.max(0, t.minShellVisibleMs - visibleForMs);
+}
+
+/** 계산된 색(getComputedStyle)이 투명한가: 빈 값·transparent·알파 0(rgba(…, 0) 또는 색공간 표기의 "/ 0") */
+export function isTransparentColor(c: string): boolean {
+  const v = c.trim();
+  return !v || v === "transparent" || /^rgba\([^)]*,\s*0\s*\)$/.test(v) || /\/\s*0\s*\)$/.test(v);
 }
 
 /** 링크 누르기 한 번의 정보 (DOM 이벤트에서 뽑은 값) */

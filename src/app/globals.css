@@ -144,19 +144,20 @@ pre {
     @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums;
   }
 
-  /* 화면 전환 틀 (2026-12-26 결정, 숫자는 app/_ui/nav-timing.ts 의 NAV_TIMING 이 --shell-delay 로 넘긴다).
-     지연 동안은 투명 → 그 안에 내용이 오면 틀은 한 번도 보이지 않는다 */
+  /* 화면 전환 틀 (2026-12-26 결정, 지연은 app/_ui/nav-timing.ts 의 SHELL_DELAY_MS 가 --shell-delay 로 넘긴다).
+     지연 동안은 투명 → 그 안에 내용이 오면 틀은 한 번도 보이지 않는다. 기본값은 SHELL_DELAY_MS 와 같게 둔다 */
   .shell-delay {
-    animation: shell-appear 120ms ease-out var(--shell-delay, 300ms) both;
+    animation: shell-appear 120ms ease-out var(--shell-delay, 350ms) both;
   }
-  /* 최소 노출 시간을 채우려고 잠깐 남겨 둔 복제본(DelayedShell): 이미 보이던 그대로 */
+  /* 같은 이동에서 보이던 틀이 내려간 자리에 뜬 안쪽 틀: 빈칸 없이 바로 */
+  .shell-delay[data-instant] {
+    animation-delay: 0ms;
+    animation-duration: 1ms;
+  }
+  /* 최소 노출 시간을 채우려고 잠깐 남겨 둔 복제본(DelayedShell). 불투명도는 내려가던 순간의 값을 인라인으로 받고, 0 으로 바꾸면 흐려진다 */
   .shell-delay[data-held] {
     animation: none;
-    opacity: 1;
     transition: opacity 150ms ease-out;
-  }
-  .shell-delay[data-held][data-leaving] {
-    opacity: 0;
   }
   .shell-delay[data-held] [data-ghost-text]::before {
     content: attr(data-ghost-text);
@@ -172,7 +173,8 @@ pre {
   /* 위쪽 진행 막대 (app/_ui/NavProgress) */
   .nav-progress {
     position: fixed;
-    inset: 0 0 auto 0;
+    /* 홈 화면 앱(viewport-fit=cover)에서 상태 표시줄 뒤에 숨지 않게 */
+    inset: env(safe-area-inset-top, 0px) 0 auto 0;
     height: 3px;
     z-index: 60;
     pointer-events: none;

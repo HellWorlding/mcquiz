@@ -23,7 +23,10 @@ export async function GenericShell({ title }: { title?: React.ReactNode } = {}) 
         <div className="skeleton h-4 w-2/3 rounded" />
         <div className="skeleton h-4 w-1/3 rounded" />
       </div>
-      <p className="text-center text-sm text-muted">{t("common.loading")}</p>
+      {/* 화면 읽기 프로그램에는 틀의 label 로 한 번만 알린다 */}
+      <p aria-hidden="true" className="text-center text-sm text-muted">
+        {t("common.loading")}
+      </p>
     </DelayedShell>
   );
 }

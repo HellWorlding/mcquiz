@@ -15,7 +15,11 @@ import { categoryRepo } from "./supabase/category.repo";
 export const PUBLIC_OVERVIEW_TAG = "catalog:public-overview";
 const REVALIDATE_SECONDS = 300;
 
-/** 세션을 저장하지 않는 anon 클라이언트 (캐시 안에서는 쿠키를 읽을 수 없다) */
+/**
+ * 세션을 저장하지 않는 anon 클라이언트 (캐시 안에서는 쿠키를 읽을 수 없다).
+ * DB 클라이언트는 원래 src/shared/db 에 두지만, 쿠키 없는 anon 클라이언트를 쓰는 곳이 이 캐시 하나뿐이라 여기 둔다.
+ * 다른 곳에서도 필요해지면 shared/db 로 옮긴다(공유 커널이라 팀장 몫).
+ */
 function anonDb() {
   return createClient<Database>(env.supabaseUrl, env.supabaseAnonKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
@@ -26,6 +30,7 @@ let cached: (() => Promise<ModeOverviewRow[]>) | undefined;
 
 /** 공개 읽기 모델 행 (요청 간 캐시). 캐시 함수는 처음 부를 때 만든다 — 이 파일을 읽기만 하는 스크립트·테스트가 Next 캐시를 건드리지 않게 */
 export function cachedPublicOverviewRows(): Promise<ModeOverviewRow[]> {
+  // 키의 v1: 저장 값은 ModeOverviewRow 모양이고 Vercel 데이터 캐시는 배포를 넘어 남는다 → ModeOverviewRow 모양이 바뀌면 v2 로 올린다
   cached ??= unstable_cache(async () => categoryRepo(anonDb()).overview({ publicOnly: true }), ["catalog-public-overview-v1"], {
     tags: [PUBLIC_OVERVIEW_TAG],
     revalidate: REVALIDATE_SECONDS,
@@ -40,7 +45,9 @@ export function cachedPublicOverviewRows(): Promise<ModeOverviewRow[]> {
 export function revalidatePublicOverview(): void {
   try {
     revalidateTag(PUBLIC_OVERVIEW_TAG, { expire: 0 });
-  } catch {
-    // 요청 밖에서 부르면 Next 가 던진다(캐시도 없다)
+  } catch (e) {
+    // Next 밖(스크립트·테스트: NEXT_RUNTIME 없음)에서는 캐시도 없으니 조용히 넘어간다.
+    // Next 안에서 실패하면 공개 목록이 최대 REVALIDATE_SECONDS 동안 낡으므로 남긴다(쓰기 자체는 이미 성공했다)
+    if (process.env.NEXT_RUNTIME) console.warn("[catalog] 공개 목록 캐시 비우기 실패 — 최대 5분 동안 지난 값이 보일 수 있다", e);
   }
 }
