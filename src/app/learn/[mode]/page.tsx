@@ -13,6 +13,8 @@ import { getT } from "@/shared/i18n/server";
  * practice·exam 폴더에는 page 가 없어 /learn/practice·/learn/exam 도 여기로 온다(그 아래 [id] 는 과목 화면).
  * 단계 건너뛰기: 과목이 하나면 과목 화면으로 넘긴다. 볼 수 없는 대분류 값은 없는 것과 같게 404.
  */
+const catValueOf = (cat: string | string[] | undefined) => (Array.isArray(cat) ? cat[0] : cat) || undefined;
+
 export default async function LearnModePage({ params, searchParams }: { params: Promise<{ mode: string }>; searchParams: Promise<{ cat?: string | string[]; edit?: string | string[] }> }) {
   const [{ mode }, { cat, edit }] = await Promise.all([params, searchParams]);
   if (!isLearningMode(mode)) notFound();
@@ -24,6 +26,8 @@ export default async function LearnModePage({ params, searchParams }: { params: 
     const t = await getT();
     return <p role="alert" className="card text-bad">{t("learn.load_failed")}</p>;
   }
+  // 숨기기 모드에서 고른 대분류의 마지막 과목까지 숨기면 그 대분류가 사라진다 → 404 대신 대분류 목록(숨기기 모드 유지)으로
+  if (step.data.kind === "missing" && editing && catValueOf(cat)) redirect(`/learn/${mode}?edit=hide`);
   if (step.data.kind === "missing") notFound();
   if (step.data.kind === "subject") redirect(`/learn/${mode}/${step.data.subjectId}`);
   // 숨기기 모드(?edit=hide): "고르세요" 줄의 버튼 하나로 켜고 끈다. 켜졌을 때만 카드 귀퉁이에 숨기기가 나온다 (2026-12-26 결정)
