@@ -1,6 +1,6 @@
 import { unitLabel } from "@/shared/labels";
 import type { ContentStatus, TrackId } from "./lesson";
-import { orderUnits, type SummarySection, type SummaryUnitRef } from "./summary";
+import { orderUnits, readSummaryBody, type SummarySection, type SummaryUnitRef } from "./summary";
 
 /**
  * 키워드 요약을 로드맵처럼 두 층으로 본다 (2026-12-26 결정 "로드맵처럼"): 목차 지도(/learn/summary/[id]) → 강 화면(/learn/summary/[id]/unit/[unitId]).
@@ -29,6 +29,38 @@ export function unitsWithSummary(
   const add = (id: string, draft: boolean) => out.set(id, { draft: (out.get(id)?.draft ?? true) && draft });
   for (const r of index) if (r.unitId && r.trackId === track) add(r.unitId, r.status === "draft");
   for (const s of subject.sections) if (s.unitId) add(s.unitId, subject.draft);
+  return out;
+}
+
+/** 강 하나의 키워드 수와 그중 ★ 수 (2026-12-26 결정: 목차 지도 칸 아래 "키워드 12 · ★ 3") */
+export type SummaryCounts = { keywords: number; starred: number };
+
+/** 본문 없는 요약 행 + 그 행이 자기 단원에 붙이는 키워드·★ 수 (DB 함수 curriculum.summary_unit_counts 한 행) */
+export type SummaryCountRow = SummaryIndexRow & SummaryCounts;
+
+/**
+ * 요약 행 본문 하나가 자기 단원에 붙이는 키워드·★ 수: body.keywords + 경로(unit_path) 없는 body.units 칸의 keywords.
+ * 경로 있는 칸은 다른 단원을 가리킬 수 있어 세지 않는다. readSummaryBody 가 버리는 키워드(term 없음 등)는 세지 않는다.
+ * DB 함수 curriculum.summary_unit_counts 와 같은 규칙 — 게스트(guest_summaries 본문)는 서버가 이 함수로 센다
+ */
+export function countSummaryBody(body: unknown): SummaryCounts {
+  const b = readSummaryBody(body);
+  const kws = [...b.keywords, ...b.parts.filter((p) => p.path.length === 0).flatMap((p) => p.keywords)];
+  return { keywords: kws.length, starred: kws.filter((k) => k.star).length };
+}
+
+/**
+ * 단원별 키워드·★ 수: 고른 트랙의 단원 행 수(DB 가 센 것) + 과목 단위 행에서 그 단원에 붙은 칸의 키워드(호출한 쪽이 조립한 것).
+ * 요약 없는 단원은 결과에 없다
+ */
+export function unitSummaryCounts(rows: SummaryCountRow[], track: TrackId, subjectSections: Pick<SummarySection, "unitId" | "keywords">[]): Map<string, SummaryCounts> {
+  const out = new Map<string, SummaryCounts>();
+  const add = (id: string, c: SummaryCounts) => {
+    const cur = out.get(id) ?? { keywords: 0, starred: 0 };
+    out.set(id, { keywords: cur.keywords + c.keywords, starred: cur.starred + c.starred });
+  };
+  for (const r of rows) if (r.unitId && r.trackId === track) add(r.unitId, r);
+  for (const s of subjectSections) if (s.unitId) add(s.unitId, { keywords: s.keywords.length, starred: s.keywords.filter((k) => k.star).length });
   return out;
 }
 

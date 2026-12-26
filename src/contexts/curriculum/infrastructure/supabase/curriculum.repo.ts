@@ -93,6 +93,20 @@ export function lessonRepo(db: Db): LessonRepo {
   };
 }
 
+/** curriculum.summary_unit_counts 한 행. unit_id·track_id 는 null 가능 */
+type CountRow = { unit_id: string | null; track_id: string | null; status: string; keywords: number | null; starred: number | null };
+
+/**
+ * curriculum.summary_unit_counts(20261226141710) 호출. 생성 타입(database.types.ts)에 아직 이 함수가 없어 rpc 모양만 좁혀 부른다.
+ * npm run db:types 로 타입을 다시 만들면 db.schema("curriculum").rpc("summary_unit_counts", …) 로 바꿔도 된다
+ */
+const countsRpc = (db: Db) => {
+  const cur = db.schema("curriculum") as unknown as {
+    rpc(fn: "summary_unit_counts", args: { p_subject: string }): PromiseLike<{ data: CountRow[] | null; error: { message: string } | null }>;
+  };
+  return cur.rpc.bind(cur);
+};
+
 export function summaryRepo(db: Db): KeywordSummaryRepo {
   return {
     async list(subjectId) {
@@ -102,6 +116,10 @@ export function summaryRepo(db: Db): KeywordSummaryRepo {
     async listIndex(subjectId) {
       const res = await db.schema("curriculum").from("summaries").select("unit_id, track_id, status").eq("subject_id", subjectId);
       return must(res, "요약 목록 조회").map((r) => ({ unitId: r.unit_id, trackId: r.track_id, status: status(r.status) }));
+    },
+    async listCounts(subjectId) {
+      const res = await countsRpc(db)("summary_unit_counts", { p_subject: subjectId });
+      return (must(res, "요약 목차 조회") ?? []).map((r) => ({ unitId: r.unit_id, trackId: r.track_id, status: status(r.status), keywords: r.keywords ?? 0, starred: r.starred ?? 0 }));
     },
     async listSome(subjectId, { unitId, subjectLevel }) {
       const id = unitId && UUID.test(unitId) ? unitId : null;

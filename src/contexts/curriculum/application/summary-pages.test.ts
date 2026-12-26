@@ -22,10 +22,14 @@ const none = new Set<string>();
 function tracked(seed: KeywordSummary[] = SEED) {
   const deps = fakeDeps(learner, { summaries: seed });
   const calls: string[] = [];
-  const { listSome, list, listIndex } = deps.summaries;
+  const { listSome, list, listIndex, listCounts } = deps.summaries;
   deps.summaries.listIndex = async (s) => {
     calls.push("index");
     return listIndex(s);
+  };
+  deps.summaries.listCounts = async (s) => {
+    calls.push("counts");
+    return listCounts(s);
   };
   deps.summaries.listSome = async (s, pick) => {
     calls.push(`some:${pick.unitId ?? "-"}:${pick.subjectLevel}`);
@@ -57,7 +61,28 @@ describe("키워드 요약 목차(지도) use case", () => {
     expect([r.data.conclusion, r.data.wrapUp]).toEqual(["가짜 결론", "가짜 마무리"]);
     expect(r.data.extras).toEqual([]);
     expect(r.data.printable).toBe(true);
-    expect(calls.sort()).toEqual(["index", "some:-:true"]);
+    expect(calls.sort()).toEqual(["counts", "some:-:true"]);
+  });
+
+  it("요약 있는 칸마다 키워드·★ 수(단원 행 + 과목 문서에서 그 단원에 붙은 칸), 요약 없는 칸은 null", async () => {
+    const doc = row(null, { conclusion: "문서 결론", units: [{ unit_path: "3강 - 가상 단원 셋", keywords: [{ term: "문서 셋", star: false }, { term: "문서 셋 별", level: 2 }] }] });
+    const u1 = row(U1, { keywords: [{ term: "가", star: true }, { term: "나", star: false }, { term: "다", star: false }] });
+    const u3 = row(U3, { keywords: [{ term: "라", star: true }] });
+    const { deps } = tracked([doc, u1, u3]);
+    const r = await getSummaryMap(deps, { subjectId: "s1", units: UNITS, hidden: none });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.data.stops.map((s) => [s.id, s.counts])).toEqual([
+      [U1, { keywords: 3, starred: 1 }],
+      [U2, null],
+      [U3, { keywords: 3, starred: 2 }],
+    ]);
+  });
+
+  it("다른 트랙 행의 수는 더하지 않는다", async () => {
+    const { deps } = tracked([row(U1, kw("기본")), row(U1, { keywords: [{ term: "다른", star: true }, { term: "트랙", star: true }] }, { id: "y-t1", trackId: "t1" })]);
+    const r = await getSummaryMap(deps, { subjectId: "s1", units: UNITS, hidden: none });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.data.stops[0].counts).toEqual({ keywords: 1, starred: 1 });
   });
 
   it("숨긴 단원(D-053)은 지도에서 빠진다", async () => {
@@ -107,7 +132,7 @@ describe("키워드 요약 목차(지도) use case", () => {
 
   it("저장소 오류·단원 목록 실패는 DB 문구 없는 Result 실패", async () => {
     const deps = fakeDeps(learner);
-    deps.summaries.listIndex = async () => {
+    deps.summaries.listCounts = async () => {
       throw new Error("policy summaries_x violated");
     };
     const r = await getSummaryMap(deps, { subjectId: "s1", units: UNITS, hidden: none });
@@ -223,6 +248,13 @@ describe("게스트 목차·강 화면 use case", () => {
     expect(r.data.conclusion).toBe("가짜 결론");
     expect(r.data.hasDraft).toBe(false);
     expect(counter.n).toBe(1);
+  });
+
+  it("목차 수: 게스트 함수가 준 본문으로 서버가 센다(초안 단원은 수도 없다)", async () => {
+    const { deps } = guestDeps();
+    const r = await getGuestSummaryMap(deps, { subjectId: "s1", units: UNITS, hidden: none });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.data.stops.map((s) => s.counts)).toEqual([{ keywords: 1, starred: 1 }, null, { keywords: 1, starred: 1 }]);
   });
 
   it("강 화면: 과목 전체를 한 번 읽어 서버에서 그 단원만 남긴다. 초안 단원은 404", async () => {

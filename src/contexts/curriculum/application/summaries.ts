@@ -1,7 +1,10 @@
 import { err, ok, type Result } from "@/shared/result";
 import type { KeywordSummary, Track } from "../domain/lesson";
 import { assembleSummaryView, pickSummaryTrack, type SummarySection, type SummaryUnitRef, type SummaryView } from "../domain/summary";
-import { summaryMapStops, summaryNeighbors, summaryUnitParam, unitsWithSummary, type SummaryIndexRow, type SummaryMapStop } from "../domain/summary-unit";
+import {
+  countSummaryBody, summaryMapStops, summaryNeighbors, summaryUnitParam, unitSummaryCounts, unitsWithSummary,
+  type SummaryCountRow, type SummaryCounts, type SummaryIndexRow, type SummaryMapStop,
+} from "../domain/summary-unit";
 import type { CurriculumDeps } from "./ports";
 
 /** 키워드 요약 화면: 과목의 요약 행과 트랙을 읽어 한 화면으로 모은다. 게시 거름·과목 권한은 RLS 가 한다 */
@@ -36,11 +39,15 @@ export type SummaryMapPage = {
   conclusion: string | null;
   wrapUp: string | null;
   extras: SummarySection[];
-  stops: SummaryMapStop[];
+  /** counts = 그 강의 키워드·★ 수 (요약 없는 칸은 null) */
+  stops: SummaryMapPageStop[];
   hasDraft: boolean;
   /** 인쇄할 것이 있는가 (요약 있는 단원·결론·마무리·단원 못 찾은 칸 중 하나라도) */
   printable: boolean;
 };
+
+/** 목차 지도 칸 + 키워드·★ 수 (2026-12-26 결정). 요약 없는 칸은 counts null */
+export type SummaryMapPageStop = SummaryMapStop & { counts: SummaryCounts | null };
 
 /** 강 화면 한 장: 그 단원의 키워드 칸(보통 하나)과 이전·다음 강. 과목 결론·마무리는 목차에만 */
 export type SummaryUnitPage = {
@@ -62,20 +69,22 @@ export type SummaryUnitInput = SummaryMapInput & { /** 주소의 단원 id (검�
 
 /** 요약 행을 어디서 읽는지만 다른 두 경로(로그인·게스트)의 공통 모양 */
 type SummarySource = {
-  /** 본문 없는 행 목록 */
+  /** 본문 없는 행 목록 (강 화면용) */
   index(): Promise<SummaryIndexRow[]>;
+  /** 본문 없는 행 목록 + 행마다 키워드·★ 수 (목차용) */
+  counts(): Promise<SummaryCountRow[]>;
   /** 본문 포함, 과목 단위 행(unit_id null, subjectLevel 일 때)과 unitId 단원의 행만 */
   rows(pick: { unitId: string | null; subjectLevel: boolean }): Promise<KeywordSummary[]>;
   tracks(): Promise<Track[]>;
 };
 
 /**
- * 목차와 강 화면이 같이 쓰는 첫 묶음: 본문 없는 행 목록 + 트랙 + 본문 행(과목 단위 행, 강 화면이면 그 단원 행) + 단원 목록 + 숨긴 단원을 함께 읽는다.
+ * 목차와 강 화면이 같이 쓰는 첫 묶음: 본문 없는 행 목록(목차는 수 포함, readIndex) + 트랙 + 본문 행(과목 단위 행, 강 화면이면 그 단원 행) + 단원 목록 + 숨긴 단원을 함께 읽는다.
  * 과목 단위 행은 늘 읽는다 — 결론·마무리가 거기 있고, 과목 전체 요약(body.units)이 어느 단원에 붙는지 그 행을 봐야 안다.
  * (단원별로 넣은 과목은 과목 단위 행이 없거나 결론만 있어 가볍다)
  */
-async function readSummaryLayout(src: SummarySource, input: SummaryMapInput, unitId: string | null) {
-  const [index, tracks, rows, units, hidden] = await Promise.all([src.index(), src.tracks(), src.rows({ unitId, subjectLevel: true }), input.units, input.hidden]);
+async function readSummaryLayout<R extends SummaryIndexRow>(readIndex: () => Promise<R[]>, src: SummarySource, input: SummaryMapInput, unitId: string | null) {
+  const [index, tracks, rows, units, hidden] = await Promise.all([readIndex(), src.tracks(), src.rows({ unitId, subjectLevel: true }), input.units, input.hidden]);
   const track = pickSummaryTrack(index, tracks);
   const mine = rows.filter((r) => r.trackId === track);
   const subjectRows = mine.filter((r) => r.unitId === null);
@@ -86,13 +95,14 @@ async function readSummaryLayout(src: SummarySource, input: SummaryMapInput, uni
 }
 
 async function buildSummaryMap(src: SummarySource, input: SummaryMapInput): Promise<SummaryMapPage> {
-  const { index, track, subjectView, stops } = await readSummaryLayout(src, input, null);
+  const { index, track, subjectView, stops } = await readSummaryLayout(() => src.counts(), src, input, null);
   const extras = subjectView.sections.filter((s) => !s.unitId);
+  const counts = unitSummaryCounts(index, track, subjectView.sections);
   return {
     conclusion: subjectView.conclusion,
     wrapUp: subjectView.wrapUp,
     extras,
-    stops,
+    stops: stops.map((s) => ({ ...s, counts: s.enabled ? (counts.get(s.id) ?? { keywords: 0, starred: 0 }) : null })),
     hasDraft: index.some((r) => r.trackId === track && r.status === "draft"),
     printable: Boolean(stops.some((s) => s.enabled) || subjectView.conclusion || subjectView.wrapUp || extras.length),
   };
@@ -101,7 +111,7 @@ async function buildSummaryMap(src: SummarySource, input: SummaryMapInput): Prom
 async function buildSummaryUnit(src: SummarySource, input: SummaryUnitInput): Promise<SummaryUnitPage | null> {
   const id = summaryUnitParam(input.unitId);
   if (!id) return null;
-  const { mine, subjectRows, subjectView, units, stops } = await readSummaryLayout(src, input, id);
+  const { mine, subjectRows, subjectView, units, stops } = await readSummaryLayout(() => src.index(), src, input, id);
   const at = summaryNeighbors(stops, id);
   if (!at) return null;
   const unitRows = mine.filter((r) => r.unitId === id);
@@ -118,6 +128,7 @@ async function buildSummaryUnit(src: SummarySource, input: SummaryUnitInput): Pr
 
 const sessionSource = (deps: CurriculumDeps, subjectId: string): SummarySource => ({
   index: () => deps.summaries.listIndex(subjectId),
+  counts: () => deps.summaries.listCounts(subjectId),
   rows: (pick) => deps.summaries.listSome(subjectId, pick),
   tracks: () => deps.tracks.list(subjectId),
 });
@@ -132,6 +143,8 @@ function guestSource(deps: Pick<CurriculumDeps, "summaries">, subjectId: string)
   const load = () => (all ??= deps.summaries.listGuest(subjectId));
   return {
     index: async () => (await load()).map((r) => ({ unitId: r.unitId, trackId: r.trackId, status: r.status })),
+    // 게스트 함수는 본문을 주므로 수는 서버가 DB 함수와 같은 규칙(countSummaryBody)으로 센다
+    counts: async () => (await load()).map((r) => ({ unitId: r.unitId, trackId: r.trackId, status: r.status, ...countSummaryBody(r.body) })),
     rows: async ({ unitId, subjectLevel }) => (await load()).filter((r) => (r.unitId === null ? subjectLevel : r.unitId === unitId)),
     tracks: async () => [],
   };

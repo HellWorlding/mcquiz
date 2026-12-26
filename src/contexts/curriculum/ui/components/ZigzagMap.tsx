@@ -18,6 +18,8 @@ export type ZigzagStop = {
   ariaLabel: string;
   /** 이름표 앞에 붙일 작은 배지 (초안 등) */
   badge?: ReactNode;
+  /** 이름표 아래 작은 한 줄 (키워드 요약 목차의 "키워드 12 · ★ 3"). 화면 읽기 프로그램용 글은 ariaLabel 에 넣는다 */
+  meta?: string;
 };
 
 const CIRCLE: Record<ZigzagStop["tone"], string> = {
@@ -32,7 +34,7 @@ const CIRCLE: Record<ZigzagStop["tone"], string> = {
  * 이름표는 칸 아래(3줄까지). 칸이 수십 개라 미리 읽기(prefetch)는 끈다.
  */
 export function ZigzagMap({ stops, label }: { stops: ZigzagStop[]; label: string }) {
-  const layout = roadmapLayout(stops.map((s) => ({ title: s.title, label: s.label, draft: s.tone === "draft" })));
+  const layout = roadmapLayout(stops.map((s) => ({ title: s.title, label: s.label, draft: s.tone === "draft", meta: Boolean(s.meta) })));
   return (
     <div className="card mx-auto w-full max-w-md overflow-hidden p-0">
       <svg viewBox={`0 0 ${ROADMAP_WIDTH} ${layout.height}`} className="block h-auto w-full" role="group" aria-label={label}>
@@ -70,7 +72,7 @@ export function ZigzagMap({ stops, label }: { stops: ZigzagStop[]; label: string
                   </span>
                 )}
               </foreignObject>
-              <foreignObject x={n.x - 63} y={n.y + 32} width={126} height={54}>
+              <foreignObject x={n.x - 63} y={n.y + 32} width={126} height={s.meta ? 72 : 54}>
                 {s.href ? (
                   <Link href={s.href} prefetch={false} tabIndex={-1} aria-hidden="true" className={`${nameClass} hover:text-accent`}>
                     {name}
@@ -79,6 +81,11 @@ export function ZigzagMap({ stops, label }: { stops: ZigzagStop[]; label: string
                   <span aria-hidden="true" className={`${nameClass} text-muted`}>
                     {name}
                   </span>
+                )}
+                {s.meta && (
+                  <p aria-hidden="true" className="mt-0.5 truncate px-1 text-center text-xs leading-tight text-muted">
+                    {s.meta}
+                  </p>
                 )}
               </foreignObject>
             </g>

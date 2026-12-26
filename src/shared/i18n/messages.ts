@@ -580,6 +580,7 @@ const M = {
   "summary.to_top": ["맨 위로", "Back to top"],
   "summary.map_label": ["키워드 요약 목차", "Summary contents"],
   "summary.no_summary": ["요약 없음", "No summary"],
+  "summary.unit_counts": ["키워드 {n} · ★ {star}", "{n} keywords · ★ {star}"],
   "summary.back": ["‹ 목차", "‹ Contents"],
   "summary.next_unit": ["다음 강 ›", "Next unit ›"],
   "summary.to_map": ["목차로 돌아가기", "Back to contents"],

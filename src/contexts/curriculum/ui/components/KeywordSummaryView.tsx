@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { getT } from "@/shared/i18n/server";
 import type { SummaryKeyword, SummarySection } from "../../domain/summary";
-import { summaryMapPath, summaryUnitPath, type SummaryMapStop } from "../../domain/summary-unit";
-import type { SummaryMapPage, SummaryUnitPage } from "../../application/summaries";
+import { summaryMapPath, summaryUnitPath } from "../../domain/summary-unit";
+import type { SummaryMapPage, SummaryMapPageStop, SummaryUnitPage } from "../../application/summaries";
 import { StarOnlyScope } from "./SummaryIslands";
 import { ZigzagMap, type ZigzagStop } from "./ZigzagMap";
 
@@ -59,16 +59,21 @@ export async function KeywordSummaryMap({ subjectId, subjectName, page }: { subj
   );
 }
 
-/** 목차 지도 칸: 요약 있는 단원 = 파란 칸(초안뿐이면 점선 + "초안"), 없는 단원 = 흐린 칸(링크 없음) */
-function mapStop(subjectId: string, s: SummaryMapStop, i: number, t: T): ZigzagStop {
+/**
+ * 목차 지도 칸: 요약 있는 단원 = 파란 칸(초안뿐이면 점선 + "초안"), 없는 단원 = 흐린 칸(링크 없음).
+ * 요약 있는 칸은 이름표 아래 "키워드 n · ★ m" (2026-12-26 결정). 흐린 칸은 수 없음
+ */
+function mapStop(subjectId: string, s: SummaryMapPageStop, i: number, t: T): ZigzagStop {
   const state = !s.enabled ? ` (${t("summary.no_summary")})` : s.draft ? ` (${t("roadmap.draft")})` : "";
+  const meta = s.enabled && s.counts ? t("summary.unit_counts", { n: s.counts.keywords, star: s.counts.starred }) : undefined;
   return {
     key: s.id,
     title: s.label,
     label: null,
     href: s.enabled ? summaryUnitPath(subjectId, s.id) : null,
     tone: !s.enabled ? "off" : s.draft ? "draft" : "open",
-    ariaLabel: `${i + 1}. ${s.label}${state}`,
+    ariaLabel: `${i + 1}. ${s.label}${state}${meta ? `, ${meta}` : ""}`,
+    meta,
     badge: s.enabled && s.draft ? <span className="badge mr-1 bg-warn-soft text-warn">{t("roadmap.draft")}</span> : undefined,
   };
 }
