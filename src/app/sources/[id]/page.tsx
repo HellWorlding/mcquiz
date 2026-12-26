@@ -11,10 +11,12 @@ export default async function SourcePage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ chunk?: string; page?: string; q?: string }>;
+  searchParams: Promise<{ chunk?: string; page?: string; hl?: string; q?: string }>;
 }) {
   const { id } = await params;
-  const { chunk, page, q } = await searchParams;
+  // hl 이 새 이름, q 는 예전 링크용
+  const { chunk, page, hl, q: oldQ } = await searchParams;
+  const q = hl ?? oldQ;
   await requireUser(`/sources/${id}`);
   const data = await loadSourceReader(id, { chunk, page, q });
   if (!data) notFound();

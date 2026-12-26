@@ -81,7 +81,8 @@ export async function locateSourceHref(p: FindParams): Promise<string | null> {
   const deps = await sessionKnowledgeDeps();
   const page = p.page && /^\d+$/.test(p.page) ? Number(p.page) : null;
   if (page !== null && (await hasFileForPage(deps, p.subject, page))) return `/sources/pdf?${findQuery(p)}`;
-  const q = p.text ? `&q=${encodeURIComponent(p.text.slice(0, 200))}` : "";
+  // 강조할 근거 문장. 이름이 q 이면 GA 향상된 측정의 사이트 검색이 주소에서 읽어 가므로 hl 로 쓴다
+  const q = p.text ? `&hl=${encodeURIComponent(p.text.slice(0, 200))}` : "";
   const hit = await locateChunk(deps, { subjectId: p.subject, unitId: p.unit ?? null, page, text: p.text ?? null });
   if (!hit) return null;
   return `/sources/${hit.sourceId}?chunk=${hit.chunkId}${hit.page !== null ? `&page=${hit.page}` : ""}${q}`;
