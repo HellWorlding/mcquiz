@@ -29,7 +29,19 @@ const categoryName = (c: ModeCategory, t: T) => c.name ?? t("learn.other");
  * 모드별 목록 (/learn/[mode]): 대분류 카드 또는 한 대분류의 과목 카드. 가로 2개, 폰에서는 1개.
  * 받은 목록은 이미 RLS·게스트 함수가 거른 것이다. 여기서는 그리기만 한다.
  */
-export async function ModeList({ mode, step, hideSlot }: { mode: LearningMode; step: Step; /** 카드 아래 "숨기기" 자리 (개인 숨기기, D-053 — 부른 쪽이 정한다. 게스트는 넘기지 않는다) */ hideSlot?: (kind: "category" | "subject", id: string, name: string) => ReactNode }) {
+export async function ModeList({
+  mode,
+  step,
+  hideSlot,
+  hideToggle,
+}: {
+  mode: LearningMode;
+  step: Step;
+  /** 숨기기 모드일 때 카드 귀퉁이의 "숨기기" 자리 (개인 숨기기, D-053 — 부른 쪽이 정한다. 게스트는 넘기지 않는다) */
+  hideSlot?: (kind: "category" | "subject", id: string, name: string) => ReactNode;
+  /** "고르세요" 줄 오른쪽의 숨기기 모드 켜고 끄기 (캡틴 12-26: 카드마다 버튼을 두지 않는다) */
+  hideToggle?: ReactNode;
+}) {
   const t = await getT();
   const back =
     step.kind === "subjects" && !step.skippedCategories ? { href: `/learn/${mode}`, label: t("learn.back_categories") } : { href: "/", label: t("learn.back_home") };
@@ -52,12 +64,15 @@ export async function ModeList({ mode, step, hideSlot }: { mode: LearningMode; s
       )}
       {step.kind === "categories" && (
         <>
-          <p className="text-sm text-muted">{t("learn.pick_category")}</p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="min-w-0 text-sm text-muted">{t("learn.pick_category")}</p>
+            {hideToggle}
+          </div>
           <ul className="grid gap-3 sm:grid-cols-2">
             {step.categories.map((c) => (
-              <li key={categoryParam(c)} className="flex min-w-0 flex-col gap-1">
-                <CategoryCard mode={mode} category={c} t={t} />
-                {hideSlot && c.id && <div className="self-end">{hideSlot("category", c.id, categoryName(c, t))}</div>}
+              <li key={categoryParam(c)} className="relative min-w-0">
+                <CategoryCard mode={mode} category={c} t={t} roomForHide={!!hideSlot && !!c.id} />
+                {hideSlot && c.id && <div className="absolute bottom-3 right-3">{hideSlot("category", c.id, categoryName(c, t))}</div>}
               </li>
             ))}
           </ul>
@@ -65,12 +80,15 @@ export async function ModeList({ mode, step, hideSlot }: { mode: LearningMode; s
       )}
       {step.kind === "subjects" && (
         <>
-          <p className="text-sm text-muted">{t("learn.pick_subject")}</p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="min-w-0 text-sm text-muted">{t("learn.pick_subject")}</p>
+            {hideToggle}
+          </div>
           <ul className="grid gap-3 sm:grid-cols-2">
             {step.category.subjects.map((s) => (
-              <li key={s.id} className="flex min-w-0 flex-col gap-1">
-                <SubjectCard mode={mode} subject={s} t={t} />
-                {hideSlot && <div className="self-end">{hideSlot("subject", s.id, s.label)}</div>}
+              <li key={s.id} className="relative min-w-0">
+                <SubjectCard mode={mode} subject={s} t={t} roomForHide={!!hideSlot} />
+                {hideSlot && <div className="absolute bottom-3 right-3">{hideSlot("subject", s.id, s.label)}</div>}
               </li>
             ))}
           </ul>
@@ -80,11 +98,11 @@ export async function ModeList({ mode, step, hideSlot }: { mode: LearningMode; s
   );
 }
 
-function CategoryCard({ mode, category, t }: { mode: LearningMode; category: ModeCategory; t: T }) {
+function CategoryCard({ mode, category, t, roomForHide }: { mode: LearningMode; category: ModeCategory; t: T; roomForHide: boolean }) {
   const names = category.subjects.map((s) => s.label);
   const preview = names.slice(0, PREVIEW).join(" · ") + (names.length > PREVIEW ? " …" : "");
   return (
-    <Link href={`/learn/${mode}?cat=${encodeURIComponent(categoryParam(category))}`} className="card flex h-full flex-col gap-1 hover:border-accent">
+    <Link href={`/learn/${mode}?cat=${encodeURIComponent(categoryParam(category))}`} className={`card flex h-full flex-col gap-1 hover:border-accent ${roomForHide ? "pb-12" : ""}`}>
       <span className="flex items-start justify-between gap-2">
         <span className="min-w-0 break-keep break-anywhere text-lg font-semibold">{categoryName(category, t)}</span>
         <span className="badge shrink-0 bg-accent-soft text-accent">{t("learn.subject_count", { n: names.length })}</span>
@@ -94,7 +112,7 @@ function CategoryCard({ mode, category, t }: { mode: LearningMode; category: Mod
   );
 }
 
-function SubjectCard({ mode, subject, t }: { mode: LearningMode; subject: ModeSubject; t: T }) {
+function SubjectCard({ mode, subject, t, roomForHide }: { mode: LearningMode; subject: ModeSubject; t: T; roomForHide: boolean }) {
   const badge =
     subject.visibility === "personal"
       ? { text: t("learn.personal"), cls: "bg-accent-soft text-accent" }
@@ -102,7 +120,7 @@ function SubjectCard({ mode, subject, t }: { mode: LearningMode; subject: ModeSu
         ? { text: t("learn.restricted"), cls: "bg-warn-soft text-warn" }
         : null;
   return (
-    <Link href={`/learn/${mode}/${subject.id}`} className="card flex h-full flex-col gap-1 hover:border-accent">
+    <Link href={`/learn/${mode}/${subject.id}`} className={`card flex h-full flex-col gap-1 hover:border-accent ${roomForHide ? "pb-12" : ""}`}>
       <span className="flex items-start justify-between gap-2">
         <span className="min-w-0 break-keep break-anywhere text-lg font-semibold">{subject.label}</span>
         {badge && <span className={`badge shrink-0 ${badge.cls}`}>{badge.text}</span>}
