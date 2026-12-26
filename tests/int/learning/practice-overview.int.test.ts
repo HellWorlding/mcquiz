@@ -4,7 +4,7 @@ import type { Database, Json } from "@/shared/db/database.types";
 import { serviceDb, tempSubject, userDb } from "../helpers";
 
 /**
- * 문제 풀기 과목 화면 읽기 모델 learning.practice_overview (20261226130321) 와 unit_progress 과목 거름 (20261226130348).
+ * 문제 풀기 과목 화면 읽기 모델 learning.practice_overview (20261226150259) 와 unit_progress 과목 거름 (20261226150300).
  * 새 함수 한 번의 결과가 옛 RPC·조회 다섯 개(question_counts_by_unit, unit_attempt_counts, unit_round_scores, unit_progress,
  * 끝내지 않은 퀴즈 최근 10개)와 같은지, 그리고 RLS 대로 비회원·게스트에게는 제한 과목의 아무것도 주지 않는지 본다.
  * 화면이 사용자 조회를 기다리지 않도록 함께 주는 내가 숨긴 단원(hidden_unit_ids)·로그인 여부(signed_in)도 본다.

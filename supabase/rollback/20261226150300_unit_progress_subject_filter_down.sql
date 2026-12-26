@@ -1,6 +1,6 @@
--- 되돌리기(수동 실행): unit_progress 과목 거름 (20261226130348_unit_progress_subject_filter).
--- 실행: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/rollback/20261226130348_unit_progress_subject_filter_down.sql
--- 그다음: npx supabase migration repair --status reverted 20261226130348
+-- 되돌리기(수동 실행): unit_progress 과목 거름 (20261226150300_unit_progress_subject_filter).
+-- 실행: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/rollback/20261226150300_unit_progress_subject_filter_down.sql
+-- 그다음: npx supabase migration repair --status reverted 20261226150300
 -- 순서: 이 파일보다 뒤 타임스탬프의 롤백을 먼저 실행한다(지금은 없음).
 -- 앱 먼저: 앱(TS)은 이 함수의 반환 모양에 의존하는데 모양이 같으므로 순서 제약이 없다.
 -- 잃는 것: 데이터는 잃지 않는다. 결과도 같다. 속도만 예전(전체 문항 순차 스캔)으로 돌아간다.
