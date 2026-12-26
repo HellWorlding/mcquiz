@@ -48,7 +48,7 @@ const WORD_NO = new RegExp(
 
 /**
  * "파트3", "Part 3", "Day12", "세트07", "Set 7", "3강" → 3. "1. 머신러닝" → 1, "1.3 평가 지표" → 3 (점 번호는 마지막 자리).
- * 연도는 번호가 아니다: "2022 개정 교육과정", "2024학년도 기출", "15 개정" → null (UNIT_NO).
+ * 연도는 번호가 아니다: "2019 개정 지침", "2024학년도 기출", "15 개정" → null (UNIT_NO).
  * 표지 뒤 숫자는 뒤에 개정·년이 와도 번호다: "Part 2 개정 교육과정" → 2 (UNIT_NO_MARKED)
  */
 export function unitNoFromTitle(title: string): number | null {

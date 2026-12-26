@@ -19,7 +19,7 @@ const CASES: [string, number | null][] = [
   ["Part 2 개정 교육과정.md", 2],
   ["unit 12 년도별 정리.txt", 12],
   ["1 개정 사항.txt", 1],
-  ["2022 개정 교육과정.md", null],
+  ["2019 개정 지침.md", null],
   ["2024학년도 기출.pdf", null],
   ["15개정 해설.txt", null],
   ["22년 기출.txt", null],
@@ -29,7 +29,7 @@ const CASES: [string, number | null][] = [
   ["2024학년도 6월 모평.txt", null],
   ["2024-06 기출.txt", null],
   ["2023 1학기 기말.txt", null],
-  ["2022 개정 교육과정 해설 2판.md", null],
+  ["2019 개정 지침 해설 2판.md", null],
 ];
 
 describe("파일명 단원 번호: catalog 와 knowledge 가 같은 규칙", () => {

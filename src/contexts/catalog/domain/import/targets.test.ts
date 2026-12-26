@@ -16,7 +16,7 @@ describe("unitNoFromTitle", () => {
     expect(unitNoFromTitle("Learning")).toBeNull();
   });
   it("연도는 강 번호가 아니다 (4자리 연도, 개정·년·학년도가 붙은 숫자)", () => {
-    expect(unitNoFromTitle("2022 개정 교육과정 총론")).toBeNull();
+    expect(unitNoFromTitle("2019 개정 지침 총론")).toBeNull();
     expect(unitNoFromTitle("2015 개정 교육과정")).toBeNull();
     expect(unitNoFromTitle("2015개정 교육과정의 이해")).toBeNull();
     expect(unitNoFromTitle("2024학년도 기출")).toBeNull();
@@ -31,7 +31,7 @@ describe("unitNoFromTitle", () => {
     expect(unitNoFromTitle("Lesson 2024")).toBeNull();
   });
   it("연도와 진짜 번호가 같이 있으면 번호를 읽는다", () => {
-    expect(unitNoFromTitle("2022 개정 교육과정 3강")).toBe(3);
+    expect(unitNoFromTitle("2019 개정 지침 3강")).toBe(3);
     expect(unitNoFromTitle("2024학년도 1회")).toBe(1);
     expect(unitNoFromTitle("2024년 5장 정리")).toBe(5);
   });

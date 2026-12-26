@@ -520,7 +520,7 @@ describe("파일명 단원 추출", () => {
     expect(unitNoFromFilename("notes.txt")).toBeNull();
   });
   it("연도는 번호가 아니다", () => {
-    expect(unitNoFromFilename("2022 개정 교육과정.txt")).toBeNull();
+    expect(unitNoFromFilename("2019 개정 지침.txt")).toBeNull();
     expect(unitNoFromFilename("2024학년도_기출.txt")).toBeNull();
     expect(unitNoFromFilename("22년 기출.txt")).toBeNull();
     expect(unitNoFromFilename("2022 과학.txt")).toBeNull();
@@ -532,7 +532,7 @@ describe("파일명 단원 추출", () => {
     expect(unitNoFromFilename("2024학년도 6월 모평.txt")).toBeNull();
     expect(unitNoFromFilename("2024-06 기출.txt")).toBeNull();
     expect(unitNoFromFilename("2023 1학기 기말.txt")).toBeNull();
-    expect(unitNoFromFilename("2022 개정 교육과정 해설 2판.md")).toBeNull();
+    expect(unitNoFromFilename("2019 개정 지침 해설 2판.md")).toBeNull();
     expect(unitNoFromFilename("2024 1강.txt")).toBe(1);
     expect(unitNoFromFilename("2022 개정 part 4.txt")).toBe(4);
   });
@@ -547,7 +547,7 @@ describe("JSON: unit 문자열의 연도", () => {
   const one = (unit: string) =>
     parseJsonQuestions(JSON.stringify([{ prompt: "질문?", unit, correct_choice: 1, choices: ["가", "나", "다", "라"] }])).questions[0].unitHint;
   it("연도는 단원 번호로 읽지 않는다", () => {
-    expect(one("2022 개정 교육과정")).toBeNull();
+    expect(one("2019 개정 지침")).toBeNull();
     expect(one("2024학년도 기출")).toBeNull();
     expect(one("15 개정 교육과정")).toBeNull();
     // 연도가 있으면 표지 없는 숫자(월)는 번호가 아니다
@@ -557,7 +557,7 @@ describe("JSON: unit 문자열의 연도", () => {
   it("진짜 번호는 읽는다", () => {
     expect(one("3강 기초")).toBe(3);
     expect(one("Unit 12")).toBe(12);
-    expect(one("2022 개정 교육과정 4강")).toBe(4);
+    expect(one("2019 개정 지침 4강")).toBe(4);
     expect(one("2024학년도 1회")).toBe(1);
     expect(one("Unit 3 개정")).toBe(3);
     expect(one("기초 문법 5")).toBe(5);

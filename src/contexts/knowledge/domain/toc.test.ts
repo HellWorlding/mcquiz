@@ -25,7 +25,7 @@ describe("목차·파일명", () => {
     expect(unitNoFromFilename("notes.txt")).toBeNull();
   });
   it("unitNoFromFilename: 연도는 번호가 아니다", () => {
-    expect(unitNoFromFilename("2022 개정 교육과정.md")).toBeNull();
+    expect(unitNoFromFilename("2019 개정 지침.md")).toBeNull();
     expect(unitNoFromFilename("2024학년도 기출.pdf")).toBeNull();
     expect(unitNoFromFilename("15개정 해설.txt")).toBeNull();
     expect(unitNoFromFilename("2022 과학.txt")).toBeNull();
@@ -43,7 +43,7 @@ describe("목차·파일명", () => {
       { id: "u6", no: 6, title: "여섯", parentId: null },
       { id: "u2", no: 2, title: "둘", parentId: null },
     ];
-    expect(resolveUnitByFilename("2022 개정 교육과정.md", units, null)).toBeNull();
+    expect(resolveUnitByFilename("2019 개정 지침.md", units, null)).toBeNull();
     expect(resolveUnitByFilename("15개정 해설.txt", units, null)).toBeNull();
     expect(resolveUnitByFilename("2024년 6월 모의평가.pdf", units, null)).toBeNull();
     expect(resolveUnitByFilename("2015 개정 2강.txt", units, null)?.id).toBe("u2");

@@ -152,7 +152,7 @@ export function parseJsonQuestions(text: string): ParseResult {
     const unitRaw = item.lecture_no ?? item.unit_no ?? (typeof item.unit === "number" ? item.unit : null) ?? fileUnit;
     q.unitHint = unitRaw ?? null;
     if (typeof item.unit === "string" && q.unitHint === null) {
-      // 첫 번호 후보. 연도("2022 개정 교육과정")는 번호로 읽지 않고, 연도가 있으면 표지("4강", "Unit 3")가 있을 때만 번호로 본다
+      // 첫 번호 후보. 연도("2019 개정 지침")는 번호로 읽지 않고, 연도가 있으면 표지("4강", "Unit 3")가 있을 때만 번호로 본다
       // ("2024년 3월 모의고사" 의 3 은 월이다)
       q.unitHint = hasYearLike(item.unit) ? unitNoFromTitle(item.unit) : (unitNoCandidates(item.unit)[0] ?? null);
     }
