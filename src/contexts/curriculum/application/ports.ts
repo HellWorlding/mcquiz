@@ -1,6 +1,7 @@
 import type { AuthUser } from "@/contexts/access";
 import type { ContentStatus, Lesson, LessonMeta, KeywordSummary, Track, TrackId } from "../domain/lesson";
 import type { SummaryUnitRef } from "../domain/summary";
+import type { SummaryCountRow, SummaryIndexRow } from "../domain/summary-unit";
 
 /** 트랙 목록. RLS 가 읽을 수 있는 과목만 돌려준다 */
 export type TrackRepo = {
@@ -25,7 +26,25 @@ export type LessonRepo = {
 };
 
 export type KeywordSummaryRepo = {
+  /** 과목의 요약 행 전부 (본문 포함). 인쇄·반입·내보내기용 */
   list(subjectId: string): Promise<KeywordSummary[]>;
+  /** 어느 단원에 요약 행이 있는지만 (본문 없음). 게시 거름은 RLS 가 한다 */
+  listIndex(subjectId: string): Promise<SummaryIndexRow[]>;
+  /**
+   * listIndex + 행마다 키워드·★ 수 (본문 없음, DB 함수 curriculum.summary_unit_counts 한 번). 목차 지도용.
+   * 함수가 SECURITY INVOKER 라 거름은 표의 RLS 가 한다(학습자는 게시 행만)
+   */
+  listCounts(subjectId: string): Promise<SummaryCountRow[]>;
+  /**
+   * 본문 포함, 고른 행만: subjectLevel 이면 과목 단위 행(unit_id null), unitId 를 주면 그 단원의 행.
+   * unitId 가 uuid 모양이 아니면 단원 행은 읽지 않는다
+   */
+  listSome(subjectId: string, pick: { unitId: string | null; subjectLevel: boolean }): Promise<KeywordSummary[]>;
+  /**
+   * 본문 포함, body.units 키가 있는 단원 행(unit_id 있음)만. 그 칸의 unit_path 가 다른 단원을 가리킬 수 있어 목차·강 화면이 따로 읽는다.
+   * 반입기(kind=keywords)는 이런 행을 만들지 않아 보통 0행. 거름은 RLS 가 한다
+   */
+  listWithUnitParts(subjectId: string): Promise<KeywordSummary[]>;
   /** 게스트(anon)용: 공개 과목의 게시 요약만. 거름은 DB 함수가 한다 */
   listGuest(subjectId: string): Promise<KeywordSummary[]>;
 };

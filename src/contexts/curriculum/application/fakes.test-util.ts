@@ -2,6 +2,7 @@ import type { CurrentUser } from "@/contexts/access";
 import type { Lesson, KeywordSummary, Track } from "../domain/lesson";
 import type { ContentDeps, ContentRepo, CurriculumDeps, LessonImportInput } from "./ports";
 import type { SummaryUnitRef } from "../domain/summary";
+import { countSummaryBody } from "../domain/summary-unit";
 
 export const learner: CurrentUser = { id: "user", email: "u@x", displayName: null, isAdmin: false, aiLimit: null };
 
@@ -54,7 +55,16 @@ export function fakeDeps(user: CurrentUser | null, seed: { tracks?: Track[]; les
         return lessons.filter((l) => l.subjectId === subjectId);
       },
     },
-    summaries: { list: async (subjectId) => summaries.filter((s) => s.subjectId === subjectId), listGuest: async (subjectId) => summaries.filter((s) => s.subjectId === subjectId && s.status === "published") },
+    summaries: {
+      list: async (subjectId) => summaries.filter((s) => s.subjectId === subjectId),
+      listIndex: async (subjectId) => summaries.filter((s) => s.subjectId === subjectId).map((s) => ({ unitId: s.unitId, trackId: s.trackId, status: s.status })),
+      listCounts: async (subjectId) =>
+        summaries.filter((s) => s.subjectId === subjectId).map((s) => ({ unitId: s.unitId, trackId: s.trackId, status: s.status, ...countSummaryBody(s.body) })),
+      listSome: async (subjectId, { unitId, subjectLevel }) =>
+        summaries.filter((s) => s.subjectId === subjectId && (s.unitId === null ? subjectLevel : s.unitId === unitId)),
+      listWithUnitParts: async (subjectId) => summaries.filter((s) => s.subjectId === subjectId && s.unitId !== null && s.body.units != null),
+      listGuest: async (subjectId) => summaries.filter((s) => s.subjectId === subjectId && s.status === "published"),
+    },
   };
 }
 

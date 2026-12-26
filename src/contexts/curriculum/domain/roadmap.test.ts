@@ -62,6 +62,17 @@ describe("roadmapLayout", () => {
     expect(gap([{ title: "클래스 로딩·링킹·초기화 순서와 위임 모델", label: null }, ...cells(3)])).toBe(plain + 18);
     expect(gap([{ title: "짧은 제목", label: "단원" }, ...cells(3)])).toBe(plain); // 자기 줄 위 이름표는 아래 간격과 무관
   });
+  it("meta 줄(키워드 요약 목차의 수)은 제목 한 줄만큼 자리를 더 쓰고, meta 없는 지도는 그대로", () => {
+    const gap = (c: RoadmapCell[]) => roadmapLayout(c).nodes[3].y - roadmapLayout(c).nodes[0].y;
+    const plain = gap(cells(4));
+    expect(gap(cells(4, { meta: false }))).toBe(plain);
+    expect(roadmapLayout(cells(4, { meta: false }))).toEqual(roadmapLayout(cells(4)));
+    expect(gap(cells(4, { meta: true }))).toBe(plain); // 한 줄 제목 + meta = 두 줄 자리 안
+    const long = "클래스 로딩·링킹·초기화 순서와 위임 모델"; // 3줄 제목
+    expect(gap([{ title: long, label: null, meta: true }, ...cells(3)])).toBe(plain + 36);
+    // 마지막 줄이 3줄 제목 + meta 면 아래를 한 줄 늘린다
+    expect(roadmapLayout([{ title: long, label: null, meta: true }]).height - roadmapLayout([{ title: long, label: null }]).height).toBe(18);
+  });
   it.each([
     ["런타임 영역", false, 1],
     ["컴파일러와 인터프리터", false, 2],
