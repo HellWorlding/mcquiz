@@ -14,6 +14,7 @@ const M = {
   "nav.login": ["로그인", "Log in"],
   "nav.signup": ["가입", "Sign up"],
   "common.loading": ["불러오는 중…", "Loading…"],
+  "common.navigating": ["화면을 여는 중", "Opening page"],
   "common.all": ["전체", "All"],
   "common.start": ["시작", "Start"],
   "common.next": ["다음", "Next"],
