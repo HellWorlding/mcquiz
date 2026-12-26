@@ -15,6 +15,36 @@ describe("unitNoFromTitle", () => {
     expect(unitNoFromTitle("11.2 SQL")).toBe(2);
     expect(unitNoFromTitle("Learning")).toBeNull();
   });
+  it("연도는 강 번호가 아니다 (4자리 연도, 개정·년·학년도가 붙은 숫자)", () => {
+    expect(unitNoFromTitle("2022 개정 교육과정 총론")).toBeNull();
+    expect(unitNoFromTitle("2015 개정 교육과정")).toBeNull();
+    expect(unitNoFromTitle("2015개정 교육과정의 이해")).toBeNull();
+    expect(unitNoFromTitle("2024학년도 기출")).toBeNull();
+    expect(unitNoFromTitle("1999년 개정 법령")).toBeNull();
+    expect(unitNoFromTitle("15 개정 교육과정")).toBeNull();
+    expect(unitNoFromTitle("22년 정리")).toBeNull();
+    expect(unitNoFromTitle("24학년도 대비")).toBeNull();
+    // 4자리 숫자의 끝 세 자리를 번호로 읽지 않는다
+    expect(unitNoFromTitle("2022 과학과 교육과정")).toBeNull();
+    expect(unitNoFromTitle("2024 강의 노트")).toBeNull();
+    expect(unitNoFromTitle("학회 2022 발표")).toBeNull();
+    expect(unitNoFromTitle("Lesson 2024")).toBeNull();
+  });
+  it("연도와 진짜 번호가 같이 있으면 번호를 읽는다", () => {
+    expect(unitNoFromTitle("2022 개정 교육과정 3강")).toBe(3);
+    expect(unitNoFromTitle("2024학년도 1회")).toBe(1);
+    expect(unitNoFromTitle("2024년 5장 정리")).toBe(5);
+  });
+  it("진짜 번호는 그대로", () => {
+    expect(unitNoFromTitle("1강 기초")).toBe(1);
+    expect(unitNoFromTitle("2장 개요")).toBe(2);
+    expect(unitNoFromTitle("3. 제목")).toBe(3);
+    expect(unitNoFromTitle("Lesson 4")).toBe(4);
+    expect(unitNoFromTitle("제1장 총론")).toBe(1);
+    expect(unitNoFromTitle("15. 개정 사항")).toBe(15);
+    expect(unitNoFromTitle("Day12")).toBe(12);
+    expect(unitNoFromTitle("120강 마무리")).toBe(120);
+  });
 });
 
 describe("unitLabel", () => {

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MAX_CHOICES, MIN_CHOICES, parseQuestionFormat } from "../question";
 import { emptyQuestion, type OptionalField, type ParsedQuestion, type ParseResult } from "./types";
+import { unitNoCandidates } from "./unit-no";
 
 /** JSON 키 → 선택 열 (키가 있으면 null 이어도 "적은 것" — 덮어쓰기 때 지운다) */
 const GIVEN_KEYS: [string, OptionalField][] = [
@@ -149,9 +150,9 @@ export function parseJsonQuestions(text: string): ParseResult {
     q.sourcePage = Number.isFinite(sp) ? Math.trunc(sp) : null;
     const unitRaw = item.lecture_no ?? item.unit_no ?? (typeof item.unit === "number" ? item.unit : null) ?? fileUnit;
     q.unitHint = unitRaw ?? null;
-    if (typeof item.unit === "string") {
-      const m = /(\d{1,3})/.exec(item.unit);
-      if (m && q.unitHint === null) q.unitHint = +m[1];
+    if (typeof item.unit === "string" && q.unitHint === null) {
+      // 첫 번호 후보. 연도("2022 개정 교육과정")는 번호로 읽지 않는다
+      q.unitHint = unitNoCandidates(item.unit)[0] ?? null;
     }
     const n = q.choices.length;
     if (n < MIN_CHOICES || n > MAX_CHOICES) q.warnings.push(`선지가 ${n}개입니다 (${MIN_CHOICES}~${MAX_CHOICES}개).`);

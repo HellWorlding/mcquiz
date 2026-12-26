@@ -519,6 +519,30 @@ describe("파일명 단원 추출", () => {
     expect(unitNoFromFilename("Day 12.md")).toBe(12);
     expect(unitNoFromFilename("notes.txt")).toBeNull();
   });
+  it("연도는 번호가 아니다", () => {
+    expect(unitNoFromFilename("2022 개정 교육과정.txt")).toBeNull();
+    expect(unitNoFromFilename("2024학년도_기출.txt")).toBeNull();
+    expect(unitNoFromFilename("22년 기출.txt")).toBeNull();
+    expect(unitNoFromFilename("2022 과학.txt")).toBeNull();
+    expect(unitNoFromFilename("2024 회의.txt")).toBeNull();
+    expect(unitNoFromFilename("2022 개정_3강.txt")).toBe(3);
+    expect(unitNoFromFilename("2024 기출 7.txt")).toBe(7);
+  });
+});
+
+describe("JSON: unit 문자열의 연도", () => {
+  const one = (unit: string) =>
+    parseJsonQuestions(JSON.stringify([{ prompt: "질문?", unit, correct_choice: 1, choices: ["가", "나", "다", "라"] }])).questions[0].unitHint;
+  it("연도는 단원 번호로 읽지 않는다", () => {
+    expect(one("2022 개정 교육과정")).toBeNull();
+    expect(one("2024학년도 기출")).toBeNull();
+    expect(one("15 개정 교육과정")).toBeNull();
+  });
+  it("진짜 번호는 읽는다", () => {
+    expect(one("3강 기초")).toBe(3);
+    expect(one("Unit 12")).toBe(12);
+    expect(one("2022 개정 교육과정 4강")).toBe(4);
+  });
 });
 
 describe("한 파일에 문제지 + 뒤쪽 정답·해설 블록", () => {

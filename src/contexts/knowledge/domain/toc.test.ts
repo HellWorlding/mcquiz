@@ -24,6 +24,14 @@ describe("목차·파일명", () => {
     expect(unitNoFromFilename("2024 1강.txt")).toBe(1);
     expect(unitNoFromFilename("notes.txt")).toBeNull();
   });
+  it("unitNoFromFilename: 연도는 번호가 아니다", () => {
+    expect(unitNoFromFilename("2022 개정 교육과정.md")).toBeNull();
+    expect(unitNoFromFilename("2024학년도 기출.pdf")).toBeNull();
+    expect(unitNoFromFilename("15개정 해설.txt")).toBeNull();
+    expect(unitNoFromFilename("2022 과학.txt")).toBeNull();
+    expect(unitNoFromFilename("2015 개정 2강.txt")).toBe(2);
+    expect(unitNoFromFilename("2024 자료 9.md")).toBe(9);
+  });
   it("resolveUnitByFilename: 상위 지정 → 최상위 → 아무 것", () => {
     const units = [
       { id: "a", no: 3, title: "A", parentId: "p1" },

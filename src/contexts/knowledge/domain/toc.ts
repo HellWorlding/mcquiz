@@ -25,14 +25,22 @@ export function parseToc(text: string): TocRow[] {
   return rows;
 }
 
-/** 파일명에서 단원 번호를 찾는다 ("31강 교원.txt", "part3.md", 숫자가 하나뿐인 이름). 못 찾으면 null */
+/**
+ * 단원 번호가 될 수 있는 숫자 (1~3자리, 캡처 1개). 더 긴 숫자의 일부("2022"의 "202")와 뒤에 개정·년·학년도가 붙은 숫자(연도)는 아니다.
+ * catalog 의 import/unit-no.ts 와 같은 규칙 (domain 은 다른 컨텍스트를 import 하지 않는다)
+ */
+const UNIT_NO = String.raw`(?<!\d)(\d{1,3})(?!\d|\s*(?:개정|년|학년도))`;
+const FILE_NO_SUFFIX = new RegExp(String.raw`${UNIT_NO}\s*(?:강|차시|단원|과|회)`);
+const FILE_NO_PREFIX = new RegExp(String.raw`(?:part|파트|day|unit)\s*[-_ ]?${UNIT_NO}`, "i");
+const ANY_NO = new RegExp(UNIT_NO, "g");
+
+/** 파일명에서 단원 번호를 찾는다 ("31강 교원.txt", "part3.md", 숫자가 하나뿐인 이름). 연도("2022 개정")는 번호가 아니다. 못 찾으면 null */
 export function unitNoFromFilename(name: string): number | null {
   const base = name.replace(/\.[a-z0-9]+$/i, "");
-  const m = /(\d{1,3})\s*(?:강|차시|단원|과|회)/.exec(base) ?? /(?:part|파트|day|unit)\s*[-_ ]?(\d{1,3})/i.exec(base);
+  const m = FILE_NO_SUFFIX.exec(base) ?? FILE_NO_PREFIX.exec(base);
   if (m) return +m[1];
-  const nums = base.match(/\d{1,3}/g);
-  if (nums && nums.length === 1) return +nums[0];
-  return null;
+  const nums = [...base.matchAll(ANY_NO)];
+  return nums.length === 1 ? +nums[0][1] : null;
 }
 
 /** 목차 파일을 먼저 처리해야 나머지 파일이 단원에 연결된다 */
