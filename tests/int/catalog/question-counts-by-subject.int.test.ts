@@ -43,12 +43,13 @@ describe("catalog.question_counts_by_subject", () => {
     const st = await cat().from("question_sets").insert([{ subject_id: pub, title: `가상 세트 ${tag}` }, { subject_id: hidden, title: `가상 제한 세트 ${tag}` }]).select("id, subject_id");
     if (st.error) throw st.error;
     const setOf = (s: string) => st.data.find((r) => r.subject_id === s)!.id;
+    // 여러 행을 한 번에 넣으면 PostgREST 가 빠진 열을 null 로 보낸다(기본값 미적용) → kind 를 모든 행에 적는다
     const { error } = await cat().from("questions").insert([
-      { subject_id: pub, set_id: setOf(pub), unit_id: u.data.id, ord: 1, prompt: `가상 문항 1 ${tag}`, correct_choice: 1 },
-      { subject_id: pub, set_id: setOf(pub), unit_id: u.data.id, ord: 2, prompt: `가상 문항 2 ${tag}`, correct_choice: 1 },
-      { subject_id: pub, set_id: setOf(pub), unit_id: null, ord: 3, prompt: `가상 문항 3 ${tag}`, correct_choice: 1 },
+      { subject_id: pub, kind: "normal", set_id: setOf(pub), unit_id: u.data.id, ord: 1, prompt: `가상 문항 1 ${tag}`, correct_choice: 1 },
+      { subject_id: pub, kind: "normal", set_id: setOf(pub), unit_id: u.data.id, ord: 2, prompt: `가상 문항 2 ${tag}`, correct_choice: 1 },
+      { subject_id: pub, kind: "normal", set_id: setOf(pub), unit_id: null, ord: 3, prompt: `가상 문항 3 ${tag}`, correct_choice: 1 },
       { subject_id: pub, kind: "check", lesson_id: ls.data.id, unit_id: u.data.id, ord: 1, prompt: `가상 확인 ${tag}`, correct_choice: 1 },
-      { subject_id: hidden, set_id: setOf(hidden), ord: 1, prompt: `가상 제한 문항 ${tag}`, correct_choice: 1 },
+      { subject_id: hidden, kind: "normal", set_id: setOf(hidden), ord: 1, prompt: `가상 제한 문항 ${tag}`, correct_choice: 1 },
     ]);
     if (error) throw error;
 
