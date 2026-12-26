@@ -8,9 +8,9 @@ import { continueLine, continueSubjects, recentSubjects, withLessonActivity, typ
 import { parseQuizParams, type QuizSearchParams as DomainQuizSearchParams } from "../domain/quiz";
 import { checkAttemptedCount, checkIdsOf, withCheckScope } from "./check-question";
 import { questionNumbers as numberLabels } from "../domain/runner";
-import type { LearningUnit, NoteItem, QuizQuestion, ResumeState, SavedBoxSummary, SubjectActivity, UnfinishedSession, UnitAttemptCounts, UnitProgressRow, UnitRoundScores } from "../domain/types";
-import { pageLearningDeps, sessionCatalogApi } from "../infrastructure/session-deps";
-import { confusedCarryIds, examOnlyBlock, getSession, hidesUnits, listUnfinishedSessions as listUnfinished, resolveQuizIds, scopeTitle, EXAM_ONLY_ERROR } from "../application/quiz";
+import type { LearningUnit, NoteItem, QuizQuestion, ResumeState, SavedBoxSummary, SubjectActivity, UnitRoundScores } from "../domain/types";
+import { pageLearningDeps, sessionCatalogApi, sessionPracticeOverview } from "../infrastructure/session-deps";
+import { confusedCarryIds, examOnlyBlock, getSession, hidesUnits, resolveQuizIds, scopeTitle, EXAM_ONLY_ERROR } from "../application/quiz";
 import { savedBoxSummary as summary, savedIdsFor, visibleSavedIds } from "../application/saved-box";
 import { listNotes, notesFor } from "../application/notes";
 import { latestLesson, listLessonProgress } from "../application/lesson-progress";
@@ -22,7 +22,8 @@ import { hiddenSets, hiddenUnitIdsFor, listHidden } from "../application/hidden"
 import { expandHiddenUnits, EMPTY_HIDDEN, type HiddenItem, type HiddenSets } from "../domain/hidden";
 import { buildWorksheet, type Worksheet } from "../application/worksheet";
 import { parseUnitIds, parseWorksheetMode, type QueryValue, type WorksheetMode } from "../domain/worksheet";
-import { attemptCounts, rankSolvedSubjects, rankSubjects, subjectActivity as activity, unitAttemptCountMap, unitProgress as progress, unitRoundScoreMap } from "../application/stats";
+import { attemptCounts, practiceOverview, rankSolvedSubjects, rankSubjects, subjectActivity as activity, unitRoundScoreMap } from "../application/stats";
+import type { PracticeOverviewView } from "../domain/practice-overview";
 
 /** 퀴즈 주소 + "개념 확인 포함" 거름망(check=1). 거름망은 화면 규칙이라 로더가 범위에 싣는다 */
 export type QuizSearchParams = DomainQuizSearchParams & { check?: string };
@@ -172,24 +173,12 @@ export async function listSolvedSubjects(): Promise<Subject[]> {
   return r.ok ? r.data : list;
 }
 
-/** 과목 안에서 아직 끝내지 않은 내 퀴즈 (이어서 풀기 목록) */
-export async function listUnfinishedSessions(subjectId: string): Promise<UnfinishedSession[]> {
-  return listUnfinished(await pageLearningDeps(), subjectId);
-}
-
-/** unit_id → 회독 k → { n, correct }. 비로그인은 빈 객체 */
-export async function getUnitRoundScores(subjectId: string): Promise<UnitRoundScores> {
-  return unitRoundScoreMap(await pageLearningDeps(), subjectId);
-}
-
-/** unit_id → 풀이 횟수 k → { n, correct } (옛 getUnitRounds) */
-export async function getUnitAttemptCounts(subjectId: string): Promise<UnitAttemptCounts> {
-  return unitAttemptCountMap(await pageLearningDeps(), subjectId);
-}
-
-/** 끝내지 않은 세션별·단원별 진행 */
-export async function getUnitProgress(subjectId: string): Promise<UnitProgressRow[]> {
-  return progress(await pageLearningDeps(), subjectId);
+/**
+ * 문제 풀기 과목 화면의 숫자 (DB 함수 한 번): 단원별 문항 수·풀이 분포·회독 점수·이어서 풀기 진행·끝내지 않은 퀴즈.
+ * 사용자 조회를 기다리지 않고 바로 보낸다(사용자는 DB 가 세션 토큰으로 정한다). 요청당 실행기를 거치지 않는 한 번의 조회다
+ */
+export async function loadPracticeOverview(subjectId: string): Promise<PracticeOverviewView> {
+  return practiceOverview(await sessionPracticeOverview(), subjectId);
 }
 
 /** 저장함 화면 요약 (옛 getWeakSummary). 게스트는 null */

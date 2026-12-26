@@ -29,6 +29,26 @@ const sessionCatalog = cache(async () => {
 
 export const catalogApi = async () => (await sessionCatalog()).api;
 
+/**
+ * 사용자 조회(auth.getUser + 프로필)를 기다리지 않는 세션 클라이언트 읽기. 보이는 범위는 DB 정책(RLS)만 정한다:
+ * 비로그인(anon)은 공개 과목만, 로그인은 읽을 수 있는 과목(readable_subject_ids)만. 그래서 코드의 게스트 거름(publicOnly)이 필요 없다.
+ * 사용자에 따라 코드가 다르게 읽는 것(관리자 검사·게스트 거름)은 여기 두지 않는다
+ */
+const rlsCatalog = cache(async () => {
+  const deps = makeCatalogDeps(await sessionDb(), null, { ai: null });
+  return { deps, api: makeApi(deps) };
+});
+
+/** 과목 하나 (RLS 만으로 거른다). 사용자 조회를 기다리지 않으므로 화면이 과목과 사용자를 함께 읽을 때 쓴다. 읽을 수 없으면 null */
+export async function getSubjectByRls(id: string): Promise<Subject | null> {
+  return (await rlsCatalog()).deps.subjects.byId(id, { publicOnly: false });
+}
+
+/** 단원 트리 (RLS 만으로 거른다). 사용자 조회를 기다리지 않는다. 요청당 실행기(requestLimiter)를 거치지 않는 조회 한 번 */
+export async function getUnitTreeByRls(subjectId: string): Promise<TreeNode<Unit>[]> {
+  return (await rlsCatalog()).api.unitTree(subjectId);
+}
+
 export async function listSubjects(): Promise<Subject[]> {
   return (await catalogApi()).listSubjects();
 }
