@@ -13,6 +13,7 @@ import { serviceDb, tempSubject, userDb } from "../helpers";
  *  - cDraft   공개 과목, 초안 레슨의 확인 문항 (편집자=관리자만)
  *  - cOrphan  공개 과목, 레슨에서 떨어진 확인 문항 (편집자=관리자만)
  *  - nHidden  제한 과목 보통 문항 (멤버·관리자만)
+ *  - cHidden  제한 과목, 게시 레슨의 확인 문항 (멤버·관리자만)
  *  - nMine    개인 과목 보통 문항 (주인만, 관리자도 못 봄)
  *  - cMine    개인 과목, 레슨에서 떨어진 확인 문항 (주인=편집자만)
  * 이름·문장은 전부 지어낸 것이다.
@@ -27,8 +28,8 @@ type QInsert = Database["catalog"]["Tables"]["questions"]["Insert"];
 describe("선지 읽기 정책 (문항 키로 확인)", () => {
   const cleanups: (() => Promise<void>)[] = [];
   const cat = () => admin.schema("catalog");
-  const q: Record<"nPub" | "cPub" | "cDraft" | "cOrphan" | "nHidden" | "nMine" | "cMine", string> = {
-    nPub: "", cPub: "", cDraft: "", cOrphan: "", nHidden: "", nMine: "", cMine: "",
+  const q: Record<"nPub" | "cPub" | "cDraft" | "cOrphan" | "nHidden" | "cHidden" | "nMine" | "cMine", string> = {
+    nPub: "", cPub: "", cDraft: "", cOrphan: "", nHidden: "", cHidden: "", nMine: "", cMine: "",
   };
   let member: Client, outsider: Client, owner: Client, boss: Client;
 
@@ -65,11 +66,18 @@ describe("선지 읽기 정책 (문항 키로 확인)", () => {
     q.cDraft = await mustQ({ subject_id: pub.id, kind: "check", lesson_id: draft, ord: 1, prompt: `초안 확인 ${tag}`, correct_choice: 1 });
     q.cOrphan = await mustQ({ subject_id: pub.id, kind: "check", lesson_id: null, ord: 2, prompt: `떨어진 확인 ${tag}`, correct_choice: 1 });
 
-    // 제한 과목: 멤버 한 명
+    // 제한 과목: 멤버 한 명, 게시 레슨 하나
     const hidden = await tempSubject("restricted");
     cleanups.push(hidden.cleanup);
     const hiddenSet = await mustSet(hidden.id, `숨은 세트 ${tag}`);
     q.nHidden = await mustQ({ subject_id: hidden.id, set_id: hiddenSet, ord: 1, prompt: `제한 보통 ${tag}`, correct_choice: 1 });
+    const hu = await cat().from("units").insert({ subject_id: hidden.id, title: `숨은 단원 ${tag}` }).select("id").single();
+    if (hu.error) throw hu.error;
+    const hl = await admin.schema("curriculum").from("lessons")
+      .insert({ subject_id: hidden.id, unit_id: hu.data.id, title: `숨은 레슨 ${tag}`, body_md: "본문", status: "published" })
+      .select("id").single();
+    if (hl.error) throw hl.error;
+    q.cHidden = await mustQ({ subject_id: hidden.id, kind: "check", lesson_id: hl.data.id, ord: 1, prompt: `제한 확인 ${tag}`, correct_choice: 1 });
 
     const m = await userDb(`choices-member-${tag}@test.local`);
     member = m.db;
@@ -109,10 +117,10 @@ describe("선지 읽기 정책 (문항 키로 확인)", () => {
   const names = (ids: Iterable<string>) => [...ids].map((id) => Object.entries(q).find(([, v]) => v === id)![0]).sort();
 
   const cases: [string, () => Client, (keyof typeof q)[]][] = [
-    ["제한 과목 멤버", () => member, ["cPub", "nHidden", "nPub"]],
+    ["제한 과목 멤버", () => member, ["cHidden", "cPub", "nHidden", "nPub"]],
     ["제한 과목 비멤버", () => outsider, ["cPub", "nPub"]],
     ["개인 과목 주인", () => owner, ["cMine", "cPub", "nMine", "nPub"]],
-    ["관리자", () => boss, ["cDraft", "cOrphan", "cPub", "nHidden", "nPub"]],
+    ["관리자", () => boss, ["cDraft", "cHidden", "cOrphan", "cPub", "nHidden", "nPub"]],
     ["게스트(anon)", () => anon(), ["nPub"]],
   ];
 
@@ -149,20 +157,41 @@ describe("선지 읽기 정책 (문항 키로 확인)", () => {
     expect(ins.error).toBeNull();
     const id = ins.data!.id;
     const upd = await boss.schema("catalog").from("choices").update({ text: `고친 선지 ${tag}` }).eq("id", id).select("text");
+    expect(upd.error).toBeNull();
     expect(upd.data).toEqual([{ text: `고친 선지 ${tag}` }]);
     const del = await boss.schema("catalog").from("choices").delete().eq("id", id).select("id");
+    expect(del.error).toBeNull();
     expect(del.data).toEqual([{ id }]);
 
     // 관리자도 개인 과목 문항에는 선지를 넣을 수 없다
     const mine = await boss.schema("catalog").from("choices").insert({ question_id: q.nMine, ord: 5, text: "x" });
     expect(mine.error).not.toBeNull();
+    // 관리자도 개인 과목 선지를 고치거나 지우지 못한다(보이지 않으니 0행)
+    const mineUpd = await boss.schema("catalog").from("choices").update({ text: "x" }).eq("question_id", q.nMine).select("id");
+    expect(mineUpd.error).toBeNull();
+    expect(mineUpd.data).toEqual([]);
+    const mineDel = await boss.schema("catalog").from("choices").delete().eq("question_id", q.nMine).select("id");
+    expect(mineDel.error).toBeNull();
+    expect(mineDel.data).toEqual([]);
+    // 제한 과목 멤버(관리자 아님)는 그 과목 문항을 읽을 수 있어도 선지를 쓸 수 없다
+    const memIns = await member.schema("catalog").from("choices").insert({ question_id: q.nHidden, ord: 5, text: "x" });
+    expect(memIns.error).not.toBeNull();
+    const memUpd = await member.schema("catalog").from("choices").update({ text: "x" }).eq("question_id", q.nHidden).select("id");
+    expect(memUpd.error).toBeNull();
+    expect(memUpd.data).toEqual([]);
     // 일반 사용자는 읽을 수 있는 문항이어도 선지를 쓸 수 없다
     const user = await outsider.schema("catalog").from("choices").insert({ question_id: q.nPub, ord: 5, text: "x" });
     expect(user.error).not.toBeNull();
     const userUpd = await outsider.schema("catalog").from("choices").update({ text: "x" }).eq("question_id", q.nPub).select("id");
-    expect(userUpd.data ?? []).toEqual([]);
+    expect(userUpd.error).toBeNull();
+    expect(userUpd.data).toEqual([]);
     // 주인도 개인 과목 선지를 표에 직접 쓰지 못한다(함수로만)
     const own = await owner.schema("catalog").from("choices").insert({ question_id: q.nMine, ord: 5, text: "x" });
     expect(own.error).not.toBeNull();
+    // 막힌 쓰기 뒤에도 선지는 그대로 4개다
+    const after = await cat().from("choices").select("question_id, text").in("question_id", [q.nPub, q.nHidden, q.nMine]);
+    expect(after.error).toBeNull();
+    expect(after.data!.length).toBe(12);
+    expect(after.data!.every((r) => r.text !== "x")).toBe(true);
   });
 });

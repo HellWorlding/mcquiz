@@ -12,6 +12,11 @@
 --
 -- 관리자 쓰기 정책(for all)은 읽기에도 OR 로 끼어들어 같은 전체 훑기를 했고, 반입(apply_import) 때 선지 행마다 돌았다.
 -- 같은 뜻의 exists 모양으로 바꾼다. 열·인덱스는 더하지 않는다(타입 재생성 없음).
+--
+-- alter policy 는 catalog.choices 에 배타 잠금을 잡는다. 운영 중 적용이라 긴 선지 읽기 뒤에서 기다리며
+-- 다른 선지 읽기를 모두 줄 세우지 않도록 잠금 대기를 5초로 끊는다(넘으면 배포가 실패하고 다시 돌리면 된다).
+
+set local lock_timeout = '5s';
 
 alter policy "choices: read" on catalog.choices
   using (exists (select 1 from catalog.questions q where q.id = choices.question_id));
