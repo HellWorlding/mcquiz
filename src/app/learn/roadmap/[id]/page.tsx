@@ -21,14 +21,14 @@ export default async function RoadmapPage({ params, searchParams }: { params: Pr
   const user = await getCurrentUser();
   const wanted = Array.isArray(track) ? track[0] : track;
   if (!user) redirect(`/login?next=${encodeURIComponent(`/learn/roadmap/${id}${wanted ? `?track=${encodeURIComponent(wanted)}` : ""}`)}`);
-  const [subject, map, units, progress] = await Promise.all([getSubject(id), loadLessonMap(id), listUnits(id), loadLessonProgress(id).catch(() => [])]);
+  const unitsP = listUnits(id);
+  // 숨긴 단원(하위 포함)의 레슨은 지도에서 뺀다 (D-053). 숨김 조회도 같은 묶음에서 함께 보낸다
+  const [subject, map, units, progress, hiddenUnits] = await Promise.all([getSubject(id), loadLessonMap(id), unitsP, loadLessonProgress(id).catch(() => []), loadHiddenUnitIds(unitsP)]);
   if (!subject) notFound();
   if (!map.lessons.ok || !map.tracks.ok) {
     const t = await getT();
     return <p role="alert" className="card text-bad">{t("roadmap.load_failed")}</p>;
   }
-  // 숨긴 단원(하위 포함)의 레슨은 지도에서 뺀다 (D-053)
-  const hiddenUnits = await loadHiddenUnitIds(units);
   const lessons = map.lessons.data.filter((l) => !hiddenUnits.has(l.unitId));
   const completedIds = progress.filter(isCompleted).map((p) => p.lessonId);
   const { stops, options, trackId } = buildRoadmap(lessons, units, map.tracks.data, {

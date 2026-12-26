@@ -21,7 +21,8 @@ export default async function LearnModePage({ params, searchParams }: { params: 
   const user = await getCurrentUser();
   const editing = !!user && (Array.isArray(edit) ? edit[0] : edit) === "hide";
   // 숨긴 대분류·과목은 모드 목록에서 뺀다 (D-053). 숨기기 모드에서는 과목이 하나 남아도 목록에 머문다
-  const step = await loadModeStep(mode, (Array.isArray(cat) ? cat[0] : cat) || undefined, user ? await loadHidden() : undefined, { noSkip: editing });
+  // 숨김 조회와 읽기 모델은 함께 기다린다
+  const step = await loadModeStep(mode, (Array.isArray(cat) ? cat[0] : cat) || undefined, user ? loadHidden() : undefined, { noSkip: editing });
   if (!step.ok) {
     const t = await getT();
     return <p role="alert" className="card text-bad">{t("learn.load_failed")}</p>;

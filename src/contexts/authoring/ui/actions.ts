@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import type { Result } from "@/shared/result";
 import { updateLimitSettings, type LimitSettings, type LimitSettingsPatch } from "../application/limit-settings";
 import { deleteMySet, type DeleteMySetOutput } from "../application/my-sets";
-import { createVariants, type CreateVariantsInput } from "../application/create-variants";
+import type { CreateVariantsInput } from "../application/create-variants";
 import { sessionLimitDeps, sessionMySetsDeps, sessionVariantDeps } from "./deps";
 import { checkActionInput, type VariantActionResult } from "./variant-view";
 
@@ -23,7 +23,8 @@ export async function deleteMySetAction(input: { setId: string }): Promise<Resul
 export async function createVariantsAction(input: CreateVariantsInput): Promise<VariantActionResult> {
   const checked = checkActionInput(input);
   if (!checked.ok) return checked;
-  const deps = await sessionVariantDeps();
+  // 변형 만들기 use case(마크다운 검사기 포함)는 이 버튼을 눌렀을 때만 불러온다
+  const [deps, { createVariants }] = await Promise.all([sessionVariantDeps(), import("../application/create-variants")]);
   if (!deps) return { ok: false, code: "unavailable", error: "unavailable" };
   return createVariants(deps, checked.data);
 }

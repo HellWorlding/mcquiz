@@ -1,7 +1,7 @@
 import type { CurrentUser } from "@/contexts/access";
 import { adminDb } from "@/shared/db/admin";
 import type { Db } from "@/shared/db/types";
-import { authoringModels } from "./make-deps";
+import { authoringModels } from "./models";
 import type { ExtractedTextSink, SafeExtractPort, UploadIntakeDeps } from "../application/upload-intake";
 import { jobRepo } from "./supabase/job.repo";
 import { handleUploadRequest } from "./upload-route";

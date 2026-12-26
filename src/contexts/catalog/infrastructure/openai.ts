@@ -1,6 +1,3 @@
-import OpenAI from "openai";
-import { zodTextFormat } from "openai/helpers/zod";
-import { z } from "zod";
 import { env, hasOpenAI } from "@/shared/env";
 import type { AiParser } from "../application/ports";
 import { emptyQuestion, type ParsedQuestion } from "../domain/import/types";
@@ -15,23 +12,43 @@ import { emptyQuestion, type ParsedQuestion } from "../domain/import/types";
  */
 export type UnitExcerptProvider = (subjectId: string, unitIds: string[]) => Promise<{ unitId: string; text: string }[]>;
 
-const AiQuestion = z.object({
-  no: z.number().nullable(),
-  prompt: z.string(),
-  choices: z.array(z.object({ text: z.string(), explanation: z.string().nullable() })),
-  correct_choice: z.number().nullable(),
-  explanation: z.string().nullable(),
-  hint: z.string().nullable(),
-  unit_no: z.number().nullable(),
-});
-const AiQuestions = z.object({ questions: z.array(AiQuestion) });
-const AiUnitPick = z.object({ unit_id: z.string().nullable(), confidence: z.number() });
+/**
+ * OpenAI SDK·zod 와 응답 스키마는 처음 AI 를 부를 때 불러온다(콜드 스타트 단축).
+ * 이 파일은 catalog 조립(make-deps)을 거쳐 홈·풀이·저장함 같은 일반 화면에도 실리기 때문이다.
+ */
+async function loadSdk() {
+  const [{ default: OpenAI }, { zodTextFormat }, { z }] = await Promise.all([import("openai"), import("openai/helpers/zod"), import("zod")]);
+  const AiQuestion = z.object({
+    no: z.number().nullable(),
+    prompt: z.string(),
+    choices: z.array(z.object({ text: z.string(), explanation: z.string().nullable() })),
+    correct_choice: z.number().nullable(),
+    explanation: z.string().nullable(),
+    hint: z.string().nullable(),
+    unit_no: z.number().nullable(),
+  });
+  return {
+    client: () => new OpenAI({ apiKey: env.openaiApiKey }),
+    questionsFormat: zodTextFormat(z.object({ questions: z.array(AiQuestion) }), "questions"),
+    unitPickFormat: zodTextFormat(z.object({ unit_id: z.string().nullable(), confidence: z.number() }), "unit_pick"),
+  };
+}
+
+let sdk: ReturnType<typeof loadSdk> | null = null;
+function lazySdk() {
+  // 불러오기가 실패하면 다음 호출에서 다시 시도한다
+  sdk ??= loadSdk().catch((e) => {
+    sdk = null;
+    throw e;
+  });
+  return sdk;
+}
 
 export function openAiParser(opts: { excerpts?: UnitExcerptProvider } = {}): AiParser | null {
   if (!hasOpenAI()) return null;
-  const client = () => new OpenAI({ apiKey: env.openaiApiKey });
   return {
     async parseQuestions(text) {
+      const { client, questionsFormat } = await lazySdk();
       const res = await client().responses.parse({
         model: env.openaiModel,
         store: false, // 문제지 원문·스크립트를 OpenAI 쪽에 남기지 않는다
@@ -43,7 +60,7 @@ export function openAiParser(opts: { excerpts?: UnitExcerptProvider } = {}): AiP
           },
           { role: "user", content: text.slice(0, 60_000) },
         ],
-        text: { format: zodTextFormat(AiQuestions, "questions") },
+        text: { format: questionsFormat },
       });
       const parsed = res.output_parsed;
       if (!parsed) return null;
@@ -71,6 +88,7 @@ export function openAiParser(opts: { excerpts?: UnitExcerptProvider } = {}): AiP
         const list = await opts.excerpts(subjectId, candidateUnitIds);
         excerpts = list.map((s) => `## unit ${s.unitId}\n${s.text.slice(0, 1500)}`).join("\n\n");
       }
+      const { client, unitPickFormat } = await lazySdk();
       const res = await client().responses.parse({
         model: env.openaiModel,
         store: false, // 문제지 원문·스크립트를 OpenAI 쪽에 남기지 않는다
@@ -85,7 +103,7 @@ export function openAiParser(opts: { excerpts?: UnitExcerptProvider } = {}): AiP
             content: `# 단원 목차\n${toc}\n\n# 후보 단원 스크립트\n${excerpts || "(없음)"}\n\n# 문항\n${q.prompt}\n${q.choices.map((c, i) => `${i + 1}) ${c.text}`).join("\n")}`,
           },
         ],
-        text: { format: zodTextFormat(AiUnitPick, "unit_pick") },
+        text: { format: unitPickFormat },
       });
       const pick = res.output_parsed;
       if (!pick?.unit_id || !units.some((u) => u.id === pick.unit_id)) return null;

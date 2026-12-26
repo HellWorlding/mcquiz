@@ -8,7 +8,6 @@ import type { LimitSettingsDeps } from "../application/limit-settings";
 import type { MySetsDeps } from "../application/my-sets";
 import { jobRepo } from "../infrastructure/supabase/job.repo";
 import type { AuthoringDeps } from "../application/ports";
-import { makeVariantDeps } from "../infrastructure/make-deps";
 import { settingsRepo } from "../infrastructure/supabase/settings.repo";
 
 /** 세션 사용자 + RLS 클라이언트 (한도 설정 화면 로더·액션 공용) */
@@ -36,7 +35,8 @@ export async function sessionMySetsDeps(): Promise<MySetsDeps> {
 export async function sessionVariantDeps(): Promise<AuthoringDeps | null> {
   // 화면 조건(isVariantEnabled)과 같게: OpenAI 키가 없으면 접수(admit)에 닿기 전에 막는다
   if (!hasOpenAI()) return null;
-  const [db, user] = await Promise.all([sessionDb(), getCurrentUser()]);
+  // 생성·검증 어댑터와 모든 컨텍스트 조립은 버튼을 눌렀을 때만 불러온다(풀이·저장함 화면의 콜드 스타트 단축)
+  const [db, user, { makeVariantDeps }] = await Promise.all([sessionDb(), getCurrentUser(), import("../infrastructure/make-deps")]);
   const r = await makeVariantDeps(db, user);
   return r.ok ? r.data : null;
 }

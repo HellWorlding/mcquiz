@@ -2,8 +2,9 @@ import Link from "next/link";
 import { requireUser } from "@/contexts/access/server";
 import { listSolvedSubjects, loadSavedBox } from "@/contexts/learning/ui/loaders";
 import { SavedBoxView } from "@/contexts/learning/ui/components/SavedBoxView";
-import { listSets } from "@/contexts/catalog/ui/loaders";
-import { VariantButton, isVariantEnabled } from "@/contexts/authoring/ui";
+// authoring/ui 묶음 대신 필요한 두 파일만: 묶음은 생성 기능 전체(의존 조립·OpenAI SDK)를 끌고 온다
+import { isVariantEnabled } from "@/contexts/authoring/ui/variant-gate";
+import { VariantButton } from "@/contexts/authoring/ui/components/VariantButton";
 import { getT } from "@/shared/i18n/server";
 
 export const metadata = { title: "저장된 문항" };
@@ -18,14 +19,10 @@ export default async function SavedPage({ searchParams }: { searchParams: Promis
   const [subjects, variantEnabled] = await Promise.all([listSolvedSubjects(), isVariantEnabled()]);
   const current = subjects.find((s) => s.id === subject) ?? subjects[0];
   if (!current) return <p className="card text-muted">{t("saved.no_solved_subject")}</p>;
-  const [saved, setsR] = await Promise.all([
-    loadSavedBox(current.id, { examOnly: !!current.examOnly }),
-    // 세트 목록을 못 읽어도 저장함은 떠야 한다(세트는 묶기 방식만 바꾼다) → 단원 묶기로 후퇴
-    current.examOnly ? listSets(current.id) : Promise.resolve({ ok: true as const, data: [] }),
-  ]);
-  const sets = setsR.ok ? setsR.data : [];
+  // 모의고사 전용 과목의 세트(회차) 목록도 함께 온다: 요약이 읽은 것을 다시 읽지 않는다. 못 읽으면 빈 목록 → 단원 묶기로 후퇴
+  const saved = await loadSavedBox(current.id, { examOnly: !!current.examOnly });
   const loadFailed = !saved.ok;
-  const { summary, questions, units, roundScores, checkIds, checkAttempted } = saved.ok ? saved.data : { summary: null, questions: [], units: [], roundScores: {} as Record<string, never>, checkIds: [], checkAttempted: 0 };
+  const { summary, questions, units, roundScores, checkIds, checkAttempted, sets } = saved.ok ? saved.data : { summary: null, questions: [], units: [], roundScores: {} as Record<string, never>, checkIds: [], checkAttempted: 0, sets: [] };
   return (
     <section className="flex flex-col gap-4">
       <h1 className="text-2xl font-bold">{t("saved.title")}</h1>

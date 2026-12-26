@@ -1,4 +1,5 @@
 import { err, type Result } from "@/shared/result";
+import { chunk, mapLimit, DB_CONCURRENCY } from "@/shared/async";
 import type { PrintQuestion, Question, QuestionFormat, QuestionScope, QuestionSet } from "../domain/types";
 import { isQuestionFormat } from "../domain/question";
 import { collectionSubtreeIds } from "../domain/collection";
@@ -39,20 +40,22 @@ export async function lessonCheckIds(deps: CatalogDeps, lessonId: string): Promi
   return deps.questions.idsInLesson(lessonId);
 }
 
+/** id 목록 조회 한 번에 넣는 개수 (PostgREST in() 주소 길이 제한) */
+const ID_CHUNK = 200;
+
 /** 문항 + 선지를 id 순서 그대로 (RLS 적용) */
 export async function questionsByIds(deps: CatalogDeps, ids: string[]): Promise<Question[]> {
   if (ids.length === 0) return [];
-  const out: Question[] = [];
-  // in() 길이 제한을 피하려고 200개씩 나눠 조회
-  for (let i = 0; i < ids.length; i += 200) out.push(...(await deps.questions.byIds(ids.slice(i, i + 200))));
+  // in() 길이 제한을 피하려고 200개씩 나눠 조회. 조각은 동시에 최대 DB_CONCURRENCY 개씩 보낸다
+  const out = (await mapLimit(chunk(ids, ID_CHUNK), DB_CONCURRENCY, (part) => deps.questions.byIds(part))).flat();
   const order = new Map(ids.map((id, i) => [id, i]));
   return out.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
 }
 
 /** 문제지 인쇄용 문항(필요한 열만)을 id 순서 그대로 (RLS 적용) */
 export async function printQuestionsByIds(deps: CatalogDeps, ids: string[]): Promise<PrintQuestion[]> {
-  const out: PrintQuestion[] = [];
-  for (let i = 0; i < ids.length; i += 200) out.push(...(await deps.questions.printRowsByIds(ids.slice(i, i + 200))));
+  if (ids.length === 0) return [];
+  const out = (await mapLimit(chunk(ids, ID_CHUNK), DB_CONCURRENCY, (part) => deps.questions.printRowsByIds(part))).flat();
   const order = new Map(ids.map((id, i) => [id, i]));
   return out.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
 }
