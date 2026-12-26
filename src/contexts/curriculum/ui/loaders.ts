@@ -19,6 +19,13 @@ export async function loadLessonMap(subjectId: string, trackId?: TrackId) {
   return { tracks, lessons, canEdit };
 }
 
+/** 트랙과 레슨 메타만 (편집 권한을 쓰지 않는 다음 레슨 계산용) */
+async function loadLessonMeta(subjectId: string) {
+  const deps = await sessionDeps();
+  const [tracks, lessons] = await Promise.all([listTracks(deps, subjectId), listLessonMeta(deps, { subjectId })]);
+  return { tracks, lessons };
+}
+
 /**
  * 키워드 요약 화면: 단원 목록(다른 컨텍스트 로더가 준 것)을 기다리는 동안 요약 행을 함께 읽는다.
  * 비로그인(게스트)은 공개 과목의 게시 요약만 주는 DB 함수(guest_summaries)로 읽는다 — 서비스 키·코드 거름 없음
@@ -30,15 +37,14 @@ export async function loadSummaryView(subjectId: string, units: Promise<SummaryU
 }
 
 /**
- * 레슨 책 보기용: 본문 포함 한 편과 편집 권한. 읽을 수 없는 레슨·초안(학습자)은 lesson 이 null.
+ * 레슨 책 보기용: 본문 포함 한 편. 읽을 수 없는 레슨·초안(학습자)은 lesson 이 null.
+ * (편집 권한은 화면이 쓰지 않아 읽지 않는다. 편집자가 초안을 보는 것은 RLS 가 정한다)
  * lessonId 가 uuid 모양이 아니면 DB 를 부르지 않고 null (DB 오류 문구 대신 404)
  */
 export async function loadLesson(lessonId: string) {
   const deps = await sessionDeps();
-  if (!UUID.test(lessonId)) return { lesson: ok<Lesson | null>(null), canEdit: false };
-  const lesson = await getLesson(deps, lessonId);
-  const canEdit = lesson.ok && lesson.data ? await deps.tracks.canEdit(lesson.data.subjectId) : false;
-  return { lesson, canEdit };
+  if (!UUID.test(lessonId)) return { lesson: ok<Lesson | null>(null) };
+  return { lesson: await getLesson(deps, lessonId) };
 }
 
 /** 레슨 한 쪽의 그림 서명 주소(10분)와 막은 주소. 쪽 본문 렌더(조각 15)가 urls 로 mcq-image: 를 바꿔 그린다 */
@@ -64,7 +70,7 @@ export async function loadLessonPrint(subjectId: string, units: Promise<SummaryU
  * query 는 다음 레슨 링크에 붙일 "?track=…"(기본 트랙이면 빈 문자열)
  */
 export async function loadNextLesson(subjectId: string, lessonId: string, units: Promise<SummaryUnitRef[]>): Promise<(NextLesson & { query: string }) | null> {
-  const [map, unitList] = await Promise.all([loadLessonMap(subjectId), units.catch(() => null)]);
+  const [map, unitList] = await Promise.all([loadLessonMeta(subjectId), units.catch(() => null)]);
   if (!map.lessons.ok || !map.tracks.ok || !unitList) return null;
   const me = map.lessons.data.find((l) => l.id === lessonId);
   if (!me) return null;

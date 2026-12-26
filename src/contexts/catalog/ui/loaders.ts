@@ -101,15 +101,21 @@ const visibleModeOverview = cache(async (): Promise<ModeOverview> => {
   return visibleOverview(await modeOverview(deps), { showEmpty: !!deps.user?.isAdmin });
 });
 
+/** 숨김은 값 또는 아직 오는 중인 약속으로 받는다: 읽기 모델과 숨김 조회를 함께 기다린다 */
+type HiddenArg = HiddenInOverview | undefined | Promise<HiddenInOverview | undefined>;
+
 /** 첫 화면 학습 모드 칸·이어서 줄용. hidden: 내가 숨긴 대분류·과목 (D-053, 학습 컨텍스트가 준다) */
-export async function loadModeOverview(hidden?: HiddenInOverview): Promise<Result<ModeOverview>> {
-  return guarded(async () => (hidden ? hideInOverview(await visibleModeOverview(), hidden) : visibleModeOverview()));
+export async function loadModeOverview(hidden?: HiddenArg): Promise<Result<ModeOverview>> {
+  return guarded(async () => {
+    const [overview, h] = await Promise.all([visibleModeOverview(), hidden]);
+    return h ? hideInOverview(overview, h) : overview;
+  });
 }
 
 /** 모드 목록(/learn/[mode]) 단계. 이미 거른 읽기 모델에서 단계만 고른다 (showEmpty: true = 다시 거르지 않음) */
-export async function loadModeStep(mode: LearningMode, cat?: string | null, hidden?: HiddenInOverview, opts: { noSkip?: boolean } = {}): Promise<Result<ModeStep>> {
+export async function loadModeStep(mode: LearningMode, cat?: string | null, hidden?: HiddenArg, opts: { noSkip?: boolean } = {}): Promise<Result<ModeStep>> {
   return guarded(async () => {
-    const overview = await visibleModeOverview();
-    return resolveModeStep((hidden ? hideInOverview(overview, hidden) : overview)[mode], cat, { showEmpty: true, noSkip: opts.noSkip });
+    const [overview, h] = await Promise.all([visibleModeOverview(), hidden]);
+    return resolveModeStep((h ? hideInOverview(overview, h) : overview)[mode], cat, { showEmpty: true, noSkip: opts.noSkip });
   });
 }

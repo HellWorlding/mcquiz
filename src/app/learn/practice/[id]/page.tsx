@@ -14,16 +14,18 @@ export default async function PracticePage({ params }: { params: Promise<{ id: s
   // 모의고사 전용 과목은 일반 풀이를 서버가 거부한다 → 모의고사 화면으로
   if (subject.examOnly) redirect(`/learn/exam/${id}`);
   const user = await getCurrentUser();
-  const [allUnits, unitCounts, sessions, unitRounds, unitProgress, unitRoundScores] = await Promise.all([
-    getUnitTree(id),
+  const treeP = getUnitTree(id);
+  const [allUnits, unitCounts, sessions, unitRounds, unitProgress, unitRoundScores, hiddenUnitIds] = await Promise.all([
+    treeP,
     countQuestionsByUnit(id),
     listUnfinishedSessions(id),
     getUnitAttemptCounts(id),
     getUnitProgress(id),
     getUnitRoundScores(id),
+    // 내가 숨긴 단원(하위 포함)은 단원 고르기에서 뺀다 (D-053). 숨김 조회도 같은 묶음에서 함께 보낸다
+    loadHiddenUnitIds(treeP.then(flattenTree)),
   ]);
-  // 내가 숨긴 단원(하위 포함)은 단원 고르기에서 뺀다 (D-053)
-  const units = pruneTree(allUnits, await loadHiddenUnitIds(flattenTree(allUnits)));
+  const units = pruneTree(allUnits, hiddenUnitIds);
   return (
     <PracticeStart
       subject={subject}

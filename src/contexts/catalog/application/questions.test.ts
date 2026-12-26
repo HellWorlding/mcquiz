@@ -48,6 +48,28 @@ describe("questions use cases", () => {
     expect(r[1].choices[1]).toEqual({ ord: 2, text: "나", explanation: "나 해설" });
     expect(await questionsByIds(f.deps, [])).toEqual([]);
   });
+  it("questionsByIds 는 200개씩 나눠 동시에 최대 4조각만 읽고, 늦게 온 조각이 있어도 요청 순서를 지킨다", async () => {
+    const many = Array.from({ length: 1001 }, (_, i) => q(`m${i}`, "a", "set1", i));
+    const f = fakeDeps(user, { questions: many });
+    const real = f.deps.questions.byIds.bind(f.deps.questions);
+    const sizes: number[] = [];
+    let running = 0;
+    let peak = 0;
+    f.deps.questions.byIds = async (ids) => {
+      sizes.push(ids.length);
+      running++;
+      peak = Math.max(peak, running);
+      // 앞 조각일수록 늦게 끝나게 해 순서 복원을 확인한다
+      await new Promise((r) => setTimeout(r, 10 - sizes.length));
+      running--;
+      return real(ids);
+    };
+    const want = [...many].reverse().map((x) => x.id);
+    const r = await questionsByIds(f.deps, want);
+    expect(r.map((x) => x.id)).toEqual(want);
+    expect(sizes).toEqual([200, 200, 200, 200, 200, 1]);
+    expect(peak).toBe(4);
+  });
   it("searchQuestions 는 빈 질의면 빈 결과", async () => {
     const f = fakeDeps(user, { questions });
     expect(await searchQuestions(f.deps, "s", "  ")).toEqual([]);
