@@ -16,8 +16,8 @@
 --      (question_stats·unit_attempt_counts·finish_check_round 는 묶음 안이나 조인 뒤에 정렬, attempt.repo 는 여러 문항을 in 으로 읽는다).
 --      두 칸짜리가 더 작아 쓰기도 가볍다. "사용자·문항 하나의 마지막 풀이" 질의가 생기면 세 칸짜리로 바꾼다.
 -- 하지 않는 것:
---   · knowledge.sources_tsv_idx 는 남긴다. catalog.classify_unit(문항 반입 때 단원 자동 배정, 문항마다 1회)이
---     knowledge.sources.tsv @@ 조건을 이 인덱스로 찾는다. 점검 때는 사용 0회였다(반입이 드물다).
+--   · knowledge.sources_tsv_idx 는 남긴다. catalog.classify_unit(문항 반입 때 단원 자동 배정, 원문에 단원 표시가 없는 문항마다 1회)이
+--     knowledge.sources.tsv @@ 조건을 이 인덱스로 찾는다. 점검 때 사용 0회는 그 기간 반입 문항이 대부분 단원 표시를 갖고 있었기 때문이다.
 --   · knowledge.chunks 의 벡터(HNSW) 인덱스는 별도 결정이라 건드리지 않는다.
 --   · 2천 행 이하 표의 외래 키(catalog.units.parent_id, knowledge.sources.unit_id, catalog.collection_items.question_id,
 --     community.reports.question_id, knowledge.chat_logs.question_id, learning.quiz_sessions.subject_id,
