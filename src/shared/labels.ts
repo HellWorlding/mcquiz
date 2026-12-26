@@ -68,8 +68,13 @@ export function unitPathLabel(units: { id: string; no: number | null; title: str
  */
 export function titleHasOwnNumber(title: string): boolean {
   const t = title.trim();
-  if (/^((19|20)\d{2}(?!\d|\.\d)|\d{2,3}\s*(개정|년|학년도))/.test(t)) return false;
+  if (startsWithYear(t)) return false;
   return /^(\d|(unit|part|set|day|lesson|chapter)\s*\d)/i.test(t);
+}
+
+/** 제목이 연도로 시작하는가("2019 개정 지침", "2024학년도", "15 개정"). "2019.1 …" 처럼 뒤에 .숫자가 오면 자체 번호다 */
+export function startsWithYear(title: string): boolean {
+  return /^((19|20)\d{2}(?!\d|\.\d)|\d{2,3}\s*(개정|년|학년도))/.test(title.trim());
 }
 
 export function unitLabel(no: number | null | undefined, title: string): string {

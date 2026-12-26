@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanExplanation, unitLabel } from "./labels";
+import { cleanExplanation, startsWithYear, titleHasOwnNumber, unitLabel } from "./labels";
 
 describe("cleanExplanation", () => {
   it("(정답) 표시를 지우고 글자 사이 연속 공백만 줄인다", () => {
@@ -34,5 +34,15 @@ describe("unitLabel", () => {
   });
   it("번호가 없으면 제목 그대로", () => {
     expect(unitLabel(null, "2019 개정 지침")).toBe("2019 개정 지침");
+  });
+});
+
+describe("titleHasOwnNumber · startsWithYear", () => {
+  it("연도로 시작하면 자체 번호가 아니다", () => {
+    expect(startsWithYear("2019 개정 지침")).toBe(true);
+    expect(startsWithYear("2019.1 평가")).toBe(false);
+    expect(titleHasOwnNumber("2019 개정 지침")).toBe(false);
+    expect(titleHasOwnNumber("Lesson 3 관계대명사")).toBe(true);
+    expect(titleHasOwnNumber("1.2 모델")).toBe(true);
   });
 });
