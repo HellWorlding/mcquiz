@@ -39,7 +39,7 @@ export async function ModeList({
   step: Step;
   /** 숨기기 모드일 때 카드 귀퉁이의 "숨기기" 자리 (개인 숨기기, D-053 — 부른 쪽이 정한다. 게스트는 넘기지 않는다) */
   hideSlot?: (kind: "category" | "subject", id: string, name: string) => ReactNode;
-  /** "고르세요" 줄 오른쪽의 숨기기 모드 켜고 끄기 (캡틴 12-26: 카드마다 버튼을 두지 않는다) */
+  /** "고르세요" 줄 오른쪽의 숨기기 모드 켜고 끄기 (2026-12-26 결정: 카드마다 버튼을 두지 않는다) */
   hideToggle?: ReactNode;
 }) {
   const t = await getT();

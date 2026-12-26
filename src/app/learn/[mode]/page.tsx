@@ -25,7 +25,7 @@ export default async function LearnModePage({ params, searchParams }: { params: 
   }
   if (step.data.kind === "missing") notFound();
   if (step.data.kind === "subject") redirect(`/learn/${mode}/${step.data.subjectId}`);
-  // 숨기기 모드(?edit=hide): "고르세요" 줄의 버튼 하나로 켜고 끈다. 켜졌을 때만 카드 귀퉁이에 숨기기가 나온다 (캡틴 12-26)
+  // 숨기기 모드(?edit=hide): "고르세요" 줄의 버튼 하나로 켜고 끈다. 켜졌을 때만 카드 귀퉁이에 숨기기가 나온다 (2026-12-26 결정)
   const catValue = (Array.isArray(cat) ? cat[0] : cat) || undefined;
   const editing = !!user && (Array.isArray(edit) ? edit[0] : edit) === "hide";
   const href = (on: boolean) => {
