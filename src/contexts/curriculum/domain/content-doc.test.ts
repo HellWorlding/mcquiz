@@ -120,6 +120,12 @@ describe("resolveUnitPath", () => {
   it("모호하면 실패", () => {
     const dup: SummaryUnitRef[] = [...units, { id: "u4", parentId: null, no: null, title: "분류", sort: 3 }];
     expect(resolveUnitPath(dup, ["분류"]).ok).toBe(false);
+  });  it("칸마다 라벨 또는 제목을 섞어 써도 찾는다 (라벨 규칙이 바뀐 옛 문서: 연도 제목 상위 단원)", () => {
+    const yearTree: SummaryUnitRef[] = [
+      { id: "y1", parentId: null, no: 5, title: "2019 개정 지침", sort: 1 },
+      { id: "y2", parentId: "y1", no: 1, title: "기초", sort: 1 },
+    ];
+    expect(resolveUnitPath(yearTree, ["2019 개정 지침", "1강 - 기초"])).toMatchObject({ ok: true, data: { id: "y2", path: ["5강 - 2019 개정 지침", "1강 - 기초"] } });
   });
 });
 
