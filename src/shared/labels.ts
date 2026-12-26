@@ -68,7 +68,7 @@ export function unitPathLabel(units: { id: string; no: number | null; title: str
  */
 export function titleHasOwnNumber(title: string): boolean {
   const t = title.trim();
-  if (/^((19|20)\d{2}(?!\d)|\d{2,3}\s*(개정|년|학년도))/.test(t)) return false;
+  if (/^((19|20)\d{2}(?!\d|\.\d)|\d{2,3}\s*(개정|년|학년도))/.test(t)) return false;
   return /^(\d|(unit|part|set|day|lesson|chapter)\s*\d)/i.test(t);
 }
 

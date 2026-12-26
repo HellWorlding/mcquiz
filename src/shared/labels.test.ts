@@ -24,6 +24,7 @@ describe("unitLabel", () => {
   it("제목에 번호가 이미 있으면 다시 붙이지 않는다", () => {
     expect(unitLabel(4, "1.3 평가 지표")).toBe("1.3 평가 지표");
     expect(unitLabel(7, "Unit 7: Character")).toBe("Unit 7: Character");
+    expect(unitLabel(5, "2019.1 평가 지표")).toBe("2019.1 평가 지표");
   });
   it("연도로 시작하는 제목은 번호가 있는 것으로 보지 않는다 (연도를 강 번호로 착각하지 않기)", () => {
     expect(unitLabel(5, "2019 개정 지침")).toBe("5강 - 2019 개정 지침");
