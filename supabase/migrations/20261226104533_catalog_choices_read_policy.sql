@@ -1,9 +1,9 @@
 -- 선지(choices) 읽기 정책을 "그 문항 하나가 보이는지" 기본 키로 확인하는 모양으로 바꾼다 (성능 점검 2026-12-26 1-4).
 --
 -- 전: question_id in (select q.id from catalog.questions q)
---     → 선지 몇 줄을 읽어도 문항 표 전체(권한 포함)와 레슨 표 전체를 훑어 해시를 만든다. 문항 20개+선지에 79ms, 바쁠 때 1초 이상.
+--     → 선지 몇 줄을 읽어도 문항 표 전체(권한 포함)와 레슨 표 전체를 훑어 해시를 만든다. 문항 20개+선지 embed 조회가 한가할 때 35.6ms, 바쁠 때 557ms.
 -- 후: exists (select 1 from catalog.questions q where q.id = choices.question_id)
---     → 선지 한 줄마다 questions_pkey 로 그 문항 하나만 찾는다. 같은 조회가 4~5ms.
+--     → 선지 한 줄마다 questions_pkey 로 그 문항 하나만 찾는다. 같은 embed 조회가 4~5ms. (선지 여러 줄을 평평하게 읽는 조회는 여전히 해시를 쓴다)
 --
 -- 보이는 범위는 그대로다. 하위 질의 안의 catalog.questions 에는 지금처럼 문항 표의 RLS 가 그대로 붙는다
 -- (읽기: 읽을 수 있는 과목 + 보통 문항 / 보이는 레슨의 확인 문항 / 레슨에서 떨어진 확인 문항은 편집자,
