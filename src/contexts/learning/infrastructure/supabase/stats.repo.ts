@@ -1,5 +1,6 @@
 import type { Db } from "@/shared/db/types";
-import type { StatsReadModel } from "../../application/ports";
+import type { PracticeOverviewReadModel, StatsReadModel } from "../../application/ports";
+import type { PracticeOverview } from "../../domain/practice-overview";
 
 /** learning 스키마의 SQL 함수(읽기 모델). RLS 가 적용된 클라이언트로 호출한다 */
 /** userId 는 service role(CLI) 에서만 효력이 있다 (learning.effective_user). 세션에서는 DB 가 auth.uid() 를 쓴다 */
@@ -75,6 +76,35 @@ export function statsReadModel(db: Db, userId: string | null = null): StatsReadM
       const { data, error } = await s().rpc("subject_activity", { ...u });
       if (error) throw new Error(error.message);
       return (data ?? []).map((r) => ({ subjectId: r.subject_id, weakCount: Number(r.weak_count), attemptCount: Number(r.attempt_count), lastAt: r.last_at ?? null }));
+    },
+  };
+}
+
+type Row = Record<string, unknown>;
+const rows = (v: unknown): Row[] => (Array.isArray(v) ? (v.filter((r) => r && typeof r === "object") as Row[]) : []);
+const idOrNull = (v: unknown): string | null => (typeof v === "string" ? v : null);
+
+/** learning.practice_overview 의 JSON → 도메인 모양. 행 모양은 옛 RPC 들과 같다(옛 매핑과 같은 규칙으로 바꾼다) */
+export function toPracticeOverview(data: unknown): PracticeOverview {
+  const o = (data && typeof data === "object" ? data : {}) as Row;
+  return {
+    counts: rows(o.counts).map((r) => ({ unitId: idOrNull(r.unit_id), n: Number(r.n) })),
+    attemptCounts: rows(o.attempt_counts).map((r) => ({ unitId: idOrNull(r.unit_id), attempts: Number(r.attempts), n: Number(r.n), nCorrect: Number(r.n_correct) })),
+    roundScores: rows(o.round_scores).map((r) => ({ unitId: idOrNull(r.unit_id), roundNo: Number(r.round_no), n: Number(r.n), nCorrect: Number(r.n_correct) })),
+    progress: rows(o.progress).map((r) => ({ sessionId: String(r.session_id), unitId: idOrNull(r.unit_id), covered: Number(r.covered), answered: Number(r.answered) })),
+    sessions: rows(o.sessions).map((r) => ({ id: String(r.id), title: String(r.title ?? ""), position: Number(r.position), total: Number(r.total), updatedAt: String(r.updated_at) })),
+    hiddenUnitIds: Array.isArray(o.hidden_unit_ids) ? o.hidden_unit_ids.filter((v): v is string => typeof v === "string") : [],
+    signedIn: o.signed_in === true,
+  };
+}
+
+/** 문제 풀기 과목 화면의 숫자 (SQL 한 번). 세션 클라이언트(RLS)로만 부른다 — 사용자는 DB 가 auth.uid() 로 정한다 */
+export function practiceOverviewReadModel(db: Db): PracticeOverviewReadModel {
+  return {
+    async practiceOverview(subjectId) {
+      const { data, error } = await db.schema("learning").rpc("practice_overview", { p_subject: subjectId });
+      if (error) throw new Error(error.message);
+      return toPracticeOverview(data);
     },
   };
 }

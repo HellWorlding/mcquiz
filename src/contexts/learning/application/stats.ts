@@ -2,7 +2,8 @@ import { toUnitAttemptCounts, toUnitRoundScores } from "../domain/round-scores";
 import { rankSubjectsByActivity, solvedSubjectsOnly } from "../domain/subject-rank";
 import type { QuestionStat, RoundScore, SubjectActivity, UnitAttemptCount, UnitAttemptCounts, UnitProgressRow, UnitRoundScores } from "../domain/types";
 import { err, ok, type Result } from "@/shared/result";
-import type { LearningDeps } from "./ports";
+import type { LearningDeps, PracticeOverviewReadModel } from "./ports";
+import { toPracticeOverviewView, type PracticeOverviewView } from "../domain/practice-overview";
 
 /** 사용자×문항 집계. 게스트는 빈 목록 */
 export async function questionStats(deps: LearningDeps, subjectId: string): Promise<QuestionStat[]> {
@@ -40,6 +41,15 @@ export async function unitAttemptCountMap(deps: LearningDeps, subjectId: string)
 export async function unitProgress(deps: LearningDeps, subjectId: string): Promise<UnitProgressRow[]> {
   if (!deps.user) return [];
   return deps.stats.unitProgress(subjectId);
+}
+
+/**
+ * 문제 풀기 과목 화면의 숫자 한 번에: 단원별 문항 수·풀이 분포·회독 점수·이어서 풀기 진행·끝내지 않은 퀴즈.
+ * 옛 다섯 읽기(unitAttemptCountMap·unitRoundScoreMap·unitProgress·listUnfinishedSessions + Catalog 문항 수)와 같은 값이다.
+ * 게스트는 DB 가 사용자 값을 비워 준다(문항 수만). 사용자 조회를 기다리지 않으므로 deps 에 user 가 없다
+ */
+export async function practiceOverview(deps: { overview: PracticeOverviewReadModel }, subjectId: string): Promise<PracticeOverviewView> {
+  return toPracticeOverviewView(await deps.overview.practiceOverview(subjectId));
 }
 
 /** 과목별 내 활동 (시작 화면 정렬용) */

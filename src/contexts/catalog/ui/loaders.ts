@@ -7,7 +7,7 @@ import { requestLimiter } from "@/shared/request-limit";
 import { getAuthUser, sessionIsAdmin, startProfile } from "@/contexts/access/server";
 import type { Collection, Question, QuestionSet, Subject, Unit } from "../domain/types";
 import type { Category } from "../domain/category";
-import type { TreeNode } from "../domain/tree";
+import { buildTree, type TreeNode } from "../domain/tree";
 import { groupModeOverview, type LearningMode, type ModeOverview } from "../domain/category";
 import { toShellOverview, type ShellOverview } from "../domain/shell";
 import { resolveModeStep, type ModeStep } from "../domain/mode-step";
@@ -31,6 +31,31 @@ const sessionCatalog = cache(async () => {
 });
 
 export const catalogApi = async () => (await sessionCatalog()).api;
+
+/**
+ * 사용자 조회(auth.getUser + 프로필)를 기다리지 않는 세션 클라이언트 읽기. 보이는 범위는 DB 정책(RLS)만 정한다:
+ * 비로그인(anon)은 공개 과목만, 로그인은 읽을 수 있는 과목(readable_subject_ids)만. 그래서 코드의 게스트 거름(publicOnly)이 필요 없다.
+ * 리포지토리(과목·단원)만 돌려준다: 사용자를 모르는 deps(user: null)로 만든 api 의 use case 는 로그인 사용자도 게스트로 다루므로
+ * (게스트 거름·관리자 판단) 여기서 내보내지 않는다. 사용자에 따라 코드가 다르게 읽는 것은 catalogApi() 로 읽는다
+ */
+const rlsCatalog = cache(async () => {
+  const { subjects, units } = makeCatalogDeps(await sessionDb(), null, { ai: null });
+  return { subjects, units };
+});
+
+/**
+ * 과목 하나 (RLS 만으로 거른다). 사용자 조회를 기다리지 않으므로 화면이 과목과 사용자를 함께 읽을 때 쓴다. 읽을 수 없으면 null.
+ * 주의: ADMIN_EMAIL 계정의 관리자 플래그는 사용자 조회(access 의 getCurrentUser, 같은 요청의 Nav 등)가 처음 켠다. 이 읽기는 그 쓰기를 기다리지 않으므로
+ * 그 요청에서는 관리자 범위가 아직 안 보일 수 있다(제한 과목이면 404 한 번, 다시 불러오면 정상)
+ */
+export async function getSubjectByRls(id: string): Promise<Subject | null> {
+  return (await rlsCatalog()).subjects.byId(id, { publicOnly: false });
+}
+
+/** 단원 트리 (RLS 만으로 거른다). 사용자 조회를 기다리지 않는다. 요청당 실행기(requestLimiter)를 거치지 않는 조회 한 번 */
+export async function getUnitTreeByRls(subjectId: string): Promise<TreeNode<Unit>[]> {
+  return buildTree(await (await rlsCatalog()).units.list(subjectId));
+}
 
 export async function listSubjects(): Promise<Subject[]> {
   return (await catalogApi()).listSubjects();

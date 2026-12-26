@@ -17,6 +17,7 @@ import type {
 import type { ExamQuestionView } from "../domain/mock-exam";
 import type { LatestLesson, LessonProgress } from "../domain/lesson-progress";
 import type { HiddenItem, HiddenKind } from "../domain/hidden";
+import type { PracticeOverview } from "../domain/practice-overview";
 
 /** 새 풀이. 정오(is_correct)는 넣지 않는다 — 기록 함수가 선지의 정답 표시로 채점한다 (MA16) */
 export type NewAttempt = { userId: string; questionId: string; selectedOrds: number[]; confused: boolean; elapsedSec: number | null };
@@ -86,6 +87,14 @@ export type StatsReadModel = {
   subjectActivity(): Promise<SubjectActivity[]>;
   /** 주어진 문항 중 내 풀이·표시·메모·모의고사 답안 중 하나라도 있는 문항 id (RLS 본인만). 읽기 전용 */
   recordedQuestionIds(questionIds: string[]): Promise<Set<string>>;
+};
+
+/**
+ * 문제 풀기 과목 화면의 숫자를 한 번에 읽는 읽기 모델 (SQL learning.practice_overview).
+ * 사용자는 DB 가 세션에서 정한다(auth.uid) — 그래서 사용자 조회를 기다리지 않고 바로 부를 수 있다. RLS 가 그대로 적용된다
+ */
+export type PracticeOverviewReadModel = {
+  practiceOverview(subjectId: string): Promise<PracticeOverview>;
 };
 
 export type CatalogScope = Exclude<QuizScope, { kind: "ids" }>;
