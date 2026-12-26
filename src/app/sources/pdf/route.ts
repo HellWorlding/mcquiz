@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getCurrentUser } from "@/contexts/access/server";
+import { getAuthUser } from "@/contexts/access/server";
 import { pdfRedirectHref } from "@/contexts/knowledge/ui/loaders";
 
 /**
@@ -10,7 +10,7 @@ import { pdfRedirectHref } from "@/contexts/knowledge/ui/loaders";
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const p = url.searchParams;
-  const user = await getCurrentUser();
+  const user = await getAuthUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(url.pathname + url.search)}`);
   redirect(
     await pdfRedirectHref({

@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { getCurrentUser } from "@/contexts/access/server";
+import { getAuthUser } from "@/contexts/access/server";
 import { getSubject, listLessonCheckIds, listUnits } from "@/contexts/catalog/ui/loaders";
 import { lessonPageCount, lessonPages } from "@/contexts/curriculum";
 import { loadLesson, loadNextLesson } from "@/contexts/curriculum/ui/loaders";
@@ -23,7 +23,7 @@ export default async function LessonPage({ params, searchParams }: { params: Pro
   const [{ id, lessonId }, { track }] = await Promise.all([params, searchParams]);
   const trackParam = Array.isArray(track) ? track[0] : track;
   const query = trackParam ? `?track=${encodeURIComponent(trackParam)}` : "";
-  const user = await getCurrentUser();
+  const user = await getAuthUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(`/learn/roadmap/${id}/lesson/${lessonId}${query}`)}`);
 
   const [subject, loaded, progress, checks, nextLesson] = await Promise.all([

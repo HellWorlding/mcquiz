@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getCurrentUser } from "@/contexts/access/server";
+import { getAuthUser } from "@/contexts/access/server";
 import { LEARNING_MODES, modeHasContent } from "@/contexts/catalog";
 import { loadModeOverview } from "@/contexts/catalog/ui/loaders";
 import { ModeGrid } from "@/contexts/catalog/ui/components/ModeGrid";
@@ -11,7 +11,7 @@ import { getT } from "@/shared/i18n/server";
 /** 첫 화면: 학습 모드 2x2 와 이어서 줄 (D-049). 과목 목록은 모드 안(/learn/<mode>)에서 고른다 */
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { error } = await searchParams;
-  const [user, t] = await Promise.all([getCurrentUser(), getT()]);
+  const [user, t] = await Promise.all([getAuthUser(), getT()]);
   if (!user && !env.publicGuestAccess) {
     return (
       <section className="mt-10 text-center">
