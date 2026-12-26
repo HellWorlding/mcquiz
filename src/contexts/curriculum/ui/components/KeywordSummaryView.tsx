@@ -1,17 +1,36 @@
-"use client";
-import { useState } from "react";
-import { useT } from "@/shared/i18n/client";
-import { starredOnly, type SummaryKeyword, type SummarySection, type SummaryView } from "../../domain/summary";
+import Link from "next/link";
+import { getT } from "@/shared/i18n/server";
+import type { SummaryKeyword, SummarySection, SummaryView } from "../../domain/summary";
+import { summaryUnitPath, type SummaryPickItem, type SummaryUnitChoice } from "../../domain/summary-unit";
+import { StarOnlyScope, UnitPickerRow } from "./SummaryIslands";
+
+type T = Awaited<ReturnType<typeof getT>>;
+
+/** ★만 보기를 켜면 숨길 칸 (StarOnlyScope 가 감싼 영역에 켜는 data-star-only) */
+const HIDE_WHEN_STAR_ONLY = "group-data-[star-only]/star:hidden";
+const hasStar = (s: SummarySection) => s.keywords.some((k) => k.star);
 
 /**
- * 키워드 요약 (/learn/summary/[id]): 맨 위 결론, 단원 바로가기(앵커), 단원별 키워드(★)·원문 펼치기·마무리, 과목 마무리.
- * ★만 보기는 화면 안에서만 바꾼다(서버 다시 읽기 없음). 본문은 마크다운이 아니라 글자 그대로 그린다.
+ * 키워드 요약 (/learn/summary/[id]?unit=…): 1강씩 본다 (2026-12-26 결정). 맨 위 단원 고르기 줄(요약 없는 단원은 흐리게),
+ * 고른 단원의 키워드(★)·원문 펼치기·마무리, 아래 이전·다음 단원. 기본 화면(첫 단원)에는 과목 결론·마무리도 보인다.
+ * 요약 있는 단원이 하나 이하면 고르기 줄 없이 예전처럼 한 화면. 서버 컴포넌트 — ★만 보기만 작은 클라이언트 섬(StarOnlyScope).
+ * 본문은 마크다운이 아니라 글자 그대로 그린다.
  */
-export function KeywordSummaryView({ subjectName, view }: { subjectName: string; view: SummaryView }) {
-  const t = useT();
-  const [starOnly, setStarOnly] = useState(false);
-  const sections = starOnly ? starredOnly(view.sections) : view.sections;
+export async function KeywordSummaryView({ subjectId, subjectName, view, choice }: { subjectId: string; subjectName: string; view: SummaryView; choice: SummaryUnitChoice }) {
+  const t = await getT();
   const empty = !view.conclusion && !view.wrapUp && view.sections.length === 0;
+  const picking = choice.items.length > 0;
+  // 고르기 줄이 없는 화면(요약 있는 단원 하나 + 단원을 못 찾은 칸들)은 예전처럼 칸 바로가기를 단다
+  const anchors =
+    !picking && view.sections.length > 1 ? (
+      <nav aria-label={t("summary.units_nav")} className="-mx-1 flex gap-1 overflow-x-auto pb-1">
+        {view.sections.map((s) => (
+          <a key={s.anchor} href={`#${s.anchor}`} className={`badge shrink-0 border border-border bg-card px-3 py-1 text-sm font-medium hover:border-accent ${hasStar(s) ? "" : HIDE_WHEN_STAR_ONLY}`}>
+            {s.path[s.path.length - 1] ?? "—"}
+          </a>
+        ))}
+      </nav>
+    ) : undefined;
 
   return (
     <article className="flex flex-col gap-4">
@@ -21,6 +40,14 @@ export function KeywordSummaryView({ subjectName, view }: { subjectName: string;
         <h1 className="min-w-0 break-keep break-anywhere text-2xl font-bold">{subjectName}</h1>
         {view.hasDraft && <span className="badge self-start bg-warn-soft text-warn">{t("summary.draft")}</span>}
       </div>
+
+      {picking && (
+        <UnitPickerRow label={t("summary.units_nav")}>
+          {choice.items.map((i) => (
+            <PickChip key={i.id} subjectId={subjectId} item={i} current={i.id === choice.selected} />
+          ))}
+        </UnitPickerRow>
+      )}
 
       {empty ? (
         <p className="card text-center text-muted">{t("summary.empty")}</p>
@@ -36,31 +63,13 @@ export function KeywordSummaryView({ subjectName, view }: { subjectName: string;
           )}
 
           {view.sections.length > 0 && (
-            <div className="sticky top-14 z-10 -mx-4 flex flex-col gap-2 border-b border-border bg-background/95 px-4 py-2 backdrop-blur md:mx-0 md:rounded-xl md:border">
-              <div className="flex items-center justify-between gap-2">
-                <button type="button" className={`btn-sm ${starOnly ? "btn-primary" : "btn-secondary"}`} aria-pressed={starOnly} onClick={() => setStarOnly((v) => !v)}>
-                  {t("summary.star_only")}
-                </button>
-                <a href="#summary-top" className="text-sm text-muted hover:text-accent">
-                  {t("summary.to_top")}
-                </a>
-              </div>
-              {sections.length > 1 && (
-                <nav aria-label={t("summary.units_nav")} className="-mx-1 flex gap-1 overflow-x-auto pb-1">
-                  {sections.map((s) => (
-                    <a key={s.anchor} href={`#${s.anchor}`} className="badge shrink-0 border border-border bg-card px-3 py-1 text-sm font-medium hover:border-accent">
-                      {s.path[s.path.length - 1] ?? "—"}
-                    </a>
-                  ))}
-                </nav>
-              )}
-            </div>
+            <StarOnlyScope nav={anchors}>
+              {!view.sections.some(hasStar) && <p className="card hidden text-center text-muted group-data-[star-only]/star:block">{t("summary.star_empty")}</p>}
+              {view.sections.map((s) => (
+                <SectionCard key={s.anchor} section={s} t={t} />
+              ))}
+            </StarOnlyScope>
           )}
-
-          {starOnly && sections.length === 0 && <p className="card text-center text-muted">{t("summary.star_empty")}</p>}
-          {sections.map((s) => (
-            <SectionCard key={s.anchor} section={s} />
-          ))}
 
           {view.wrapUp && (
             <section className="card" aria-labelledby="summary-wrap-up">
@@ -72,14 +81,55 @@ export function KeywordSummaryView({ subjectName, view }: { subjectName: string;
           )}
         </>
       )}
+
+      {picking && (choice.prev || choice.next) && (
+        <nav aria-label={t("summary.units_nav")} className="grid grid-cols-2 gap-2">
+          {choice.prev && <StepLink subjectId={subjectId} item={choice.prev} dir="prev" t={t} />}
+          {choice.next && <StepLink subjectId={subjectId} item={choice.next} dir="next" t={t} />}
+        </nav>
+      )}
     </article>
   );
 }
 
-function SectionCard({ section }: { section: SummarySection }) {
-  const t = useT();
+/** 고르기 줄 한 칸. 요약 없는 단원은 누를 수 없는 흐린 칸. 칸이 수십 개라 미리 읽기(prefetch)는 끈다 */
+function PickChip({ subjectId, item, current }: { subjectId: string; item: SummaryPickItem; current: boolean }) {
+  const base = "badge max-w-48 shrink-0 truncate border px-3 py-1 text-sm font-medium";
+  if (!item.enabled) {
+    return (
+      <span aria-disabled="true" className={`${base} cursor-not-allowed border-border bg-card text-muted opacity-50`}>
+        {item.label}
+      </span>
+    );
+  }
   return (
-    <section id={section.anchor} className="card scroll-mt-32" aria-labelledby={`${section.anchor}-h`}>
+    <Link
+      href={summaryUnitPath(subjectId, item.id)}
+      prefetch={false}
+      aria-current={current ? "page" : undefined}
+      className={`${base} ${current ? "border-accent bg-accent-soft text-accent" : "border-border bg-card hover:border-accent"}`}
+    >
+      {item.label}
+    </Link>
+  );
+}
+
+/** 아래 이전·다음 단원 (요약 있는 단원끼리). 다음은 늘 오른쪽 칸 */
+function StepLink({ subjectId, item, dir, t }: { subjectId: string; item: SummaryPickItem; dir: "prev" | "next"; t: T }) {
+  return (
+    <Link
+      href={summaryUnitPath(subjectId, item.id)}
+      className={`card flex min-w-0 flex-col gap-0.5 py-2.5 hover:border-accent ${dir === "next" ? "col-start-2 items-end text-right" : "items-start"}`}
+    >
+      <span className="text-xs text-muted">{dir === "prev" ? `‹ ${t("common.prev")}` : `${t("common.next")} ›`}</span>
+      <span className="w-full truncate text-sm font-semibold">{item.label}</span>
+    </Link>
+  );
+}
+
+function SectionCard({ section, t }: { section: SummarySection; t: T }) {
+  return (
+    <section id={section.anchor} className={`card scroll-mt-32 ${hasStar(section) ? "" : HIDE_WHEN_STAR_ONLY}`} aria-labelledby={`${section.anchor}-h`}>
       <h2 id={`${section.anchor}-h`} className="min-w-0 break-anywhere text-lg font-bold">
         {section.path.length > 1 && <span className="font-medium text-muted">{section.path.slice(0, -1).join(" › ")} › </span>}
         {section.path[section.path.length - 1] ?? "—"}
@@ -87,7 +137,7 @@ function SectionCard({ section }: { section: SummarySection }) {
       {section.keywords.length > 0 && (
         <ul className="mt-3 flex flex-col divide-y divide-border">
           {section.keywords.map((k, i) => (
-            <KeywordItem key={`${i}-${k.term}`} k={k} />
+            <KeywordItem key={`${i}-${k.term}`} k={k} t={t} />
           ))}
         </ul>
       )}
@@ -101,10 +151,9 @@ function SectionCard({ section }: { section: SummarySection }) {
   );
 }
 
-function KeywordItem({ k }: { k: SummaryKeyword }) {
-  const t = useT();
+function KeywordItem({ k, t }: { k: SummaryKeyword; t: T }) {
   return (
-    <li className="flex flex-col gap-1 py-2.5">
+    <li className={`flex flex-col gap-1 py-2.5 ${k.star ? "" : HIDE_WHEN_STAR_ONLY}`}>
       <p className="min-w-0 break-anywhere">
         {k.star && (
           <span className="mr-1 text-warn" role="img" aria-label={k.level === 2 ? `${t("summary.starred")} 2` : t("summary.starred")}>

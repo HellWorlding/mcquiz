@@ -1,6 +1,7 @@
 import type { CurrentUser } from "@/contexts/access";
 import type { ContentStatus, Lesson, LessonMeta, KeywordSummary, Track, TrackId } from "../domain/lesson";
 import type { SummaryUnitRef } from "../domain/summary";
+import type { SummaryIndexRow } from "../domain/summary-unit";
 
 /** 트랙 목록. RLS 가 읽을 수 있는 과목만 돌려준다 */
 export type TrackRepo = {
@@ -25,7 +26,15 @@ export type LessonRepo = {
 };
 
 export type KeywordSummaryRepo = {
+  /** 과목의 요약 행 전부 (본문 포함). 인쇄·반입·내보내기용 */
   list(subjectId: string): Promise<KeywordSummary[]>;
+  /** 어느 단원에 요약 행이 있는지만 (본문 없음). 게시 거름은 RLS 가 한다 */
+  listIndex(subjectId: string): Promise<SummaryIndexRow[]>;
+  /**
+   * 본문 포함, 고른 행만: subjectLevel 이면 과목 단위 행(unit_id null), unitId 를 주면 그 단원의 행.
+   * unitId 가 uuid 모양이 아니면 단원 행은 읽지 않는다
+   */
+  listSome(subjectId: string, pick: { unitId: string | null; subjectLevel: boolean }): Promise<KeywordSummary[]>;
   /** 게스트(anon)용: 공개 과목의 게시 요약만. 거름은 DB 함수가 한다 */
   listGuest(subjectId: string): Promise<KeywordSummary[]>;
 };

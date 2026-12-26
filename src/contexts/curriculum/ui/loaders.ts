@@ -4,7 +4,7 @@ import type { Lesson, TrackId } from "../domain/lesson";
 import type { SummaryUnitRef } from "../domain/summary";
 import { buildRoadmap, nextLessonOf, trackParam, DEFAULT_TRACK_PARAM, type NextLesson } from "../domain/roadmap";
 import { getLesson, listLessonMeta, listTracks } from "../application/lessons";
-import { getGuestSummaryView, getSummaryView } from "../application/summaries";
+import { getGuestSummaryUnitPage, getGuestSummaryView, getSummaryUnitPage, getSummaryView } from "../application/summaries";
 import { lessonPageImages } from "../application/images";
 import { getLessonPrintView } from "../application/print";
 import { sessionDeps, sessionImageDeps } from "../infrastructure/session-deps";
@@ -27,13 +27,23 @@ async function loadLessonMeta(subjectId: string) {
 }
 
 /**
- * 키워드 요약 화면: 단원 목록(다른 컨텍스트 로더가 준 것)을 기다리는 동안 요약 행을 함께 읽는다.
+ * 키워드 요약 전체(인쇄 화면): 단원 목록(다른 컨텍스트 로더가 준 것)을 기다리는 동안 요약 행을 함께 읽는다.
  * 비로그인(게스트)은 공개 과목의 게시 요약만 주는 DB 함수(guest_summaries)로 읽는다 — 서비스 키·코드 거름 없음
  */
 export async function loadSummaryView(subjectId: string, units: Promise<SummaryUnitRef[]>) {
   const [deps, unitList] = await Promise.all([sessionDeps(), units]);
   if (!deps.user) return getGuestSummaryView(deps, { subjectId, units: unitList });
   return getSummaryView(deps, { subjectId, units: unitList });
+}
+
+/**
+ * 키워드 요약 1강씩 보기 (2026-12-26 결정): 고른 단원(?unit=)의 요약만 읽는다. 단원 목록·숨긴 단원(다른 컨텍스트 로더가 준 promise)과 함께 기다린다.
+ * 게스트는 공개 과목의 게시 요약만 주는 DB 함수(guest_summaries)로 읽는다. unit 이 uuid 모양이 아니면 없는 것으로 본다(기본 단원)
+ */
+export async function loadSummaryUnitPage(subjectId: string, units: Promise<SummaryUnitRef[]>, hidden: Promise<ReadonlySet<string>>, unit: string | null) {
+  const deps = await sessionDeps();
+  const input = { subjectId, units, hidden, requested: unit && UUID.test(unit) ? unit : null };
+  return deps.user ? getSummaryUnitPage(deps, input) : getGuestSummaryUnitPage(deps, input);
 }
 
 /**

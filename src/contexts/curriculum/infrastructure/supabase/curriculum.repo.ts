@@ -9,6 +9,8 @@ export const LESSON_META_COLUMNS = "id, subject_id, unit_id, track_id, title, st
 
 type MetaRow = Pick<Row<"curriculum", "lessons">, "id" | "subject_id" | "unit_id" | "track_id" | "title" | "status" | "version" | "updated_at">;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const status = (s: string): ContentStatus => (s === "published" ? "published" : "draft");
 
 export const toLessonMeta = (r: MetaRow): LessonMeta => ({
@@ -95,6 +97,18 @@ export function summaryRepo(db: Db): KeywordSummaryRepo {
   return {
     async list(subjectId) {
       const res = await db.schema("curriculum").from("summaries").select("*").eq("subject_id", subjectId).order("created_at");
+      return must(res, "요약 조회").map(toKeywordSummary);
+    },
+    async listIndex(subjectId) {
+      const res = await db.schema("curriculum").from("summaries").select("unit_id, track_id, status").eq("subject_id", subjectId);
+      return must(res, "요약 목록 조회").map((r) => ({ unitId: r.unit_id, trackId: r.track_id, status: status(r.status) }));
+    },
+    async listSome(subjectId, { unitId, subjectLevel }) {
+      const id = unitId && UUID.test(unitId) ? unitId : null;
+      if (!id && !subjectLevel) return [];
+      const q = db.schema("curriculum").from("summaries").select("*").eq("subject_id", subjectId);
+      // id 는 uuid 모양으로 확인했으므로 or 필터 문자열에 넣어도 안전하다
+      const res = await (id && subjectLevel ? q.or(`unit_id.is.null,unit_id.eq.${id}`) : id ? q.eq("unit_id", id) : q.is("unit_id", null)).order("created_at");
       return must(res, "요약 조회").map(toKeywordSummary);
     },
     async listGuest(subjectId) {
