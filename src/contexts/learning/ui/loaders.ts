@@ -143,7 +143,8 @@ export async function loadQuiz(params: QuizSearchParams): Promise<ResolvedQuiz> 
  */
 function prefetchQuizReads(deps: LearningDeps, subjectId: string, opts: { hidden: boolean }): void {
   const jobs: Promise<unknown>[] = [deps.catalog.listUnits(subjectId)];
-  if (!deps.user?.isAdmin) jobs.push(deps.catalog.getSubject(subjectId)); // 모의고사 전용 과목 검사 (관리자는 검사하지 않는다)
+  // 모의고사 전용 과목 검사 (관리자는 검사하지 않는다). 관리자 여부는 프로필이 와야 알 수 있어 그 뒤에 보낸다
+  jobs.push(deps.isAdmin().then((admin) => (admin ? undefined : deps.catalog.getSubject(subjectId))));
   if (deps.user) {
     jobs.push(deps.stats.questionStats(subjectId)); // 저장 표시·헷갈림 이어 켜기·풀이 기록 필터
     if (opts.hidden) jobs.push(deps.hidden.list(deps.user.id));
@@ -306,7 +307,7 @@ export async function loadExamHistory(subjectId: string): Promise<Result<ExamSit
 
 /**
  * 첫 화면 이어서 줄: 최근 활동한 과목(활동 조회 한 번) 중 홈 읽기 모델에 보이는 것만 limit 개.
- * 과목마다 끝내지 않은 퀴즈 1개·지난 응시 1개로 모드와 주소를 정한다. 게스트는 빈 목록, 조회 실패는 null (홈이 죽지 않게)
+ * 과목마다 지난 응시 1개로 모드를 정하고, 주소는 그 모드의 과목 화면이다(문제로 바로 가지 않는다). 게스트는 빈 목록, 조회 실패는 null (홈이 죽지 않게)
  */
 export async function loadContinueLines(overviewIn: ModeOverview | null | Promise<ModeOverview | null>, limit = 3): Promise<ContinueLine[] | null> {
   const deps = await pageLearningDeps();
@@ -319,13 +320,9 @@ export async function loadContinueLines(overviewIn: ModeOverview | null | Promis
     const recent = recentSubjects(withLessonActivity(acts, lesson), continueSubjects(overview), limit);
     const lines = await Promise.all(
       recent.map(async ({ subject, lastAt }) => {
-        const [sessions, sittings] = await Promise.all([
-          // 가장 최근 미완료 퀴즈 하나만 쓴다 (본인 것만, RLS)
-          subject.inPractice ? deps.sessions.listUnfinished(subject.id, 1) : Promise.resolve([]),
-          subject.inExam ? listExamSittings(deps, { subjectId: subject.id, limit: 1 }) : Promise.resolve(ok([] as ExamSittingRow[])),
-        ]);
+        const sittings = subject.inExam ? await listExamSittings(deps, { subjectId: subject.id, limit: 1 }) : ok([] as ExamSittingRow[]);
         const sitting = sittings.ok ? (sittings.data[0] ?? null) : null;
-        return continueLine({ subject, lastAt, session: sessions[0] ?? null, sitting, lesson: lesson?.subjectId === subject.id ? lesson : null });
+        return continueLine({ subject, lastAt, sitting, lesson: lesson?.subjectId === subject.id ? lesson : null });
       }),
     );
     return lines.filter((l): l is ContinueLine => l !== null);

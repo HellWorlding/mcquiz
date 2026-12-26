@@ -416,21 +416,25 @@ describe("import_questions", () => {
 });
 
 describe("list_subjects / get_source", () => {
-  it("list_subjects: 서버 정보(server_version·tool_count·tool_names) + 과목마다 questionCountsByUnit 합계를 question_count 로, 이름순", async () => {
-    const counts = new Map<string, Map<string, number>>([
-      ["s1", new Map([[UNIT_A1, 3], ["__none__", 2]])],
-      ["s2", new Map()],
-    ]);
+  it("list_subjects: 서버 정보(server_version·tool_count·tool_names) + 과목별 문항 수를 조회 한 번으로 question_count 에, 이름순", async () => {
+    // 문항이 없는 과목(s2)은 키가 없다 → 0
+    const questionCountsBySubject = vi.fn(async () => new Map([["s1", 5], ["s9", 7]]));
+    const questionCountsByUnit = vi.fn(async () => new Map<string, number>());
     const c = ctx({
       catalog: {
         listSubjects: async () => [
           { id: "s2", name: "나", visibility: "restricted", createdAt: "", examOnly: false },
           { id: "s1", name: "가", visibility: "public", createdAt: "", examOnly: false },
         ],
-        questionCountsByUnit: async (id) => counts.get(id)!,
+        questionCountsBySubject,
+        questionCountsByUnit,
       },
     });
-    expect(parse(await tools.list_subjects.run(c, {}))).toEqual({
+    const out = await tools.list_subjects.run(c, {});
+    expect(questionCountsBySubject).toHaveBeenCalledTimes(1);
+    expect(questionCountsByUnit).not.toHaveBeenCalled();
+    // 응답 글자(필드 순서 포함)가 예전 과목별 조회 때와 똑같다
+    const expected = {
       server_version: SERVER_VERSION,
       tool_count: 15,
       tool_names: TOOL_NAMES,
@@ -438,7 +442,8 @@ describe("list_subjects / get_source", () => {
         { id: "s1", name: "가", visibility: "public", question_count: 5 },
         { id: "s2", name: "나", visibility: "restricted", question_count: 0 },
       ],
-    });
+    };
+    expect(out.content[0].text).toBe(JSON.stringify(expected, null, 2));
   });
 
   it("get_source: knowledge.getSource + readChunks(from_ord, count) → source/from_ord/next_ord/chunks", async () => {

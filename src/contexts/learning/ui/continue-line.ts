@@ -1,5 +1,5 @@
 import type { ModeOverview } from "@/contexts/catalog";
-import type { SubjectActivity, UnfinishedSession } from "../domain/types";
+import type { SubjectActivity } from "../domain/types";
 import type { LatestLesson } from "../domain/lesson-progress";
 
 /** 첫 화면 이어서 줄 한 줄: "모드 - 짧은 이름" 과 들어갈 주소 */
@@ -13,8 +13,6 @@ export type ContinueSubject = { id: string; label: string; inPractice: boolean; 
 export type ContinueRecord = {
   subject: ContinueSubject;
   lastAt: string;
-  /** 끝내지 않은 퀴즈 중 가장 최근 것 */
-  session: Pick<UnfinishedSession, "id" | "updatedAt"> | null;
   /** 가장 최근 응시 (만료된 미제출은 이미 확정된 상태) */
   sitting: { id: string; startedAt: string; submittedAt: string | null } | null;
   /** 이 과목에서 가장 최근에 읽은 레슨 (없으면 null) */
@@ -60,15 +58,16 @@ export function recentSubjects(activity: SubjectActivity[], subjects: Map<string
 
 /**
  * 과목의 최근 기록으로 이어서 줄을 만든다.
- * 모드: 진행 중 응시(제출 전, 시간이 흐르는 것)가 있으면 무엇보다 먼저 모의고사로 그 응시에 잇는다(팀장 결정).
+ * 모드: 진행 중 응시(제출 전, 시간이 흐르는 것)가 있으면 무엇보다 먼저 모의고사 과목 화면으로 보낸다(팀장 결정).
  * 그 밖에는 한쪽 모드에만 보이면 그 모드, 둘 다면 마지막 활동이 응시였을 때 모의고사, 아니면 문제 풀기.
- * 주소: 끝내지 않은 퀴즈가 있으면 바로 그곳, 없으면 그 모드의 과목 화면.
+ * 주소: 문제로 바로 가지 않고 한 단계 위인 그 모드의 과목 화면으로 간다(2026-12-26 결정). 문제 풀기 과목 화면은 위쪽에
+ * 끝내지 않은 퀴즈 목록이 있다. 모의고사 과목 화면은 진행 중 응시가 지난 응시 목록의 "진행 중" 줄로 보인다.
  * sitting 은 만료된 미제출이 이미 확정된 상태로 온다 — submittedAt 이 null 이면 진행 중이다.
  */
 export function continueLine(r: ContinueRecord): ContinueLine | null {
-  const { subject, sitting, session } = r;
+  const { subject, sitting } = r;
   if (!subject.inPractice && !subject.inExam && !subject.inRoadmap) return null;
-  if (subject.inExam && sitting && sitting.submittedAt === null) return { subjectId: subject.id, mode: "exam", label: subject.label, href: `/exam/${sitting.id}` };
+  if (subject.inExam && sitting && sitting.submittedAt === null) return { subjectId: subject.id, mode: "exam", label: subject.label, href: `/learn/exam/${subject.id}` };
   // 마지막으로 한 것이 레슨 읽기·개념 확인이면 그 레슨으로 (개념 확인 풀이도 풀이 기록이라 시각이 조금 앞설 수 있다)
   const lessonAt = r.lesson ? Date.parse(r.lesson.updatedAt) : NaN;
   if (subject.inRoadmap && r.lesson && Number.isFinite(lessonAt) && lessonAt >= Date.parse(r.lastAt) - EXAM_SLACK_MS) {
@@ -78,11 +77,6 @@ export function continueLine(r: ContinueRecord): ContinueLine | null {
   const examAt = sitting ? Date.parse(sitting.submittedAt ?? sitting.startedAt) : NaN;
   const examLast = Number.isFinite(examAt) && examAt >= Date.parse(r.lastAt) - EXAM_SLACK_MS;
   const mode: ContinueMode = !subject.inPractice ? "exam" : !subject.inExam ? "practice" : examLast ? "exam" : "practice";
-  const href =
-    mode === "exam"
-      ? `/learn/exam/${subject.id}`
-      : session
-        ? `/quiz?session=${session.id}`
-        : `/learn/practice/${subject.id}`;
+  const href = mode === "exam" ? `/learn/exam/${subject.id}` : `/learn/practice/${subject.id}`;
   return { subjectId: subject.id, mode, label: subject.label, href };
 }

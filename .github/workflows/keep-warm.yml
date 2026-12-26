@@ -1,0 +1,23 @@
+name: Keep warm
+
+# 서버 함수 콜드 스타트(3~5초)를 줄이려 5분마다 운영 주소를 부른다 (2026-12-26 결정).
+# /api/health 는 DB·인증 호출이 없는 가벼운 주소, / 는 사용자가 처음 여는 화면이라 함께 부른다(다른 함수 묶음일 수 있음).
+# GitHub 예약 실행은 몇 분 늦을 수 있다. 공개 저장소라 비용 없음.
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: ping
+        run: |
+          for path in /api/health /; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "https://mcquiz.site${path}" || echo 000)
+            echo "${path} → ${code}"
+          done

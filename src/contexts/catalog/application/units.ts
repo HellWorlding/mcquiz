@@ -26,7 +26,7 @@ export async function questionCountsByUnit(deps: CatalogDeps, subjectId: string)
 }
 
 export async function createUnit(deps: CatalogDeps, input: { subjectId: string; parentId: string | null; title: string; no: number | null }): Promise<Result<Unit>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   const title = input.title.trim();
   if (!title) return err("단원 이름을 입력하세요.");
@@ -40,7 +40,7 @@ export async function createUnit(deps: CatalogDeps, input: { subjectId: string; 
 
 /** "파트1~파트30 한 번에 만들기". 같은 부모 아래 이미 있는 번호는 건너뛴다(C3). 새로 만든 개수를 돌려준다 */
 export async function bulkCreateUnits(deps: CatalogDeps, input: { subjectId: string; parentId: string | null; prefix: string; from: number; to: number; suffix?: string }): Promise<Result<number>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   const rows = bulkUnitRows(input);
   if (!rows) return err("번호 범위가 올바르지 않습니다 (최대 500개).");
@@ -54,13 +54,13 @@ export async function bulkCreateUnits(deps: CatalogDeps, input: { subjectId: str
 }
 
 export async function renameUnit(deps: CatalogDeps, unitId: string, title: string): Promise<Result<void>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   return attempt(() => deps.units.update(unitId, { title: title.trim() }));
 }
 
 export async function moveUnit(deps: CatalogDeps, unitId: string, direction: "up" | "down"): Promise<Result<void>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   const unit = await deps.units.byId(unitId);
   if (!unit) return err("단원을 찾을 수 없습니다.");
@@ -74,13 +74,13 @@ export async function moveUnit(deps: CatalogDeps, unitId: string, direction: "up
 
 /** C4. 단원을 지우면 그 단원 문항은 unit_id null 로 남는다 (FK on delete set null) */
 export async function deleteUnit(deps: CatalogDeps, unitId: string): Promise<Result<void>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   return attempt(() => deps.units.delete(unitId));
 }
 
 export async function setUnitPriority(deps: CatalogDeps, unitId: string, priority: 1 | 2 | 3 | 4 | 5 | null): Promise<Result<void>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   if (priority !== null && (!Number.isInteger(priority) || priority < 1 || priority > 5)) return err("순위는 1~5 또는 비움이어야 합니다.");
   return attempt(() => deps.units.update(unitId, { priority }));

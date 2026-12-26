@@ -4,7 +4,7 @@ import type { Result } from "@/shared/result";
 import { guarded } from "./guarded";
 import { sessionDb } from "@/shared/db/server";
 import { requestLimiter } from "@/shared/request-limit";
-import { getCurrentUser } from "@/contexts/access/server";
+import { getAuthUser, sessionIsAdmin, startProfile } from "@/contexts/access/server";
 import type { Collection, Question, QuestionSet, Subject, Unit } from "../domain/types";
 import type { Category } from "../domain/category";
 import type { TreeNode } from "../domain/tree";
@@ -19,13 +19,14 @@ import { cachedPublicOverviewRows } from "../infrastructure/public-overview";
 
 /**
  * 페이지(서버 컴포넌트)용 로더. 요청당 한 번 deps 를 만든다.
- * 로그인 사용자는 RLS 세션 클라이언트, 비로그인 방문자는 PUBLIC_GUEST_ACCESS 가 켜진 경우에만 service role 로 "공개 과목" 범위만 읽는다.
+ * 로그인 사용자·비로그인 방문자 모두 RLS 세션 클라이언트로 읽는다.
+ * 사용자는 토큰에서만 읽고 프로필(관리자 여부)은 기다리지 않는다 — 과목 읽기가 바로 시작하고, 프로필은 나란히 와서 관리자 판단에서만 기다린다.
  */
 const sessionCatalog = cache(async () => {
-  const user = await getCurrentUser();
   // 비로그인도 세션(anon) 클라이언트: 공개 과목만 보이는 것은 DB 의 anon 정책이 결정한다 (service role 게스트 경로 제거, 검토 B2)
-  const db = await sessionDb();
-  const deps = makeCatalogDeps(db, user, { ai: null });
+  const [db, user] = await Promise.all([sessionDb(), getAuthUser()]);
+  if (user) startProfile();
+  const deps = makeCatalogDeps(db, user, { ai: null, isAdmin: sessionIsAdmin });
   return { deps, api: makeApi(deps), user, guest: !user };
 });
 
@@ -106,8 +107,9 @@ export async function listCollectionQuestions(collectionId: string): Promise<Res
 const visibleModeOverview = cache(async (): Promise<ModeOverview> => {
   const { deps } = await sessionCatalog();
   // 게스트의 읽기 모델은 공개 과목뿐이라 사람마다 같다 → 요청 간 캐시(2026-12-26 결정, 운영 빌드만). 로그인 사용자는 RLS 로 매번 읽는다
-  const overview = deps.user ? await modeOverview(deps) : groupModeOverview(await cachedPublicOverviewRows());
-  return visibleOverview(overview, { showEmpty: !!deps.user?.isAdmin });
+  if (!deps.user) return visibleOverview(groupModeOverview(await cachedPublicOverviewRows()), { showEmpty: false });
+  const [overview, admin] = await Promise.all([modeOverview(deps), deps.isAdmin()]);
+  return visibleOverview(overview, { showEmpty: admin });
 });
 
 /** 모드 목록 틀(/learn/[mode] 의 loading)용 공개 대분류·과목 이름 (요청 간 캐시, 사용자 무관). 내용 0 과목은 뺀다(일반 사용자 화면 규칙) */

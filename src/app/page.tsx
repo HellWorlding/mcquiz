@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense, cache } from "react";
-import { getCurrentUser } from "@/contexts/access/server";
+import { getAuthUser } from "@/contexts/access/server";
 import { LEARNING_MODES, modeHasContent } from "@/contexts/catalog";
 import { loadModeOverview } from "@/contexts/catalog/ui/loaders";
 import { ModeGrid } from "@/contexts/catalog/ui/components/ModeGrid";
@@ -19,7 +19,7 @@ import { ContinueSkeleton, ModeBadgeSkeleton } from "./_ui/HomeSkeletons";
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const [{ error }, t] = await Promise.all([searchParams, getT()]);
   // 게스트 모드가 꺼져 있으면 로그인 여부로 화면이 갈리므로 그때만 사용자를 먼저 기다린다
-  if (!env.publicGuestAccess && !(await getCurrentUser())) {
+  if (!env.publicGuestAccess && !(await getAuthUser())) {
     return (
       <section className="mt-10 text-center">
         <h1 className="text-3xl font-bold">MCQuiz</h1>
@@ -56,7 +56,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
  * 내가 숨긴 대분류·과목은 첫 화면·이어서 줄에서 뺀다 (D-053). 게스트는 숨김이 없다.
  */
 const homeData = cache(() => {
-  const userP = getCurrentUser();
+  const userP = getAuthUser();
   const hiddenP = userP.then((user) => (user ? loadHidden() : undefined));
   const overviewP = loadModeOverview(hiddenP);
   const continuedP = userP.then((user) => (user ? loadContinueLines(overviewP.then((r) => (r.ok ? r.data : null))) : []));

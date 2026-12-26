@@ -32,7 +32,7 @@ async function attemptNamed<T>(name: string, fn: () => Promise<T>): Promise<Resu
 
 /** 대분류 만들기. 순서는 맨 뒤 */
 export async function createCategory(deps: CatalogDeps, input: { name: string }): Promise<Result<Category>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   const name = validateCategoryName(input.name);
   if (!name.ok) return name;
@@ -44,7 +44,7 @@ export async function createCategory(deps: CatalogDeps, input: { name: string })
 }
 
 export async function renameCategory(deps: CatalogDeps, input: { id: string; name: string }): Promise<Result<void>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   const name = validateCategoryName(input.name);
   if (!name.ok) return name;
@@ -63,7 +63,7 @@ export async function renameCategory(deps: CatalogDeps, input: { id: string; nam
  * 행마다 따로 쓰므로 원자적이지 않다 (한 번에 처리하는 SQL 함수는 다음 DB 조각에서).
  */
 export async function moveCategory(deps: CatalogDeps, input: { id: string; direction: "up" | "down" }): Promise<Result<void>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   return attempt(async () => {
     const all = await deps.categories.list();
@@ -85,7 +85,7 @@ export async function moveCategory(deps: CatalogDeps, input: { id: string; direc
 
 /** 지우면 그 대분류의 과목은 대분류 없음("기타")이 된다 (FK on delete set null) */
 export async function deleteCategory(deps: CatalogDeps, input: { id: string }): Promise<Result<void>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   return attempt(async () => {
     if (!(await deps.categories.list()).some((c) => c.id === input.id)) throw new Error(NOT_FOUND);
@@ -95,7 +95,7 @@ export async function deleteCategory(deps: CatalogDeps, input: { id: string }): 
 
 /** 과목을 대분류에 배정 (categoryId null 이면 대분류 없음). 개인 과목은 원 과목의 대분류를 따르므로 배정할 수 없다 */
 export async function setSubjectCategory(deps: CatalogDeps, input: { subjectId: string; categoryId: string | null }): Promise<Result<void>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   return attempt(async () => {
     const subject = await deps.subjects.byId(input.subjectId, { publicOnly: false });
@@ -108,7 +108,7 @@ export async function setSubjectCategory(deps: CatalogDeps, input: { subjectId: 
 
 /** 과목의 짧은 이름 (빈 값이면 지운다 → 화면은 과목 이름을 쓴다). 개인 과목은 관리자 경로로 고치지 않는다 */
 export async function setSubjectShortName(deps: CatalogDeps, input: { subjectId: string; shortName: string | null }): Promise<Result<void>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   const name = validateShortName(input.shortName);
   if (!name.ok) return name;

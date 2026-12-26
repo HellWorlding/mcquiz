@@ -1,4 +1,4 @@
-import type { CurrentUser } from "@/contexts/access";
+import type { AuthUser } from "@/contexts/access";
 import type { ContentStatus, Lesson, LessonMeta, KeywordSummary, Track, TrackId } from "../domain/lesson";
 import type { SummaryUnitRef } from "../domain/summary";
 
@@ -98,7 +98,8 @@ export type ContentDeps = CurriculumDeps & {
 };
 
 export type CurriculumDeps = {
-  user: CurrentUser | null;
+  /** 토큰에서 읽은 로그인 사용자 (null = 게스트). 권한은 RLS 가 정하므로 프로필(관리자 여부)은 쓰지 않는다 */
+  user: AuthUser | null;
   tracks: TrackRepo;
   lessons: LessonRepo;
   summaries: KeywordSummaryRepo;
