@@ -3,6 +3,7 @@ import { cache } from "react";
 import type { Result } from "@/shared/result";
 import { guarded } from "./guarded";
 import { sessionDb } from "@/shared/db/server";
+import { requestLimiter } from "@/shared/request-limit";
 import { getCurrentUser } from "@/contexts/access/server";
 import type { Collection, Question, QuestionSet, Subject, Unit } from "../domain/types";
 import type { Category } from "../domain/category";
@@ -45,8 +46,10 @@ export async function listLessonCheckIds(lessonId: string): Promise<string[]> {
 export async function listUnits(subjectId: string): Promise<Unit[]> {
   return (await catalogApi()).listUnits(subjectId);
 }
+/** 단원 트리. 같은 화면의 다른 로더와 요청당 동시 상한(requestLimiter)을 나눠 쓴다 */
 export async function getUnitTree(subjectId: string): Promise<TreeNode<Unit>[]> {
-  return (await catalogApi()).unitTree(subjectId);
+  const api = await catalogApi();
+  return requestLimiter()(() => api.unitTree(subjectId));
 }
 export async function expandUnitIds(unitIds: string[]): Promise<string[]> {
   return (await catalogApi()).expandUnitIds(unitIds);
@@ -69,8 +72,10 @@ export async function getSet(id: string): Promise<QuestionSet | null> {
   return (await catalogApi()).getSet(id);
 }
 /** 단원별 문항 수 (하위 단원 미포함, 화면에서 합산). 단원 없는 문항은 "__none__" */
+/** 단원별 문항 수. 같은 화면의 다른 로더와 요청당 동시 상한(requestLimiter)을 나눠 쓴다 */
 export async function countQuestionsByUnit(subjectId: string): Promise<Record<string, number>> {
-  return Object.fromEntries(await (await catalogApi()).questionCountsByUnit(subjectId));
+  const api = await catalogApi();
+  return Object.fromEntries(await requestLimiter()(() => api.questionCountsByUnit(subjectId)));
 }
 export async function countQuestionsByCollection(subjectId: string): Promise<Result<Record<string, number>>> {
   return guarded(async () => Object.fromEntries(await (await catalogApi()).questionCountsByCollection(subjectId)));
@@ -101,15 +106,21 @@ const visibleModeOverview = cache(async (): Promise<ModeOverview> => {
   return visibleOverview(await modeOverview(deps), { showEmpty: !!deps.user?.isAdmin });
 });
 
+/** 숨김은 값 또는 아직 오는 중인 약속으로 받는다: 읽기 모델과 숨김 조회를 함께 기다린다 */
+type HiddenArg = HiddenInOverview | undefined | Promise<HiddenInOverview | undefined>;
+
 /** 첫 화면 학습 모드 칸·이어서 줄용. hidden: 내가 숨긴 대분류·과목 (D-053, 학습 컨텍스트가 준다) */
-export async function loadModeOverview(hidden?: HiddenInOverview): Promise<Result<ModeOverview>> {
-  return guarded(async () => (hidden ? hideInOverview(await visibleModeOverview(), hidden) : visibleModeOverview()));
+export async function loadModeOverview(hidden?: HiddenArg): Promise<Result<ModeOverview>> {
+  return guarded(async () => {
+    const [overview, h] = await Promise.all([visibleModeOverview(), hidden]);
+    return h ? hideInOverview(overview, h) : overview;
+  });
 }
 
 /** 모드 목록(/learn/[mode]) 단계. 이미 거른 읽기 모델에서 단계만 고른다 (showEmpty: true = 다시 거르지 않음) */
-export async function loadModeStep(mode: LearningMode, cat?: string | null, hidden?: HiddenInOverview, opts: { noSkip?: boolean } = {}): Promise<Result<ModeStep>> {
+export async function loadModeStep(mode: LearningMode, cat?: string | null, hidden?: HiddenArg, opts: { noSkip?: boolean } = {}): Promise<Result<ModeStep>> {
   return guarded(async () => {
-    const overview = await visibleModeOverview();
-    return resolveModeStep((hidden ? hideInOverview(overview, hidden) : overview)[mode], cat, { showEmpty: true, noSkip: opts.noSkip });
+    const [overview, h] = await Promise.all([visibleModeOverview(), hidden]);
+    return resolveModeStep((h ? hideInOverview(overview, h) : overview)[mode], cat, { showEmpty: true, noSkip: opts.noSkip });
   });
 }

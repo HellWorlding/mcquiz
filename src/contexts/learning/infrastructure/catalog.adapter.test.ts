@@ -22,7 +22,7 @@ const api = (listSets: CatalogApiSubset["listSets"]) => catalogQuestions({ listS
 
 describe("catalogQuestions.listSets", () => {
   it("ok 는 목록을 그대로", async () => {
-    expect(await api(async () => ({ ok: true, data: [{ id: "s", title: "t" }] })).listSets("S")).toEqual({ ok: true, data: [{ id: "s", title: "t" }] });
+    expect(await api(async () => ({ ok: true, data: [{ id: "s", title: "t", createdAt: "2026-01-01T00:00:00Z" }] })).listSets("S")).toEqual({ ok: true, data: [{ id: "s", title: "t", createdAt: "2026-01-01T00:00:00Z" }] });
   });
   it("err 는 빈 목록이 아니라 err Result 로(use case 가 구분해 처리)", async () => {
     expect(await api(async () => ({ ok: false, error: "db down" })).listSets("S")).toEqual({ ok: false, error: "db down" });

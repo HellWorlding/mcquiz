@@ -1,4 +1,4 @@
-import OpenAI from "openai";
+import type OpenAI from "openai";
 import { env, hasOpenAI } from "@/shared/env";
 import { EMBEDDING_DIMS } from "../domain/embedding";
 import type { EmbeddingProvider } from "../application/ports";
@@ -13,7 +13,16 @@ const MAX_CHARS = 20_000; // 8,191 토큰 상한 안쪽
 export function openaiEmbeddings(): EmbeddingProvider | null {
   if (!hasOpenAI()) return null;
   const model = env.embeddingModel;
-  const client = new OpenAI({ apiKey: env.openaiApiKey });
+  // SDK 는 처음 embed() 를 부를 때 불러온다(챗봇 어댑터와 같음). 근거 패널 액션을 거쳐 풀이·저장함 화면에 실리기 때문
+  let client: Promise<OpenAI> | null = null;
+  const getClient = () =>
+    (client ??= import("openai").then(
+      ({ default: OpenAI }) => new OpenAI({ apiKey: env.openaiApiKey }),
+      (e) => {
+        client = null;
+        throw e;
+      },
+    ));
   return {
     model,
     async embed(texts, opts) {
@@ -21,7 +30,7 @@ export function openaiEmbeddings(): EmbeddingProvider | null {
       const out: number[][] = [];
       for (let i = 0; i < texts.length; i += BATCH) {
         const input = texts.slice(i, i + BATCH).map((t) => t.replace(/\s+/g, " ").trim().slice(0, MAX_CHARS) || " ");
-        const res = await client.embeddings.create(
+        const res = await (await getClient()).embeddings.create(
           {
             model,
             input,

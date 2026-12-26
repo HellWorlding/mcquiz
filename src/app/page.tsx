@@ -28,11 +28,17 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       </section>
     );
   }
-  // 내가 숨긴 대분류·과목은 첫 화면·이어서 줄에서 뺀다 (D-053). 게스트는 숨김이 없다
-  const hidden = user ? await loadHidden() : undefined;
-  const overview = await loadModeOverview(hidden);
+  // 내가 숨긴 대분류·과목은 첫 화면·이어서 줄에서 뺀다 (D-053). 게스트는 숨김이 없다.
+  // 숨김·읽기 모델·이어서 줄의 활동 조회는 서로 기다리지 않고 함께 보낸다(이어서 줄은 읽기 모델이 오면 그 뒤를 잇는다)
+  const hiddenP = user ? loadHidden() : Promise.resolve(undefined);
+  const overviewP = loadModeOverview(hiddenP);
+  const [hidden, overview, continued] = await Promise.all([
+    hiddenP,
+    overviewP,
+    user ? loadContinueLines(overviewP.then((r) => (r.ok ? r.data : null))) : Promise.resolve([]),
+  ]);
   // 읽기 모델·이어서 조회가 실패하면 이어서 칸을 그리지 않는다 ("기록 없음" 으로 보이지 않게)
-  const lines = !overview.ok ? null : user ? await loadContinueLines(overview.data) : [];
+  const lines = overview.ok ? continued : null;
   return (
     <section className="flex flex-col gap-6">
       {error === "forbidden" && <p className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">{t("home.forbidden")}</p>}
