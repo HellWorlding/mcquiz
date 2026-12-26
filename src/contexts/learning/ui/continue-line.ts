@@ -62,13 +62,14 @@ export function recentSubjects(activity: SubjectActivity[], subjects: Map<string
  * 과목의 최근 기록으로 이어서 줄을 만든다.
  * 모드: 진행 중 응시(제출 전, 시간이 흐르는 것)가 있으면 무엇보다 먼저 모의고사로 그 응시에 잇는다(팀장 결정).
  * 그 밖에는 한쪽 모드에만 보이면 그 모드, 둘 다면 마지막 활동이 응시였을 때 모의고사, 아니면 문제 풀기.
- * 주소: 끝내지 않은 퀴즈가 있으면 바로 그곳, 없으면 그 모드의 과목 화면.
+ * 주소: 문제로 바로 가지 않고 한 단계 위인 그 모드의 과목 화면으로 간다(2026-12-26 결정). 과목 화면 위쪽에
+ * 끝내지 않은 퀴즈·진행 중 응시의 "이어 풀기" 가 있어 거기서 고른다.
  * sitting 은 만료된 미제출이 이미 확정된 상태로 온다 — submittedAt 이 null 이면 진행 중이다.
  */
 export function continueLine(r: ContinueRecord): ContinueLine | null {
-  const { subject, sitting, session } = r;
+  const { subject, sitting } = r;
   if (!subject.inPractice && !subject.inExam && !subject.inRoadmap) return null;
-  if (subject.inExam && sitting && sitting.submittedAt === null) return { subjectId: subject.id, mode: "exam", label: subject.label, href: `/exam/${sitting.id}` };
+  if (subject.inExam && sitting && sitting.submittedAt === null) return { subjectId: subject.id, mode: "exam", label: subject.label, href: `/learn/exam/${subject.id}` };
   // 마지막으로 한 것이 레슨 읽기·개념 확인이면 그 레슨으로 (개념 확인 풀이도 풀이 기록이라 시각이 조금 앞설 수 있다)
   const lessonAt = r.lesson ? Date.parse(r.lesson.updatedAt) : NaN;
   if (subject.inRoadmap && r.lesson && Number.isFinite(lessonAt) && lessonAt >= Date.parse(r.lastAt) - EXAM_SLACK_MS) {
@@ -78,11 +79,6 @@ export function continueLine(r: ContinueRecord): ContinueLine | null {
   const examAt = sitting ? Date.parse(sitting.submittedAt ?? sitting.startedAt) : NaN;
   const examLast = Number.isFinite(examAt) && examAt >= Date.parse(r.lastAt) - EXAM_SLACK_MS;
   const mode: ContinueMode = !subject.inPractice ? "exam" : !subject.inExam ? "practice" : examLast ? "exam" : "practice";
-  const href =
-    mode === "exam"
-      ? `/learn/exam/${subject.id}`
-      : session
-        ? `/quiz?session=${session.id}`
-        : `/learn/practice/${subject.id}`;
+  const href = mode === "exam" ? `/learn/exam/${subject.id}` : `/learn/practice/${subject.id}`;
   return { subjectId: subject.id, mode, label: subject.label, href };
 }

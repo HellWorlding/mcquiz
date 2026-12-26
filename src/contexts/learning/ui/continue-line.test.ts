@@ -44,7 +44,7 @@ describe("continueLine", () => {
 
   it("문제 풀기만 보이는 과목: 끝내지 않은 퀴즈가 있으면 그 퀴즈로", () => {
     const l = continueLine({ subject: { id: "a", label: "가나다", inPractice: true, inExam: false, inRoadmap: false }, lastAt, session: { id: "s1", updatedAt: lastAt }, sitting: null });
-    expect(l).toEqual({ subjectId: "a", mode: "practice", label: "가나다", href: "/quiz?session=s1" });
+    expect(l).toEqual({ subjectId: "a", mode: "practice", label: "가나다", href: "/learn/practice/a" });
   });
 
   it("끝낸 퀴즈뿐이면 문제 풀기 과목 화면으로", () => {
@@ -53,12 +53,12 @@ describe("continueLine", () => {
 
   it("마지막 활동이 응시면 모의고사, 진행 중 응시는 그 응시로", () => {
     const l = continueLine({ subject: both, lastAt, session: { id: "s1", updatedAt: "2026-12-09T00:00:00Z" }, sitting: { id: "e1", startedAt: lastAt, submittedAt: null } });
-    expect(l).toEqual({ subjectId: "b", mode: "exam", label: "라마바", href: "/exam/e1" });
+    expect(l).toEqual({ subjectId: "b", mode: "exam", label: "라마바", href: "/learn/exam/b" });
   });
 
   it("진행 중 응시가 있으면 그 뒤에 문항을 풀었어도 모의고사로 그 응시에 잇는다", () => {
     const l = continueLine({ subject: both, lastAt, session: { id: "s1", updatedAt: lastAt }, sitting: { id: "e1", startedAt: "2026-12-10T09:30:00Z", submittedAt: null } });
-    expect(l).toEqual({ subjectId: "b", mode: "exam", label: "라마바", href: "/exam/e1" });
+    expect(l).toEqual({ subjectId: "b", mode: "exam", label: "라마바", href: "/learn/exam/b" });
   });
 
   it("제출한 응시가 마지막이면 모의고사 과목 화면으로", () => {
@@ -97,7 +97,7 @@ describe("레슨 이어서 (로드맵)", () => {
 
   it("진행 중 응시는 레슨보다 먼저", () => {
     const l = continueLine({ subject: { ...road, inExam: true }, lastAt, session: null, sitting: { id: "e1", startedAt: lastAt, submittedAt: null }, lesson: { lessonId: "L1", updatedAt: lastAt } });
-    expect(l?.href).toBe("/exam/e1");
+    expect(l?.href).toBe("/learn/exam/a");
   });
 
   it("로드맵에만 보이는 과목은 레슨 기록이 없으면 지도로", () => {
