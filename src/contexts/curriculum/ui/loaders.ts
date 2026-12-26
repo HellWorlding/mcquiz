@@ -4,7 +4,7 @@ import type { Lesson, TrackId } from "../domain/lesson";
 import type { SummaryUnitRef } from "../domain/summary";
 import { buildRoadmap, nextLessonOf, trackParam, DEFAULT_TRACK_PARAM, type NextLesson } from "../domain/roadmap";
 import { getLesson, listLessonMeta, listTracks } from "../application/lessons";
-import { getGuestSummaryUnitPage, getGuestSummaryView, getSummaryUnitPage, getSummaryView } from "../application/summaries";
+import { getGuestSummaryMap, getGuestSummaryUnit, getGuestSummaryView, getSummaryMap, getSummaryUnit, getSummaryView } from "../application/summaries";
 import { lessonPageImages } from "../application/images";
 import { getLessonPrintView } from "../application/print";
 import { sessionDeps, sessionImageDeps } from "../infrastructure/session-deps";
@@ -37,18 +37,29 @@ export async function loadSummaryView(subjectId: string, units: Promise<SummaryU
 }
 
 /**
- * 키워드 요약 1강씩 보기 (2026-12-26 결정): 고른 단원(?unit=)의 요약만 읽는다. 단원 목록·숨긴 단원(다른 컨텍스트 로더가 준 promise)과 함께 기다린다.
- * 게스트는 공개 과목의 게시 요약만 주는 DB 함수(guest_summaries)로 읽는다. unit 이 uuid 모양이 아니면 use case 가 없는 것으로 본다(기본 단원)
+ * 키워드 요약 목차(지도, 2026-12-26 결정 "로드맵처럼"): 본문 없는 행 목록과 과목 단위 행만 읽는다(단원 행 본문은 읽지 않는다).
+ * 단원 목록·숨긴 단원(다른 컨텍스트 로더가 준 promise)과 함께 기다린다. 게스트는 공개 과목의 게시 요약만 주는 DB 함수(guest_summaries)로 읽는다
  */
-export async function loadSummaryUnitPage(subjectId: string, units: Promise<SummaryUnitRef[]>, hidden: Promise<ReadonlySet<string>>, unit: string | null) {
-  // sessionDeps 가 던지면 아래 use case 가 두 promise 를 기다리지 않는다 → 거부가 "처리 안 됨" 으로 남지 않게 표시만 해 둔다
+export async function loadSummaryMap(subjectId: string, units: Promise<SummaryUnitRef[]>, hidden: Promise<ReadonlySet<string>>) {
+  // sessionDeps 가 던지면 use case 가 두 promise 를 기다리지 않는다 → 거부가 "처리 안 됨" 으로 남지 않게 표시만 해 둔다
   // (use case 는 그대로 기다리므로 실패는 Result 로 바뀐다)
   units.catch(() => {});
   hidden.catch(() => {});
   const deps = await sessionDeps();
-  // ?unit= 검사·소문자 맞춤은 use case 가 한다
-  const input = { subjectId, units, hidden, requested: unit };
-  return deps.user ? getSummaryUnitPage(deps, input) : getGuestSummaryUnitPage(deps, input);
+  const input = { subjectId, units, hidden };
+  return deps.user ? getSummaryMap(deps, input) : getGuestSummaryMap(deps, input);
+}
+
+/**
+ * 키워드 요약 강 화면: 그 단원의 행과 과목 단위 행만 본문을 읽는다. data 가 null 이면 볼 수 없는 단원(화면은 404).
+ * 주소 값 검사·소문자 맞춤은 use case 가 한다. 게스트는 guest_summaries 를 서버에서 한 단원으로 거른다
+ */
+export async function loadSummaryUnit(subjectId: string, unitId: string, units: Promise<SummaryUnitRef[]>, hidden: Promise<ReadonlySet<string>>) {
+  units.catch(() => {});
+  hidden.catch(() => {});
+  const deps = await sessionDeps();
+  const input = { subjectId, unitId, units, hidden };
+  return deps.user ? getSummaryUnit(deps, input) : getGuestSummaryUnit(deps, input);
 }
 
 /**

@@ -13,9 +13,10 @@ export { readSummaryBody, readUnitPath, orderUnits, pickSummaryTrack, assembleSu
 export type { NextLesson, RoadmapStop, RoadmapNode, RoadmapLayout, RoadmapTrackOption } from "./domain/roadmap";
 export { nextLessonOf, buildRoadmap, roadmapLayout, roadmapTrackOptions, pickRoadmapTrack, trackParam, DEFAULT_TRACK_PARAM } from "./domain/roadmap";
 export { createTrack, renameTrack, moveTrack } from "./application/tracks";
-export { getSummaryView, getGuestSummaryView, getSummaryUnitPage, getGuestSummaryUnitPage, type SummaryUnitPage, type SummaryUnitInput } from "./application/summaries";
-export type { SummaryIndexRow, SummaryPickItem, SummaryUnitChoice } from "./domain/summary-unit";
-export { chooseSummaryUnit, viewOfChoice, summaryUnitPath } from "./domain/summary-unit";
+export { getSummaryView, getGuestSummaryView, getSummaryMap, getGuestSummaryMap, getSummaryUnit, getGuestSummaryUnit } from "./application/summaries";
+export type { SummaryMapPage, SummaryUnitPage, SummaryMapInput, SummaryUnitInput } from "./application/summaries";
+export type { SummaryIndexRow, SummaryMapStop } from "./domain/summary-unit";
+export { summaryMapStops, summaryNeighbors, unitsWithSummary, summaryUnitParam, summaryMapPath, summaryUnitPath } from "./domain/summary-unit";
 export type { ContentDeps, ContentRepo, ContentResult, LessonImportInput, LessonImportOutcome, CheckQuestionInput } from "./application/ports";
 export type { ContentKind, ImportMode, ContentFormat, ImportContentInput, ContentImportReport, LessonImportReport, SummaryImportReport, ContentExport, ExportedItem } from "./application/content";
 export type { KeywordsImportInput, KeywordsImportReport } from "./application/keywords";

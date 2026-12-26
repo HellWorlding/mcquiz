@@ -1,71 +1,73 @@
 import { unitLabel } from "@/shared/labels";
 import type { ContentStatus, TrackId } from "./lesson";
-import { orderUnits, type SummaryUnitRef, type SummaryView } from "./summary";
+import { orderUnits, type SummarySection, type SummaryUnitRef } from "./summary";
 
 /**
- * 키워드 요약을 1강씩 보기 (2026-12-26 결정): 화면은 고른 단원 하나의 요약만 읽고 그린다.
- * 여기는 "어느 단원을 보여 줄지" 와 "단원 고르기 줄" 을 정하는 순수 함수만 둔다.
+ * 키워드 요약을 로드맵처럼 두 층으로 본다 (2026-12-26 결정 "로드맵처럼"): 목차 지도(/learn/summary/[id]) → 강 화면(/learn/summary/[id]/unit/[unitId]).
+ * 여기는 "목차에 어떤 단원이 어떤 순서로 놓이는지" 와 "강 화면의 이전·다음 강" 을 정하는 순수 함수만 둔다.
  */
 
 /** 본문 없는 요약 행 목록: 어느 단원에 요약이 있는지만 안다 */
 export type SummaryIndexRow = { unitId: string | null; trackId: TrackId; status: ContentStatus };
 
-/** 단원 고르기 줄의 한 칸. enabled = 그 단원에 요약이 있다 */
-export type SummaryPickItem = { id: string; label: string; enabled: boolean };
-
-export type SummaryUnitChoice = {
-  /** 고르기 줄 (요약 있는 단원이 둘 이상일 때만 채운다. 하나 이하면 빈 배열 = 예전처럼 한 화면) */
-  items: SummaryPickItem[];
-  /** 보여 줄 단원. 요약 있는 단원이 없으면 null */
-  selected: string | null;
-  /** 과목 단위 결론·마무리·단원 못 찾은 칸을 이 화면에 함께 보이는가 (기본 화면 = 첫 단원) */
-  subjectLevel: boolean;
-  prev: SummaryPickItem | null;
-  next: SummaryPickItem | null;
-};
+/**
+ * 목차 지도의 한 칸 = 숨기지 않은 단원 하나. enabled = 그 단원에 요약이 있다(없으면 흐린 칸, 누를 수 없음).
+ * draft = 그 단원 요약이 전부 초안(편집자에게만 보인다). label 은 unitLabel(번호·제목), path 는 위 단원부터의 라벨 경로(마지막이 자기)
+ */
+export type SummaryMapStop = { id: string; label: string; path: string[]; enabled: boolean; draft: boolean };
 
 /**
- * 보여 줄 단원 고르기. 단원은 트리 순서(orderUnits), 숨긴 단원(하위 포함, 호출한 쪽이 펼쳐 준 것)은 줄에서 뺀다.
- * 요청한 단원(?unit=)이 숨겼거나 요약이 없거나 모르는 id 면 기본(요약 있는 첫 단원)으로 돌아간다.
- * 이전·다음은 요약 있는 단원끼리만 잇는다.
+ * 요약이 있는 단원과 그 단원 요약이 초안뿐인지: 고른 트랙의 단원 행(unit_id) + 과목 단위 행의 body.units 가 붙은 단원(assembleSummaryView 가 찾은 칸).
+ * 과목 단위 칸은 호출한 쪽이 과목 단위 행만 조립해 넘긴다(단원 행 본문은 읽지 않는다). 게시본이 하나라도 있으면 초안이 아니다
  */
-export function chooseSummaryUnit(input: {
-  units: SummaryUnitRef[];
-  hidden: ReadonlySet<string>;
-  withSummary: ReadonlySet<string>;
-  requested: string | null;
-}): SummaryUnitChoice {
+export function unitsWithSummary(
+  index: SummaryIndexRow[],
+  track: TrackId,
+  subject: { sections: Pick<SummarySection, "unitId">[]; draft: boolean },
+): Map<string, { draft: boolean }> {
+  const out = new Map<string, { draft: boolean }>();
+  const add = (id: string, draft: boolean) => out.set(id, { draft: (out.get(id)?.draft ?? true) && draft });
+  for (const r of index) if (r.unitId && r.trackId === track) add(r.unitId, r.status === "draft");
+  for (const s of subject.sections) if (s.unitId) add(s.unitId, subject.draft);
+  return out;
+}
+
+/**
+ * 목차 지도의 칸들. 단원 트리 순서(orderUnits), 숨긴 단원(하위 포함, 호출한 쪽이 펼쳐 준 것, D-053)은 뺀다.
+ * 요약 없는 단원도 칸으로 남기되 enabled=false.
+ */
+export function summaryMapStops(input: { units: SummaryUnitRef[]; hidden: ReadonlySet<string>; withSummary: ReadonlyMap<string, { draft: boolean }> }): SummaryMapStop[] {
   const byId = new Map(input.units.map((u) => [u.id, u]));
-  const all: SummaryPickItem[] = orderUnits(input.units)
+  return orderUnits(input.units)
     .filter((u) => !input.hidden.has(u.id))
     .map((u) => {
       const unit = byId.get(u.id)!;
-      return { id: u.id, label: unitLabel(unit.no, unit.title), enabled: input.withSummary.has(u.id) };
+      const has = input.withSummary.get(u.id);
+      return { id: u.id, label: unitLabel(unit.no, unit.title), path: u.path, enabled: Boolean(has), draft: has?.draft ?? false };
     });
-  const enabled = all.filter((i) => i.enabled);
-  const first = enabled[0] ?? null;
-  const at = input.requested ? enabled.findIndex((i) => i.id === input.requested) : -1;
-  const index = at >= 0 ? at : first ? 0 : -1;
-  const selected = index >= 0 ? enabled[index] : null;
-  return {
-    items: enabled.length > 1 ? all : [],
-    selected: selected?.id ?? null,
-    subjectLevel: index <= 0,
-    prev: index > 0 ? enabled[index - 1] : null,
-    next: index >= 0 && index < enabled.length - 1 ? enabled[index + 1] : null,
-  };
 }
 
-/** 고른 단원(과 기본 화면이면 과목 단위 내용)만 남긴다. 다른 단원 칸은 뺀다 */
-export function viewOfChoice(view: SummaryView, choice: Pick<SummaryUnitChoice, "selected" | "subjectLevel">): SummaryView {
-  return {
-    conclusion: choice.subjectLevel ? view.conclusion : null,
-    wrapUp: choice.subjectLevel ? view.wrapUp : null,
-    sections: view.sections.filter((s) => (s.unitId ? s.unitId === choice.selected : choice.subjectLevel)),
-    hasDraft: view.hasDraft,
-  };
+/**
+ * 강 화면의 자리: 지금 단원과 이전·다음 강(요약 있는 단원끼리만 잇는다).
+ * 지금 단원이 지도에 없거나(모르는 id·숨김) 요약이 없으면 null — 화면은 404 (레슨 화면이 못 읽는 레슨을 404 로 두는 것과 같게)
+ */
+export function summaryNeighbors(stops: SummaryMapStop[], unitId: string): { at: SummaryMapStop; prev: SummaryMapStop | null; next: SummaryMapStop | null } | null {
+  const enabled = stops.filter((s) => s.enabled);
+  const i = enabled.findIndex((s) => s.id === unitId);
+  if (i < 0) return null;
+  return { at: enabled[i], prev: enabled[i - 1] ?? null, next: enabled[i + 1] ?? null };
 }
 
-/** 키워드 요약 화면 주소. unitId 가 없으면 기본 화면 */
-export const summaryUnitPath = (subjectId: string, unitId?: string | null) =>
-  `/learn/summary/${encodeURIComponent(subjectId)}${unitId ? `?unit=${encodeURIComponent(unitId)}` : ""}`;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 주소의 단원 id: uuid 모양이면 소문자로(DB 의 uuid 는 소문자), 아니면 null (DB 를 부르지 않고 404) */
+export function summaryUnitParam(v: string | string[] | undefined | null): string | null {
+  const s = Array.isArray(v) ? v[0] : v;
+  return s && UUID.test(s) ? s.toLowerCase() : null;
+}
+
+/** 키워드 요약 목차(지도) 주소 */
+export const summaryMapPath = (subjectId: string) => `/learn/summary/${encodeURIComponent(subjectId)}`;
+
+/** 키워드 요약 강 화면 주소 (레슨 화면 /learn/roadmap/[id]/lesson/[lessonId] 와 같은 모양) */
+export const summaryUnitPath = (subjectId: string, unitId: string) => `${summaryMapPath(subjectId)}/unit/${encodeURIComponent(unitId)}`;

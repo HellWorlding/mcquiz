@@ -1,15 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { getSummaryUnitPage, type SummaryUnitRef } from "@/contexts/curriculum";
+import { getSummaryMap, getSummaryUnit, type SummaryUnitRef } from "@/contexts/curriculum";
 import { makeCurriculumDeps } from "@/contexts/curriculum/server";
 import { summaryRepo } from "@/contexts/curriculum/infrastructure/supabase/curriculum.repo";
 import type { CurrentUser } from "@/contexts/access";
 import { serviceDb, tempSubject, userDb } from "../helpers";
 
 /**
- * 키워드 요약 1강씩 보기의 저장소 읽기 (2026-12-26 결정): 본문 없는 목록(listIndex)과 고른 행만 읽기(listSome)를
+ * 키워드 요약 목차 → 강 화면의 저장소 읽기 (2026-12-26 결정 "로드맵처럼"): 본문 없는 목록(listIndex)과 고른 행만 읽기(listSome)를
  * 실제 PostgREST 필터·RLS 로 확인한다. 가짜 저장소는 .or() 필터 문법과 RLS 를 흉내 내지 않는다. 문장·단원 이름은 전부 지어낸 것
  */
-describe("키워드 요약 1강씩 보기 저장소 (listIndex·listSome)", () => {
+describe("키워드 요약 목차·강 화면 저장소 (listIndex·listSome)", () => {
   const admin = serviceDb();
   const tag = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   const cleanups: (() => Promise<void>)[] = [];
@@ -88,19 +88,20 @@ describe("키워드 요약 1강씩 보기 저장소 (listIndex·listSome)", () =
     expect(await summaryRepo(member.db).listSome(subject, { unitId: "x),unit_id.not.is.null", subjectLevel: false })).toEqual([]);
   });
 
-  it("use case: ?unit=초안 단원은 학습자에게 요약 있는 첫 단원으로 돌아가고, ?unit=C 는 C 만", async () => {
+  it("use case: 학습자 목차는 초안 단원을 흐리게, 강 화면은 초안 단원이 404(null)이고 C 는 C 만", async () => {
     const deps = makeCurriculumDeps(member.db, asUser(member));
     const none = new Set<string>();
-    const back = await getSummaryUnitPage(deps, { subjectId: subject, units, hidden: none, requested: B });
-    if (!back.ok) throw new Error(back.error);
-    expect(back.data.choice.selected).toBe(A);
-    expect(back.data.view.conclusion).toBe("지어낸 결론");
-    expect(back.data.view.sections.map((s) => s.unitId)).toEqual([A]);
-    expect(back.data.choice.items.map((i) => [i.id, i.enabled])).toEqual([[A, true], [B, false], [C, true]]);
-    const third = await getSummaryUnitPage(deps, { subjectId: subject, units, hidden: none, requested: C.toUpperCase() });
-    if (!third.ok) throw new Error(third.error);
-    expect(third.data.choice.selected).toBe(C);
-    expect(third.data.view.conclusion).toBeNull();
-    expect(third.data.view.sections.flatMap((s) => s.keywords.map((k) => k.term))).toEqual(["다 키워드"]);
+    const map = await getSummaryMap(deps, { subjectId: subject, units, hidden: none });
+    if (!map.ok) throw new Error(map.error);
+    expect(map.data.conclusion).toBe("지어낸 결론");
+    expect(map.data.stops.map((s) => [s.id, s.enabled])).toEqual([[A, true], [B, false], [C, true]]);
+    const draft = await getSummaryUnit(deps, { subjectId: subject, units, hidden: none, unitId: B });
+    if (!draft.ok) throw new Error(draft.error);
+    expect(draft.data).toBeNull();
+    const third = await getSummaryUnit(deps, { subjectId: subject, units, hidden: none, unitId: C.toUpperCase() });
+    if (!third.ok || !third.data) throw new Error("C 를 읽지 못함");
+    expect(third.data.prev?.id).toBe(A);
+    expect(third.data.next).toBeNull();
+    expect(third.data.sections.flatMap((s) => s.keywords.map((k) => k.term))).toEqual(["다 키워드"]);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { SummaryUnitRef, SummaryView } from "./summary";
-import { chooseSummaryUnit, summaryUnitPath, viewOfChoice } from "./summary-unit";
+import type { SummaryUnitRef } from "./summary";
+import { summaryMapPath, summaryMapStops, summaryNeighbors, summaryUnitParam, summaryUnitPath, unitsWithSummary, type SummaryIndexRow } from "./summary-unit";
 
 // 지어낸 단원 트리: 1강(가상 단원) 아래 2강, 그리고 3강·4강·5강
 const UNITS: SummaryUnitRef[] = [
@@ -11,85 +11,76 @@ const UNITS: SummaryUnitRef[] = [
   { id: "u5", parentId: null, no: 5, title: "가상 단원 다섯", sort: 5 },
 ];
 const none = new Set<string>();
-const choose = (withSummary: string[], requested: string | null = null, hidden: ReadonlySet<string> = none) =>
-  chooseSummaryUnit({ units: UNITS, hidden, withSummary: new Set(withSummary), requested });
+const has = (ids: string[], draft: string[] = []) => new Map(ids.map((i) => [i, { draft: draft.includes(i) }]));
+const stops = (withSummary: string[], hidden: ReadonlySet<string> = none, draft: string[] = []) => summaryMapStops({ units: UNITS, hidden, withSummary: has(withSummary, draft) });
 
-describe("chooseSummaryUnit: 1강씩 보기의 단원 고르기", () => {
-  it("요청이 없으면 트리 순서로 요약 있는 첫 단원, 과목 단위 내용도 함께", () => {
-    const c = choose(["u3", "u2"]);
-    expect(c.selected).toBe("u2");
-    expect(c.subjectLevel).toBe(true);
-    expect(c.prev).toBeNull();
-    expect(c.next?.id).toBe("u3");
-  });
-  it("고르기 줄은 숨기지 않은 단원 전부를 트리 순서로, 요약 없는 단원은 enabled false, 라벨은 unitLabel", () => {
-    const c = choose(["u3", "u2"]);
-    expect(c.items.map((i) => [i.id, i.label, i.enabled])).toEqual([
+describe("summaryMapStops: 목차 지도 칸", () => {
+  it("숨기지 않은 단원 전부를 트리 순서로, 요약 없는 단원은 enabled false, 라벨은 unitLabel, 경로는 위 단원부터", () => {
+    const s = stops(["u3", "u2"]);
+    expect(s.map((x) => [x.id, x.label, x.enabled])).toEqual([
       ["u1", "1강 - 가상 단원 하나", false],
       ["u2", "2강 - 가상 단원 둘", true],
       ["u3", "3강 - 가상 단원 셋", true],
       ["u4", "4. Mock Unit", false],
       ["u5", "5강 - 가상 단원 다섯", false],
     ]);
+    expect(s[1].path).toEqual(["1강 - 가상 단원 하나", "2강 - 가상 단원 둘"]);
   });
-  it("요청한 단원을 고르고, 이전·다음은 요약 있는 단원끼리 잇는다", () => {
-    const c = choose(["u2", "u3", "u5"], "u3");
-    expect(c.selected).toBe("u3");
-    expect(c.subjectLevel).toBe(false);
-    expect(c.prev?.id).toBe("u2");
-    expect(c.next?.id).toBe("u5");
+  it("숨긴 단원(호출한 쪽이 하위까지 펼친 것)은 빠진다", () => {
+    expect(stops(["u2", "u3"], new Set(["u1", "u2"])).map((x) => x.id)).toEqual(["u3", "u4", "u5"]);
   });
-  it("첫 단원을 직접 요청해도 기본 화면과 같다", () => {
-    expect(choose(["u2", "u3"], "u2")).toEqual(choose(["u2", "u3"]));
-  });
-  it("마지막 단원은 다음이 없다", () => {
-    const c = choose(["u2", "u3", "u5"], "u5");
-    expect(c.next).toBeNull();
-    expect(c.prev?.id).toBe("u3");
-  });
-  it("모르는 id·요약 없는 단원 요청은 기본 단원으로 돌아간다", () => {
-    expect(choose(["u2", "u3"], "nope").selected).toBe("u2");
-    expect(choose(["u2", "u3"], "u4").selected).toBe("u2");
-    expect(choose(["u2", "u3"], "u4").subjectLevel).toBe(true);
-  });
-  it("숨긴 단원은 줄에서 빠지고, 그 단원을 요청하면 기본 단원으로", () => {
-    const c = choose(["u2", "u3", "u5"], "u2", new Set(["u1", "u2"]));
-    expect(c.items.map((i) => i.id)).toEqual(["u3", "u4", "u5"]);
-    expect(c.selected).toBe("u3");
-    expect(c.subjectLevel).toBe(true);
-  });
-  it("요약 있는 단원이 하나 이하면 고르기 줄 없이 예전처럼 한 화면", () => {
-    const one = choose(["u4"], "u3");
-    expect(one.items).toEqual([]);
-    expect(one.selected).toBe("u4");
-    expect(one.subjectLevel).toBe(true);
-    expect([one.prev, one.next]).toEqual([null, null]);
-    const zero = choose([]);
-    expect(zero).toEqual({ items: [], selected: null, subjectLevel: true, prev: null, next: null });
-  });
-  it("숨겨서 요약 있는 단원이 하나만 남아도 고르기 줄을 감춘다", () => {
-    expect(choose(["u2", "u3"], null, new Set(["u3"])).items).toEqual([]);
+  it("초안뿐인 단원은 draft, 요약 없는 단원은 draft 가 아니다", () => {
+    expect(stops(["u2", "u3"], none, ["u3"]).map((x) => [x.id, x.draft])).toEqual([["u1", false], ["u2", false], ["u3", true], ["u4", false], ["u5", false]]);
   });
 });
 
-describe("viewOfChoice: 고른 단원만 남긴다", () => {
-  const sec = (unitId: string | null, anchor: string) => ({ anchor, unitId, path: [anchor], keywords: [], wrapUp: "x" });
-  const view: SummaryView = { conclusion: "가짜 결론", wrapUp: "가짜 마무리", hasDraft: true, sections: [sec("u2", "a"), sec("u3", "b"), sec(null, "c")] };
-  it("기본 화면은 결론·마무리·단원 못 찾은 칸과 고른 단원", () => {
-    const v = viewOfChoice(view, { selected: "u2", subjectLevel: true });
-    expect([v.conclusion, v.wrapUp, v.hasDraft]).toEqual(["가짜 결론", "가짜 마무리", true]);
-    expect(v.sections.map((s) => s.anchor)).toEqual(["a", "c"]);
+describe("unitsWithSummary: 요약 있는 단원과 초안 여부", () => {
+  const idx = (unitId: string | null, status: "published" | "draft" = "published", trackId: string | null = null): SummaryIndexRow => ({ unitId, trackId, status });
+  it("고른 트랙의 단원 행과 과목 단위 문서 칸의 단원을 모은다 (과목 단위 행·다른 트랙은 빼고)", () => {
+    const m = unitsWithSummary([idx(null), idx("u1"), idx("u2", "published", "t1")], null, { sections: [{ unitId: "u3" }, { unitId: null }], draft: false });
+    expect([...m.keys()].sort()).toEqual(["u1", "u3"]);
   });
-  it("다른 단원 화면은 그 단원 칸만", () => {
-    const v = viewOfChoice(view, { selected: "u3", subjectLevel: false });
-    expect([v.conclusion, v.wrapUp]).toEqual([null, null]);
-    expect(v.sections.map((s) => s.anchor)).toEqual(["b"]);
+  it("게시본이 하나라도 있으면 초안이 아니다", () => {
+    const m = unitsWithSummary([idx("u1", "draft"), idx("u2", "draft")], null, { sections: [{ unitId: "u2" }], draft: false });
+    expect(m.get("u1")).toEqual({ draft: true });
+    expect(m.get("u2")).toEqual({ draft: false });
+  });
+  it("과목 단위 문서가 초안이면 그 칸의 단원도 초안", () => {
+    expect(unitsWithSummary([], null, { sections: [{ unitId: "u3" }], draft: true }).get("u3")).toEqual({ draft: true });
   });
 });
 
-describe("summaryUnitPath", () => {
-  it("단원이 없으면 기본 화면 주소", () => {
-    expect(summaryUnitPath("s1")).toBe("/learn/summary/s1");
-    expect(summaryUnitPath("s1", "u2")).toBe("/learn/summary/s1?unit=u2");
+describe("summaryNeighbors: 강 화면의 이전·다음 강", () => {
+  it("요약 있는 단원끼리 잇는다 (요약 없는 단원은 건너뛴다)", () => {
+    const n = summaryNeighbors(stops(["u2", "u3", "u5"]), "u3");
+    expect([n?.at.id, n?.prev?.id, n?.next?.id]).toEqual(["u3", "u2", "u5"]);
+  });
+  it("첫 강은 이전이, 마지막 강은 다음이 없다", () => {
+    const s = stops(["u2", "u3", "u5"]);
+    expect(summaryNeighbors(s, "u2")?.prev).toBeNull();
+    expect(summaryNeighbors(s, "u5")?.next).toBeNull();
+  });
+  it("요약 없는 단원·숨긴 단원·모르는 단원은 null (화면은 404)", () => {
+    expect(summaryNeighbors(stops(["u2", "u3"]), "u4")).toBeNull();
+    expect(summaryNeighbors(stops(["u2", "u3"], new Set(["u3"])), "u3")).toBeNull();
+    expect(summaryNeighbors(stops(["u2", "u3"]), "nope")).toBeNull();
+  });
+  it("숨긴 단원은 다음 강에서도 건너뛴다", () => {
+    expect(summaryNeighbors(stops(["u2", "u3", "u5"], new Set(["u3"])), "u2")?.next?.id).toBe("u5");
+  });
+});
+
+describe("주소", () => {
+  const U = "AAAAAAAA-0000-4000-8000-00000000000A";
+  it("목차와 강 화면 주소 (레슨 화면과 같은 모양)", () => {
+    expect(summaryMapPath("s1")).toBe("/learn/summary/s1");
+    expect(summaryUnitPath("s1", "u2")).toBe("/learn/summary/s1/unit/u2");
+  });
+  it("summaryUnitParam: uuid 모양만 소문자로, 배열이면 첫 값, 아니면 null", () => {
+    expect(summaryUnitParam(U)).toBe(U.toLowerCase());
+    expect(summaryUnitParam([U, "x"])).toBe(U.toLowerCase());
+    expect(summaryUnitParam("x),unit_id.not.is.null")).toBeNull();
+    expect(summaryUnitParam(undefined)).toBeNull();
+    expect(summaryUnitParam("")).toBeNull();
   });
 });
