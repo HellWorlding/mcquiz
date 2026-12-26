@@ -16,6 +16,10 @@ main 에 병합(또는 직접 푸시) ──▶ Deploy (.github/workflows/deploy
                   check    typecheck · lint · unit (직접 푸시 대비)
                      │ 성공해야
                      ▼
+                  wait-exams  원격 DB 에 진행 중인 모의고사 응시가 있으면 끝날 때까지 기다림 (최대 20분, 넘기면 경고 후 진행)
+                              (확인 뒤 실제 전환까지 수 분 사이에 시작한 응시는 보호하지 못한다 — 무중단 배포 2~5 조각이 답 저장 자체를 끊기지 않게 한다)
+                     │
+                     ▼
                   migrate  마이그레이션 검사 → supabase link → 미리보기(--dry-run) → 원격 DB 에 적용
                      │ 성공해야
                      ▼
@@ -64,7 +68,7 @@ Settings → Branches(또는 Rules → Rulesets) → `main`:
 
 ## 수동 배포(workflow_dispatch)
 
-main 에서만 돈다(다른 브랜치를 고르면 전부 건너뜀). 입력값은 없다. 보통은 실패한 push 실행을 Re-run 하는 쪽이 간단하다.
+main 에서만 돈다(다른 브랜치를 고르면 전부 건너뜀). 입력값 `skip_exam_wait` 를 켜면 진행 중인 모의고사를 기다리지 않는다(급한 수정용). 보통은 실패한 push 실행을 Re-run 하는 쪽이 간단하다.
 
 ## 마이그레이션 검사의 기준 커밋 (`deploy-base` 태그)
 
