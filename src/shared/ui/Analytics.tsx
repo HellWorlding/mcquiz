@@ -1,7 +1,7 @@
 "use client";
 import Script from "next/script";
 import { usePathname } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { analyticsPath, analyticsReferrer, type Audience } from "../analytics";
 
 declare global {
@@ -19,6 +19,8 @@ declare global {
  */
 export function Analytics({ measurementId, audience }: { measurementId: string; audience: Audience | null }) {
   const pathname = usePathname();
+  // 앱 안에서 옮겨 다닐 때 들어온 곳은 직전 화면이다(document.referrer 는 첫 문서의 값 그대로라 쓰지 않는다)
+  const previous = useRef<string | null>(null);
   useEffect(() => {
     const path = analyticsPath(pathname ?? "/");
     // 보내지 않는 경로(인증·OAuth·API)에서는 gtag 를 시작하지도 않고 아무것도 보내지 않는다
@@ -26,7 +28,8 @@ export function Analytics({ measurementId, audience }: { measurementId: string; 
     const origin = window.location.origin;
     const location = `${origin}${path}`;
     // 자동 수집 이벤트에도 다듬은 주소가 실리도록 page_location·page_referrer 를 전역으로 먼저 덮어쓴다
-    const page = { page_location: location, page_referrer: analyticsReferrer(document.referrer, origin), page_title: "MCQuiz" };
+    const page = { page_location: location, page_referrer: previous.current ?? analyticsReferrer(document.referrer, origin), page_title: "MCQuiz" };
+    previous.current = location;
     if (!window.gtag) {
       // 첫 실행에서 gtag 를 준비한다. gtag.js 가 아직 안 왔어도 dataLayer 에 순서대로 쌓였다가 처리된다(설정 → page_view 순서 보장)
       window.dataLayer = window.dataLayer || [];
