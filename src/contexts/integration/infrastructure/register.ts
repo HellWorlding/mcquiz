@@ -1,6 +1,7 @@
 import type { AuthInfo, McpServer } from "@modelcontextprotocol/server";
 import type { Result } from "@/shared/result";
 import { fail, TOOL_LIST, type ToolContext, type ToolResult } from "../application/tools";
+import { revalidatePublicOverview } from "@/contexts/catalog/server";
 import { toolContextFromAuth } from "./make-apis";
 
 /** 도구 호출마다 ToolContext 를 만드는 함수 (기본은 토큰 → 세 컨텍스트 API 조립) */
@@ -40,7 +41,11 @@ export function registerTools(server: McpServer, makeContext: ToolContextFactory
       timed(tool.name, async () => {
         const c = await makeContext(ctx.http?.authInfo);
         if (!c.ok) return fail(c.error);
-        return tool.run(c.data, args);
+        const r = await tool.run(c.data, args);
+        // 쓰기 도구(문항·레슨·요약 반입, 과목 만들기 등)가 성공하면 공개 읽기 모델 캐시를 비운다 (2026-12-26 결정).
+        // 검사(check)만 한 호출도 비우지만 다음 요청 한 번이 새로 읽을 뿐이다
+        if (!tool.annotations.readOnlyHint && !r.isError) revalidatePublicOverview();
+        return r;
       }),
     );
   }
