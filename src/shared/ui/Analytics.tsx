@@ -14,7 +14,8 @@ declare global {
 /**
  * GA4 방문 통계. 레이아웃이 운영 배포에서만 그린다(analyticsEnabled).
  * 자동 page_view 는 끄고, 경로가 바뀔 때마다 다듬은 경로(analyticsPath)만 보낸다. 페이지 제목은 늘 "MCQuiz" 다.
- * 기기 구분(audience: me·near)이 있으면 사용자 속성 audience 로 싣는다. me 는 traffic_type=internal 도 붙여 GA 내부 트래픽 필터에 걸리게 한다.
+ * 기기 구분(audience: me·near)이 있으면 사용자 속성 audience 로 싣는다.
+ * GA 속성의 향상된 측정은 반드시 꺼야 한다: 켜져 있으면 주소 변경·사이트 검색·외부 링크 이벤트가 다듬지 않은 주소를 보낸다.
  */
 export function Analytics({ measurementId, audience }: { measurementId: string; audience: Audience | null }) {
   const pathname = usePathname();
@@ -37,7 +38,8 @@ export function Analytics({ measurementId, audience }: { measurementId: string; 
       window.gtag("js", new Date());
       window.gtag("set", page);
       window.gtag("set", "user_properties", { audience: audience ?? "public" });
-      window.gtag("config", measurementId, { send_page_view: false, ...page, ...(audience === "me" ? { traffic_type: "internal" } : {}) });
+      // 광고·구글 신호는 끈다. 기기 구분은 audience 사용자 속성으로만 나누고 traffic_type 은 쓰지 않는다(내부 트래픽 필터가 me 를 지워 버리지 않게)
+      window.gtag("config", measurementId, { send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false, ...page });
     } else {
       window.gtag("set", page);
     }
