@@ -93,6 +93,8 @@ export function toPracticeOverview(data: unknown): PracticeOverview {
     roundScores: rows(o.round_scores).map((r) => ({ unitId: idOrNull(r.unit_id), roundNo: Number(r.round_no), n: Number(r.n), nCorrect: Number(r.n_correct) })),
     progress: rows(o.progress).map((r) => ({ sessionId: String(r.session_id), unitId: idOrNull(r.unit_id), covered: Number(r.covered), answered: Number(r.answered) })),
     sessions: rows(o.sessions).map((r) => ({ id: String(r.id), title: String(r.title ?? ""), position: Number(r.position), total: Number(r.total), updatedAt: String(r.updated_at) })),
+    hiddenUnitIds: Array.isArray(o.hidden_unit_ids) ? o.hidden_unit_ids.filter((v): v is string => typeof v === "string") : [],
+    signedIn: o.signed_in === true,
   };
 }
 

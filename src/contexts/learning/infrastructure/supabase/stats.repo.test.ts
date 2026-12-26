@@ -16,6 +16,8 @@ const sample = {
   round_scores: [{ unit_id: "u1", round_no: 1, n: 1, n_correct: 1 }],
   progress: [{ session_id: "s1", unit_id: null, covered: 3, answered: 1 }],
   sessions: [{ id: "s1", title: "가상 단원 퀴즈", position: 1, total: 3, updated_at: "2026-12-26T10:00:00.123456+00:00" }],
+  hidden_unit_ids: ["u1"],
+  signed_in: true,
 };
 
 /** rpc 하나만 흉내 내는 가짜 클라이언트 */
@@ -36,13 +38,17 @@ describe("practice_overview JSON → 도메인", () => {
       roundScores: [{ unitId: "u1", roundNo: 1, n: 1, nCorrect: 1 }],
       progress: [{ sessionId: "s1", unitId: null, covered: 3, answered: 1 }],
       sessions: [{ id: "s1", title: "가상 단원 퀴즈", position: 1, total: 3, updatedAt: "2026-12-26T10:00:00.123456+00:00" }],
+      hiddenUnitIds: ["u1"],
+      signedIn: true,
     });
   });
 
   it("빠진 키·이상한 값은 빈 목록 (null 결과 포함)", () => {
-    const empty = { counts: [], attemptCounts: [], roundScores: [], progress: [], sessions: [] };
+    const empty = { counts: [], attemptCounts: [], roundScores: [], progress: [], sessions: [], hiddenUnitIds: [], signedIn: false };
     expect(toPracticeOverview(null)).toEqual(empty);
-    expect(toPracticeOverview({ counts: "x", sessions: [null, 3] })).toEqual(empty);
+    expect(toPracticeOverview({ counts: "x", sessions: [null, 3], hidden_unit_ids: "u1", signed_in: "true" })).toEqual(empty);
+    // 숨긴 단원 목록의 문자열 아닌 값은 버린다
+    expect(toPracticeOverview({ hidden_unit_ids: ["u1", null, 3], signed_in: false }).hiddenUnitIds).toEqual(["u1"]);
   });
 
   it("learning 스키마의 practice_overview 를 과목 id 하나로 부르고, 화면 모양으로 바꾼다", async () => {
@@ -54,6 +60,7 @@ describe("practice_overview JSON → 도메인", () => {
     expect(view.unitRoundScores).toEqual({ u1: { 1: { n: 1, correct: 1 } } });
     expect(view.unitProgress).toEqual([{ sessionId: "s1", unitId: null, covered: 3, answered: 1 }]);
     expect(view.sessions.map((s) => s.total)).toEqual([3]);
+    expect([view.hiddenUnitIds, view.signedIn]).toEqual([["u1"], true]);
   });
 
   it("DB 오류는 던진다 (화면 오류 경계가 받는다)", async () => {
