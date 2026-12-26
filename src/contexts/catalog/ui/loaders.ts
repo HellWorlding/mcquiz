@@ -107,9 +107,9 @@ export async function loadModeOverview(hidden?: HiddenInOverview): Promise<Resul
 }
 
 /** 모드 목록(/learn/[mode]) 단계. 이미 거른 읽기 모델에서 단계만 고른다 (showEmpty: true = 다시 거르지 않음) */
-export async function loadModeStep(mode: LearningMode, cat?: string | null, hidden?: HiddenInOverview): Promise<Result<ModeStep>> {
+export async function loadModeStep(mode: LearningMode, cat?: string | null, hidden?: HiddenInOverview, opts: { noSkip?: boolean } = {}): Promise<Result<ModeStep>> {
   return guarded(async () => {
     const overview = await visibleModeOverview();
-    return resolveModeStep((hidden ? hideInOverview(overview, hidden) : overview)[mode], cat, { showEmpty: true });
+    return resolveModeStep((hidden ? hideInOverview(overview, hidden) : overview)[mode], cat, { showEmpty: true, noSkip: opts.noSkip });
   });
 }

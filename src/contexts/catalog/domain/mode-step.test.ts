@@ -32,6 +32,8 @@ describe("모드 목록 단계 고르기", () => {
     const list = [cat("a", "s1", "s2"), cat("b", "s3"), cat(null, "s4", "s5")];
     expect(resolveModeStep(list, "a", HIDE)).toEqual({ kind: "subjects", category: list[0], skippedCategories: false });
     expect(resolveModeStep(list, "b", HIDE)).toEqual({ kind: "subject", subjectId: "s3" });
+    // 숨기기 모드(noSkip): 과목이 하나 남아도 과목 카드 단계에 머문다
+    expect(resolveModeStep(list, "b", { ...HIDE, noSkip: true })).toMatchObject({ kind: "subjects", category: { subjects: [{ id: "s3" }] } });
     expect(resolveModeStep(list, "none", HIDE)).toEqual({ kind: "subjects", category: list[2], skippedCategories: false });
   });
 

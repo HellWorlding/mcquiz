@@ -550,6 +550,7 @@ const M = {
   "learn.back_home": ["처음으로", "Home"],
   "hide.button": ["숨기기", "Hide"],
   "hide.button_label": ["{name} 숨기기", "Hide {name}"],
+  "hide.done": ["완료", "Done"],
   "hide.failed": ["숨기지 못했습니다. 잠시 뒤 다시 시도하세요.", "Could not hide it. Try again shortly."],
   "hide.link": ["숨긴 항목 ({n})", "Hidden items ({n})"],
   "hide.link_none": ["숨긴 항목", "Hidden items"],
