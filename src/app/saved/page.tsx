@@ -3,7 +3,9 @@ import { requireUser } from "@/contexts/access/server";
 import { listSolvedSubjects, loadSavedBox } from "@/contexts/learning/ui/loaders";
 import { SavedBoxView } from "@/contexts/learning/ui/components/SavedBoxView";
 import { listSets } from "@/contexts/catalog/ui/loaders";
-import { VariantButton, isVariantEnabled } from "@/contexts/authoring/ui";
+// authoring/ui 묶음 대신 필요한 두 파일만: 묶음은 생성 기능 전체(의존 조립·OpenAI SDK)를 끌고 온다
+import { isVariantEnabled } from "@/contexts/authoring/ui/variant-gate";
+import { VariantButton } from "@/contexts/authoring/ui/components/VariantButton";
 import { getT } from "@/shared/i18n/server";
 
 export const metadata = { title: "저장된 문항" };
