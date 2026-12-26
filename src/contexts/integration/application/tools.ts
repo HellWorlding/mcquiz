@@ -101,8 +101,6 @@ const toExportQuestion = (q: Question): ExportQuestion => ({
 
 const statMap = (stats: QuestionStat[]) => new Map(stats.map((s) => [s.questionId, s]));
 
-const sum = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
-
 // ---- 도구 ----
 
 const listSubjects = defineTool({
@@ -113,10 +111,10 @@ const listSubjects = defineTool({
     "내가 볼 수 있는 과목과 문항 수(subjects). 다른 도구의 subject_id 는 여기서 얻는다. 서버 정보(server_version, tool_count, tool_names)도 함께 돌려준다 — 지금 보이는 도구 수와 tool_count 가 다르면 도구 목록이 낡은 것이다 — 먼저 커넥터 설정에서 도구 목록 새로고침(ChatGPT: Plugins 의 Refresh, Claude: Refresh tools list)을 하고 새 대화를 연다. 그래도 옛 목록이면 그때 커넥터를 제거하고 다시 추가한다. (응답 형식 v2)",
   inputSchema: z.object({}),
   async run(ctx) {
-    const subjects = await ctx.catalog.listSubjects();
-    const counts = await Promise.all(subjects.map((s) => ctx.catalog.questionCountsByUnit(s.id)));
+    // 문항 수는 과목 수와 상관없이 조회 한 번 (과목마다 RPC 를 부르면 58개가 한꺼번에 나갔다, 2026-12-26 성능 점검)
+    const [subjects, counts] = await Promise.all([ctx.catalog.listSubjects(), ctx.catalog.questionCountsBySubject()]);
     const rows = subjects
-      .map((s, i) => ({ id: s.id, name: s.name, visibility: s.visibility, question_count: sum(counts[i]) }))
+      .map((s) => ({ id: s.id, name: s.name, visibility: s.visibility, question_count: counts.get(s.id) ?? 0 }))
       .sort((a, b) => a.name.localeCompare(b.name, "ko"));
     return json({ ...serverInfo(), subjects: rows });
   },

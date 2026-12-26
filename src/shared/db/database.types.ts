@@ -512,6 +512,11 @@ isOneToOne: false
 "personal_item_problem":
 { Args: { "v": Json }; Returns: string
                            },
+"question_counts_by_subject":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "n": number,"subject_id": string
+            }[]
+                           },
 "question_counts_by_unit":
 { Args: { "p_subject": string }; Returns: {
               "n": number,"unit_id": string

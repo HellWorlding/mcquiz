@@ -18,6 +18,11 @@ export type SubjectRepo = {
   setCategory(id: string, categoryId: string | null): Promise<void>;
   /** 짧은 이름 (null 이면 지우기) */
   setShortName(id: string, shortName: string | null): Promise<void>;
+  /**
+   * 과목별 보통 문항 수 한 번 (catalog.question_counts_by_subject). 읽을 수 있는 과목만 RLS 가 남긴다.
+   * 문항이 없는 과목은 행이 없다. 게스트(service role) 거르기는 use case 가 한다
+   */
+  questionCounts(): Promise<{ subjectId: string; n: number }[]>;
 };
 
 export type CategoryRepo = {

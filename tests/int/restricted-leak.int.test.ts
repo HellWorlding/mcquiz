@@ -30,6 +30,7 @@ const probes: Probe[] = [
   { name: "catalog.questions 표 (kind·lesson_id 포함)", run: (db) => db.schema("catalog").from("questions").select("*") },
   { name: "catalog.questions 개념 확인 문항만", run: (db) => db.schema("catalog").from("questions").select("*, choices(*)").eq("kind", "check") },
   { name: "catalog.question_counts_by_unit(제한 과목)", run: (db, s) => db.schema("catalog").rpc("question_counts_by_unit", { p_subject: s }) },
+  { name: "catalog.question_counts_by_subject()", run: (db) => db.schema("catalog").rpc("question_counts_by_subject") },
   { name: "learning.question_stats(제한 과목)", run: (db, s) => db.schema("learning").rpc("question_stats", { p_subject: s }) },
   { name: "learning.unsolved_questions(제한 과목)", run: (db, s) => db.schema("learning").rpc("unsolved_questions", { p_subject: s }) },
   { name: "learning.unit_round_scores(제한 과목)", run: (db, s) => db.schema("learning").rpc("unit_round_scores", { p_subject: s }) },
