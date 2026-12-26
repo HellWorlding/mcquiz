@@ -133,6 +133,7 @@ export function PracticeStart({ subject, units, unitCounts, unitRounds, unitProg
     if (under && Number(under) > 0) p.set("under", under);
     if (includeCheck) p.set(CHECK_PARAM, "1");
     if (roots.length) p.set("units", roots.map((u) => u.id).join(","));
+    window.dispatchEvent(new CustomEvent("mcquiz:nav-start")); // 위쪽 진행 막대를 바로 켠다 (app/_ui/NavProgress)
     router.push(`/quiz?${p.toString()}`);
   };
 

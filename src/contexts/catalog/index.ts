@@ -6,6 +6,7 @@ export { LEARNING_MODES, isLearningMode, subjectLabel, validateCategoryName, val
 export type { ModeStep } from "./domain/mode-step";
 export { resolveModeStep, categoryParam, NO_CATEGORY_PARAM } from "./domain/mode-step";
 export { visibleOverview, hideInOverview, type HiddenInOverview } from "./domain/visible-overview";
+export { toShellOverview, shellStep, type ShellOverview, type ShellCategory, type ShellStep } from "./domain/shell";
 export type { TreeNode } from "./domain/tree";
 export { buildTree, flattenTree, subtreeIds } from "./domain/tree";
 export { unitPathOf, descendantIds, findUnitByNo, leafUnits } from "./domain/unit";

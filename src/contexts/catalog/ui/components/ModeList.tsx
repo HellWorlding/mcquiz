@@ -120,7 +120,12 @@ function SubjectCard({ mode, subject, t, roomForHide }: { mode: LearningMode; su
         ? { text: t("learn.restricted"), cls: "bg-warn-soft text-warn" }
         : null;
   return (
-    <Link href={`/learn/${mode}/${subject.id}`} className={`card flex h-full flex-col gap-1 hover:border-accent ${roomForHide ? "pb-16" : ""}`}>
+    <Link
+      href={`/learn/${mode}/${subject.id}`}
+      // 과목 화면 틀(loading)이 제목으로 쓴다 (2026-12-26 결정, app/_ui/ShellTitle)
+      data-shell-title={subject.label}
+      className={`card flex h-full flex-col gap-1 hover:border-accent ${roomForHide ? "pb-16" : ""}`}
+    >
       <span className="flex items-start justify-between gap-2">
         <span className="min-w-0 break-keep break-anywhere text-lg font-semibold">{subject.label}</span>
         {badge && <span className={`badge shrink-0 ${badge.cls}`}>{badge.text}</span>}

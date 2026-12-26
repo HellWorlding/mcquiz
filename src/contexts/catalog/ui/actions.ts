@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/contexts/access/server";
 import type { Collection, Visibility } from "../domain/types";
 import type { PreviewQuestion } from "../domain/import/types";
 import { makeCatalogDeps } from "../infrastructure/make-deps";
+import { revalidatePublicOverview } from "../infrastructure/public-overview";
 import * as subjects from "../application/subjects";
 import * as categories from "../application/categories";
 import * as units from "../application/units";
@@ -35,12 +36,15 @@ export async function createSubjectAction(formData: FormData): Promise<Result<vo
   const visibility: Visibility = String(formData.get("visibility") ?? "public") === "restricted" ? "restricted" : "public";
   const r = await subjects.createSubject(await deps(), name, visibility);
   revalidatePath("/admin");
+  if (r.ok) revalidatePublicOverview();
   return done(r);
 }
 
 export async function setSubjectVisibilityAction(subjectId: string, visibility: Visibility): Promise<Result<void>> {
   const r = await subjects.setSubjectVisibility(await deps(), subjectId, visibility);
   revalidatePath("/admin");
+  // 공개 ↔ 제한이 바뀌면 공개 읽기 모델 캐시(게스트 화면·틀)도 바뀐다
+  if (r.ok) revalidatePublicOverview();
   return r;
 }
 
@@ -51,6 +55,7 @@ function revalidateCategories() {
   revalidatePath("/admin/categories");
   revalidatePath("/");
   revalidatePath("/learn/[mode]", "page");
+  revalidatePublicOverview();
 }
 
 export async function createCategoryAction(input: { name: string }): Promise<Result<void>> {
@@ -139,13 +144,17 @@ export async function updateChoiceAction(input: { questionId: string; ord: numbe
 }
 
 export async function deleteQuestionAction(id: string): Promise<Result<void>> {
-  return questions.deleteQuestion(await deps(), id);
+  const r = await questions.deleteQuestion(await deps(), id);
+  // 문항 수가 0 이 되면 공개 목록에서 과목이 빠질 수 있다
+  if (r.ok) revalidatePublicOverview();
+  return r;
 }
 
 export async function deleteSetAction(setId: string, subjectId: string): Promise<Result<void>> {
   const r = await questions.deleteSet(await deps(), setId);
   revalidatePath("/admin/sets");
   revalidateSubjectStart(subjectId);
+  if (r.ok) revalidatePublicOverview();
   return r;
 }
 
@@ -203,5 +212,6 @@ export async function saveImportAction(input: { subjectId: string; title: string
   const { subjectIds, ...summary } = r.data;
   for (const sid of subjectIds) revalidateSubjectStart(sid);
   revalidatePath("/admin");
+  revalidatePublicOverview();
   return { ok: true, data: summary };
 }

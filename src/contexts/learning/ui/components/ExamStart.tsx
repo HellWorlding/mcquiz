@@ -60,8 +60,10 @@ export function ExamStart({ view, serverNow }: Props) {
     setError(null);
     startTransition(async () => {
       const r = await startExamAction({ setId: set.id, durationSec });
-      if (r.ok) router.push(`/exam/${r.data.sittingId}`);
-      else setError(r.error);
+      if (r.ok) {
+        window.dispatchEvent(new CustomEvent("mcquiz:nav-start")); // 위쪽 진행 막대를 바로 켠다 (app/_ui/NavProgress)
+        router.push(`/exam/${r.data.sittingId}`);
+      } else setError(r.error);
     });
   };
 
