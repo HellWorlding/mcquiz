@@ -66,8 +66,10 @@ jobs:
           fi
           q="select count(*)::int as n from learning.exam_sittings where submitted_at is null and now() < started_at + make_interval(secs => duration_sec + 5)"
           body=$(jq -n --arg q "$q" '{query: $q}')
-          for i in $(seq 1 40); do
-            n=$(curl -fsS -X POST "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/database/query" \
+          # 요청 하나는 최대 20초(연결 10초), 전체는 시작부터 20분. 응답이 멈춰도 경고 후 배포로 넘어간다(job 25분 한도에 걸리지 않게)
+          deadline=$(( $(date +%s) + 1200 ))
+          while :; do
+            n=$(curl -fsS --connect-timeout 10 --max-time 20 -X POST "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/database/query" \
                   -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" \
                   -d "$body" | jq -r '.[0].n // empty') || n=""
             if [ -z "$n" ]; then
@@ -79,7 +81,8 @@ jobs:
               echo "진행 중인 응시 0건 → 배포 ($(date -u +%H:%M:%S) UTC)" | tee -a "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
-            echo "진행 중인 응시 ${n}건, 30초 뒤 다시 확인 (${i}/40)"
+            if [ "$(date +%s)" -ge "$deadline" ]; then break; fi
+            echo "진행 중인 응시 ${n}건, 30초 뒤 다시 확인"
             sleep 30
           done
           echo "::warning::20분을 기다려도 응시가 끝나지 않아 그대로 배포합니다"
