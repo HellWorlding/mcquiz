@@ -114,8 +114,11 @@ const TITLE_EM = 8.4;
 /** 한 줄의 칸 x 자리(왼쪽 → 오른쪽). 양 끝은 꺾임이 폭 안에 들도록 안쪽으로 */
 const XS = [76, 206, 336] as const;
 
-/** 지도 칸 하나에 놓일 글자. label = 칸 위에 띄울 단원 이름(없으면 null), draft 면 제목 앞에 "초안" 표시가 붙는다 */
-export type RoadmapCell = { title: string; label: string | null; draft?: boolean };
+/**
+ * 지도 칸 하나에 놓일 글자. label = 칸 위에 띄울 단원 이름(없으면 null), draft 면 제목 앞에 "초안" 표시가 붙는다.
+ * meta = 제목 아래 작은 한 줄이 더 있다(키워드 요약 목차의 "키워드 12 · ★ 3"). 로드맵 지도는 쓰지 않는다
+ */
+export type RoadmapCell = { title: string; label: string | null; draft?: boolean; meta?: boolean };
 
 const emOf = (s: string): number => [...s].reduce((n, c) => n + (/[\u1100-\uffdc]/.test(c) ? 1 : 0.6), 0);
 
@@ -148,7 +151,8 @@ export function roadmapLayout(cells: RoadmapCell[]): RoadmapLayout {
   const lanes: number[] = []; // lanes[r] = r 번째 줄 아래 되돌아가는 길의 y
   for (let r = 0; r < rows; r++) {
     ys.push(r === 0 ? TOP : lanes[r - 1] + (rowCells(r).some((c) => c.label) ? ROADMAP_DROP.label : ROADMAP_DROP.plain));
-    const lines = Math.max(2, ...rowCells(r).map((c) => titleLines(c.title, c.draft))); // 한 줄 제목만 있어도 두 줄 자리를 둬 간격을 고르게
+    // 한 줄 제목만 있어도 두 줄 자리를 둬 간격을 고르게. meta 줄은 제목 줄 하나만큼 더 차지한다
+    const lines = Math.max(2, ...rowCells(r).map((c) => titleLines(c.title, c.draft) + (c.meta ? 1 : 0)));
     lanes.push(ys[r] + TITLE_TOP + lines * ROADMAP_TITLE_LINE + TITLE_GAP);
   }
   const nodes: RoadmapNode[] = cells.map((_, i) => {
@@ -166,7 +170,10 @@ export function roadmapLayout(cells: RoadmapCell[]): RoadmapLayout {
       pathD += ` A ${ROADMAP_TURN} ${(lane - prev.y) / 2} 0 0 1 ${prev.x} ${lane} L ${p.x} ${lane} A ${ROADMAP_TURN} ${(p.y - lane) / 2} 0 0 0 ${p.x} ${p.y}`;
     }
   });
-  return { width: ROADMAP_WIDTH, height: rows === 0 ? 0 : ys[rows - 1] + BOTTOM, rows, nodes, pathD };
+  // 마지막 줄에 meta 줄까지 4줄이 차면 그만큼 아래를 늘린다 (meta 없는 지도는 그대로)
+  const lastLines = rows === 0 ? 0 : Math.max(...rowCells(rows - 1).map((c) => titleLines(c.title, c.draft) + (c.meta ? 1 : 0)));
+  const spill = Math.max(0, lastLines - ROADMAP_TITLE_MAX_LINES) * ROADMAP_TITLE_LINE;
+  return { width: ROADMAP_WIDTH, height: rows === 0 ? 0 : ys[rows - 1] + BOTTOM + spill, rows, nodes, pathD };
 }
 
 /** 다음 레슨 한 편: 이동할 레슨 id 와 제목 */

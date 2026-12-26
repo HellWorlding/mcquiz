@@ -9,7 +9,7 @@ import { QuestionBadges, SourceQuote } from "@/shared/ui/QuestionMeta";
 import { EvidencePanel } from "@/contexts/knowledge/ui";
 import { useT } from "@/shared/i18n/client";
 import { Markdown, formatOf } from "@/shared/ui/Markdown";
-import { isKoreanTitle, qNoLabel } from "@/shared/labels";
+import { isKoreanTitle, qNoLabel, startsWithYear, titleHasOwnNumber } from "@/shared/labels";
 import { ReportButton } from "./ReportModal";
 import { groupByExamRound, type RoundSet } from "../../domain/saved-rounds";
 import type { VariantSlot } from "../variant-slot";
@@ -49,8 +49,8 @@ export function unitLabelOf(units: Unit[], unitId: string | null): { key: string
     top = parent;
   }
   const isLeafOfTree = top.id !== u.id;
-  // 제목에 번호가 이미 있으면("1.2 모델", "Unit 3: …") 다시 붙이지 않는다
-  const numbered = /^(\d|(unit|part|set|day|lesson|chapter)\s*\d)/i.test(u.title.trim());
+  // 제목에 번호가 이미 있으면("1.2 모델", "Unit 3: …") 다시 붙이지 않는다. 연도로 시작하는 제목은 번호가 아니다
+  const numbered = titleHasOwnNumber(u.title);
   const label = isLeafOfTree ? (u.no !== null && !numbered ? `${u.no}. ${u.title}` : u.title) : unitLabel(u.no, u.title);
   return { key: u.id, label, sort: u.no ?? u.sort, groupKey: isLeafOfTree ? top.id : "__top__" };
 }
@@ -61,7 +61,8 @@ export function questionNoLabel(units: Unit[], q: { unit_id: string | null; ord:
   if (!u) return qNoLabel(q.ord, true);
   const korean = isKoreanTitle(u.title);
   if (!korean) return `${u.title} ${qNoLabel(q.ord, false)}`;
-  if (/^\d/.test(u.title.trim())) return `${u.title} ${q.ord}번`; // "1.2 모델 3번"
+  // 숫자로 시작하는 제목만 제목을 그대로 쓴다("1.2 모델 3번"). 연도로 시작하면 번호가 아니다
+  if (/^\d/.test(u.title.trim()) && !startsWithYear(u.title)) return `${u.title} ${q.ord}번`;
   return u.no !== null ? `${u.no}강 ${q.ord}번` : qNoLabel(q.ord, true);
 }
 

@@ -93,7 +93,11 @@ export function assembleSummaryView(rows: KeywordSummary[], units: SummaryUnitRe
   const mine = rows.filter((r) => r.trackId === track);
   const ordered = orderUnits(units);
   const byId = new Map(ordered.map((u, i) => [u.id, { ...u, i }]));
-  const findUnit = (path: string[]) => (path.length ? ordered.find((u) => samePath(u.path, path) || samePath(u.titles, path)) : undefined);
+  // 칸마다 라벨 또는 제목 (라벨 규칙이 바뀌어도 옛 경로를 붙인다)
+  const segOk = (u: { path: string[]; titles: string[] }, p: string[]) =>
+    u.path.length === p.length && p.every((x, i) => norm(x) === norm(u.path[i]) || norm(x) === norm(u.titles[i] ?? ""));
+  const findUnit = (path: string[]) =>
+    path.length ? (ordered.find((u) => samePath(u.path, path) || samePath(u.titles, path)) ?? ordered.find((u) => segOk(u, path))) : undefined;
 
   const cells = new Map<string, SummarySection & { order: number }>();
   let extra = 0;

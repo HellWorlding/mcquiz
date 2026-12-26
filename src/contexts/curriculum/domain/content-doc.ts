@@ -170,6 +170,8 @@ export function parseLessonJson(raw: unknown): Result<LessonDoc> {
 
 const norm = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => norm(x) === norm(b[i]));
+const sameMixed = (u: { path: string[]; titles: string[] }, p: string[]) =>
+  u.path.length === p.length && p.every((x, i) => norm(x) === norm(u.path[i]) || norm(x) === norm(u.titles[i] ?? ""));
 
 /** 단원 경로(라벨 또는 제목, 상위 → 하위)를 단원 id 로. 없거나 모호하면 실패 — 단원을 새로 만들지 않는다 */
 export function resolveUnitPath(units: SummaryUnitRef[], path: string[]): Result<{ id: string; path: string[] }> {
@@ -177,7 +179,9 @@ export function resolveUnitPath(units: SummaryUnitRef[], path: string[]): Result
   if (!path.length) return err("단원 경로가 비어 있습니다.");
   const ordered = orderUnits(units);
   const byLabel = ordered.filter((u) => same(u.path, path));
-  const hits = byLabel.length ? byLabel : ordered.filter((u) => same(u.titles, path));
+  const byTitle = byLabel.length ? byLabel : ordered.filter((u) => same(u.titles, path));
+  // 칸마다 라벨 또는 제목 (단원 라벨 규칙이 바뀌어도 옛 문서의 경로를 읽는다: "2019 개정 지침 > 1강 - 기초")
+  const hits = byTitle.length ? byTitle : ordered.filter((u) => sameMixed(u, path));
   if (hits.length === 0) return err(`단원 경로를 찾을 수 없습니다: ${shown} (단원을 먼저 만드세요. 반입은 단원을 새로 만들지 않습니다).`);
   if (hits.length > 1) return err(`단원 경로가 여러 단원과 맞습니다: ${shown} (더 구체적으로 적으세요).`);
   return ok({ id: hits[0].id, path: hits[0].path });

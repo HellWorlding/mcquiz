@@ -62,9 +62,23 @@ export function unitPathLabel(units: { id: string; no: number | null; title: str
   return parent ? `${parent.title} › ${own}` : own;
 }
 
+/**
+ * 제목이 자기 번호로 시작하는가("1.3 평가 지표", "Unit 7: Character") → 번호를 다시 붙이지 않는다.
+ * 연도로 시작하는 제목("2019 개정 지침", "2024학년도 기출", "15 개정")의 숫자는 단원 번호가 아니다.
+ */
+export function titleHasOwnNumber(title: string): boolean {
+  const t = title.trim();
+  if (startsWithYear(t)) return false;
+  return /^(\d|(unit|part|set|day|lesson|chapter)\s*\d)/i.test(t);
+}
+
+/** 제목이 연도로 시작하는가("2019 개정 지침", "2024학년도", "15 개정"). "2019.1 …" 처럼 뒤에 .숫자가 오면 자체 번호다 */
+export function startsWithYear(title: string): boolean {
+  return /^((19|20)\d{2}(?!\d|\.\d)|\d{2,3}\s*(개정|년|학년도))/.test(title.trim());
+}
+
 export function unitLabel(no: number | null | undefined, title: string): string {
   if (no === null || no === undefined) return title;
-  // 제목에 이미 번호가 있으면("1.3 평가 지표", "Unit 7: Character") 다시 붙이지 않는다
-  if (/^(\d|(unit|part|set|day|lesson|chapter)\s*\d)/i.test(title.trim())) return title;
+  if (titleHasOwnNumber(title)) return title;
   return isKoreanTitle(title) ? `${no}강 - ${title}` : `${no}. ${title}`;
 }

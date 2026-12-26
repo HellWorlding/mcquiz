@@ -9,6 +9,8 @@ export const LESSON_META_COLUMNS = "id, subject_id, unit_id, track_id, title, st
 
 type MetaRow = Pick<Row<"curriculum", "lessons">, "id" | "subject_id" | "unit_id" | "track_id" | "title" | "status" | "version" | "updated_at">;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const status = (s: string): ContentStatus => (s === "published" ? "published" : "draft");
 
 export const toLessonMeta = (r: MetaRow): LessonMeta => ({
@@ -91,10 +93,45 @@ export function lessonRepo(db: Db): LessonRepo {
   };
 }
 
+/** curriculum.summary_unit_counts 한 행. unit_id·track_id 는 null 가능 */
+type CountRow = { unit_id: string | null; track_id: string | null; status: string; keywords: number | null; starred: number | null };
+
+/**
+ * curriculum.summary_unit_counts(20261226141710) 호출. 생성 타입(database.types.ts)에 아직 이 함수가 없어 rpc 모양만 좁혀 부른다.
+ * npm run db:types 로 타입을 다시 만들면 db.schema("curriculum").rpc("summary_unit_counts", …) 로 바꿔도 된다
+ */
+const countsRpc = (db: Db) => {
+  const cur = db.schema("curriculum") as unknown as {
+    rpc(fn: "summary_unit_counts", args: { p_subject: string }): PromiseLike<{ data: CountRow[] | null; error: { message: string } | null }>;
+  };
+  return cur.rpc.bind(cur);
+};
+
 export function summaryRepo(db: Db): KeywordSummaryRepo {
   return {
     async list(subjectId) {
       const res = await db.schema("curriculum").from("summaries").select("*").eq("subject_id", subjectId).order("created_at");
+      return must(res, "요약 조회").map(toKeywordSummary);
+    },
+    async listIndex(subjectId) {
+      const res = await db.schema("curriculum").from("summaries").select("unit_id, track_id, status").eq("subject_id", subjectId);
+      return must(res, "요약 목록 조회").map((r) => ({ unitId: r.unit_id, trackId: r.track_id, status: status(r.status) }));
+    },
+    async listCounts(subjectId) {
+      const res = await countsRpc(db)("summary_unit_counts", { p_subject: subjectId });
+      return (must(res, "요약 목차 조회") ?? []).map((r) => ({ unitId: r.unit_id, trackId: r.track_id, status: status(r.status), keywords: r.keywords ?? 0, starred: r.starred ?? 0 }));
+    },
+    async listSome(subjectId, { unitId, subjectLevel }) {
+      const id = unitId && UUID.test(unitId) ? unitId : null;
+      if (!id && !subjectLevel) return [];
+      const q = db.schema("curriculum").from("summaries").select("*").eq("subject_id", subjectId);
+      // id 는 uuid 모양으로 확인했으므로 or 필터 문자열에 넣어도 안전하다
+      const res = await (id && subjectLevel ? q.or(`unit_id.is.null,unit_id.eq.${id}`) : id ? q.eq("unit_id", id) : q.is("unit_id", null)).order("created_at");
+      return must(res, "요약 조회").map(toKeywordSummary);
+    },
+    async listWithUnitParts(subjectId) {
+      // body->units 가 SQL null 이 아닌 단원 행 (키가 없으면 null). 빈 배열·json null 도 오지만 앱이 경로 칸만 골라 쓴다
+      const res = await db.schema("curriculum").from("summaries").select("*").eq("subject_id", subjectId).not("unit_id", "is", null).not("body->units", "is", null).order("created_at");
       return must(res, "요약 조회").map(toKeywordSummary);
     },
     async listGuest(subjectId) {
