@@ -39,7 +39,8 @@ export function Analytics({ measurementId, audience }: { measurementId: string; 
       window.gtag("set", page);
       window.gtag("set", "user_properties", { audience: audience ?? "public" });
       // 광고·구글 신호는 끈다. 기기 구분은 audience 사용자 속성으로만 나누고 traffic_type 은 쓰지 않는다(내부 트래픽 필터가 me 를 지워 버리지 않게)
-      window.gtag("config", measurementId, { send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false, ...page });
+      // page_location 등은 config 에 넣지 않는다: config 값이 전역 set 보다 우선해서, 이동 뒤에도 자동 이벤트가 첫 화면 주소로 남는다
+      window.gtag("config", measurementId, { send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false });
     } else {
       window.gtag("set", page);
     }
