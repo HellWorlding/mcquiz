@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analyticsEnabled, analyticsPath } from "./analytics";
+import { analyticsEnabled, analyticsPath, audienceOf, parseGroupCodes } from "./analytics";
 
 describe("analyticsPath", () => {
   it("쿼리·해시를 떼고 끝 슬래시를 없앤다", () => {
@@ -23,5 +23,22 @@ describe("analyticsEnabled", () => {
     expect(analyticsEnabled("G-AB12CD34", undefined)).toBe(false);
     expect(analyticsEnabled("", "production")).toBe(false);
     expect(analyticsEnabled("UA-123", "production")).toBe(false);
+  });
+});
+
+describe("기기 구분", () => {
+  it("코드 목록은 16자 이상 코드와 me·near 만 받는다", () => {
+    const m = parseGroupCodes(" aaaaBBBBccccDDDD:me, eeeeFFFFgggg_-HH:near, short:me, iiiiJJJJkkkkLLLL:boss, :me ");
+    expect([...m.entries()]).toEqual([
+      ["aaaaBBBBccccDDDD", "me"],
+      ["eeeeFFFFgggg_-HH", "near"],
+    ]);
+    expect(parseGroupCodes("").size).toBe(0);
+  });
+  it("쿠키 값은 아는 구분만 받는다", () => {
+    expect(audienceOf("me")).toBe("me");
+    expect(audienceOf("near")).toBe("near");
+    expect(audienceOf("admin")).toBeNull();
+    expect(audienceOf(undefined)).toBeNull();
   });
 });

@@ -1,10 +1,11 @@
 /**
- * analytics summary [--days N] · analytics pages [--days N] [--top N]
+ * analytics summary [--days N] · analytics pages [--days N] [--top N] · analytics audience [--days N]
  *   GA4 Data API 로 방문 통계를 읽는다(읽기만). 의존성 없이 서비스 계정 키로 토큰을 받아 REST 를 부른다.
  *   필요한 환경변수(.env.local, 값은 운영자가 넣는다):
  *     GA4_PROPERTY_ID           GA4 속성 번호(숫자, 측정 ID G-… 와 다르다)
  *     GA_SERVICE_ACCOUNT_FILE   서비스 계정 JSON 키 파일 경로(저장소 밖에 둔다)
  *   서비스 계정 이메일을 GA4 속성에 "뷰어" 로 추가해야 한다.
+ *   audience 는 GA4 관리 → 맞춤 정의에 사용자 범위 측정기준 "audience" 를 등록해야 나온다(me·near·public).
  */
 import { createSign } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -12,7 +13,8 @@ import { fail, intOption, parseArgs } from "./_io";
 
 const USAGE = `사용법:
   analytics summary [--days N]          최근 N일(기본 7) 방문자·세션·페이지뷰, 날짜별
-  analytics pages [--days N] [--top N]  최근 N일 많이 본 경로 (기본 상위 20)`;
+  analytics pages [--days N] [--top N]  최근 N일 많이 본 경로 (기본 상위 20)
+  analytics audience [--days N]         기기 구분별(me 내 기기 · near 주변 · public 그 밖) 방문자·페이지뷰`;
 
 type Key = { client_email: string; private_key: string };
 type Row = { dimensionValues?: { value: string }[]; metricValues?: { value: string }[] };
@@ -50,7 +52,7 @@ const dim = (r: Row, i: number) => r.dimensionValues?.[i]?.value ?? "";
 
 export async function run(argv: string[]): Promise<void> {
   const [sub, ...rest] = argv;
-  if (sub !== "summary" && sub !== "pages") fail(`analytics 하위 명령이 올바르지 않습니다.\n${USAGE}`);
+  if (sub !== "summary" && sub !== "pages" && sub !== "audience") fail(`analytics 하위 명령이 올바르지 않습니다.\n${USAGE}`);
   const p = parseArgs(rest, ["days", "top"]);
   const days = intOption(p, "days", 7) ?? 7;
   const top = intOption(p, "top", 20) ?? 20;
@@ -78,6 +80,12 @@ export async function run(argv: string[]): Promise<void> {
       const d = dim(r, 0);
       console.log(`  ${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}  ${String(num(r, 0)).padStart(6)}  ${String(num(r, 2)).padStart(4)}  ${String(num(r, 3)).padStart(8)}`);
     }
+    return;
+  }
+  if (sub === "audience") {
+    const rows = await runReport(property, token, { dateRanges, dimensions: [{ name: "customUser:audience" }], metrics: [{ name: "activeUsers" }, { name: "screenPageViews" }] });
+    console.log(`최근 ${days}일 기기 구분별\n  구분      방문자  페이지뷰`);
+    for (const r of rows) console.log(`  ${(dim(r, 0) || "(없음)").padEnd(8)}  ${String(num(r, 0)).padStart(6)}  ${String(num(r, 1)).padStart(8)}`);
     return;
   }
   const rows = await runReport(property, token, {

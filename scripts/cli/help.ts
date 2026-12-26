@@ -44,6 +44,7 @@ export const HELP = `mcquiz CLI  (service role · .env.local 을 읽는다 · �
 방문 통계 (GA4, 읽기만 · GA4_PROPERTY_ID · GA_SERVICE_ACCOUNT_FILE 필요)
   analytics summary [--days N]                     최근 N일(기본 7) 방문자·세션·페이지뷰, 날짜별
   analytics pages [--days N] [--top N]             많이 본 경로 (기본 상위 20)
+  analytics audience [--days N]                    기기 구분별(me·near·public) 방문자·페이지뷰
 
 점검
   doctor                                           .env.local 키, Supabase 연결·스키마 노출, 관리자 프로필, OpenAI 키, 임베딩 상태 (읽기만)

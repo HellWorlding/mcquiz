@@ -7,7 +7,8 @@ import { LangProvider } from "@/shared/i18n/client";
 import { getLang } from "@/shared/i18n/server";
 import { t } from "@/shared/i18n/messages";
 import { env } from "@/shared/env";
-import { analyticsEnabled } from "@/shared/analytics";
+import { cookies } from "next/headers";
+import { AUDIENCE_COOKIE, analyticsEnabled, audienceOf } from "@/shared/analytics";
 import { Analytics } from "@/shared/ui/Analytics";
 
 const font = Noto_Sans_KR({ variable: "--font-app", subsets: ["latin"], weight: ["400", "500", "700"] });
@@ -39,7 +40,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             {t(lang, "footer.disclaimer", { email: env.adminEmail || "" })}
           </footer>
         </LangProvider>
-        {analyticsEnabled(env.gaMeasurementId, process.env.VERCEL_ENV) && <Analytics measurementId={env.gaMeasurementId} />}
+        {analyticsEnabled(env.gaMeasurementId, process.env.VERCEL_ENV) && <Analytics measurementId={env.gaMeasurementId} audience={audienceOf((await cookies()).get(AUDIENCE_COOKIE)?.value)} />}
       </body>
     </html>
   );

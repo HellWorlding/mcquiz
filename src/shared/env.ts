@@ -5,6 +5,8 @@ export const env = {
   adminEmail: (process.env.ADMIN_EMAIL ?? "").trim().toLowerCase(),
   /** GA4 측정 ID (G-…). 운영 배포에서만 쓴다 — analyticsEnabled */
   gaMeasurementId: (process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID ?? "").trim(),
+  /** 기기 구분 코드 "코드:me,코드:near" (서버 전용, /m/<코드> 가 읽는다) */
+  gaGroupCodes: process.env.GA_GROUP_CODES ?? "",
   publicGuestAccess: (process.env.PUBLIC_GUEST_ACCESS ?? "true").toLowerCase() === "true",
   openaiApiKey: process.env.OPENAI_API_KEY ?? "",
   openaiModel: process.env.OPENAI_MODEL || "gpt-6-luna",
