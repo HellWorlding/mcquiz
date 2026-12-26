@@ -38,7 +38,8 @@ test.describe("23. 모드 목록 숨기기 켜고 끄기", () => {
     expect(await cardHides(page).count()).toBe(await main(page).locator("li").count());
 
     // 귀퉁이 버튼이 과목 이름을 덮지 않고, 가로 스크롤이 생기지 않는다 (390px)
-    const card = main(page).locator("li").filter({ has: cardButton });
+    // filter 의 has 는 바깥 li 안에서 찾으므로 main 으로 시작하지 않는 locator 를 쓴다
+    const card = main(page).locator("li").filter({ has: page.getByRole("button", { name: `${s.publicSubject.name} 숨기기`, exact: true }) });
     const title = await card.getByText(s.publicSubject.name, { exact: true }).boundingBox();
     const btn = await cardButton.boundingBox();
     expect(title && btn).toBeTruthy();
