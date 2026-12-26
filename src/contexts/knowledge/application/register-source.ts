@@ -16,7 +16,7 @@ export type RegisterInput = {
   unitId?: string | null;
   /** 목차를 이 단원 아래에 만들거나, 파일명 번호를 이 단원의 자식과 맞출 때 */
   parentUnitId?: string | null;
-  /** 임베딩에 쓸 시간 상한 (기본 40초). 0 이면 무제한 */
+  /** 임베딩에 쓸 시간 상한 (기본 40초). 0 이면 무제한. registerSources 에서는 파일 전체가 이 예산 하나를 나눠 쓴다 */
   embedBudgetMs?: number;
   /** false 면 임베딩하지 않는다 (본문이 외부 임베딩 제공자로 나가지 않는다). 기본 true */
   embed?: boolean;
@@ -36,10 +36,27 @@ const DEFAULT_EMBED_BUDGET_MS = 40_000;
 const CHUNK_INSERT_BATCH = 200;
 
 /**
+ * 임베딩 시간 예산 하나. 처음 임베딩을 시작할 때 마감 시각을 정하고, 같은 예산을 받은 파일들은 그 마감을 나눠 쓴다.
+ * 마감이 지난 뒤의 파일은 조각만 저장하고 임베딩은 남긴다 (npm run embed:chunks 로 이어 한다).
+ */
+type EmbedBudget = { ms: number; deadline: number | null };
+const newBudget = (ms: number | undefined): EmbedBudget => ({ ms: ms ?? DEFAULT_EMBED_BUDGET_MS, deadline: null });
+/** 마감 시각 (예산이 0 이면 무제한 = undefined). 처음 부를 때 정한다 */
+function deadlineOf(deps: KnowledgeDeps, b: EmbedBudget): number | undefined {
+  if (b.ms <= 0) return undefined;
+  b.deadline ??= deps.now().getTime() + b.ms;
+  return b.deadline;
+}
+
+/**
  * 파일 하나를 자료로 등록한다: 추출 → 출처 url → (목차면 단원 생성) → 단원 연결 → K6 같은 제목 교체 → 조각(K1) → 임베딩.
  * 관리자만. 실패는 Result 의 error 또는 status "skipped" 로 돌려준다.
  */
-export async function registerSource(deps: KnowledgeDeps, input: RegisterInput): Promise<Result<RegisterResult>> {
+export function registerSource(deps: KnowledgeDeps, input: RegisterInput): Promise<Result<RegisterResult>> {
+  return registerOne(deps, input, newBudget(input.embedBudgetMs));
+}
+
+async function registerOne(deps: KnowledgeDeps, input: RegisterInput, budget: EmbedBudget): Promise<Result<RegisterResult>> {
   const g = requireAdmin(deps);
   if (!g.ok) return g;
   try {
@@ -84,8 +101,7 @@ export async function registerSource(deps: KnowledgeDeps, input: RegisterInput):
     }
     const old = dup.filter((id) => id !== sourceId);
     if (old.length) await deps.sources.deleteMany(old);
-    const budget = input.embedBudgetMs ?? DEFAULT_EMBED_BUDGET_MS;
-    const progress = input.embed === false ? { total: 0, done: 0, skipped: true, failed: null } : await embedPending(deps, { sourceId }, { budgetMs: budget > 0 ? budget : undefined });
+    const progress = input.embed === false ? { total: 0, done: 0, skipped: true, failed: null } : await embedPending(deps, { sourceId }, { deadline: deadlineOf(deps, budget) });
     const pageNote = pages.length ? ` (p.${Math.min(...pages)}-${Math.max(...pages)})` : "";
     return ok({
       filename: input.filename,
@@ -99,13 +115,17 @@ export async function registerSource(deps: KnowledgeDeps, input: RegisterInput):
   }
 }
 
-/** 여러 파일을 순서대로 등록한다 (목차 파일 먼저). 파일 하나의 실패는 그 파일만 skipped 로 남긴다 */
-export async function registerSources(deps: KnowledgeDeps, files: Omit<RegisterInput, "subjectId" | "kind" | "unitId" | "parentUnitId">[], common: Pick<RegisterInput, "subjectId" | "kind" | "unitId" | "parentUnitId" | "embedBudgetMs">): Promise<Result<RegisterResult[]>> {
+/**
+ * 여러 파일을 순서대로 등록한다 (목차 파일 먼저). 파일 하나의 실패는 그 파일만 skipped 로 남긴다.
+ * 임베딩 시간 예산(embedBudgetMs, 기본 40초)은 파일마다가 아니라 호출 전체에 하나다 — 파일 N개라도 임베딩은 예산 안에서 끝난다.
+ */
+export async function registerSources(deps: KnowledgeDeps, files: Omit<RegisterInput, "subjectId" | "kind" | "unitId" | "parentUnitId" | "embedBudgetMs">[], common: Pick<RegisterInput, "subjectId" | "kind" | "unitId" | "parentUnitId" | "embedBudgetMs">): Promise<Result<RegisterResult[]>> {
   const g = requireAdmin(deps);
   if (!g.ok) return g;
   const results: RegisterResult[] = [];
+  const budget = newBudget(common.embedBudgetMs);
   for (const f of files) {
-    const r = await registerSource(deps, { ...common, ...f });
+    const r = await registerOne(deps, { ...common, ...f }, budget);
     results.push(r.ok ? r.data : { filename: f.filename, status: "skipped", message: r.error });
   }
   return ok(results);
