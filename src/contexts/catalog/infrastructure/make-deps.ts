@@ -1,5 +1,5 @@
 import type { Db } from "@/shared/db/types";
-import type { CurrentUser } from "@/contexts/access";
+import { adminFlag, type AuthUser, type CurrentUser } from "@/contexts/access";
 import type { AiParser, CatalogDeps, MarkdownProbe, TextExtractor } from "../application/ports";
 import { makeApi, type CatalogApi } from "../application/api";
 import { subjectRepo } from "./supabase/subject.repo";
@@ -20,15 +20,19 @@ export type CatalogExtra = {
   extractText?: TextExtractor;
   /** 본문 점검용 마크다운 파서. 기본은 remark (화면 렌더러와 같은 설정) */
   markdownProbe?: MarkdownProbe;
+  /** 관리자 여부(DB 프로필)를 늦게 읽는 함수. 없으면 user 에 실린 isAdmin(CurrentUser) — 토큰 사용자만 넘기면 관리자가 아닌 것으로 본다 */
+  isAdmin?: () => Promise<boolean>;
 };
 
 /**
  * db 는 세션 클라이언트(RLS) 또는 service role. user 가 null 이면 게스트로 보고 공개 과목만 읽는다
  * (service role 로 게스트 모드를 돌릴 때 필요한 필터. 세션 클라이언트에서는 RLS 가 이미 거른다).
+ * user 는 프로필까지 읽은 CurrentUser 도, 토큰 사용자(AuthUser) + extra.isAdmin 도 된다.
  */
-export function makeCatalogDeps(db: Db, user: CurrentUser | null, extra: CatalogExtra = {}): CatalogDeps {
+export function makeCatalogDeps(db: Db, user: AuthUser | CurrentUser | null, extra: CatalogExtra = {}): CatalogDeps {
   return {
     user,
+    isAdmin: extra.isAdmin ?? (async () => adminFlag(user)),
     subjects: subjectRepo(db),
     categories: categoryRepo(db),
     units: unitRepo(db),
@@ -41,6 +45,6 @@ export function makeCatalogDeps(db: Db, user: CurrentUser | null, extra: Catalog
   };
 }
 
-export function makeCatalogApi(db: Db, user: CurrentUser | null, extra: CatalogExtra = {}): CatalogApi {
+export function makeCatalogApi(db: Db, user: AuthUser | CurrentUser | null, extra: CatalogExtra = {}): CatalogApi {
   return makeApi(makeCatalogDeps(db, user, extra));
 }

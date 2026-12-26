@@ -1,6 +1,6 @@
 import type { Result } from "@/shared/result";
 import type { OptionalField } from "../domain/import/types";
-import type { CurrentUser } from "@/contexts/access";
+import type { AuthUser } from "@/contexts/access";
 import type { Choice, Collection, CollectionScope, PrintQuestion, Question, QuestionFormat, QuestionSet, Subject, Unit, Visibility } from "../domain/types";
 import type { Category, ModeOverviewRow } from "../domain/category";
 import type { ParsedQuestion, ParseResult } from "../domain/import/types";
@@ -168,7 +168,10 @@ export type AiParser = {
 export type TextExtractor = (filename: string, bytes: Uint8Array) => Promise<string>;
 
 export type CatalogDeps = {
-  user: CurrentUser | null;
+  /** 토큰에서 읽은 로그인 사용자 (null = 게스트). 프로필을 기다리지 않는다 */
+  user: AuthUser | null;
+  /** 관리자 여부 (DB 프로필). 관리자 판단이 필요한 곳에서만 기다린다 — 과목 읽기는 프로필 조회를 기다리지 않는다 */
+  isAdmin(): Promise<boolean>;
   subjects: SubjectRepo;
   categories: CategoryRepo;
   units: UnitRepo;

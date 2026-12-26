@@ -47,10 +47,13 @@ export async function proxy(request: NextRequest) {
       },
     );
     // 세션 갱신 + 토큰 서명 검사. 토큰이 곧 만료되면 갱신해 쿠키에 쓰고, 서명은 공개키(JWKS, 메모리 캐시)로 검사한다 — Auth 서버 왕복 없음
-    loggedIn = await supabase.auth
-      .getClaims()
-      .then(({ data }) => userFromClaims(data?.claims) !== null)
-      .catch(() => false);
+    // 검사가 실패하면(네트워크·JWKS 오류 등) 비로그인으로 본다 — 보호 경로는 /login 으로 보낸다
+    try {
+      const { data } = await supabase.auth.getClaims();
+      loggedIn = userFromClaims(data?.claims) !== null;
+    } catch {
+      loggedIn = false;
+    }
   }
 
   const { pathname } = request.nextUrl;

@@ -48,6 +48,7 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
 
   const deps: CatalogDeps = {
     user: current,
+    isAdmin: async () => current?.isAdmin === true,
     ai: null,
     extractText: async (_n, bytes) => new TextDecoder().decode(bytes),
     subjects: {

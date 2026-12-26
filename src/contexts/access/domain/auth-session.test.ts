@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { authCookieName, isPrefetchRequest, prefetchSessionState, sessionCookieExpiresAt, userFromClaims } from "./auth-session";
+import { adminFlag, authCookieName, isPrefetchRequest, prefetchSessionState, sessionCookieExpiresAt, userFromClaims } from "./auth-session";
 
 const headers = (h: Record<string, string>) => ({ get: (n: string) => h[n.toLowerCase()] ?? null });
-const cookies = (c: Record<string, string>) => ({ get: (n: string) => (n in c ? { value: c[n] } : undefined) });
+const cookies = (c: Record<string, string>) => ({
+  get: (n: string) => (n in c ? { value: c[n] } : undefined),
+  getAll: () => Object.keys(c).map((name) => ({ name })),
+});
 const b64url = (s: string) => Buffer.from(s, "utf8").toString("base64url");
 const NAME = "sb-abc-auth-token";
 const session = (expiresAt: number, extra: Record<string, unknown> = {}) =>
@@ -91,5 +94,23 @@ describe("prefetchSessionState", () => {
   });
   it("쿠키 이름을 모르면 stale (평소 경로)", () => {
     expect(prefetchSessionState(cookies({}), null, now)).toBe("stale");
+  });
+  it("정확한 이름은 없지만 세션 쿠키 모양이 있으면 stale (이름 규칙이 어긋나도 비로그인으로 보지 않는다)", () => {
+    expect(prefetchSessionState(cookies({ "sb-other-auth-token": "base64-" + b64url(session(now + 3000)) }), NAME, now)).toBe("stale");
+    expect(prefetchSessionState(cookies({ "sb-other-auth-token.0": "x" }), NAME, now)).toBe("stale");
+  });
+  it("code-verifier 같은 다른 쿠키만 있으면 none", () => {
+    expect(prefetchSessionState(cookies({ [`${NAME}-code-verifier`]: "x", theme: "dark" }), NAME, now)).toBe("none");
+  });
+});
+
+describe("adminFlag", () => {
+  it("프로필까지 읽은 사용자의 isAdmin 만 믿는다", () => {
+    expect(adminFlag({ id: "u", email: "", displayName: null, isAdmin: true, aiLimit: null })).toBe(true);
+    expect(adminFlag({ id: "u", email: "", displayName: null, isAdmin: false, aiLimit: null })).toBe(false);
+  });
+  it("토큰 사용자·게스트는 관리자가 아니다 (닫힌 쪽)", () => {
+    expect(adminFlag({ id: "u", email: "" })).toBe(false);
+    expect(adminFlag(null)).toBe(false);
   });
 });

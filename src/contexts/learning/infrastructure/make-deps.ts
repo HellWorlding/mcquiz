@@ -1,4 +1,4 @@
-import type { CurrentUser } from "@/contexts/access";
+import { adminFlag, type AuthUser, type CurrentUser } from "@/contexts/access";
 import type { Db } from "@/shared/db/types";
 import type { LearningDeps } from "../application/ports";
 import { learningApiFrom, type LearningApi } from "../application/api";
@@ -12,12 +12,17 @@ import { noteRepo } from "./supabase/note.repo";
 import { sessionRepo } from "./supabase/session.repo";
 import { statsReadModel } from "./supabase/stats.repo";
 
-export type LearningExtra = { catalog: CatalogApiSubset };
+export type LearningExtra = {
+  catalog: CatalogApiSubset;
+  /** 관리자 여부(DB 프로필)를 늦게 읽는 함수. 없으면 user 에 실린 isAdmin(CurrentUser) — 토큰 사용자만 넘기면 관리자가 아닌 것으로 본다 */
+  isAdmin?: () => Promise<boolean>;
+};
 
 /** 세션 클라이언트(RLS) + Catalog 공개 API 로 포트를 채운다 */
-export function makeLearningDeps(db: Db, user: CurrentUser | null, extra: LearningExtra): LearningDeps {
+export function makeLearningDeps(db: Db, user: AuthUser | CurrentUser | null, extra: LearningExtra): LearningDeps {
   return {
     user,
+    isAdmin: extra.isAdmin ?? (async () => adminFlag(user)),
     attempts: attemptRepo(db),
     sessions: sessionRepo(db),
     marks: markRepo(db),
@@ -32,6 +37,6 @@ export function makeLearningDeps(db: Db, user: CurrentUser | null, extra: Learni
   };
 }
 
-export function makeLearningApi(db: Db, user: CurrentUser | null, extra: LearningExtra): LearningApi {
+export function makeLearningApi(db: Db, user: AuthUser | CurrentUser | null, extra: LearningExtra): LearningApi {
   return learningApiFrom(makeLearningDeps(db, user, extra));
 }

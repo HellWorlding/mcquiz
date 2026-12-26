@@ -37,7 +37,7 @@ export async function planUnitPaths(deps: CatalogDeps, subjectId: string, paths:
  * 순서(sort)는 ensureUnitPath 규칙(번호가 있으면 번호, 아니면 형제 max+1)이라 보낸 순서를 따른다.
  */
 export async function ensureUnitPaths(deps: CatalogDeps, subjectId: string, paths: string[][]): Promise<Result<{ created: number; existing: number }>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   return attempt(async () => {
     const units: Unit[] = [...(await deps.units.list(subjectId))];
