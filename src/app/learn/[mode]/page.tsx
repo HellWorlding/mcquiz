@@ -17,8 +17,9 @@ export default async function LearnModePage({ params, searchParams }: { params: 
   const [{ mode }, { cat, edit }] = await Promise.all([params, searchParams]);
   if (!isLearningMode(mode)) notFound();
   const user = await getCurrentUser();
-  // 숨긴 대분류·과목은 모드 목록에서 뺀다 (D-053)
-  const step = await loadModeStep(mode, (Array.isArray(cat) ? cat[0] : cat) || undefined, user ? await loadHidden() : undefined);
+  const editing = !!user && (Array.isArray(edit) ? edit[0] : edit) === "hide";
+  // 숨긴 대분류·과목은 모드 목록에서 뺀다 (D-053). 숨기기 모드에서는 과목이 하나 남아도 목록에 머문다
+  const step = await loadModeStep(mode, (Array.isArray(cat) ? cat[0] : cat) || undefined, user ? await loadHidden() : undefined, { noSkip: editing });
   if (!step.ok) {
     const t = await getT();
     return <p role="alert" className="card text-bad">{t("learn.load_failed")}</p>;
@@ -27,7 +28,6 @@ export default async function LearnModePage({ params, searchParams }: { params: 
   if (step.data.kind === "subject") redirect(`/learn/${mode}/${step.data.subjectId}`);
   // 숨기기 모드(?edit=hide): "고르세요" 줄의 버튼 하나로 켜고 끈다. 켜졌을 때만 카드 귀퉁이에 숨기기가 나온다 (2026-12-26 결정)
   const catValue = (Array.isArray(cat) ? cat[0] : cat) || undefined;
-  const editing = !!user && (Array.isArray(edit) ? edit[0] : edit) === "hide";
   const href = (on: boolean) => {
     const q = new URLSearchParams();
     if (catValue) q.set("cat", catValue);
