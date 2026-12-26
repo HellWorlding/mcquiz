@@ -30,7 +30,23 @@ describe("목차·파일명", () => {
     expect(unitNoFromFilename("15개정 해설.txt")).toBeNull();
     expect(unitNoFromFilename("2022 과학.txt")).toBeNull();
     expect(unitNoFromFilename("2015 개정 2강.txt")).toBe(2);
-    expect(unitNoFromFilename("2024 자료 9.md")).toBe(9);
+    // 연도가 있는 이름은 표지 없는 숫자로 짐작하지 않는다 (월·학기·판)
+    expect(unitNoFromFilename("2024 자료 9.md")).toBeNull();
+    expect(unitNoFromFilename("2024년 6월 모의평가.pdf")).toBeNull();
+    expect(unitNoFromFilename("2023 1학기 기말.txt")).toBeNull();
+    expect(unitNoFromFilename("Part 2 개정 교육과정.md")).toBe(2);
+  });
+  it("resolveUnitByFilename: 연도 파일명은 번호 단원에 연결하지 않는다", () => {
+    const units = [
+      { id: "u22", no: 22, title: "스물둘", parentId: null },
+      { id: "u15", no: 15, title: "열다섯", parentId: null },
+      { id: "u6", no: 6, title: "여섯", parentId: null },
+      { id: "u2", no: 2, title: "둘", parentId: null },
+    ];
+    expect(resolveUnitByFilename("2022 개정 교육과정.md", units, null)).toBeNull();
+    expect(resolveUnitByFilename("15개정 해설.txt", units, null)).toBeNull();
+    expect(resolveUnitByFilename("2024년 6월 모의평가.pdf", units, null)).toBeNull();
+    expect(resolveUnitByFilename("2015 개정 2강.txt", units, null)?.id).toBe("u2");
   });
   it("resolveUnitByFilename: 상위 지정 → 최상위 → 아무 것", () => {
     const units = [

@@ -25,20 +25,26 @@ export function parseToc(text: string): TocRow[] {
   return rows;
 }
 
-/**
- * 단원 번호가 될 수 있는 숫자 (1~3자리, 캡처 1개). 더 긴 숫자의 일부("2022"의 "202")와 뒤에 개정·년·학년도가 붙은 숫자(연도)는 아니다.
- * catalog 의 import/unit-no.ts 와 같은 규칙 (domain 은 다른 컨텍스트를 import 하지 않는다)
+/*
+ * 단원 번호 규칙. catalog 의 domain/import/unit-no.ts 와 같은 규칙의 복사본이다 (domain 은 다른 컨텍스트를 import 하지 않는다).
+ * 두 쪽이 어긋나지 않는지는 knowledge/application/unit-no-parity.test.ts 가 같은 입력표로 확인한다.
+ *  - 표지(강·part…) 앞뒤 숫자: 1~3자리, 더 긴 숫자("2022")의 일부가 아니면 번호
+ *  - 표지 없는 숫자: 두세 자리 뒤에 개정·년·학년도가 붙으면 연도("15 개정", "22년")라 번호가 아니다
+ *  - 연도 꼴(19xx·20xx, "15 개정")이 있는 이름은 표지 없이 숫자만으로 짐작하지 않는다 ("2024년 6월 모의평가" → null)
  */
-const UNIT_NO = String.raw`(?<!\d)(\d{1,3})(?!\d|\s*(?:개정|년|학년도))`;
-const FILE_NO_SUFFIX = new RegExp(String.raw`${UNIT_NO}\s*(?:강|차시|단원|과|회)`);
-const FILE_NO_PREFIX = new RegExp(String.raw`(?:part|파트|day|unit)\s*[-_ ]?${UNIT_NO}`, "i");
+const UNIT_NO_MARKED = String.raw`(?<!\d)(\d{1,3})(?!\d)`;
+const UNIT_NO = String.raw`(?<!\d)(\d(?!\d)|\d{2,3}(?!\d|\s*(?:개정|년|학년도)))`;
+const FILE_NO_SUFFIX = new RegExp(String.raw`${UNIT_NO_MARKED}\s*(?:강|차시|단원|과|회)`);
+const FILE_NO_PREFIX = new RegExp(String.raw`(?:part|파트|day|unit)\s*[-_ ]?${UNIT_NO_MARKED}`, "i");
 const ANY_NO = new RegExp(UNIT_NO, "g");
+const YEAR_LIKE = /(?<!\d)(?:19|20)\d{2}(?!\d)|(?<!\d)\d{2,3}\s*(?:개정|년|학년도)/;
 
 /** 파일명에서 단원 번호를 찾는다 ("31강 교원.txt", "part3.md", 숫자가 하나뿐인 이름). 연도("2022 개정")는 번호가 아니다. 못 찾으면 null */
 export function unitNoFromFilename(name: string): number | null {
   const base = name.replace(/\.[a-z0-9]+$/i, "");
   const m = FILE_NO_SUFFIX.exec(base) ?? FILE_NO_PREFIX.exec(base);
   if (m) return +m[1];
+  if (YEAR_LIKE.test(base)) return null;
   const nums = [...base.matchAll(ANY_NO)];
   return nums.length === 1 ? +nums[0][1] : null;
 }

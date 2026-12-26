@@ -45,6 +45,15 @@ describe("unitNoFromTitle", () => {
     expect(unitNoFromTitle("Day12")).toBe(12);
     expect(unitNoFromTitle("120강 마무리")).toBe(120);
   });
+  it("표지 뒤 숫자는 개정·년이 따라와도 번호다", () => {
+    expect(unitNoFromTitle("Part 2 개정 교육과정의 주요 내용")).toBe(2);
+    expect(unitNoFromTitle("Lesson 4 개정 사항")).toBe(4);
+    expect(unitNoFromTitle("Chapter 3 년도별 기출")).toBe(3);
+    expect(unitNoFromTitle("Day 1 년말 정리")).toBe(1);
+    expect(unitNoFromTitle("Part 22 개정")).toBe(22);
+    // 한 자리 숫자 + 개정 은 연도 약칭이 아니다
+    expect(unitNoFromTitle("1 개정 교육과정 개요")).toBe(1);
+  });
 });
 
 describe("unitLabel", () => {
