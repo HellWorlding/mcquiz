@@ -7,6 +7,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      skip_exam_wait:
+        description: "진행 중인 모의고사를 기다리지 않고 바로 배포"
+        type: boolean
+        default: false
 
 # 배포는 한 번에 하나. 진행 중인 것은 끊지 않는다 (대기 중인 것은 최신 하나만 남는다)
 concurrency:
@@ -41,9 +46,48 @@ jobs:
       - run: npm run lint
       - run: npm test
 
+  # 무중단 배포 Z1: 모의고사 응시 중에 배포하면 열린 화면의 답 저장이 끊길 수 있다.
+  # 원격 DB 에 진행 중인 응시가 있으면 끝날 때까지 기다린다(최대 20분). 넘기면 경고만 남기고 배포한다.
+  # 조회는 Supabase Management API 의 SQL(읽기 SELECT 하나). 조회가 실패해도 배포는 막지 않는다(경고).
+  wait-exams:
+    name: 진행 중인 모의고사 기다리기
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SKIP: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_exam_wait }}
+    steps:
+      - name: 진행 중인 응시 확인
+        run: |
+          if [ "$SKIP" = "true" ]; then
+            echo "기다리기 건너뜀 (수동 실행 입력)" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          q="select count(*)::int as n from learning.exam_sittings where submitted_at is null and now() < started_at + make_interval(secs => duration_sec + 5)"
+          body=$(jq -n --arg q "$q" '{query: $q}')
+          for i in $(seq 1 40); do
+            n=$(curl -fsS -X POST "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/database/query" \
+                  -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" \
+                  -d "$body" | jq -r '.[0].n // empty') || n=""
+            if [ -z "$n" ]; then
+              echo "::warning::진행 중인 응시를 조회하지 못해 기다리지 않고 배포합니다"
+              echo "응시 조회 실패 → 바로 배포" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if [ "$n" = "0" ]; then
+              echo "진행 중인 응시 0건 → 배포 ($(date -u +%H:%M:%S) UTC)" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "진행 중인 응시 ${n}건, 30초 뒤 다시 확인 (${i}/40)"
+            sleep 30
+          done
+          echo "::warning::20분을 기다려도 응시가 끝나지 않아 그대로 배포합니다"
+          echo "20분 대기 초과 → 경고 후 배포" >> "$GITHUB_STEP_SUMMARY"
+
   migrate:
     name: 원격 DB 마이그레이션
-    needs: check
+    needs: [check, wait-exams]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
