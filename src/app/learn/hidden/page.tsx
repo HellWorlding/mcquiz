@@ -1,13 +1,13 @@
 import { redirect } from "next/navigation";
 import { listCategories, listSubjects, listUnits } from "@/contexts/catalog/ui/loaders";
-import { getCurrentUser } from "@/contexts/access/server";
+import { getAuthUser } from "@/contexts/access/server";
 import { loadHiddenItems } from "@/contexts/learning/ui/loaders";
 import { HiddenItemsView, type HiddenRow } from "@/contexts/learning/ui/components/HiddenItemsView";
 import { getT } from "@/shared/i18n/server";
 
 /** 숨긴 항목 (D-053): 내가 숨긴 대분류·과목·단원 목록과 "다시 보이기". 로그인 사용자만 */
 export default async function HiddenItemsPage() {
-  const user = await getCurrentUser();
+  const user = await getAuthUser();
   if (!user) redirect("/login?next=%2Flearn%2Fhidden");
   const items = await loadHiddenItems();
   if (!items) {

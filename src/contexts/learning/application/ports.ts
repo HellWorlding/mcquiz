@@ -1,4 +1,4 @@
-import type { CurrentUser } from "@/contexts/access";
+import type { AuthUser } from "@/contexts/access";
 import type { Result } from "@/shared/result";
 import type {
   Attempt,
@@ -154,7 +154,10 @@ export type Clock = { now(): string };
 export type Rng = { seed(): number };
 
 export type LearningDeps = {
-  user: CurrentUser | null;
+  /** 토큰에서 읽은 로그인 사용자 (null = 게스트). 프로필을 기다리지 않는다 */
+  user: AuthUser | null;
+  /** 관리자 여부 (DB 프로필). 모의고사 전용 과목 검사처럼 관리자 판단이 필요한 곳에서만 기다린다 */
+  isAdmin(): Promise<boolean>;
   attempts: AttemptRepo;
   sessions: SessionRepo;
   marks: MarkRepo;

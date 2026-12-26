@@ -108,6 +108,7 @@ export function fakeDeps(current: CurrentUser | null, init: Partial<FakeState> =
   const deadline = (s: ExamSittingRow) => ms(s.startedAt) + s.durationSec * 1000;
   const deps: LearningDeps = {
     user: current,
+    isAdmin: async () => current?.isAdmin === true,
     attempts: {
       // DB 함수 learning.record_attempt 흉내: 문항이 있어야 하고(읽기 권한), 고른 ord 는 그 문항의 선지(MA4), 채점은 선지의 is_correct (MA16)
       async record(a) {

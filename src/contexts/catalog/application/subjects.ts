@@ -24,7 +24,7 @@ export async function questionCountsBySubject(deps: CatalogDeps): Promise<Map<st
 }
 
 export async function createSubject(deps: CatalogDeps, name: string, visibility: Visibility): Promise<Result<Subject>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   const n = name.trim();
   if (!n) return err("과목 이름을 입력하세요.");
@@ -33,7 +33,7 @@ export async function createSubject(deps: CatalogDeps, name: string, visibility:
 }
 
 export async function setSubjectVisibility(deps: CatalogDeps, id: string, visibility: Visibility): Promise<Result<void>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   if (visibility === "personal") return err("개인 과목으로 바꿀 수 없습니다.");
   return attempt(() => deps.subjects.setVisibility(id, visibility));
@@ -41,7 +41,7 @@ export async function setSubjectVisibility(deps: CatalogDeps, id: string, visibi
 
 /** 모의고사 전용 켜기/끄기 (관리자). 켜면 일반 퀴즈는 learning 이 거부하고 과목 화면은 회차만 보인다 */
 export async function setSubjectExamOnly(deps: CatalogDeps, input: { id: string; on: boolean }): Promise<Result<void>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   return attempt(() => deps.subjects.setExamOnly(input.id, input.on));
 }

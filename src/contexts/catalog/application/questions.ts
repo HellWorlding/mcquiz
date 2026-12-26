@@ -93,7 +93,7 @@ export type UpdateQuestionInput = {
 };
 
 export async function updateQuestion(deps: CatalogDeps, input: UpdateQuestionInput): Promise<Result<void>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   if (input.format !== undefined && !isQuestionFormat(input.format)) return err("본문 형식은 markdown 또는 plain 이어야 합니다.");
   const patch: Parameters<CatalogDeps["questions"]["update"]>[1] = {};
@@ -115,7 +115,7 @@ export async function updateQuestion(deps: CatalogDeps, input: UpdateQuestionInp
 }
 
 export async function updateChoice(deps: CatalogDeps, questionId: string, ord: number, input: { text?: string; explanation?: string | null }): Promise<Result<void>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   const patch: ChoicePatch = {};
   if (input.text !== undefined) patch.text = input.text.trim();
@@ -124,14 +124,14 @@ export async function updateChoice(deps: CatalogDeps, questionId: string, ord: n
 }
 
 export async function deleteQuestion(deps: CatalogDeps, id: string): Promise<Result<void>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   return attempt(() => deps.questions.delete(id));
 }
 
 /** C5. 세트 삭제는 그 세트의 문항·선지를 함께 지운다 (FK cascade) */
 export async function deleteSet(deps: CatalogDeps, id: string): Promise<Result<void>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   if (!id) return err("세트를 찾을 수 없습니다.");
   return attempt(() => deps.sets.delete(id));

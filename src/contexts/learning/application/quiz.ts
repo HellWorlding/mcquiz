@@ -41,7 +41,7 @@ export const EXAM_ONLY_ERROR = "이 과목은 모의고사로만 풉니다.";
 
 /** 문항들의 과목 중 모의고사 전용이 하나라도 있으면 거부 문구, 아니면 null. 관리자는 통과(세트 미리보기) */
 export async function examOnlyBlock(deps: LearningDeps, subjectIds: (string | null)[]): Promise<string | null> {
-  if (deps.user?.isAdmin) return null;
+  if (await deps.isAdmin()) return null;
   const ids = [...new Set(subjectIds.filter((s): s is string => !!s))];
   const subjects = await Promise.all(ids.map((id) => deps.catalog.getSubject(id)));
   return subjects.some((s) => s?.examOnly) ? EXAM_ONLY_ERROR : null;
@@ -62,7 +62,7 @@ async function scopeSubjectId(deps: LearningDeps, scope: Exclude<QuizScope, { ki
 export async function resolveQuizIds(deps: LearningDeps, input: AssembleQuizInput): Promise<Result<{ ids: string[]; total: number }>> {
   try {
     const { scope, filter } = input;
-    if (!deps.user?.isAdmin && scope.kind !== "ids") {
+    if (scope.kind !== "ids" && !(await deps.isAdmin())) {
       const blocked = await examOnlyBlock(deps, [await scopeSubjectId(deps, scope)]);
       if (blocked) return err(blocked);
     }
@@ -76,7 +76,7 @@ export async function resolveQuizIds(deps: LearningDeps, input: AssembleQuizInpu
       }
     }
     // ids 는 과목이 없고, 묶음은 다른 과목 문항이 섞일 수 있다 → 문항의 과목으로 한 번 더 판단
-    if (!deps.user?.isAdmin && (scope.kind === "ids" || scope.kind === "collection") && ids.length) {
+    if ((scope.kind === "ids" || scope.kind === "collection") && ids.length && !(await deps.isAdmin())) {
       const blocked = await examOnlyBlock(deps, (await deps.catalog.questionsByIds(ids)).map((q) => q.subject_id));
       if (blocked) return err(blocked);
     }

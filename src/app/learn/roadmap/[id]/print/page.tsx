@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { getCurrentUser } from "@/contexts/access/server";
+import { getAuthUser } from "@/contexts/access/server";
 import { getSubject, listUnits } from "@/contexts/catalog/ui/loaders";
 import { loadLessonPrint } from "@/contexts/curriculum/ui/loaders";
 import { LessonPrintSheet } from "@/contexts/curriculum/ui/components/PrintSheet";
@@ -14,7 +14,7 @@ export const metadata = { title: "레슨 인쇄" };
  */
 export default async function RoadmapPrintPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const user = await getCurrentUser();
+  const user = await getAuthUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(`/learn/roadmap/${id}/print`)}`);
   // 숨긴 단원(하위 포함)의 레슨은 인쇄에서 뺀다 — 로드맵 지도와 같은 규칙 (D-053)
   const units = listUnits(id);

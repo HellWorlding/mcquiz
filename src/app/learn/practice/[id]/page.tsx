@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { countQuestionsByUnit, getSubject, getUnitTree } from "@/contexts/catalog/ui/loaders";
 import { pruneTree } from "@/contexts/learning";
 import { flattenTree } from "@/contexts/catalog";
-import { getCurrentUser } from "@/contexts/access/server";
+import { getAuthUser } from "@/contexts/access/server";
 import { loadHiddenUnitIds, getUnitAttemptCounts, getUnitProgress, getUnitRoundScores, listUnfinishedSessions } from "@/contexts/learning/ui/loaders";
 import { PracticeStart } from "@/contexts/learning/ui/components/PracticeStart";
 
@@ -10,7 +10,7 @@ import { PracticeStart } from "@/contexts/learning/ui/components/PracticeStart";
 export default async function PracticePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   // 과목과 사용자는 서로 상관없다 → 함께 읽는다
-  const [subject, user] = await Promise.all([getSubject(id), getCurrentUser()]);
+  const [subject, user] = await Promise.all([getSubject(id), getAuthUser()]);
   if (!subject) notFound();
   // 모의고사 전용 과목은 일반 풀이를 서버가 거부한다 → 모의고사 화면으로
   if (subject.examOnly) redirect(`/learn/exam/${id}`);
