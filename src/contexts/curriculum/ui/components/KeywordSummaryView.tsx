@@ -92,13 +92,17 @@ export async function KeywordSummaryView({ subjectId, subjectName, view, choice 
   );
 }
 
-/** 고르기 줄 한 칸. 요약 없는 단원은 누를 수 없는 흐린 칸. 칸이 수십 개라 미리 읽기(prefetch)는 끈다 */
+/**
+ * 고르기 줄 한 칸. 요약 없는 단원은 누를 수 없는 흐린 칸. 칸이 수십 개라 미리 읽기(prefetch)는 끈다.
+ * .badge 는 inline-flex 라 칸 자체에는 말줄임이 안 먹는다 → 글자를 블록 span(truncate)으로 감싼다. 손가락 칸 높이를 위해 py-2
+ */
 function PickChip({ subjectId, item, current }: { subjectId: string; item: SummaryPickItem; current: boolean }) {
-  const base = "badge max-w-48 shrink-0 truncate border px-3 py-1 text-sm font-medium";
+  const base = "badge max-w-48 shrink-0 border px-3 py-2 text-sm font-medium";
+  const label = <span className="min-w-0 truncate">{item.label}</span>;
   if (!item.enabled) {
     return (
       <span aria-disabled="true" className={`${base} cursor-not-allowed border-border bg-card text-muted opacity-50`}>
-        {item.label}
+        {label}
       </span>
     );
   }
@@ -109,16 +113,20 @@ function PickChip({ subjectId, item, current }: { subjectId: string; item: Summa
       aria-current={current ? "page" : undefined}
       className={`${base} ${current ? "border-accent bg-accent-soft text-accent" : "border-border bg-card hover:border-accent"}`}
     >
-      {item.label}
+      {label}
     </Link>
   );
 }
 
-/** 아래 이전·다음 단원 (요약 있는 단원끼리). 다음은 늘 오른쪽 칸 */
+/**
+ * 아래 이전·다음 단원 (요약 있는 단원끼리). 다음은 늘 오른쪽 칸.
+ * 미리 읽기는 다음 단원만: 앞으로 읽어 가는 쪽만 빠르게 하고, 이전 단원은 요청마다 붙는 로그인 확인 왕복을 아끼려고 끈다
+ */
 function StepLink({ subjectId, item, dir, t }: { subjectId: string; item: SummaryPickItem; dir: "prev" | "next"; t: T }) {
   return (
     <Link
       href={summaryUnitPath(subjectId, item.id)}
+      prefetch={dir === "next" ? undefined : false}
       className={`card flex min-w-0 flex-col gap-0.5 py-2.5 hover:border-accent ${dir === "next" ? "col-start-2 items-end text-right" : "items-start"}`}
     >
       <span className="text-xs text-muted">{dir === "prev" ? `‹ ${t("common.prev")}` : `${t("common.next")} ›`}</span>

@@ -79,6 +79,20 @@ describe("키워드 요약 1강씩 보기 use case", () => {
     }
   });
 
+  it("대문자 uuid 주소도 같은 단원: 소문자로 맞춰 첫 묶음에서 읽고 되돌아가지 않는다", async () => {
+    const [A, B] = ["aaaaaaaa-0000-4000-8000-00000000000a", "bbbbbbbb-0000-4000-8000-00000000000b"];
+    const units: SummaryUnitRef[] = [
+      { id: A, parentId: null, no: 1, title: "가상 단원 가", sort: 1 },
+      { id: B, parentId: null, no: 2, title: "가상 단원 나", sort: 2 },
+    ];
+    const { deps, calls } = tracked([row(A, kw("가 키워드")), row(B, kw("나 키워드"))]);
+    const r = await getSummaryUnitPage(deps, { subjectId: "s1", units, hidden: none, requested: B.toUpperCase() });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.data.choice.selected).toBe(B);
+    expect(terms(r.data)).toEqual(["나 키워드"]);
+    expect(calls).toEqual([`some:${B}:true`]);
+  });
+
   it("숨겨서 요약 있는 단원이 하나만 남으면 고르기 줄 없이 그 단원과 결론", async () => {
     const { deps } = tracked();
     const r = await getSummaryUnitPage(deps, { subjectId: "s1", units: UNITS, hidden: new Set([U1]), requested: null });

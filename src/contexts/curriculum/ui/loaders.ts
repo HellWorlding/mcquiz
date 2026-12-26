@@ -38,11 +38,16 @@ export async function loadSummaryView(subjectId: string, units: Promise<SummaryU
 
 /**
  * 키워드 요약 1강씩 보기 (2026-12-26 결정): 고른 단원(?unit=)의 요약만 읽는다. 단원 목록·숨긴 단원(다른 컨텍스트 로더가 준 promise)과 함께 기다린다.
- * 게스트는 공개 과목의 게시 요약만 주는 DB 함수(guest_summaries)로 읽는다. unit 이 uuid 모양이 아니면 없는 것으로 본다(기본 단원)
+ * 게스트는 공개 과목의 게시 요약만 주는 DB 함수(guest_summaries)로 읽는다. unit 이 uuid 모양이 아니면 use case 가 없는 것으로 본다(기본 단원)
  */
 export async function loadSummaryUnitPage(subjectId: string, units: Promise<SummaryUnitRef[]>, hidden: Promise<ReadonlySet<string>>, unit: string | null) {
+  // sessionDeps 가 던지면 아래 use case 가 두 promise 를 기다리지 않는다 → 거부가 "처리 안 됨" 으로 남지 않게 표시만 해 둔다
+  // (use case 는 그대로 기다리므로 실패는 Result 로 바뀐다)
+  units.catch(() => {});
+  hidden.catch(() => {});
   const deps = await sessionDeps();
-  const input = { subjectId, units, hidden, requested: unit && UUID.test(unit) ? unit : null };
+  // ?unit= 검사·소문자 맞춤은 use case 가 한다
+  const input = { subjectId, units, hidden, requested: unit };
   return deps.user ? getSummaryUnitPage(deps, input) : getGuestSummaryUnitPage(deps, input);
 }
 

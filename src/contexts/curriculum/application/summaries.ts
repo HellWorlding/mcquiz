@@ -56,7 +56,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * 과목 단위 행(unit_id null)의 body.units 칸이 어느 단원에 붙는지는 그 행 본문을 읽어야 알므로 과목 단위 행은 늘 읽는다.
  */
 async function buildSummaryUnitPage(src: SummarySource, input: SummaryUnitInput): Promise<SummaryUnitPage> {
-  const requested = input.requested && UUID.test(input.requested) ? input.requested : null;
+  // ?unit= 검사·정규화는 여기 한 곳(저장소는 필터 문자열 안전 때문에 따로 확인한다). DB 의 uuid 는 소문자라 대문자 주소도 같은 단원으로 맞춘다
+  const requested = input.requested && UUID.test(input.requested) ? input.requested.toLowerCase() : null;
   const [index, tracks, first, units, hidden] = await Promise.all([
     src.index(),
     src.tracks(),

@@ -15,11 +15,12 @@ export const metadata = { title: "요약 인쇄" };
 export default async function SummaryPrintPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const units = listUnits(id);
-  const [subject, view, unitList] = await Promise.all([getSubject(id), loadSummaryView(id, units), units]);
+  // 숨긴 단원 읽기도 요약·과목 읽기와 함께 보낸다
+  const [subject, view, hidden] = await Promise.all([getSubject(id), loadSummaryView(id, units), loadHiddenUnitIds(units)]);
   if (!subject) notFound();
   if (!view.ok) {
     const t = await getT();
     return <p role="alert" className="card text-bad">{t("print.load_failed")}</p>;
   }
-  return <SummaryPrintSheet subjectName={subject.name} view={withoutHiddenSections(view.data, await loadHiddenUnitIds(unitList))} backHref={`/learn/summary/${id}`} />;
+  return <SummaryPrintSheet subjectName={subject.name} view={withoutHiddenSections(view.data, hidden)} backHref={`/learn/summary/${id}`} />;
 }
