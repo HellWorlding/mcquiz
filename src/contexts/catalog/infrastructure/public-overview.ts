@@ -11,6 +11,7 @@ import { categoryRepo } from "./supabase/category.repo";
  * 사용자와 무관한 값만 담는다: 쿠키 없는 anon 클라이언트로 공개(public) 과목만 돌려주는 SQL 함수를 부른다.
  * 제한·개인 과목이 섞이는 로그인 사용자의 읽기 모델(catalog.mode_overview)은 여기 넣지 않는다 — 사용자마다 매번 읽는다.
  * 반입·과목·대분류가 바뀌면 revalidatePublicOverview 로 비운다. 앱 밖(CLI)에서 바꾼 것은 REVALIDATE_SECONDS 뒤에 반영된다.
+ * 운영 빌드에서만 캐시한다(usesPublicOverviewCache) — 개발 서버·e2e 는 매번 읽는다.
  */
 export const PUBLIC_OVERVIEW_TAG = "catalog:public-overview";
 const REVALIDATE_SECONDS = 300;
@@ -28,8 +29,18 @@ function anonDb() {
 
 let cached: (() => Promise<ModeOverviewRow[]>) | undefined;
 
-/** 공개 읽기 모델 행 (요청 간 캐시). 캐시 함수는 처음 부를 때 만든다 — 이 파일을 읽기만 하는 스크립트·테스트가 Next 캐시를 건드리지 않게 */
+/**
+ * 요청 간 캐시는 운영 빌드(next start·Vercel)에서만 쓴다.
+ * 개발 서버(next dev = e2e)는 매번 읽는다: 앱 밖(CLI·e2e 시드·SQL)에서 바꾼 과목은 캐시를 비우지 못해서,
+ * 서버가 뜰 때의 첫 요청(Playwright 준비 확인 GET /)이 시드 전 빈 목록을 5분 동안 붙잡아 게스트 모드 칸이 모두 "준비 중" 이 됐다.
+ */
+export function usesPublicOverviewCache(nodeEnv: string | undefined = process.env.NODE_ENV): boolean {
+  return nodeEnv === "production";
+}
+
+/** 공개 읽기 모델 행 (운영에서는 요청 간 캐시). 캐시 함수는 처음 부를 때 만든다 — 이 파일을 읽기만 하는 스크립트·테스트가 Next 캐시를 건드리지 않게 */
 export function cachedPublicOverviewRows(): Promise<ModeOverviewRow[]> {
+  if (!usesPublicOverviewCache()) return categoryRepo(anonDb()).overview({ publicOnly: true });
   // 키의 v1: 저장 값은 ModeOverviewRow 모양이고 Vercel 데이터 캐시는 배포를 넘어 남는다 → ModeOverviewRow 모양이 바뀌면 v2 로 올린다
   cached ??= unstable_cache(async () => categoryRepo(anonDb()).overview({ publicOnly: true }), ["catalog-public-overview-v1"], {
     tags: [PUBLIC_OVERVIEW_TAG],

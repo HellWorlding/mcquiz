@@ -105,7 +105,7 @@ export async function listCollectionQuestions(collectionId: string): Promise<Res
  */
 const visibleModeOverview = cache(async (): Promise<ModeOverview> => {
   const { deps } = await sessionCatalog();
-  // 게스트의 읽기 모델은 공개 과목뿐이라 사람마다 같다 → 요청 간 캐시(2026-12-26 결정). 로그인 사용자는 RLS 로 매번 읽는다
+  // 게스트의 읽기 모델은 공개 과목뿐이라 사람마다 같다 → 요청 간 캐시(2026-12-26 결정, 운영 빌드만). 로그인 사용자는 RLS 로 매번 읽는다
   const overview = deps.user ? await modeOverview(deps) : groupModeOverview(await cachedPublicOverviewRows());
   return visibleOverview(overview, { showEmpty: !!deps.user?.isAdmin });
 });
