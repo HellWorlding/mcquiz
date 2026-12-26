@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import type { KeywordSummary } from "./lesson";
 import type { SummaryUnitRef } from "./summary";
 import {
-  countSummaryBody, summaryMapPath, summaryMapStops, summaryNeighbors, summaryUnitParam, summaryUnitPath, unitSummaryCounts, unitsWithSummary,
+  countSummaryBody, splitUnitRowPaths, summaryMapPath, summaryMapStops, summaryNeighbors, summaryUnitParam, summaryUnitPath, unitSummaryCounts, unitsWithSummary,
   type SummaryCountRow, type SummaryIndexRow,
 } from "./summary-unit";
 
@@ -50,6 +51,33 @@ describe("unitsWithSummary: 요약 있는 단원과 초안 여부", () => {
   });
   it("과목 단위 문서가 초안이면 그 칸의 단원도 초안", () => {
     expect(unitsWithSummary([], null, { sections: [{ unitId: "u3" }], draft: true }).get("u3")).toEqual({ draft: true });
+  });
+  it("칸 묶음을 여럿 받는다 (단원 행의 경로 칸은 행마다 초안 여부가 다르다)", () => {
+    const m = unitsWithSummary([], null, { sections: [{ unitId: "u3" }], draft: true }, { sections: [{ unitId: "u3" }, { unitId: "u4" }], draft: false }, { sections: [{ unitId: "u5" }], draft: true });
+    expect(Object.fromEntries(m)).toEqual({ u3: { draft: false }, u4: { draft: false }, u5: { draft: true } });
+  });
+});
+
+describe("splitUnitRowPaths: 단원 행의 경로 칸 떼어 내기", () => {
+  const row = (unitId: string | null, body: Record<string, unknown>): KeywordSummary => ({
+    id: "y", subjectId: "s", unitId, trackId: null, body, status: "published", updatedAt: "2026-12-26T00:00:00Z",
+  });
+  it("경로 있는 칸만 routed(과목 단위 모양, 결론·마무리·맨 위 keywords 없음)로, 나머지는 own 에 남긴다", () => {
+    const pathless = { unit_path: " > ", keywords: [{ term: "제 칸" }] };
+    const elsewhere = { unit_path: ["가상 단원 셋"], keywords: [{ term: "남의 칸" }] };
+    const r = row("u1", { conclusion: "결론", wrap_up: "마무리", keywords: [{ term: "맨 위" }], units: [pathless, elsewhere, "모르는 값"] });
+    const { own, routed } = splitUnitRowPaths(r);
+    expect(own.body).toEqual({ conclusion: "결론", wrap_up: "마무리", keywords: [{ term: "맨 위" }], units: [pathless, "모르는 값"] });
+    expect(own.unitId).toBe("u1");
+    expect(routed).toMatchObject({ unitId: null, status: "published", body: { units: [elsewhere] } });
+    expect(Object.keys(routed!.body)).toEqual(["units"]);
+  });
+  it("경로 칸이 없거나 과목 단위 행이면 그대로 (routed null)", () => {
+    const plain = row("u1", { keywords: [{ term: "가" }], units: [{ keywords: [{ term: "나" }] }] });
+    expect(splitUnitRowPaths(plain)).toEqual({ own: plain, routed: null });
+    const subject = row(null, { units: [{ unit_path: "가상 단원 셋", keywords: [] }] });
+    expect(splitUnitRowPaths(subject)).toEqual({ own: subject, routed: null });
+    expect(splitUnitRowPaths(row("u1", { units: "배열 아님" })).routed).toBeNull();
   });
 });
 

@@ -40,6 +40,11 @@ export type KeywordSummaryRepo = {
    * unitId 가 uuid 모양이 아니면 단원 행은 읽지 않는다
    */
   listSome(subjectId: string, pick: { unitId: string | null; subjectLevel: boolean }): Promise<KeywordSummary[]>;
+  /**
+   * 본문 포함, body.units 키가 있는 단원 행(unit_id 있음)만. 그 칸의 unit_path 가 다른 단원을 가리킬 수 있어 목차·강 화면이 따로 읽는다.
+   * 반입기(kind=keywords)는 이런 행을 만들지 않아 보통 0행. 거름은 RLS 가 한다
+   */
+  listWithUnitParts(subjectId: string): Promise<KeywordSummary[]>;
   /** 게스트(anon)용: 공개 과목의 게시 요약만. 거름은 DB 함수가 한다 */
   listGuest(subjectId: string): Promise<KeywordSummary[]>;
 };

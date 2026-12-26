@@ -22,7 +22,7 @@ const none = new Set<string>();
 function tracked(seed: KeywordSummary[] = SEED) {
   const deps = fakeDeps(learner, { summaries: seed });
   const calls: string[] = [];
-  const { listSome, list, listIndex, listCounts } = deps.summaries;
+  const { listSome, list, listIndex, listCounts, listWithUnitParts } = deps.summaries;
   deps.summaries.listIndex = async (s) => {
     calls.push("index");
     return listIndex(s);
@@ -34,6 +34,10 @@ function tracked(seed: KeywordSummary[] = SEED) {
   deps.summaries.listSome = async (s, pick) => {
     calls.push(`some:${pick.unitId ?? "-"}:${pick.subjectLevel}`);
     return listSome(s, pick);
+  };
+  deps.summaries.listWithUnitParts = async (s) => {
+    calls.push("parts");
+    return listWithUnitParts(s);
   };
   deps.summaries.list = async (s) => {
     calls.push("list");
@@ -61,7 +65,7 @@ describe("키워드 요약 목차(지도) use case", () => {
     expect([r.data.conclusion, r.data.wrapUp]).toEqual(["가짜 결론", "가짜 마무리"]);
     expect(r.data.extras).toEqual([]);
     expect(r.data.printable).toBe(true);
-    expect(calls.sort()).toEqual(["counts", "some:-:true"]);
+    expect(calls.sort()).toEqual(["counts", "parts", "some:-:true"]);
   });
 
   it("요약 있는 칸마다 키워드·★ 수(단원 행 + 과목 문서에서 그 단원에 붙은 칸), 요약 없는 칸은 null", async () => {
@@ -130,6 +134,43 @@ describe("키워드 요약 목차(지도) use case", () => {
     expect(r.data.conclusion).toBeNull();
   });
 
+  it("단원 행의 경로 칸(body.units 의 unit_path)도 그 경로의 단원에 붙인다: 칸이 켜지고 수에 더하며, 못 찾은 경로는 extras", async () => {
+    // 반입기는 만들지 않지만 표가 받는 모양: U1 행이 U2·U1(자기)·없는 단원을 경로로 가리킨다
+    const u1 = row(U1, {
+      keywords: [{ term: "하나 맨 위", star: true }],
+      units: [
+        { unit_path: "2강 - 가상 단원 둘", keywords: [{ term: "둘로 가는 칸", star: true }, { term: "둘 둘째", star: false }] },
+        { unit_path: ["가상 단원 하나"], keywords: [{ term: "자기 경로 칸", star: false }] },
+        { unit_path: "없는 단원", keywords: [{ term: "갈 곳 없음", star: false }] },
+      ],
+    });
+    const { deps } = tracked([u1, row(U3, kw("셋 키워드"))]);
+    const r = await getSummaryMap(deps, { subjectId: "s1", units: UNITS, hidden: none });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.data.stops.map((s) => [s.id, s.enabled, s.counts])).toEqual([
+      [U1, true, { keywords: 2, starred: 1 }],
+      [U2, true, { keywords: 2, starred: 1 }],
+      [U3, true, { keywords: 1, starred: 1 }],
+    ]);
+    expect(r.data.extras.map((e) => [e.path, e.keywords.map((k) => k.term)])).toEqual([[["없는 단원"], ["갈 곳 없음"]]]);
+  });
+
+  it("단원 행의 경로 칸이 초안이면 그 칸이 가리키는 단원도 초안 칸 (그 단원에 게시본이 없을 때)", async () => {
+    const u1 = row(U1, { keywords: [{ term: "하나" }], units: [{ unit_path: "가상 단원 둘", keywords: [{ term: "둘로" }] }] }, { status: "draft" });
+    const { deps } = tracked([u1, row(U3, kw("셋"))]);
+    const r = await getSummaryMap(deps, { subjectId: "s1", units: UNITS, hidden: none });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.data.stops.map((s) => [s.id, s.enabled, s.draft])).toEqual([[U1, true, true], [U2, true, true], [U3, true, false]]);
+  });
+
+  it("다른 트랙 단원 행의 경로 칸은 쓰지 않는다", async () => {
+    const other = row(U1, { units: [{ unit_path: "가상 단원 둘", keywords: [{ term: "다른 트랙" }] }] }, { trackId: "t1" });
+    const { deps } = tracked([row(U3, kw("기본")), other]);
+    const r = await getSummaryMap(deps, { subjectId: "s1", units: UNITS, hidden: none });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.data.stops.map((s) => s.enabled)).toEqual([false, false, true]);
+  });
+
   it("저장소 오류·단원 목록 실패는 DB 문구 없는 Result 실패", async () => {
     const deps = fakeDeps(learner);
     deps.summaries.listCounts = async () => {
@@ -155,7 +196,7 @@ describe("키워드 요약 강 화면 use case", () => {
     expect(terms(p)).toEqual(["하나 키워드"]);
     expect(p.prev).toBeNull();
     expect(p.next?.id).toBe(U3);
-    expect(calls.sort()).toEqual(["index", `some:${U1}:true`]);
+    expect(calls.sort()).toEqual(["index", "parts", `some:${U1}:true`]);
   });
 
   it("마지막 강은 다음 강이 없고 이전 강은 있다", async () => {
@@ -213,6 +254,37 @@ describe("키워드 요약 강 화면 use case", () => {
     expect((await unit(tracked(seed).deps, U1))?.hasDraft).toBe(false);
   });
 
+  it("목록을 읽은 뒤 그 단원의 유일한 요약 행이 지워졌으면(본문 읽기에 없음) 빈 화면 대신 null(404)", async () => {
+    const { deps } = tracked();
+    const { listSome } = deps.summaries;
+    deps.summaries.listSome = async (s, pick) => (await listSome(s, pick)).filter((r) => r.unitId !== U3);
+    expect(await unit(deps, U3)).toBeNull();
+  });
+
+  it("다른 단원 행의 경로 칸이 이 단원을 가리키면 강 화면에 나온다 (그 칸만 있는 단원도 열린다)", async () => {
+    const u1 = row(U1, { keywords: [{ term: "하나 맨 위" }], units: [{ unit_path: "2강 - 가상 단원 둘", keywords: [{ term: "둘로 가는 칸" }] }] });
+    const seed = [u1, row(U3, kw("셋 키워드"))];
+    const two = await unit(tracked(seed).deps, U2);
+    expect(two && terms(two)).toEqual(["둘로 가는 칸"]);
+    expect([two?.prev?.id, two?.next?.id]).toEqual([U1, U3]);
+    // U1 화면에는 U2 로 간 칸이 없다
+    const one = await unit(tracked(seed).deps, U1);
+    expect(one && terms(one)).toEqual(["하나 맨 위"]);
+  });
+
+  it("자기 단원을 경로로 가리킨 칸은 한 번만 나온다", async () => {
+    const u1 = row(U1, { keywords: [{ term: "맨 위" }], units: [{ unit_path: "가상 단원 하나", keywords: [{ term: "자기 경로" }] }, { keywords: [{ term: "경로 없음" }] }] });
+    const p = await unit(tracked([u1]).deps, U1);
+    expect(p?.sections).toHaveLength(1);
+    expect(p && terms(p)?.sort()).toEqual(["경로 없음", "맨 위", "자기 경로"].sort());
+  });
+
+  it("초안 표시: 이 단원을 가리킨 다른 단원 행의 경로 칸이 초안이면 켠다", async () => {
+    const u1 = row(U1, { units: [{ unit_path: "가상 단원 둘", keywords: [{ term: "둘로" }] }] }, { status: "draft" });
+    expect((await unit(tracked([u1, row(U2, kw("둘"))]).deps, U2))?.hasDraft).toBe(true);
+    expect((await unit(tracked([u1, row(U3, kw("셋"))]).deps, U3))?.hasDraft).toBe(false);
+  });
+
   it("다른 트랙의 단원은 열리지 않는다 (기본 트랙 행이 있으면 그것)", async () => {
     expect(await unit(tracked([row(U1, kw("기본")), row(U2, kw("다른 트랙"), { trackId: "t1" })]).deps, U2)).toBeNull();
   });
@@ -266,6 +338,16 @@ describe("게스트 목차·강 화면 use case", () => {
     expect(counter.n).toBe(1);
     const draft = await getGuestSummaryUnit(guestDeps().deps, { subjectId: "s1", units: UNITS, hidden: none, unitId: U2 });
     expect(draft.ok && draft.data).toBeNull();
+  });
+
+  it("게스트도 단원 행의 경로 칸을 그 단원에 붙인다", async () => {
+    const u1 = row(U1, { keywords: [{ term: "하나" }], units: [{ unit_path: "가상 단원 둘", keywords: [{ term: "둘로", star: true }] }] });
+    const deps = fakeDeps(null, { summaries: [u1] });
+    const map = await getGuestSummaryMap(deps, { subjectId: "s1", units: UNITS, hidden: none });
+    if (!map.ok) throw new Error(map.error);
+    expect(map.data.stops.map((s) => s.counts)).toEqual([{ keywords: 1, starred: 0 }, { keywords: 1, starred: 1 }, null]);
+    const two = await getGuestSummaryUnit(deps, { subjectId: "s1", units: UNITS, hidden: none, unitId: U2 });
+    expect(two.ok && two.data && terms(two.data)).toEqual(["둘로"]);
   });
 
   it("저장소 오류는 Result 실패", async () => {

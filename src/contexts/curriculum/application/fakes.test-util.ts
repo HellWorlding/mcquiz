@@ -62,6 +62,7 @@ export function fakeDeps(user: CurrentUser | null, seed: { tracks?: Track[]; les
         summaries.filter((s) => s.subjectId === subjectId).map((s) => ({ unitId: s.unitId, trackId: s.trackId, status: s.status, ...countSummaryBody(s.body) })),
       listSome: async (subjectId, { unitId, subjectLevel }) =>
         summaries.filter((s) => s.subjectId === subjectId && (s.unitId === null ? subjectLevel : s.unitId === unitId)),
+      listWithUnitParts: async (subjectId) => summaries.filter((s) => s.subjectId === subjectId && s.unitId !== null && s.body.units != null),
       listGuest: async (subjectId) => summaries.filter((s) => s.subjectId === subjectId && s.status === "published"),
     },
   };

@@ -6,7 +6,8 @@ import type { CurrentUser } from "@/contexts/access";
 import { serviceDb, tempSubject, userDb } from "../helpers";
 
 /**
- * 키워드 요약 목차 → 강 화면의 저장소 읽기 (2026-12-26 결정 "로드맵처럼"): 본문 없는 목록(listIndex)과 고른 행만 읽기(listSome)를
+ * 키워드 요약 목차 → 강 화면의 저장소 읽기 (2026-12-26 결정 "로드맵처럼"): 본문 없는 목록(listIndex)과 고른 행만 읽기(listSome),
+ * body.units 가 있는 단원 행 읽기(listWithUnitParts, json 경로 필터)를
  * 실제 PostgREST 필터·RLS 로 확인한다. 가짜 저장소는 .or() 필터 문법과 RLS 를 흉내 내지 않는다. 문장·단원 이름은 전부 지어낸 것
  */
 describe("키워드 요약 목차·강 화면 저장소 (listIndex·listSome)", () => {
@@ -86,6 +87,31 @@ describe("키워드 요약 목차·강 화면 저장소 (listIndex·listSome)", 
   it("학습자는 초안 단원을 골라도 본문을 못 읽는다, uuid 아닌 값은 필터에 넣지 않는다", async () => {
     expect(await summaryRepo(member.db).listSome(subject, { unitId: B, subjectLevel: false })).toEqual([]);
     expect(await summaryRepo(member.db).listSome(subject, { unitId: "x),unit_id.not.is.null", subjectLevel: false })).toEqual([]);
+  });
+
+  it("listWithUnitParts 는 body.units 키가 있는 단원 행만 (과목 단위 행·units 없는 단원 행은 빼고), 강 화면은 다른 단원 행의 경로 칸도 보인다", async () => {
+    const s = await tempSubject("restricted");
+    cleanups.push(s.cleanup);
+    const { data, error } = await admin
+      .schema("catalog")
+      .from("units")
+      .insert([1, 2].map((no) => ({ subject_id: s.id, no, sort: no, title: `가상 단원 ${no}` })))
+      .select("id, no")
+      .order("no");
+    if (error) throw error;
+    const [X, Y] = data!.map((u) => u.id);
+    const ref: SummaryUnitRef[] = data!.map((u) => ({ id: u.id, parentId: null, no: u.no, title: `가상 단원 ${u.no}`, sort: u.no ?? 0 }));
+    const { error: e2 } = await admin.schema("curriculum").from("summaries").insert([
+      { subject_id: s.id, unit_id: null, body: { conclusion: "지어낸 결론", units: [] }, status: "published" },
+      { subject_id: s.id, unit_id: X, body: { ...kw("엑스 키워드"), units: [{ unit_path: ["가상 단원 2"], keywords: [{ term: "와이로 가는 칸", desc: "", star: false }] }] }, status: "published" },
+    ]);
+    if (e2) throw e2;
+    expect(unitIds(await summaryRepo(boss.db).listWithUnitParts(s.id))).toEqual([X]);
+    expect(await summaryRepo(outsider.db).listWithUnitParts(s.id)).toEqual([]);
+    const deps = makeCurriculumDeps(boss.db, asUser(boss, true));
+    const y = await getSummaryUnit(deps, { subjectId: s.id, units: ref, hidden: new Set(), unitId: Y });
+    if (!y.ok || !y.data) throw new Error("Y 를 읽지 못함");
+    expect(y.data.sections.flatMap((x) => x.keywords.map((k) => k.term))).toEqual(["와이로 가는 칸"]);
   });
 
   it("use case: 학습자 목차는 초안 단원을 흐리게, 강 화면은 초안 단원이 404(null)이고 C 는 C 만", async () => {

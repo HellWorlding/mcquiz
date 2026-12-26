@@ -1,6 +1,6 @@
 import { unitLabel } from "@/shared/labels";
-import type { ContentStatus, TrackId } from "./lesson";
-import { orderUnits, readSummaryBody, type SummarySection, type SummaryUnitRef } from "./summary";
+import type { ContentStatus, KeywordSummary, TrackId } from "./lesson";
+import { orderUnits, readSummaryBody, readUnitPath, type SummarySection, type SummaryUnitRef } from "./summary";
 
 /**
  * 키워드 요약을 로드맵처럼 두 층으로 본다 (2026-12-26 결정 "로드맵처럼"): 목차 지도(/learn/summary/[id]) → 강 화면(/learn/summary/[id]/unit/[unitId]).
@@ -18,18 +18,38 @@ export type SummaryMapStop = { id: string; label: string; path: string[]; enable
 
 /**
  * 요약이 있는 단원과 그 단원 요약이 초안뿐인지: 고른 트랙의 단원 행(unit_id) + 과목 단위 행의 body.units 가 붙은 단원(assembleSummaryView 가 찾은 칸).
- * 과목 단위 칸은 호출한 쪽이 과목 단위 행만 조립해 넘긴다(단원 행 본문은 읽지 않는다). 게시본이 하나라도 있으면 초안이 아니다
+ * 칸 묶음(groups)은 호출한 쪽이 조립해 넘긴다: 과목 단위 행 칸(draft = 과목 단위 행이 전부 초안), 단원 행의 경로 칸(splitUnitRowPaths 의 routed, 행마다).
+ * 게시본이 하나라도 있으면 초안이 아니다
  */
 export function unitsWithSummary(
   index: SummaryIndexRow[],
   track: TrackId,
-  subject: { sections: Pick<SummarySection, "unitId">[]; draft: boolean },
+  ...groups: { sections: Pick<SummarySection, "unitId">[]; draft: boolean }[]
 ): Map<string, { draft: boolean }> {
   const out = new Map<string, { draft: boolean }>();
   const add = (id: string, draft: boolean) => out.set(id, { draft: (out.get(id)?.draft ?? true) && draft });
   for (const r of index) if (r.unitId && r.trackId === track) add(r.unitId, r.status === "draft");
-  for (const s of subject.sections) if (s.unitId) add(s.unitId, subject.draft);
+  for (const g of groups) for (const s of g.sections) if (s.unitId) add(s.unitId, g.draft);
   return out;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * 단원 행(unit_id 있음) 본문의 body.units 중 경로(unit_path) 있는 칸은 다른 단원을 가리킬 수 있다(assembleSummaryView 는 경로로 단원을 찾는다).
+ * 목차·강 화면은 단원 행 본문을 그 단원에서만 읽으므로 이 칸을 떼어 과목 단위 행처럼 경로로 붙인다:
+ * own = 그 칸을 뺀 행(자기 단원 것), routed = 그 칸만 담은 과목 단위 모양 행(unit_id null, 결론·마무리·맨 위 keywords 없음). 그런 칸이 없으면 routed null.
+ * 반입기(kind=keywords)는 이런 행을 만들지 않지만 표의 body 는 아무 jsonb 나 받으므로 예전 화면(과목 전체 조립)과 같게 둔다
+ */
+export function splitUnitRowPaths(row: KeywordSummary): { own: KeywordSummary; routed: KeywordSummary | null } {
+  if (row.unitId === null || !Array.isArray(row.body.units)) return { own: row, routed: null };
+  const hasPath = (u: unknown) => isObj(u) && readUnitPath(u.unit_path).length > 0;
+  const routedParts = row.body.units.filter(hasPath);
+  if (!routedParts.length) return { own: row, routed: null };
+  return {
+    own: { ...row, body: { ...row.body, units: row.body.units.filter((u) => !hasPath(u)) } },
+    routed: { ...row, unitId: null, body: { units: routedParts } },
+  };
 }
 
 /** 강 하나의 키워드 수와 그중 ★ 수 (2026-12-26 결정: 목차 지도 칸 아래 "키워드 12 · ★ 3") */

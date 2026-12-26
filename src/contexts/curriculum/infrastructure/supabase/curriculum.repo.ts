@@ -129,6 +129,11 @@ export function summaryRepo(db: Db): KeywordSummaryRepo {
       const res = await (id && subjectLevel ? q.or(`unit_id.is.null,unit_id.eq.${id}`) : id ? q.eq("unit_id", id) : q.is("unit_id", null)).order("created_at");
       return must(res, "요약 조회").map(toKeywordSummary);
     },
+    async listWithUnitParts(subjectId) {
+      // body->units 가 SQL null 이 아닌 단원 행 (키가 없으면 null). 빈 배열·json null 도 오지만 앱이 경로 칸만 골라 쓴다
+      const res = await db.schema("curriculum").from("summaries").select("*").eq("subject_id", subjectId).not("unit_id", "is", null).not("body->units", "is", null).order("created_at");
+      return must(res, "요약 조회").map(toKeywordSummary);
+    },
     async listGuest(subjectId) {
       const res = await db.schema("curriculum").rpc("guest_summaries", { p_subject: subjectId });
       // 함수 반환 타입은 null 가능 열을 non-null 로 생성한다(supabase gen 한계) — 표 행과 같은 모양이다

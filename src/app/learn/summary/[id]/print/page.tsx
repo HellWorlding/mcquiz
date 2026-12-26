@@ -15,12 +15,15 @@ export const metadata = { title: "요약 인쇄" };
 export default async function SummaryPrintPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const units = listUnits(id);
-  // 숨긴 단원 읽기도 요약·과목 읽기와 함께 보낸다
-  const [subject, view, hidden] = await Promise.all([getSubject(id), loadSummaryView(id, units), loadHiddenUnitIds(units)]);
+  // 숨긴 단원 읽기도 요약·과목 읽기와 함께 보내되, 기다리는 것은 그릴 때만 — 404·읽기 실패는 이 읽기를 기다리지 않는다.
+  // 일찍 끝나는 길에서 이 promise 가 실패해도 처리되지 않은 거부가 되지 않게 빈 catch 를 붙여 둔다(아래 await 는 원래 promise 로 실패를 그대로 받는다)
+  const hidden = loadHiddenUnitIds(units);
+  hidden.catch(() => {});
+  const [subject, view] = await Promise.all([getSubject(id), loadSummaryView(id, units)]);
   if (!subject) notFound();
   if (!view.ok) {
     const t = await getT();
     return <p role="alert" className="card text-bad">{t("print.load_failed")}</p>;
   }
-  return <SummaryPrintSheet subjectName={subject.name} view={withoutHiddenSections(view.data, hidden)} backHref={`/learn/summary/${id}`} />;
+  return <SummaryPrintSheet subjectName={subject.name} view={withoutHiddenSections(view.data, await hidden)} backHref={`/learn/summary/${id}`} />;
 }
