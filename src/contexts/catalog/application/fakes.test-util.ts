@@ -48,6 +48,7 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
 
   const deps: CatalogDeps = {
     user: current,
+    isAdmin: async () => current?.isAdmin === true,
     ai: null,
     extractText: async (_n, bytes) => new TextDecoder().decode(bytes),
     subjects: {
@@ -71,6 +72,12 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
         const s = subjects.find((x) => x.id === sid);
         if (!s) throw new Error("과목을 찾을 수 없습니다.");
         s.shortName = name;
+      },
+      // 실제 함수처럼 보통 문항만, 문항 없는 과목은 행 없음 (RLS 는 흉내 내지 않는다 — service role 처럼 전부)
+      questionCounts: async () => {
+        const m = new Map<string, number>();
+        for (const q of questions) if (q.kind === "normal") m.set(q.subjectId, (m.get(q.subjectId) ?? 0) + 1);
+        return [...m].map(([subjectId, n]) => ({ subjectId, n }));
       },
     },
     categories: {
@@ -140,9 +147,10 @@ export function fakeDeps(current: CurrentUser | null, seed: { subjects?: Subject
         }
         return out;
       },
+      // 실제 함수(catalog.question_counts_by_unit)처럼 보통 문항만
       questionCounts: async (sid) => {
         const m = new Map<string | null, number>();
-        for (const q of questions) if (q.subjectId === sid) m.set(q.unitId, (m.get(q.unitId) ?? 0) + 1);
+        for (const q of questions) if (q.subjectId === sid && q.kind === "normal") m.set(q.unitId, (m.get(q.unitId) ?? 0) + 1);
         return [...m].map(([unitId, n]) => ({ unitId, n }));
       },
       classify: async (sid) => classifyScores.get(sid) ?? [],

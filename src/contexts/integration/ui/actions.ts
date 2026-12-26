@@ -1,11 +1,11 @@
 "use server";
-import { getCurrentUser } from "@/contexts/access/server";
+import { getAuthUser } from "@/contexts/access/server";
 import { sessionDb } from "@/shared/db/server";
 import type { Result } from "@/shared/result";
 
 /** OAuth 동의 화면의 허용/거부. 돌려주는 값은 클라이언트(Claude 등)로 돌아갈 주소 */
 export async function decideOAuthAction(authorizationId: string, approve: boolean): Promise<Result<string>> {
-  const user = await getCurrentUser();
+  const user = await getAuthUser();
   if (!user) return { ok: false, error: "로그인이 필요합니다." };
   const db = await sessionDb();
   const { data, error } = approve

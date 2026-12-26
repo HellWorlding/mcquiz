@@ -39,5 +39,8 @@ export function subjectRepo(db: Db): SubjectRepo {
     async setShortName(id, shortName) {
       if (must(await t().update({ short_name: shortName }).eq("id", id).select("id")).length === 0) throw new Error("과목을 찾을 수 없습니다.");
     },
+    async questionCounts() {
+      return must(await db.schema("catalog").rpc("question_counts_by_subject")).map((r) => ({ subjectId: r.subject_id, n: Number(r.n) }));
+    },
   };
 }

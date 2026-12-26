@@ -4,7 +4,7 @@ import type { Result } from "@/shared/result";
 import { guarded } from "./guarded";
 import { sessionDb } from "@/shared/db/server";
 import { requestLimiter } from "@/shared/request-limit";
-import { getCurrentUser } from "@/contexts/access/server";
+import { getAuthUser, sessionIsAdmin, startProfile } from "@/contexts/access/server";
 import type { Collection, Question, QuestionSet, Subject, Unit } from "../domain/types";
 import type { Category } from "../domain/category";
 import { buildTree, type TreeNode } from "../domain/tree";
@@ -17,13 +17,14 @@ import { makeCatalogDeps } from "../infrastructure/make-deps";
 
 /**
  * 페이지(서버 컴포넌트)용 로더. 요청당 한 번 deps 를 만든다.
- * 로그인 사용자는 RLS 세션 클라이언트, 비로그인 방문자는 PUBLIC_GUEST_ACCESS 가 켜진 경우에만 service role 로 "공개 과목" 범위만 읽는다.
+ * 로그인 사용자·비로그인 방문자 모두 RLS 세션 클라이언트로 읽는다.
+ * 사용자는 토큰에서만 읽고 프로필(관리자 여부)은 기다리지 않는다 — 과목 읽기가 바로 시작하고, 프로필은 나란히 와서 관리자 판단에서만 기다린다.
  */
 const sessionCatalog = cache(async () => {
-  const user = await getCurrentUser();
   // 비로그인도 세션(anon) 클라이언트: 공개 과목만 보이는 것은 DB 의 anon 정책이 결정한다 (service role 게스트 경로 제거, 검토 B2)
-  const db = await sessionDb();
-  const deps = makeCatalogDeps(db, user, { ai: null });
+  const [db, user] = await Promise.all([sessionDb(), getAuthUser()]);
+  if (user) startProfile();
+  const deps = makeCatalogDeps(db, user, { ai: null, isAdmin: sessionIsAdmin });
   return { deps, api: makeApi(deps), user, guest: !user };
 });
 
@@ -128,7 +129,8 @@ export async function listCollectionQuestions(collectionId: string): Promise<Res
  */
 const visibleModeOverview = cache(async (): Promise<ModeOverview> => {
   const { deps } = await sessionCatalog();
-  return visibleOverview(await modeOverview(deps), { showEmpty: !!deps.user?.isAdmin });
+  const [overview, admin] = await Promise.all([modeOverview(deps), deps.isAdmin()]);
+  return visibleOverview(overview, { showEmpty: admin });
 });
 
 /** 숨김은 값 또는 아직 오는 중인 약속으로 받는다: 읽기 모델과 숨김 조회를 함께 기다린다 */

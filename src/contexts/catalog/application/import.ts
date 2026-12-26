@@ -160,7 +160,7 @@ async function resolveSubjectByName(deps: CatalogDeps, rawName: string, createIf
 
 /** 반입 1단계: 파일/텍스트/JSON → 파싱 → 단원 배정 → 미리보기 (관리자) */
 export async function previewImport(deps: CatalogDeps, input: PreviewImportInput): Promise<Result<ImportPreview>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   const subjectId = input.subjectId;
   const files = input.files ?? [];
@@ -386,7 +386,7 @@ export async function commitImport(
   deps: CatalogDeps,
   input: { subjectId: string; title: string; sourceFilename: string | null; questions: PreviewQuestion[] },
 ): Promise<Result<SaveSummary & { subjectIds: string[] }>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   const title = input.title.trim();
   if (!title) return err("세트 이름을 입력하세요.");
@@ -443,7 +443,7 @@ export type ImportQuestionsInput = {
  * 없는 과목은 만들지 않는다. check 모드에서는 단원도 만들지 않는다.
  */
 export async function importQuestions(deps: CatalogDeps, input: ImportQuestionsInput): Promise<Result<ImportReport>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return err("문항 넣기는 관리자 계정만 할 수 있습니다.");
   const isDoc = input.markdown !== undefined;
   if (isDoc && input.questions !== undefined) return err("questions(JSON) 와 markdown(문서) 중 하나만 보내세요.");

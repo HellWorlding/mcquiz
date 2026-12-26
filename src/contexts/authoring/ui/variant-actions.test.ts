@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
-vi.mock("@/contexts/access/server", () => ({ getCurrentUser: async () => ({ id: "u1", isAdmin: false }) }));
+vi.mock("@/contexts/access/server", () => ({ getCurrentUser: async () => ({ id: "u1", isAdmin: false }), getAuthUser: async () => ({ id: "u1", email: "" }) }));
 vi.mock("@/shared/db/server", () => ({ sessionDb: async () => ({}) }));
 const state = vi.hoisted(() => ({ model: "gpt-6.1-terra", deps: null as unknown, openai: true }));
 vi.mock("@/shared/env", () => ({

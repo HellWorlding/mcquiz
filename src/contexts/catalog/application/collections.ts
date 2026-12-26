@@ -34,7 +34,8 @@ export async function createCollection(deps: CatalogDeps, input: { subjectId: st
   if (!g.ok) return g;
   const title = input.title.trim();
   if (!title) return err("묶음 이름을 입력하세요.");
-  const scope = resolveCollectionScope(input.scope, g.data);
+  // 관리자 여부(프로필)는 공용 묶음을 요청했을 때만 기다린다
+  const scope = resolveCollectionScope(input.scope, { id: g.data.id, isAdmin: input.scope === "shared" && (await deps.isAdmin()) });
   return attempt(() => deps.collections.create({ subjectId: input.subjectId, parentId: input.parentId, title, scope, createdBy: g.data.id }));
 }
 

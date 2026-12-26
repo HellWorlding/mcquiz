@@ -1,6 +1,6 @@
 import type { Result } from "@/shared/result";
 import type { OptionalField } from "../domain/import/types";
-import type { CurrentUser } from "@/contexts/access";
+import type { AuthUser } from "@/contexts/access";
 import type { Choice, Collection, CollectionScope, PrintQuestion, Question, QuestionFormat, QuestionSet, Subject, Unit, Visibility } from "../domain/types";
 import type { Category, ModeOverviewRow } from "../domain/category";
 import type { ParsedQuestion, ParseResult } from "../domain/import/types";
@@ -18,6 +18,11 @@ export type SubjectRepo = {
   setCategory(id: string, categoryId: string | null): Promise<void>;
   /** 짧은 이름 (null 이면 지우기) */
   setShortName(id: string, shortName: string | null): Promise<void>;
+  /**
+   * 과목별 보통 문항 수 한 번 (catalog.question_counts_by_subject). 읽을 수 있는 과목만 RLS 가 남긴다.
+   * 문항이 없는 과목은 행이 없다. 게스트(service role) 거르기는 use case 가 한다
+   */
+  questionCounts(): Promise<{ subjectId: string; n: number }[]>;
 };
 
 export type CategoryRepo = {
@@ -168,7 +173,10 @@ export type AiParser = {
 export type TextExtractor = (filename: string, bytes: Uint8Array) => Promise<string>;
 
 export type CatalogDeps = {
-  user: CurrentUser | null;
+  /** 토큰에서 읽은 로그인 사용자 (null = 게스트). 프로필을 기다리지 않는다 */
+  user: AuthUser | null;
+  /** 관리자 여부 (DB 프로필). 관리자 판단이 필요한 곳에서만 기다린다 — 과목 읽기는 프로필 조회를 기다리지 않는다 */
+  isAdmin(): Promise<boolean>;
   subjects: SubjectRepo;
   categories: CategoryRepo;
   units: UnitRepo;

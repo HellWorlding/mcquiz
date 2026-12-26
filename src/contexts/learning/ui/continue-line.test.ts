@@ -43,41 +43,41 @@ describe("continueLine", () => {
   const lastAt = "2026-12-10T10:00:00Z";
 
   it("문제 풀기만 보이는 과목: 끝내지 않은 퀴즈가 있으면 그 퀴즈로", () => {
-    const l = continueLine({ subject: { id: "a", label: "가나다", inPractice: true, inExam: false, inRoadmap: false }, lastAt, session: { id: "s1", updatedAt: lastAt }, sitting: null });
-    expect(l).toEqual({ subjectId: "a", mode: "practice", label: "가나다", href: "/quiz?session=s1" });
+    const l = continueLine({ subject: { id: "a", label: "가나다", inPractice: true, inExam: false, inRoadmap: false }, lastAt, sitting: null });
+    expect(l).toEqual({ subjectId: "a", mode: "practice", label: "가나다", href: "/learn/practice/a" });
   });
 
   it("끝낸 퀴즈뿐이면 문제 풀기 과목 화면으로", () => {
-    expect(continueLine({ subject: both, lastAt, session: null, sitting: null })?.href).toBe("/learn/practice/b");
+    expect(continueLine({ subject: both, lastAt, sitting: null })?.href).toBe("/learn/practice/b");
   });
 
   it("마지막 활동이 응시면 모의고사, 진행 중 응시는 그 응시로", () => {
-    const l = continueLine({ subject: both, lastAt, session: { id: "s1", updatedAt: "2026-12-09T00:00:00Z" }, sitting: { id: "e1", startedAt: lastAt, submittedAt: null } });
-    expect(l).toEqual({ subjectId: "b", mode: "exam", label: "라마바", href: "/exam/e1" });
+    const l = continueLine({ subject: both, lastAt, sitting: { id: "e1", startedAt: lastAt, submittedAt: null } });
+    expect(l).toEqual({ subjectId: "b", mode: "exam", label: "라마바", href: "/learn/exam/b" });
   });
 
   it("진행 중 응시가 있으면 그 뒤에 문항을 풀었어도 모의고사로 그 응시에 잇는다", () => {
-    const l = continueLine({ subject: both, lastAt, session: { id: "s1", updatedAt: lastAt }, sitting: { id: "e1", startedAt: "2026-12-10T09:30:00Z", submittedAt: null } });
-    expect(l).toEqual({ subjectId: "b", mode: "exam", label: "라마바", href: "/exam/e1" });
+    const l = continueLine({ subject: both, lastAt, sitting: { id: "e1", startedAt: "2026-12-10T09:30:00Z", submittedAt: null } });
+    expect(l).toEqual({ subjectId: "b", mode: "exam", label: "라마바", href: "/learn/exam/b" });
   });
 
   it("제출한 응시가 마지막이면 모의고사 과목 화면으로", () => {
-    const l = continueLine({ subject: both, lastAt, session: null, sitting: { id: "e1", startedAt: "2026-12-10T09:00:00Z", submittedAt: "2026-12-10T09:59:58Z" } });
+    const l = continueLine({ subject: both, lastAt, sitting: { id: "e1", startedAt: "2026-12-10T09:00:00Z", submittedAt: "2026-12-10T09:59:58Z" } });
     expect(l?.href).toBe("/learn/exam/b");
   });
 
   it("응시 뒤에 문항을 풀었으면 문제 풀기", () => {
-    const l = continueLine({ subject: both, lastAt, session: null, sitting: { id: "e1", startedAt: "2026-12-09T09:00:00Z", submittedAt: "2026-12-09T10:00:00Z" } });
+    const l = continueLine({ subject: both, lastAt, sitting: { id: "e1", startedAt: "2026-12-09T09:00:00Z", submittedAt: "2026-12-09T10:00:00Z" } });
     expect(l?.mode).toBe("practice");
   });
 
   it("모의고사에만 보이는 과목은 기록과 상관없이 모의고사", () => {
-    const l = continueLine({ subject: { id: "c", label: "사아자", inPractice: false, inExam: true, inRoadmap: false }, lastAt, session: null, sitting: null });
+    const l = continueLine({ subject: { id: "c", label: "사아자", inPractice: false, inExam: true, inRoadmap: false }, lastAt, sitting: null });
     expect(l).toEqual({ subjectId: "c", mode: "exam", label: "사아자", href: "/learn/exam/c" });
   });
 
   it("어느 모드에도 안 보이면 줄을 만들지 않는다", () => {
-    expect(continueLine({ subject: { id: "x", label: "x", inPractice: false, inExam: false, inRoadmap: false }, lastAt, session: null, sitting: null })).toBeNull();
+    expect(continueLine({ subject: { id: "x", label: "x", inPractice: false, inExam: false, inRoadmap: false }, lastAt, sitting: null })).toBeNull();
   });
 });
 
@@ -86,23 +86,23 @@ describe("레슨 이어서 (로드맵)", () => {
   const lastAt = "2026-12-10T10:00:00Z";
 
   it("마지막으로 한 것이 레슨이면 로드맵 - 짧은 이름 줄이 그 레슨으로 잇는다", () => {
-    const l = continueLine({ subject: road, lastAt, session: { id: "s1", updatedAt: "2026-12-09T00:00:00Z" }, sitting: null, lesson: { lessonId: "L1", updatedAt: "2026-12-10T10:00:03Z" } });
+    const l = continueLine({ subject: road, lastAt, sitting: null, lesson: { lessonId: "L1", updatedAt: "2026-12-10T10:00:03Z" } });
     expect(l).toEqual({ subjectId: "a", mode: "roadmap", label: "가나다", href: "/learn/roadmap/a/lesson/L1" });
   });
 
   it("레슨을 읽은 뒤에 문제를 풀었으면 문제 풀기가 이긴다", () => {
-    const l = continueLine({ subject: road, lastAt, session: null, sitting: null, lesson: { lessonId: "L1", updatedAt: "2026-12-09T10:00:00Z" } });
+    const l = continueLine({ subject: road, lastAt, sitting: null, lesson: { lessonId: "L1", updatedAt: "2026-12-09T10:00:00Z" } });
     expect(l?.mode).toBe("practice");
   });
 
   it("진행 중 응시는 레슨보다 먼저", () => {
-    const l = continueLine({ subject: { ...road, inExam: true }, lastAt, session: null, sitting: { id: "e1", startedAt: lastAt, submittedAt: null }, lesson: { lessonId: "L1", updatedAt: lastAt } });
-    expect(l?.href).toBe("/exam/e1");
+    const l = continueLine({ subject: { ...road, inExam: true }, lastAt, sitting: { id: "e1", startedAt: lastAt, submittedAt: null }, lesson: { lessonId: "L1", updatedAt: lastAt } });
+    expect(l?.href).toBe("/learn/exam/a");
   });
 
   it("로드맵에만 보이는 과목은 레슨 기록이 없으면 지도로", () => {
     const only: ContinueSubject = { id: "r", label: "로드맵만", inPractice: false, inExam: false, inRoadmap: true };
-    expect(continueLine({ subject: only, lastAt, session: null, sitting: null })).toEqual({ subjectId: "r", mode: "roadmap", label: "로드맵만", href: "/learn/roadmap/r" });
+    expect(continueLine({ subject: only, lastAt, sitting: null })).toEqual({ subjectId: "r", mode: "roadmap", label: "로드맵만", href: "/learn/roadmap/r" });
   });
 
   it("과목 활동에 합치기: 더 늦으면 올리고, 풀이 없는 과목은 새로 넣고, 레슨 없으면 그대로", () => {
@@ -112,5 +112,16 @@ describe("레슨 이어서 (로드맵)", () => {
     expect(withLessonActivity(acts, { subjectId: "a", updatedAt: "2026-11-01T00:00:00Z" })[0].lastAt).toBe("2026-12-01T00:00:00Z");
     const added = withLessonActivity(acts, { subjectId: "z", updatedAt: "2026-12-03T00:00:00Z" });
     expect(added.map((x) => x.subjectId)).toEqual(["a", "z"]);
+  });
+});
+
+describe("이어서 줄은 문제·응시 화면으로 바로 가지 않는다 (2026-12-26 결정)", () => {
+  it("어떤 경우에도 /quiz·/exam/<응시> 주소가 아니다", () => {
+    const subject = { id: "a", label: "가", inPractice: true, inExam: true, inRoadmap: false };
+    const hrefs = [
+      continueLine({ subject, lastAt: "2026-12-10T10:00:00Z", sitting: { id: "e1", startedAt: "2026-12-10T09:30:00Z", submittedAt: null } })?.href,
+      continueLine({ subject, lastAt: "2026-12-10T10:00:00Z", sitting: null })?.href,
+    ];
+    for (const h of hrefs) expect(h).toMatch(/^\/learn\//);
   });
 });

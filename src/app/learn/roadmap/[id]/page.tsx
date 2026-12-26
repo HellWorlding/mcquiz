@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { getCurrentUser } from "@/contexts/access/server";
+import { getAuthUser } from "@/contexts/access/server";
 import { getSubject, listUnits } from "@/contexts/catalog/ui/loaders";
 import { buildRoadmap, printPath } from "@/contexts/curriculum";
 import { loadLessonMap } from "@/contexts/curriculum/ui/loaders";
@@ -18,7 +18,7 @@ import { getT } from "@/shared/i18n/server";
  */
 export default async function RoadmapPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ track?: string | string[] }> }) {
   const [{ id }, { track }] = await Promise.all([params, searchParams]);
-  const user = await getCurrentUser();
+  const user = await getAuthUser();
   const wanted = Array.isArray(track) ? track[0] : track;
   if (!user) redirect(`/login?next=${encodeURIComponent(`/learn/roadmap/${id}${wanted ? `?track=${encodeURIComponent(wanted)}` : ""}`)}`);
   const unitsP = listUnits(id);

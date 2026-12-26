@@ -62,7 +62,7 @@ function bodyOrder(a: QuestionBodies, b: QuestionBodies): number {
  * format 이 이미 plain 인 문항은 글자 그대로 보이므로 보지 않는다.
  */
 export async function auditMarkdown(deps: CatalogDeps, input: { subjectId: string | null }): Promise<Result<MarkdownAudit>> {
-  const g = requireAdmin(deps);
+  const g = await requireAdmin(deps);
   if (!g.ok) return g;
   if (input.subjectId !== null && !input.subjectId) return err("과목을 선택하세요.");
   return attempt(async () => {

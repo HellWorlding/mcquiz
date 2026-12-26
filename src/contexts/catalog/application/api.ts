@@ -17,6 +17,8 @@ import type { CatalogDeps } from "./ports";
 export type CatalogApi = {
   listSubjects(): Promise<Subject[]>;
   getSubject(id: string): Promise<Subject | null>;
+  /** 과목별 문항 수를 조회 한 번으로. 문항이 없는 과목은 키가 없다 */
+  questionCountsBySubject(): Promise<Map<string, number>>;
   listUnits(subjectId: string): Promise<Unit[]>;
   unitTree(subjectId: string): Promise<TreeNode<Unit>[]>;
   expandUnitIds(unitIds: string[]): Promise<string[]>;
@@ -82,6 +84,7 @@ export function makeApi(deps: CatalogDeps): CatalogApi {
   return {
     listSubjects: () => subjects.listSubjects(deps),
     getSubject: (id) => subjects.getSubject(deps, id),
+    questionCountsBySubject: () => subjects.questionCountsBySubject(deps),
     listUnits: (s) => units.listUnits(deps, s),
     unitTree: (s) => units.unitTree(deps, s),
     expandUnitIds: (ids) => units.expandUnitIds(deps, ids),

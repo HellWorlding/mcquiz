@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { isLearningMode } from "@/contexts/catalog";
-import { getCurrentUser } from "@/contexts/access/server";
+import { getAuthUser } from "@/contexts/access/server";
 import { loadHidden } from "@/contexts/learning/ui/loaders";
 import { HideButton } from "@/contexts/learning/ui/components/HideButton";
 import { loadModeStep } from "@/contexts/catalog/ui/loaders";
@@ -18,7 +18,7 @@ const catValueOf = (cat: string | string[] | undefined) => (Array.isArray(cat) ?
 export default async function LearnModePage({ params, searchParams }: { params: Promise<{ mode: string }>; searchParams: Promise<{ cat?: string | string[]; edit?: string | string[] }> }) {
   const [{ mode }, { cat, edit }] = await Promise.all([params, searchParams]);
   if (!isLearningMode(mode)) notFound();
-  const user = await getCurrentUser();
+  const user = await getAuthUser();
   const editing = !!user && (Array.isArray(edit) ? edit[0] : edit) === "hide";
   // 숨긴 대분류·과목은 모드 목록에서 뺀다 (D-053). 숨기기 모드에서는 과목이 하나 남아도 목록에 머문다
   // 숨김 조회와 읽기 모델은 함께 기다린다

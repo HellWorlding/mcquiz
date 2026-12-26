@@ -1,6 +1,6 @@
 import "server-only";
 import { hasOpenAI } from "@/shared/env";
-import { getCurrentUser } from "@/contexts/access/server";
+import { getAuthUser } from "@/contexts/access/server";
 import { authoringModels } from "../infrastructure/models";
 import { resolvePrices } from "../infrastructure/model-prices";
 
@@ -10,5 +10,5 @@ import { resolvePrices } from "../infrastructure/model-prices";
  */
 export async function isVariantEnabled(): Promise<boolean> {
   if (!hasOpenAI() || !resolvePrices(authoringModels()).ok) return false;
-  return (await getCurrentUser()) !== null;
+  return (await getAuthUser()) !== null;
 }
