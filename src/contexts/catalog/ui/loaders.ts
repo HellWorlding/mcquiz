@@ -8,12 +8,14 @@ import { getAuthUser, sessionIsAdmin, startProfile } from "@/contexts/access/ser
 import type { Collection, Question, QuestionSet, Subject, Unit } from "../domain/types";
 import type { Category } from "../domain/category";
 import { buildTree, type TreeNode } from "../domain/tree";
-import type { LearningMode, ModeOverview } from "../domain/category";
+import { groupModeOverview, type LearningMode, type ModeOverview } from "../domain/category";
+import { toShellOverview, type ShellOverview } from "../domain/shell";
 import { resolveModeStep, type ModeStep } from "../domain/mode-step";
 import { hideInOverview, visibleOverview, type HiddenInOverview } from "../domain/visible-overview";
 import { makeApi } from "../application/api";
 import { modeOverview } from "../application/categories";
 import { makeCatalogDeps } from "../infrastructure/make-deps";
+import { cachedPublicOverviewRows } from "../infrastructure/public-overview";
 
 /**
  * 페이지(서버 컴포넌트)용 로더. 요청당 한 번 deps 를 만든다.
@@ -129,9 +131,16 @@ export async function listCollectionQuestions(collectionId: string): Promise<Res
  */
 const visibleModeOverview = cache(async (): Promise<ModeOverview> => {
   const { deps } = await sessionCatalog();
+  // 게스트의 읽기 모델은 공개 과목뿐이라 사람마다 같다 → 요청 간 캐시(2026-12-26 결정, 운영 빌드만). 로그인 사용자는 RLS 로 매번 읽는다
+  if (!deps.user) return visibleOverview(groupModeOverview(await cachedPublicOverviewRows()), { showEmpty: false });
   const [overview, admin] = await Promise.all([modeOverview(deps), deps.isAdmin()]);
   return visibleOverview(overview, { showEmpty: admin });
 });
+
+/** 모드 목록 틀(/learn/[mode] 의 loading)용 공개 대분류·과목 이름 (요청 간 캐시, 사용자 무관). 내용 0 과목은 뺀다(일반 사용자 화면 규칙) */
+export async function loadModeShell(): Promise<ShellOverview> {
+  return toShellOverview(visibleOverview(groupModeOverview(await cachedPublicOverviewRows()), { showEmpty: false }));
+}
 
 /** 숨김은 값 또는 아직 오는 중인 약속으로 받는다: 읽기 모델과 숨김 조회를 함께 기다린다 */
 type HiddenArg = HiddenInOverview | undefined | Promise<HiddenInOverview | undefined>;

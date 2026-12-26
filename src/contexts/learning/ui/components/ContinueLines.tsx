@@ -31,7 +31,7 @@ export async function ContinueLines({ lines, loggedIn }: { lines: ContinueLine[]
         <ul className="flex flex-col gap-2">
           {lines.map((l) => (
             <li key={l.subjectId}>
-              <Link href={l.href} className="card flex items-center justify-between gap-3 py-3 hover:border-accent">
+              <Link href={l.href} data-shell-title={l.label} className="card flex items-center justify-between gap-3 py-3 hover:border-accent">
                 <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">
                   {t(`learn.mode.${l.mode}`)} - {l.label}
                 </span>

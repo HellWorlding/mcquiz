@@ -10,6 +10,8 @@ import { env } from "@/shared/env";
 import { cookies } from "next/headers";
 import { AUDIENCE_COOKIE, analyticsEnabled, audienceOf } from "@/shared/analytics";
 import { Analytics } from "@/shared/ui/Analytics";
+import { Suspense } from "react";
+import { NavProgress } from "./_ui/NavProgress";
 
 const font = Noto_Sans_KR({ variable: "--font-app", subsets: ["latin"], weight: ["400", "500", "700"] });
 
@@ -34,6 +36,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang={lang} className={`${font.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col">
         <LangProvider lang={lang}>
+          {/* 누르면 바로 움직이는 위쪽 진행 막대 (2026-12-26 결정). 검색어를 읽으므로 Suspense 안 */}
+          <Suspense fallback={null}>
+            <NavProgress />
+          </Suspense>
           <Nav />
           <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-8 pt-4">{children}</main>
           <footer className="mx-auto w-full max-w-3xl px-4 pb-8 text-center text-xs leading-relaxed text-muted/70">
