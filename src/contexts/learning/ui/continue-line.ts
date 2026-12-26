@@ -1,5 +1,5 @@
 import type { ModeOverview } from "@/contexts/catalog";
-import type { SubjectActivity, UnfinishedSession } from "../domain/types";
+import type { SubjectActivity } from "../domain/types";
 import type { LatestLesson } from "../domain/lesson-progress";
 
 /** 첫 화면 이어서 줄 한 줄: "모드 - 짧은 이름" 과 들어갈 주소 */
@@ -13,8 +13,6 @@ export type ContinueSubject = { id: string; label: string; inPractice: boolean; 
 export type ContinueRecord = {
   subject: ContinueSubject;
   lastAt: string;
-  /** 끝내지 않은 퀴즈 중 가장 최근 것 */
-  session: Pick<UnfinishedSession, "id" | "updatedAt"> | null;
   /** 가장 최근 응시 (만료된 미제출은 이미 확정된 상태) */
   sitting: { id: string; startedAt: string; submittedAt: string | null } | null;
   /** 이 과목에서 가장 최근에 읽은 레슨 (없으면 null) */
@@ -60,10 +58,10 @@ export function recentSubjects(activity: SubjectActivity[], subjects: Map<string
 
 /**
  * 과목의 최근 기록으로 이어서 줄을 만든다.
- * 모드: 진행 중 응시(제출 전, 시간이 흐르는 것)가 있으면 무엇보다 먼저 모의고사로 그 응시에 잇는다(팀장 결정).
+ * 모드: 진행 중 응시(제출 전, 시간이 흐르는 것)가 있으면 무엇보다 먼저 모의고사 과목 화면으로 보낸다(팀장 결정).
  * 그 밖에는 한쪽 모드에만 보이면 그 모드, 둘 다면 마지막 활동이 응시였을 때 모의고사, 아니면 문제 풀기.
- * 주소: 문제로 바로 가지 않고 한 단계 위인 그 모드의 과목 화면으로 간다(2026-12-26 결정). 과목 화면 위쪽에
- * 끝내지 않은 퀴즈·진행 중 응시의 "이어 풀기" 가 있어 거기서 고른다.
+ * 주소: 문제로 바로 가지 않고 한 단계 위인 그 모드의 과목 화면으로 간다(2026-12-26 결정). 문제 풀기 과목 화면은 위쪽에
+ * 끝내지 않은 퀴즈 목록이 있다. 모의고사 과목 화면은 진행 중 응시가 지난 응시 목록의 "진행 중" 줄로 보인다.
  * sitting 은 만료된 미제출이 이미 확정된 상태로 온다 — submittedAt 이 null 이면 진행 중이다.
  */
 export function continueLine(r: ContinueRecord): ContinueLine | null {
