@@ -102,7 +102,7 @@ function CategoryCard({ mode, category, t, roomForHide }: { mode: LearningMode; 
   const names = category.subjects.map((s) => s.label);
   const preview = names.slice(0, PREVIEW).join(" · ") + (names.length > PREVIEW ? " …" : "");
   return (
-    <Link href={`/learn/${mode}?cat=${encodeURIComponent(categoryParam(category))}`} className={`card flex h-full flex-col gap-1 hover:border-accent ${roomForHide ? "pb-12" : ""}`}>
+    <Link href={`/learn/${mode}?cat=${encodeURIComponent(categoryParam(category))}`} className={`card flex h-full flex-col gap-1 hover:border-accent ${roomForHide ? "pb-16" : ""}`}>
       <span className="flex items-start justify-between gap-2">
         <span className="min-w-0 break-keep break-anywhere text-lg font-semibold">{categoryName(category, t)}</span>
         <span className="badge shrink-0 bg-accent-soft text-accent">{t("learn.subject_count", { n: names.length })}</span>
@@ -120,7 +120,7 @@ function SubjectCard({ mode, subject, t, roomForHide }: { mode: LearningMode; su
         ? { text: t("learn.restricted"), cls: "bg-warn-soft text-warn" }
         : null;
   return (
-    <Link href={`/learn/${mode}/${subject.id}`} className={`card flex h-full flex-col gap-1 hover:border-accent ${roomForHide ? "pb-12" : ""}`}>
+    <Link href={`/learn/${mode}/${subject.id}`} className={`card flex h-full flex-col gap-1 hover:border-accent ${roomForHide ? "pb-16" : ""}`}>
       <span className="flex items-start justify-between gap-2">
         <span className="min-w-0 break-keep break-anywhere text-lg font-semibold">{subject.label}</span>
         {badge && <span className={`badge shrink-0 ${badge.cls}`}>{badge.text}</span>}
