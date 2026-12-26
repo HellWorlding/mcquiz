@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { deleteSource, registerSource, registerSources } from "./register-source";
 import { embedPending } from "./embed";
 import { getSource, listSources, readChunks } from "./sources";
@@ -124,43 +124,68 @@ describe("registerSource", () => {
   });
 
   describe("registerSources 임베딩 시간 예산은 호출 전체에 하나", () => {
-    // 임베딩 요청 한 번에 30초가 걸리는 시계. 예산 40초면 두 번째 요청까지만 시작할 수 있다
+    // 임베딩 요청 한 번에 30초가 걸리는 시계. AbortSignal.timeout 을 가로채, 요청에 준 남은 시간이 30초보다 짧으면
+    // 그 시간만큼만 시계를 진행하고 끊는다 (실제 fetch 가 시간 초과로 끊기는 것과 같다)
+    afterEach(() => vi.restoreAllMocks());
     const setup = () => {
       const { deps, st } = makeFakeDeps(admin, { embeddings: true });
       let clock = 1_000_000;
       deps.now = () => new Date(clock);
+      const timeouts: { ms: number; ctrl: AbortController }[] = [];
+      vi.spyOn(AbortSignal, "timeout").mockImplementation((ms: number) => {
+        const ctrl = new AbortController();
+        timeouts.push({ ms, ctrl });
+        return ctrl.signal;
+      });
       const embed = deps.embeddings!.embed;
       let calls = 0;
       deps.embeddings!.embed = async (texts, o) => {
         calls++;
+        const t = timeouts.find((x) => x.ctrl.signal === o?.signal);
+        if (t && t.ms < 30_000) {
+          clock += t.ms;
+          t.ctrl.abort();
+          throw new Error("시간 초과");
+        }
         clock += 30_000;
         return embed(texts, o);
       };
+      const listPending = deps.chunks.listPending.bind(deps.chunks);
+      let lists = 0;
+      deps.chunks.listPending = (...a) => {
+        lists++;
+        return listPending(...a);
+      };
       const files = ["가.txt", "나.txt", "다.txt"].map((filename) => ({ filename, bytes: bytes(`${filename} 본문`) }));
-      return { deps, st, files, calls: () => calls, elapsed: () => clock - 1_000_000 };
+      return { deps, st, files, calls: () => calls, lists: () => lists, timeouts: () => timeouts.map((x) => x.ms), elapsed: () => clock - 1_000_000 };
     };
     const embedded = (st: ReturnType<typeof makeFakeDeps>["st"]) => [...st.chunks.values()].filter((c) => c.embedding !== null).length;
 
-    it("파일 3개 × 30초여도 40초 예산을 나눠 쓰고, 남은 파일은 조각만 저장한 채 나머지로 돌린다", async () => {
-      const { deps, st, files, calls, elapsed } = setup();
+    it("파일 3개 × 30초여도 40초 예산을 나눠 쓰고, 넘치는 요청은 남은 시간에서 끊고, 마감 뒤 파일은 조각만 저장한다", async () => {
+      const { deps, st, files, calls, lists, timeouts, elapsed } = setup();
       const r = await registerSources(deps, files, { subjectId: "S", kind: "note", embedBudgetMs: 40_000 });
       expect(r.ok).toBe(true);
       if (!r.ok) return;
       expect(r.data.map((x) => x.status)).toEqual(["source", "source", "source"]);
-      // 파일마다 40초였다면 세 파일 모두 임베딩했다 (90초). 이제는 마감(40초)이 지나 세 번째는 시작하지 않는다
+      // 첫 요청은 40초, 두 번째 요청은 남은 10초짜리 신호를 받는다 → 전체 임베딩 시간은 예산 40초를 넘지 않는다
+      expect(timeouts()).toEqual([40_000, 10_000]);
       expect(calls()).toBe(2);
-      expect(elapsed()).toBe(60_000);
-      expect(embedded(st)).toBe(2);
+      expect(elapsed()).toBe(40_000);
+      // 마감이 지난 세 번째 파일은 미임베딩 목록도 읽지 않는다
+      expect(lists()).toBe(2);
+      expect(embedded(st)).toBe(1);
       expect(st.chunks.size).toBe(3);
       expect(r.data[0].message).toContain("임베딩 1개");
+      expect(r.data[1].message).toContain("임베딩 0/1 (나머지는 npm run embed:chunks)");
       expect(r.data[2].message).toContain("임베딩 0/1 (나머지는 npm run embed:chunks)");
     });
 
     it("예산 0 이면 무제한: 전부 임베딩한다", async () => {
-      const { deps, st, files, calls } = setup();
+      const { deps, st, files, calls, timeouts } = setup();
       const r = await registerSources(deps, files, { subjectId: "S", kind: "note", embedBudgetMs: 0 });
       expect(r.ok).toBe(true);
       expect(calls()).toBe(3);
+      expect(timeouts()).toEqual([]);
       expect(embedded(st)).toBe(3);
     });
 

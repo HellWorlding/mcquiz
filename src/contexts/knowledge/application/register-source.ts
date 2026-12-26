@@ -1,6 +1,6 @@
 import { err, ok, type Result } from "@/shared/result";
 import { chunkText, extractSourceUrl } from "../domain/chunk";
-import { embedNote } from "../domain/embedding";
+import { embedNote, type EmbedProgress } from "../domain/embedding";
 import { pageRangeOf, titleFromFilename, type SourceKind } from "../domain/source";
 import { looksLikeToc, parseToc, resolveUnitByFilename } from "../domain/toc";
 import { embedPending } from "./embed";
@@ -46,6 +46,13 @@ function deadlineOf(deps: KnowledgeDeps, b: EmbedBudget): number | undefined {
   if (b.ms <= 0) return undefined;
   b.deadline ??= deps.now().getTime() + b.ms;
   return b.deadline;
+}
+
+/** 새 자료의 조각 total 개를 예산 안에서 임베딩한다. 마감이 이미 지났으면 목록 조회도 하지 않는다 (새 자료라 조각은 전부 미임베딩) */
+function embedWithin(deps: KnowledgeDeps, sourceId: string, total: number, budget: EmbedBudget): Promise<EmbedProgress> {
+  const deadline = deadlineOf(deps, budget);
+  if (deps.embeddings && deadline !== undefined && deadline <= deps.now().getTime()) return Promise.resolve({ total, done: 0, skipped: false, failed: null });
+  return embedPending(deps, { sourceId }, { deadline });
 }
 
 /**
@@ -101,7 +108,7 @@ async function registerOne(deps: KnowledgeDeps, input: RegisterInput, budget: Em
     }
     const old = dup.filter((id) => id !== sourceId);
     if (old.length) await deps.sources.deleteMany(old);
-    const progress = input.embed === false ? { total: 0, done: 0, skipped: true, failed: null } : await embedPending(deps, { sourceId }, { deadline: deadlineOf(deps, budget) });
+    const progress = input.embed === false ? { total: 0, done: 0, skipped: true, failed: null } : await embedWithin(deps, sourceId, chunks.length, budget);
     const pageNote = pages.length ? ` (p.${Math.min(...pages)}-${Math.max(...pages)})` : "";
     return ok({
       filename: input.filename,
@@ -118,6 +125,8 @@ async function registerOne(deps: KnowledgeDeps, input: RegisterInput, budget: Em
 /**
  * 여러 파일을 순서대로 등록한다 (목차 파일 먼저). 파일 하나의 실패는 그 파일만 skipped 로 남긴다.
  * 임베딩 시간 예산(embedBudgetMs, 기본 40초)은 파일마다가 아니라 호출 전체에 하나다 — 파일 N개라도 임베딩은 예산 안에서 끝난다.
+ * 예산이 묶는 것은 임베딩 시간뿐이다. 마감은 첫 임베딩을 시작할 때 정해지고, 파일 추출·조각 저장 시간은 예산에 들어가지 않는다
+ * (마감 뒤의 파일도 조각은 저장한다). 그래서 큰 PDF 여러 개면 호출 전체는 40초를 넘을 수 있다.
  */
 export async function registerSources(deps: KnowledgeDeps, files: Omit<RegisterInput, "subjectId" | "kind" | "unitId" | "parentUnitId" | "embedBudgetMs">[], common: Pick<RegisterInput, "subjectId" | "kind" | "unitId" | "parentUnitId" | "embedBudgetMs">): Promise<Result<RegisterResult[]>> {
   const g = requireAdmin(deps);
