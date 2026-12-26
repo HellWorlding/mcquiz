@@ -5,6 +5,8 @@ export type EmbedTarget = { subjectId: string } | { sourceId: string };
 export type EmbedOptions = {
   /** 이 시간을 넘기면 진행 중인 요청도 끊고 거기까지 하고 돌아온다 (서버 액션·MCP 시간 제한). 0 또는 undefined 면 무제한 */
   budgetMs?: number;
+  /** 마감 시각 (deps.now() 기준 ms). 여러 파일이 예산 하나를 나눠 쓸 때 준다. budgetMs 와 함께 주면 더 이른 쪽에서 끊는다 */
+  deadline?: number;
   /** 이미 임베딩된 조각도 다시 */
   force?: boolean;
   onBatch?: (p: EmbedProgress) => void;
@@ -25,6 +27,7 @@ export const SAVE_BATCH = 4;
  */
 export async function embedPending(deps: KnowledgeDeps, target: EmbedTarget, opts: EmbedOptions = {}): Promise<EmbedProgress> {
   const t0 = deps.now().getTime();
+  const end = Math.min(opts.budgetMs ? t0 + opts.budgetMs : Infinity, opts.deadline ?? Infinity);
   const provider = deps.embeddings;
   if (!provider) return { total: 0, done: 0, skipped: true, failed: null };
   // 실패해도 그때까지 실제로 저장한 개수를 돌려주도록 try 밖에 둔다 (목록을 읽기 전 실패면 0/0)
@@ -36,7 +39,7 @@ export async function embedPending(deps: KnowledgeDeps, target: EmbedTarget, opt
     if (total === 0) return { total: 0, done: 0, skipped: false, failed: null };
     const titles = await deps.sources.titlesByIds([...new Set(rows.map((r) => r.sourceId))]);
     for (let i = 0; i < rows.length; i += BATCH) {
-      const left = opts.budgetMs ? opts.budgetMs - (deps.now().getTime() - t0) : null;
+      const left = Number.isFinite(end) ? end - deps.now().getTime() : null;
       if (left !== null && left <= 0) break;
       const signal = left === null ? undefined : AbortSignal.timeout(Math.ceil(left));
       const batch = rows.slice(i, i + BATCH);

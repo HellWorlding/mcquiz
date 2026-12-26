@@ -1,4 +1,5 @@
 import { emptyQuestion, type ParsedQuestion, type ParseResult } from "./types";
+import { UNIT_NO_MARKED, soleUnitNo } from "./unit-no";
 
 /**
  * 문제지 텍스트 파서.
@@ -578,12 +579,17 @@ function extractExplanations(raw: string): Map<number, { perChoice: Map<number, 
   return out;
 }
 
-/** 파일명에서 단원 번호 추출: 과목_26강.txt → 26, part5.txt → 5 */
+const FILE_NO_SUFFIX = new RegExp(String.raw`${UNIT_NO_MARKED}\s*(?:강|차시|단원|과|회)`);
+const FILE_NO_PREFIX = new RegExp(String.raw`(?:part|파트|day|unit)\s*[-_ ]?${UNIT_NO_MARKED}`, "i");
+
+/**
+ * 파일명에서 단원 번호 추출: 과목_26강.txt → 26, part5.txt → 5, 숫자가 하나뿐인 이름 → 그 숫자.
+ * 연도("2022 개정", "24학년도")는 번호로 읽지 않고, 연도가 있는 이름은 표지(강·part…) 없이 숫자만으로 짐작하지 않는다
+ * ("2024년 6월 모의평가" → null).
+ */
 export function unitNoFromFilename(name: string): number | null {
   const base = name.replace(/\.[a-z0-9]+$/i, "");
-  const m = /(\d{1,3})\s*(?:강|차시|단원|과|회)/.exec(base) ?? /(?:part|파트|day|unit)\s*[-_ ]?(\d{1,3})/i.exec(base);
+  const m = FILE_NO_SUFFIX.exec(base) ?? FILE_NO_PREFIX.exec(base);
   if (m) return +m[1];
-  const nums = base.match(/\d{1,3}/g);
-  if (nums && nums.length === 1) return +nums[0];
-  return null;
+  return soleUnitNo(base);
 }
