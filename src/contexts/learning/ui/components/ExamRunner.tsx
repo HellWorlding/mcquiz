@@ -325,7 +325,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
       const tag = el?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el?.isContentEditable) return;
       if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
-      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && !e.shiftKey) {
         e.preventDefault();
         goTo(idx + (e.key === "ArrowRight" ? 1 : -1));
         return;

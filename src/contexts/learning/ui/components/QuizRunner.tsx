@@ -539,6 +539,8 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // Shift+화살표는 글 선택(입력칸 밖에서도)이다 → 문항을 넘기지 않는다 (2026-12-27 버그)
+      if (e.shiftKey && (e.key === "ArrowRight" || e.key === "ArrowLeft")) return;
       if (e.key === "ArrowRight") {
         e.preventDefault();
         goNext();

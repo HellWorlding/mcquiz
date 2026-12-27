@@ -111,7 +111,27 @@ export function ChatThread({ subjectId, subjectName, questionId, lessonId = null
     return () => cancelAnimationFrame(id);
   }, [error]);
 
-  const canAsk = aiEnabled && quota.remaining > 0 && !pending;
+  // 입력은 답을 받는 동안에도 된다(보내기만 막는다). 입력칸을 비활성화하면 브라우저가 커서를 빼서 매번 다시 눌러야 했다 (2026-12-27 결정)
+  const canType = aiEnabled && quota.remaining > 0;
+  const canAsk = canType && !pending;
+
+  // 마우스·트랙패드가 있는 화면은 열자마자 입력칸에 커서를 둔다(폰은 키보드가 튀어나오므로 두지 않는다)
+  useEffect(() => {
+    if (!window.matchMedia?.("(pointer: fine)").matches) return;
+    areaRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  // 답이 끝났을 때 커서가 어디에도 없거나(버튼을 눌렀던 경우) 이 대화 안의 버튼에 있으면 입력칸으로 돌려놓는다
+  const wasPending = useRef(false);
+  useEffect(() => {
+    const ended = wasPending.current && !pending;
+    wasPending.current = pending;
+    if (!ended || !window.matchMedia?.("(pointer: fine)").matches) return;
+    const area = areaRef.current;
+    const active = document.activeElement;
+    const box = area?.closest("section");
+    if (area && (!active || active === document.body || (active instanceof HTMLButtonElement && box?.contains(active)))) area.focus({ preventScroll: true });
+  }, [pending]);
 
   const send = (preset?: string) => {
     const text = (preset ?? input).trim();
@@ -326,7 +346,8 @@ export function ChatThread({ subjectId, subjectName, questionId, lessonId = null
                 send();
               }
             }}
-            disabled={!canAsk}
+            disabled={!canType}
+            aria-busy={pending}
           />
           <button className="btn-primary shrink-0" type="submit" disabled={!canAsk || !input.trim()}>
             {t("chat.send")}

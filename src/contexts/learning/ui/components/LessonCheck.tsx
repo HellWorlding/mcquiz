@@ -159,7 +159,7 @@ export function LessonCheck({ lessonId, questions, initialProgress, backHref, ne
       if (at !== null && q && q.choices[at]) {
         if (!e.repeat) select(q.choices[at].ord); // 누르고 있어도 토글이 되풀이되지 않게
       }
-      else if ((e.key === "Enter" || e.key === "ArrowRight") && a && !busy) {
+      else if ((e.key === "Enter" || (e.key === "ArrowRight" && !e.shiftKey)) && a && !busy) {
         if (el?.closest("button, a") && e.key === "Enter") return; // 버튼 위의 Enter 는 버튼이 처리
         goNext();
       }

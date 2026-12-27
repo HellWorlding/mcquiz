@@ -111,7 +111,7 @@ export function LessonReader({
   useEffect(() => {
     if (stage !== "read") return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || isEditingTarget(e.target)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isEditingTarget(e.target)) return;
       if (e.key === "ArrowLeft") go(page - 1);
       else if (e.key === "ArrowRight") go(page + 1);
     };
