@@ -79,7 +79,7 @@ async function runExport(cli: Cli, missingOnly: boolean, out: string | undefined
   summary(`${path} (${KINDS.map((k) => `${GROUPS[k]} ${(doc[GROUPS[k]] as unknown[]).length}`).join(", ")}${missingOnly ? ", 키워드 없는 것만" : ""})`);
 }
 
-/** 파일 → (종류, id, 키워드). slug 가 null·빈 값인 줄은 건너뛴다 */
+/** 파일 → (종류, id, 키워드). slug 가 null·빈 값인 줄은 건너뛰고, 문자열이 아니면 형식 오류로 멈춘다 */
 function readPlan(file: string): { plan: { kind: SlugKind; id: string; slug: string }[]; skipped: number } {
   let doc: unknown;
   try {
@@ -95,8 +95,9 @@ function readPlan(file: string): { plan: { kind: SlugKind; id: string; slug: str
     if (!Array.isArray(list)) fail(`${GROUPS[kind]} 는 배열이어야 합니다.`);
     for (const e of list as { id?: unknown; slug?: unknown }[]) {
       if (typeof e?.id !== "string") fail(`${GROUPS[kind]} 의 항목에 id 가 없습니다.`);
-      if (typeof e.slug === "string" && e.slug !== "") plan.push({ kind, id: e.id, slug: e.slug });
-      else skipped++;
+      if (e.slug === null || e.slug === undefined || e.slug === "") skipped++;
+      else if (typeof e.slug !== "string") fail(`${GROUPS[kind]} ${e.id}: slug 는 문자열이어야 합니다 (${JSON.stringify(e.slug)}). 건너뛰려면 null`);
+      else plan.push({ kind, id: e.id, slug: e.slug });
     }
   }
   return { plan, skipped };

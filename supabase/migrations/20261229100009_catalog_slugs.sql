@@ -17,8 +17,8 @@ alter table catalog.categories add constraint categories_slug_check check (slug 
 -- etc 는 대분류 없는 과목 묶음("기타") 자리다
 alter table catalog.categories add constraint categories_slug_reserved_check check (slug <> 'etc');
 alter table catalog.subjects add constraint subjects_slug_check check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and char_length(slug) <= 60);
--- my- 는 개인 과목 전용: 개인 과목이 공개·제한 과목의 자연스러운 키워드를 차지할 수 없다
-alter table catalog.subjects add constraint subjects_slug_personal_check check (owner_id is not null or slug not like 'my-%');
+-- my- 는 개인 과목 전용이고 개인 과목은 반드시 my- 로 시작한다: 개인 과목과 공개·제한 과목의 키워드가 서로 섞이지 않는다
+alter table catalog.subjects add constraint subjects_slug_personal_check check ((owner_id is not null) = (slug like 'my-%'));
 alter table catalog.units add constraint units_slug_check check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and char_length(slug) <= 60);
 -- lesson 은 레슨 주소 구간(…/<단원>/lesson/<레슨>) 자리다
 alter table catalog.units add constraint units_slug_reserved_check check (slug <> 'lesson');
@@ -42,7 +42,8 @@ create table catalog.slug_history (
   entity_id uuid not null,
   scope_id uuid,
   old_slug text not null,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default clock_timestamp(),
+  seq bigint generated always as identity -- 같은 트랜잭션 안의 여러 변경도 순서가 남는다(찾기는 가장 큰 seq)
 );
 comment on table catalog.slug_history is '옛 주소 키워드: 키워드를 바꾸거나 단원을 다른 부모로 옮기면 옛 값을 남겨 옛 주소를 새 주소로 넘긴다. 쓰기는 트리거·service role 만';
 create index slug_history_lookup_idx on catalog.slug_history (kind, scope_id, old_slug);
@@ -66,7 +67,7 @@ returns uuid language sql stable security invoker set search_path = '' as $$
   select h.entity_id from catalog.slug_history h
   where h.kind = p_kind and h.old_slug = p_slug
     and (h.scope_id = p_scope or (p_scope is null and h.scope_id is null))
-  order by h.created_at desc, h.id desc
+  order by h.seq desc
   limit 1
 $$;
 revoke all on function catalog.resolve_old_slug(text, text, uuid) from public, anon;
@@ -116,6 +117,15 @@ grant execute on function catalog.slug_base(text, text, int, uuid, boolean) to s
 -- 4. 범위 안에서 비어 있는 키워드: base 가 쓰였으면 -2, -3 … (대분류는 etc, 단원은 lesson 도 쓰인 것으로 본다).
 --    범위: 대분류 전체, 과목은 주인(공개·제한은 주인 없음 하나), 단원은 (과목, 부모). 범위별 잠금으로 동시 쓰기를 한 줄로 세운다.
 --    definer: 호출자가 못 읽는 같은 범위 행과도 겹치지 않게 본다(과목 범위가 주인별이라 남의 개인 과목은 보지 않는다)
+create function catalog.lock_slug_scope(p_kind text, p_row jsonb)
+returns void language sql volatile set search_path = '' as $$
+  select pg_advisory_xact_lock(hashtextextended('catalog.slug:' || p_kind || ':' || coalesce(case p_kind
+    when 'subject' then p_row->>'owner_id'
+    when 'unit' then (p_row->>'subject_id') || ':' || coalesce(p_row->>'parent_id', '00000000-0000-0000-0000-000000000000')
+  end, ''), 0))
+$$;
+revoke all on function catalog.lock_slug_scope(text, jsonb) from public, anon, authenticated;
+
 create function catalog.free_slug(p_kind text, p_id uuid, p_row jsonb, p_base text)
 returns text language plpgsql security definer set search_path = '' as $$
 declare
@@ -126,8 +136,7 @@ declare
   cand text := p_base;
   i int := 1;
 begin
-  perform pg_advisory_xact_lock(hashtextextended('catalog.slug:' || p_kind || ':'
-    || coalesce(case p_kind when 'subject' then owner::text when 'unit' then subj::text || ':' || parent::text end, ''), 0));
+  perform catalog.lock_slug_scope(p_kind, p_row);
   while (case p_kind
     when 'category' then cand = 'etc' or exists (select 1 from catalog.categories c where c.slug = cand and c.id <> p_id)
     when 'subject' then exists (select 1 from catalog.subjects s where s.slug = cand and s.id <> p_id and s.owner_id is not distinct from owner)
@@ -164,8 +173,13 @@ begin
     end if;
     return null;
   end if;
-  if tg_op = 'INSERT' and new.slug is not null then return new; end if;
-  if tg_op = 'UPDATE' and (new.slug is null or new.slug is distinct from old.slug or scope is not distinct from old_scope) then return new; end if;
+  if tg_op = 'UPDATE' and new.slug is null then return new; end if;
+  -- 명시 키워드도 기본값 만들기와 같은 범위 잠금을 잡는다(동시 기본값 삽입이 같은 값을 골라 23505 로 실패하지 않게)
+  if (tg_op = 'INSERT' and new.slug is not null) or (tg_op = 'UPDATE' and new.slug is distinct from old.slug) then
+    perform catalog.lock_slug_scope(k, r);
+    return new;
+  end if;
+  if tg_op = 'UPDATE' and scope is not distinct from old_scope then return new; end if;
   new.slug := catalog.free_slug(k, new.id, r,
     coalesce(new.slug, catalog.slug_base(k, coalesce(r->>'name', r->>'title'), (r->>'no')::int, new.id, r->>'owner_id' is not null)));
   return new;
@@ -264,7 +278,8 @@ create table curriculum.slug_history (
   entity_id uuid not null,
   scope_id uuid not null,
   old_slug text not null,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default clock_timestamp(),
+  seq bigint generated always as identity -- 같은 트랜잭션 안의 여러 변경도 순서가 남는다(찾기는 가장 큰 seq)
 );
 comment on table curriculum.slug_history is '레슨의 옛 주소 키워드: 키워드를 바꾸거나 다른 단원으로 옮기면 옛 (단원, 키워드)를 남긴다. 쓰기는 트리거·service role 만';
 create index lesson_slug_history_lookup_idx on curriculum.slug_history (scope_id, old_slug);
@@ -281,7 +296,7 @@ create function curriculum.resolve_old_lesson_slug(p_unit uuid, p_slug text)
 returns uuid language sql stable security invoker set search_path = '' as $$
   select h.entity_id from curriculum.slug_history h
   where h.scope_id = p_unit and h.old_slug = p_slug
-  order by h.created_at desc, h.id desc
+  order by h.seq desc
   limit 1
 $$;
 revoke all on function curriculum.resolve_old_lesson_slug(uuid, text) from public, anon;
@@ -313,8 +328,13 @@ begin
     end if;
     return null;
   end if;
-  if tg_op = 'INSERT' and new.slug is not null then return new; end if;
-  if tg_op = 'UPDATE' and (new.slug is null or new.slug is distinct from old.slug or new.unit_id = old.unit_id) then return new; end if;
+  if tg_op = 'UPDATE' and new.slug is null then return new; end if;
+  -- 명시 키워드도 같은 단원 잠금을 잡는다(free_lesson_slug 와 같은 키)
+  if (tg_op = 'INSERT' and new.slug is not null) or (tg_op = 'UPDATE' and new.slug is distinct from old.slug) then
+    perform pg_advisory_xact_lock(hashtextextended('curriculum.lesson_slug:' || new.unit_id::text, 0));
+    return new;
+  end if;
+  if tg_op = 'UPDATE' and new.unit_id = old.unit_id then return new; end if;
   new.slug := curriculum.free_lesson_slug(new.id, new.unit_id, coalesce(new.slug, catalog.slug_base('lesson', new.title, null, new.id)));
   return new;
 end $$;

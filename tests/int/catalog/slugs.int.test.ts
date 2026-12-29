@@ -73,11 +73,15 @@ describe("주소 키워드 (slug)", () => {
     const s = await tempSubject("public"); cleanups.push(s.cleanup);
     const u = await unit(s.id, "History Unit");
     const cur = admin.schema("curriculum");
-    const { data: lessons, error } = await cur.from("lessons").insert([
+    const { data: track, error: tErr } = await cur.from("tracks").insert({ subject_id: s.id, name: `초안 트랙 ${tag}` }).select("id").single();
+    if (tErr) throw tErr;
+    // 쓰기 응답(RETURNING)은 고른 열만 담으므로 거기서 고르지 않은 열(title)로 정렬할 수 없다 → 제목을 함께 받아 여기서 정렬한다
+    const { data: inserted, error } = await cur.from("lessons").insert([
       { subject_id: s.id, unit_id: u.id, title: "Published Lesson", status: "published" },
-      { subject_id: s.id, unit_id: u.id, title: "Draft Lesson", track_id: (await cur.from("tracks").insert({ subject_id: s.id, name: `초안 트랙 ${tag}` }).select("id").single()).data!.id },
-    ]).select("id, slug").order("title", { ascending: false });
+      { subject_id: s.id, unit_id: u.id, title: "Draft Lesson", track_id: track.id },
+    ]).select("id, slug, title");
     if (error) throw error;
+    const lessons = [...inserted].sort((a, b) => b.title.localeCompare(a.title));
     for (const l of lessons) {
       const r = await cur.from("lessons").update({ slug: `${l.slug}-new` }).eq("id", l.id);
       if (r.error) throw r.error;

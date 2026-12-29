@@ -417,14 +417,14 @@ isOneToOne: false
                   ]
                 },"slug_history": {
                   Row: {
-                    "created_at": string,"entity_id": string,"id": string,"kind": string,"old_slug": string,"scope_id": string | null
+                    "created_at": string,"entity_id": string,"id": string,"kind": string,"old_slug": string,"scope_id": string | null,"seq": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"entity_id": string,"id"?: string,"kind": string,"old_slug": string,"scope_id"?: string | null
+                    "created_at"?: string,"entity_id": string,"id"?: string,"kind": string,"old_slug": string,"scope_id"?: string | null,"seq"?: never
                   }
                   Update: {
-                    "created_at"?: string,"entity_id"?: string,"id"?: string,"kind"?: string,"old_slug"?: string,"scope_id"?: string | null
+                    "created_at"?: string,"entity_id"?: string,"id"?: string,"kind"?: string,"old_slug"?: string,"scope_id"?: string | null,"seq"?: never
                   }
                   Relationships: [
                     
@@ -526,6 +526,9 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: {
               "category_id": string,"category_name": string,"category_sort": number,"content_count": number,"exam_only": boolean,"mode": string,"short_name": string,"subject_id": string,"subject_name": string,"visibility": string
             }[]
+                           },
+"lock_slug_scope":
+{ Args: { "p_kind": string,"p_row": Json }; Returns: undefined
                            },
 "mode_overview":
 { Args: Record<PropertyKey, never>; Returns: {
@@ -637,14 +640,14 @@ isOneToOne: false
                   ]
                 },"slug_history": {
                   Row: {
-                    "created_at": string,"entity_id": string,"id": string,"old_slug": string,"scope_id": string
+                    "created_at": string,"entity_id": string,"id": string,"old_slug": string,"scope_id": string,"seq": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"entity_id": string,"id"?: string,"old_slug": string,"scope_id": string
+                    "created_at"?: string,"entity_id": string,"id"?: string,"old_slug": string,"scope_id": string,"seq"?: never
                   }
                   Update: {
-                    "created_at"?: string,"entity_id"?: string,"id"?: string,"old_slug"?: string,"scope_id"?: string
+                    "created_at"?: string,"entity_id"?: string,"id"?: string,"old_slug"?: string,"scope_id"?: string,"seq"?: never
                   }
                   Relationships: [
                     
