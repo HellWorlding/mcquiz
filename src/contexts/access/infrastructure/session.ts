@@ -1,6 +1,6 @@
 // server-only 를 붙이지 않는다: 스크립트(tsx)도 이 조립을 쓴다. 클라이언트 컴포넌트 유입은 eslint boundaries 가 막는다.
 import { cache } from "react";
-import { redirect } from "next/navigation";
+import { forbidden, redirect } from "next/navigation";
 import { sessionDb } from "@/shared/db/server";
 import { adminDb } from "@/shared/db/admin";
 import { env } from "@/shared/env";
@@ -72,8 +72,9 @@ export async function requireUser(next?: string): Promise<CurrentUser> {
   return user;
 }
 
+/** 관리 화면 가드(페이지·레이아웃 전용). 비로그인은 로그인으로, 관리자가 아니면 403 화면(app/forbidden.tsx) — 주소는 그대로 둔다 */
 export async function requireAdmin(): Promise<CurrentUser> {
   const user = await requireUser("/admin");
-  if (!user.isAdmin) redirect("/?error=forbidden");
+  if (!user.isAdmin) forbidden();
   return user;
 }
