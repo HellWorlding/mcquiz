@@ -21,6 +21,8 @@ let stall: ReturnType<typeof setTimeout> | undefined;
 let stalled = false;
 /** 이번 이동의 목적지 (504 화면의 "다시 시도"). 모르면 null */
 let target: string | null = null;
+/** 이번 이동을 시작한 뒤 새 틀이 떴는가 (앞 화면에 남아 있던 틀과 구별) */
+let shellSinceStart = false;
 
 function emit(force = false) {
   const next = clickPending || shells > 0;
@@ -52,12 +54,18 @@ export const navProgress = {
   /** 앱 안 이동을 시작했다. shellTitle: 링크가 data-shell-title 로 알려 준 다음 화면 제목, href: 가려는 주소(모르면 null) */
   start(shellTitle: string | null = null, href: string | null = null) {
     clickPending = true;
+    shellSinceStart = false;
     seen = false;
     title = shellTitle;
     target = href;
     clearTimeout(giveUp);
     giveUp = setTimeout(() => {
       clickPending = false;
+      // 주소가 바뀌지 않고 새 틀도 뜨지 않은 채 포기한 이동은 멈춤(504)으로 세지 않는다 — 앞 화면의 틀이 남아 있어도 (코드래빗 #182)
+      if (!shellSinceStart) {
+        clearTimeout(stall);
+        target = null;
+      }
       settle();
     }, NAV_PROGRESS_GIVE_UP_MS);
     clearTimeout(stall);
@@ -90,6 +98,7 @@ export const navProgress = {
   /** 틀이 떴다. 돌려준 함수를 틀이 내려갈 때 부른다 */
   shellMounted(): () => void {
     shells += 1;
+    shellSinceStart = true;
     emit();
     let released = false;
     return () => {

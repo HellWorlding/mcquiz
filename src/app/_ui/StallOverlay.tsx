@@ -15,6 +15,7 @@ export default function StallOverlay() {
   useEffect(() => {
     const me = ref.current;
     if (!me) return;
+    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const others = [...document.body.children].filter((el): el is HTMLElement => el !== me && el instanceof HTMLElement && !el.inert);
     for (const el of others) el.inert = true;
     const heading = me.querySelector("h1");
@@ -24,6 +25,15 @@ export default function StallOverlay() {
     }
     return () => {
       for (const el of others) el.inert = false;
+      // 걷힐 때 포커스를 되돌린다: 전에 있던 곳이 아직 화면에 있으면 거기로, 없으면 새 내용의 첫 제목으로 (코드래빗 #182)
+      if (before?.isConnected) before.focus({ preventScroll: true });
+      else {
+        const h = document.querySelector<HTMLElement>("main h1, h1");
+        if (h) {
+          if (h.tabIndex < 0 && !h.hasAttribute("tabindex")) h.tabIndex = -1;
+          h.focus({ preventScroll: true });
+        }
+      }
     };
   }, []);
   const again = () => window.location.assign(navProgress.target() ?? window.location.href);

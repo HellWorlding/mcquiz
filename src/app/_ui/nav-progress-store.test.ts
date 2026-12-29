@@ -155,4 +155,13 @@ describe("navProgress", () => {
     expect(p.isStalled()).toBe(false);
     s();
   });
+
+  it("504: 앞 화면의 틀이 남아 있어도 주소가 안 바뀐 채 포기한 이동은 멈춤이 아니다", async () => {
+    const p = await freshStore();
+    const before = p.shellMounted();
+    p.start();
+    vi.advanceTimersByTime(NAV_STALL_MS * 2);
+    expect(p.isStalled()).toBe(false);
+    before();
+  });
 });
