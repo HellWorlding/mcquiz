@@ -23,11 +23,12 @@ export const notFoundScene = (requestedPath: ReactNode): SceneProps => ({
   shortcuts: true,
 });
 
-export const unauthorizedScene = (back: string): SceneProps => ({
+/** 401. 돌아올 주소는 붙은 뒤에 채우는 숨은 칸(ReturnPathField)으로 실어 /login?next=<지금 주소> 로 연다 — 화면이 서버 컴포넌트로 남는다 */
+export const unauthorizedScene = (returnPath: ReactNode): SceneProps => ({
   kind: "401",
   title: "로그인이 필요해요",
   body: "저장함과 풀이 기록은 내 계정에 쌓여요. 로그인하면 보던 화면으로 바로 돌아와요.",
-  primary: { label: "로그인하고 돌아가기", href: `/login?next=${encodeURIComponent(back)}` },
+  primary: { label: "로그인하고 돌아가기", form: "/login", fields: returnPath },
   secondary: { label: "새로 가입하기", href: "/signup" },
   footnote: (
     <Link href="/" className="inline-flex min-h-11 items-center px-2 text-accent">

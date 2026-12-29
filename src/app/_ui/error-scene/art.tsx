@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { SceneKind } from "./ErrorScene";
 
 /** 오류 화면 그림 (2026-12-29 그림판 시안 그대로). 꾸밈이라 화면 읽기에서 뺀다 */
 function Svg({ children, className }: { children: ReactNode; className?: string }) {
@@ -134,4 +135,19 @@ export function HourglassArt({ className }: { className?: string }) {
       <rect x="208" y="36" width="12" height="8" rx="2" fill="#4c1d95" />
     </Svg>
   );
+}
+
+const ART: Record<SceneKind, (p: { className?: string }) => ReactNode> = {
+  "404": AnswerSheetArt,
+  "401": LockedNoteArt,
+  "403": TapedDoorArt,
+  "500": BrokenPencilArt,
+  "503": SleepingCardArt,
+  "504": HourglassArt,
+};
+
+/** 그림판에 들어가는 오류별 그림. 자리 크기(280×200 비율)는 lazy-art 의 자리표시와 같다 */
+export function SceneArt({ kind }: { kind: SceneKind }) {
+  const Art = ART[kind];
+  return <Art className="h-auto w-full max-w-[280px] md:max-w-none" />;
 }
