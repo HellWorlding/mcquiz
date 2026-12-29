@@ -28,9 +28,9 @@ function clock(sec: number): string {
 
 /**
  * 서버 시차를 마운트 때 한 번 보정한 카운트다운. 마운트 전에는 null(하이드레이션 불일치 방지).
- * 0 에 닿으면 onTimeout 을 한 번 부른다.
+ * 0 에 닿으면 onTimeout 을 한 번 부른다. stopped 면 멈춘다(마지막 값 그대로, 자동 제출 없음 — 이미 제출 시트).
  */
-export function useExamCountdown(startedAt: string, durationSec: number, serverNow: string, onTimeout: () => void): number | null {
+export function useExamCountdown(startedAt: string, durationSec: number, serverNow: string, onTimeout: () => void, stopped = false): number | null {
   const [left, setLeft] = useState<number | null>(null);
   const fired = useRef(false);
   const timeoutRef = useRef(onTimeout);
@@ -38,6 +38,7 @@ export function useExamCountdown(startedAt: string, durationSec: number, serverN
     timeoutRef.current = onTimeout;
   }, [onTimeout]);
   useEffect(() => {
+    if (stopped) return;
     const skew = Date.now() - Date.parse(serverNow); // 클라이언트 − 서버
     // 클라이언트 시계 기준 마감. skew 에는 서버 렌더~마운트 지연도 섞여 마감이 늦어지므로 1초 안전 여유로 보정한다
     // (서버 유예 5초 — 표시·자동 제출이 서버 마감보다 늦지 않게)
@@ -59,7 +60,7 @@ export function useExamCountdown(startedAt: string, durationSec: number, serverN
       window.clearInterval(h);
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [startedAt, durationSec, serverNow]);
+  }, [startedAt, durationSec, serverNow, stopped]);
   return left;
 }
 
@@ -90,6 +91,8 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
   /** 다른 탭·기기가 먼저 제출했다(409) — 이미 제출 시트를 띄우고 더 고치지 않는다 */
   const [taken, setTaken] = useState(false);
   const takenRef = useRef(false);
+  /** 이 탭이 제출 요청을 한 번이라도 보냈다 — 응답을 못 받고 다시 보낸 제출이 "이미 제출" 이면 내 제출이다 */
+  const submitSentRef = useRef(false);
   const submittedRef = useRef(false);
   /** 마감 지남(이후 답 바꾸기·단축키 무시, 제출은 모달 없이 자동 제출) */
   const expiredRef = useRef(false);
@@ -103,17 +106,23 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
   const ids = sitting.questionIds;
   const answerOf = (qid: string): Answer => answersRef.current.get(qid) ?? EMPTY;
 
-  /** 이미 제출 시트: 잠그고(답·제출 무시) 재시도를 멈추고 열린 모달·시트를 닫는다 */
+  /**
+   * 이미 제출된 응시: 잠그고(답·제출·단축키 무시) 재시도·밀린 저장을 모두 버리고 열린 모달·시트를 닫는다.
+   * 이 탭의 마감이 지났으면(시간 초과 확정) 시트 없이 결과 화면으로, 아니면 이미 제출 시트.
+   * 저장 오류에는 제출 사유가 없어 DB 를 다시 읽지 않고 이 탭의 마감으로 가른다
+   */
   const showTaken = useCallback(() => {
     takenRef.current = true;
     submittedRef.current = true;
     for (const h of retryTimers.current.values()) window.clearTimeout(h);
     retryTimers.current.clear();
+    failedIds.current.clear();
     setConfirmOpen(false);
     setSheetOpen(false);
+    if (expiredRef.current) return router.replace(resultHref);
     setSubmitting(false);
     setTaken(true);
-  }, []);
+  }, [router, resultHref]);
 
   const markFailed = (qid: string, state: SaveFail | null) => {
     if (state) failedIds.current.add(qid);
@@ -153,7 +162,9 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
 
   /** 실패했던 문항을 모두 최신 값으로 다시 보낸다(대기 중인 재시도도 즉시). 진행 중 저장을 먼저 기다린다. 전부 성공이면 true */
   const flush = async (): Promise<boolean> => {
+    if (takenRef.current) return false; // 이미 제출 — 다시 보내지 않는다(온라인 복구 포함)
     await Promise.all([...inflight.current]);
+    if (takenRef.current) return false;
     for (const h of retryTimers.current.values()) window.clearTimeout(h);
     retryTimers.current.clear();
     const results = await Promise.all([...failedIds.current].map((qid) => saveOnce(qid, "final")));
@@ -173,6 +184,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
       if (failedIds.current.size > 0) void flush();
       return;
     }
+    if (takenRef.current) return; // 이미 제출로 거절됐다 — 재시도를 다시 걸지 않는다
     retryTimers.current.set(
       qid,
       window.setTimeout(() => {
@@ -254,10 +266,13 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
         } else if (!(await flushRef.current())) error = t("exam.run.save_failed_final");
         if (takenRef.current) return showTaken();
         if (!error) {
+          const mine = submitSentRef.current;
+          submitSentRef.current = true;
           const r = await submitExamAction({ sittingId: sitting.id }).catch(() => null);
-          // 다른 탭·기기가 먼저 제출(manual)했으면 알린다. 시간 초과 확정이었으면 그대로 결과로
-          if (r?.ok && r.data.alreadySubmitted && r.data.sitting.submitReason === "manual") return showTaken();
+          // 다른 곳에서 먼저 제출(manual)됐으면 알린다. 시간 초과 확정이거나, 응답을 못 받았던 내 제출이면 그대로 결과로
+          if (r?.ok && r.data.alreadySubmitted && r.data.sitting.submitReason === "manual" && !mine) return showTaken();
           if (r && (r.ok || r.error === EXAM_ALREADY_SUBMITTED)) return router.replace(resultHref);
+          if (takenRef.current) return showTaken(); // 기다리는 사이 저장이 "이미 제출" 을 받았다
           error = r && !r.ok ? r.error : t("quiz.sync_error");
         }
         if (!mode && autoPendingRef.current) {
@@ -283,6 +298,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
   };
   /** 시간 0 — 모달 없이 즉시 제출(열려 있던 모달·시트는 닫는다) */
   const handleTimeout = useCallback(() => {
+    if (takenRef.current) return; // 이미 제출 시트가 떠 있다 — 자동 제출 없음
     expiredRef.current = true;
     setConfirmOpen(false);
     setSheetOpen(false);
@@ -290,7 +306,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
     void submit(true);
   }, [submit]);
 
-  const left = useExamCountdown(sitting.startedAt, sitting.durationSec, paper.serverNow, handleTimeout);
+  const left = useExamCountdown(sitting.startedAt, sitting.durationSec, paper.serverNow, handleTimeout, taken);
 
   const answerList = useMemo(() => [...answers].map(([questionId, a]) => ({ questionId, selectedOrds: ordsOf(a), confused: a.confused })), [answers]);
   const unanswered = useMemo(() => unansweredNumbers(ids, answerList), [ids, answerList]);
@@ -449,7 +465,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
           <button type="button" className="btn-secondary btn-sm shrink-0 whitespace-nowrap tabular-nums md:hidden" aria-haspopup="dialog" aria-expanded={sheetOpen} onClick={() => setSheetOpen(true)}>
             {t("exam.run.sheet_progress", { done: answeredCount, total })}
           </button>
-          <button type="button" className="btn-primary btn-sm shrink-0 whitespace-nowrap" disabled={submitting} onClick={requestSubmit}>
+          <button type="button" className="btn-primary btn-sm shrink-0 whitespace-nowrap" disabled={submitting || taken} onClick={requestSubmit}>
             {t("exam.run.submit")}
           </button>
         </div>

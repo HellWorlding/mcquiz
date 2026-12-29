@@ -13,13 +13,15 @@ type Props = {
 
 /**
  * 409 이미 제출된 모의고사 (2026-12-29 시안 "시간 초과·업무 오류" 셋째 폰).
- * 다른 탭·기기에서 먼저 제출했을 때 응시 화면 위에 아래 시트로 알린다. 두 번 채점하지 않고 처음 결과로 보낸다.
- * 포커스는 제목으로, Tab 은 시트 안에서만 돈다(useDialog), Esc 는 "모의고사 목록으로". 바탕을 눌러도 닫지 않는다(고를 길이 둘뿐).
+ * 응시 중에 이 응시가 이미 제출된 것을 알았을 때(다른 탭·기기, 응답을 못 받은 내 제출 등 — 원인은 단정하지 않는다) 응시 화면 위에 아래 시트로 알린다.
+ * 두 번 채점하지 않고 처음 결과로 보낸다. 시간 초과로 확정된 응시는 이 시트 없이 결과 화면으로 간다(ExamRunner).
+ * 첫 포커스는 "결과 보기"(다른 두 모달처럼 버튼), 제목은 aria-labelledby 로 읽힌다. Tab 은 시트 안에서만 돈다(useDialog),
+ * Esc 는 "모의고사 목록으로". 바탕을 눌러도 닫지 않는다(고를 길이 둘뿐).
  */
 export function ExamTakenSheet({ open, resultHref, listHref, onLeave }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
-  const titleRef = useRef<HTMLHeadingElement>(null);
-  useDialog(open, onLeave, boxRef, titleRef);
+  const primaryRef = useRef<HTMLAnchorElement>(null);
+  useDialog(open, onLeave, boxRef, primaryRef);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 bg-black/40">
@@ -36,16 +38,16 @@ export function ExamTakenSheet({ open, resultHref, listHref, onLeave }: Props) {
           <rect x="10" y="6" width="36" height="44" rx="6" fill="#dbeafe" stroke="#1e3a8a" strokeWidth="3" />
           <path d="M19 28 l7 7 l12 -14" fill="none" stroke="#2563eb" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-        <h2 ref={titleRef} id="exam-taken-title" tabIndex={-1} className="break-words text-2xl font-bold outline-none">
+        <h2 id="exam-taken-title" className="break-words text-2xl font-bold">
           이미 제출된 시험이에요
         </h2>
         <p id="exam-taken-desc" className="mb-1.5 break-words text-[15px] leading-relaxed text-muted">
-          다른 기기나 탭에서 먼저 제출했어요. 그때 답안으로 채점해 두었어요.
+          이 응시는 이미 제출되어 채점이 끝났어요. 결과에서 확인할 수 있어요.
         </p>
-        <Link href={resultHref} replace className="btn-primary min-h-12 text-base font-bold">
+        <Link ref={primaryRef} href={resultHref} replace className="btn-primary min-h-12 font-bold">
           결과 보기
         </Link>
-        <Link href={listHref} replace className="btn-secondary min-h-12 text-base">
+        <Link href={listHref} replace className="btn-secondary min-h-12">
           모의고사 목록으로
         </Link>
       </div>

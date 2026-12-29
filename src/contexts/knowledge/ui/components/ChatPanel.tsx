@@ -5,7 +5,7 @@ import { useT } from "@/shared/i18n/client";
 import { Markdown, type TextFormat } from "@/shared/ui/Markdown";
 import type { AiMode } from "../../domain/ai-mode";
 import { CHAT_HISTORY_TURNS, type ChatMessage } from "../../domain/chat";
-import type { AiQuota } from "../../domain/quota";
+import { isQuotaExceededMessage, type AiQuota } from "../../domain/quota";
 import type { ChatReply, ChatRequest } from "../../application/chat";
 import { chatAction, openChatAction } from "../actions";
 import { classifyChatResponse, isLatestRequest, nextRequestSeq, readChatStream, type ChatOpen } from "../chat-stream";
@@ -226,8 +226,11 @@ export function ChatThread({ subjectId, subjectName, questionId, lessonId = null
   };
 
   const followups = question ? (revealed ? FOLLOWUPS_AFTER : FOLLOWUPS_BEFORE) : [];
-  // 한도를 다 쓰면(429) 남은 횟수 줄 대신 언제 다시 되는지 알리는 노란 안내. AI 가 꺼진 화면은 꺼짐 안내만
+  // 남은 횟수가 0 이면 남은 횟수 줄 대신 언제 다시 되는지 알리는 노란 안내. AI 가 꺼진 화면은 꺼짐 안내만.
+  // (한도 초과는 HTTP 429 가 아니라 스트림 error 이벤트·서버 액션 err 로 오고, 화면은 quota 로 안다)
   const spent = aiEnabled ? quotaNotice(quota) : null;
+  // 노란 안내가 보이면 같은 사실을 말하는 서버의 한도 초과 문장은 다시 그리지 않는다
+  const shownError = error && !(spent && isQuotaExceededMessage(error)) ? error : null;
   const hasHistory = turns.some((x) => x.saved);
 
   return (
@@ -323,7 +326,7 @@ export function ChatThread({ subjectId, subjectName, questionId, lessonId = null
             </div>
           );
         })}
-        {error && <p className="text-sm text-bad">{error}</p>}
+        {shownError && <p className="text-sm text-bad">{shownError}</p>}
         <div ref={endRef} />
       </div>
 
