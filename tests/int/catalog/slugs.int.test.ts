@@ -77,8 +77,9 @@ describe("주소 키워드 (slug)", () => {
     if (tErr) throw tErr;
     // 쓰기 응답(RETURNING)은 고른 열만 담으므로 거기서 고르지 않은 열(title)로 정렬할 수 없다 → 제목을 함께 받아 여기서 정렬한다
     const { data: inserted, error } = await cur.from("lessons").insert([
-      { subject_id: s.id, unit_id: u.id, title: "Published Lesson", status: "published" },
-      { subject_id: s.id, unit_id: u.id, title: "Draft Lesson", track_id: track.id },
+      // 여러 행 insert 는 PostgREST 가 행마다 빠진 열을 null 로 채우므로 두 행에 같은 열을 다 적는다
+      { subject_id: s.id, unit_id: u.id, title: "Published Lesson", status: "published", track_id: null },
+      { subject_id: s.id, unit_id: u.id, title: "Draft Lesson", status: "draft", track_id: track.id },
     ]).select("id, slug, title");
     if (error) throw error;
     const lessons = [...inserted].sort((a, b) => b.title.localeCompare(a.title));
