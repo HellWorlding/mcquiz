@@ -34,7 +34,7 @@ const ART: Record<SceneKind, (p: { className?: string }) => ReactNode> = {
 export type SceneAction =
   | { label: string; href: string; hard?: boolean }
   | { label: string; onClick: () => void }
-  | { label: string; form: () => void | Promise<void> };
+  | { label: string; form: (formData: FormData) => void | Promise<void>; fields?: ReactNode };
 
 /** 웹 시안의 "자주 가는 곳" (넓은 화면에서만) */
 const SHORTCUTS = [
@@ -57,6 +57,7 @@ function ActionButton({ action, className }: { action: SceneAction; className: s
   if ("form" in action)
     return (
       <form action={action.form} className="contents">
+        {action.fields}
         <button type="submit" className={cls}>
           {action.label}
         </button>

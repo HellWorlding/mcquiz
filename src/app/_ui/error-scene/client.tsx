@@ -19,6 +19,11 @@ export function useReturnPath(): string {
   return path + search;
 }
 
+/** 폼에 실어 보내는 돌아올 주소 (403 의 "다른 계정으로 로그인") */
+export function ReturnPathField() {
+  return <input type="hidden" name="next" value={useReturnPath()} />;
+}
+
 type BoundaryProps = { error: unknown; reset: () => void; retry?: () => void };
 
 /** error.tsx·global-error.tsx 공통 500 화면: 새로고침이 주된 해결책, 작은 "다시 시도" 는 이 화면만 다시 불러온다 */

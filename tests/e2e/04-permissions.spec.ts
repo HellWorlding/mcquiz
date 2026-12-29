@@ -8,10 +8,13 @@ test.describe("4. 권한", () => {
     const s = seed();
     await login(page, USER_EMAIL);
 
-    await page.goto("/admin");
+    // /admin 에는 loading.tsx 가 없어 스트리밍 전에 forbidden() 이 걸린다 → 상태 코드도 403
+    const res = await page.goto("/admin");
+    expect(res?.status()).toBe(403);
     await expect(page).toHaveURL(/\/admin$/);
     await expect(page.getByRole("heading", { name: "관계자만 들어갈 수 있어요" })).toBeVisible();
-    await expect(page.getByText(s.restrictedSubject.name)).toHaveCount(0);
+    // 관리 화면의 틀(관리 메뉴)도 그려지지 않는다
+    await expect(page.getByRole("link", { name: "문제 업로드", exact: true })).toHaveCount(0);
 
     // loading.tsx 로 스트리밍이 먼저 시작돼 HTTP 상태는 200 일 수 있다 → 화면의 404 로 본다
     await page.goto(`/subjects/${s.restrictedSubject.id}`);
