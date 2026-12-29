@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildTree, flattenTree } from "./tree";
-import { bulkUnitRows, descendantIds, findUnitByNo, moveSibling, nextSort, sortSiblings, unitNoConflict, unitPathOf } from "./unit";
+import { bulkUnitRows, descendantIds, findUnitByNo, moveSibling, nextSort, sortSiblings, unitNoConflict, unitPathOf, unitSlugPathOf } from "./unit";
 import type { Unit } from "./types";
 
 const u = (id: string, parentId: string | null, no: number | null, sort: number, title = id): Unit => ({ id, subjectId: "s", parentId, no, title, sort, priority: null });
@@ -65,5 +65,18 @@ describe("단원 찾기·경로", () => {
   it("unitPathOf 는 최상위부터 라벨", () => {
     expect(unitPathOf(units, "a1x")).toEqual(["1강 - 기본", "Unit 1", "x"]);
     expect(unitPathOf(units, null)).toEqual([]);
+  });
+  it("unitSlugPathOf 는 최상위부터 키워드, 빈 키워드는 null 자리 (라벨 경로와 같은 길이)", () => {
+    const withSlugs = units.map((x) => (x.id === "a" ? { ...x, slug: "ch01-basics" } : x.id === "a1x" ? { ...x, slug: "x" } : x));
+    expect(unitSlugPathOf(withSlugs, "a1x")).toEqual(["ch01-basics", null, "x"]);
+    expect(unitSlugPathOf(withSlugs, null)).toEqual([]);
+    expect(unitSlugPathOf(withSlugs, "없음")).toEqual([]);
+  });
+  it("unitSlugPathOf 는 순환이어도 끝나고(10단에서 멈춤), 없는 부모에서는 거기까지만 돌려준다", () => {
+    const cyc = [{ ...u("p", "q", null, 1), slug: "p" }, { ...u("q", "p", null, 1), slug: "q" }];
+    const got = unitSlugPathOf(cyc, "p");
+    expect(got).toHaveLength(10);
+    expect(got.slice(-2)).toEqual(["q", "p"]);
+    expect(unitSlugPathOf([{ ...u("c", "사라진 부모", null, 1), slug: "child" }], "c")).toEqual(["child"]);
   });
 });

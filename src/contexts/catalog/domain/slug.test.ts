@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkSlugPlan, isReservedSlug, isSlug, slugBase, slugWords, uniqueSlug, type SlugRow } from "./slug";
+import { checkSlugPlan, isReservedSlug, isSlug, slugBase, slugWords, subjectSlugPath, uniqueSlug, type SlugRow } from "./slug";
 
 const ID = "3f9a0c12-0000-4000-8000-000000000000";
 
@@ -77,6 +77,15 @@ describe("주소 키워드 (Slug)", () => {
     const got = uniqueSlug(long, (s) => s === long);
     expect(got).toBe(`${"a".repeat(29)}-${"b".repeat(28)}-2`);
     expect(isSlug(got)).toBe(true);
+  });
+
+  it("과목 키워드 경로: 대분류/과목, 대분류 없으면 etc/과목, 키워드가 비면 null", () => {
+    expect(subjectSlugPath("intro-course", { slug: "languages" })).toBe("languages/intro-course");
+    expect(subjectSlugPath("intro-course", null)).toBe("etc/intro-course");
+    expect(subjectSlugPath(null, { slug: "languages" })).toBeNull();
+    expect(subjectSlugPath(undefined, null)).toBeNull();
+    expect(subjectSlugPath("intro-course", { slug: null })).toBeNull();
+    expect(subjectSlugPath("intro-course", {})).toBeNull();
   });
 
   describe("적용 목록 검사", () => {
