@@ -9,8 +9,7 @@ import { exportSavedBox, type SavedExportResult } from "../application/export";
 import { finishCheckRound, recordLessonPage } from "../application/lesson-progress";
 import type { LessonProgress } from "../domain/lesson-progress";
 import { hideItem, unhideItem, type HiddenInput } from "../application/hidden";
-import { saveExamAnswer, startExamForSet, submitExam, type SaveExamAnswerInput } from "../application/exam";
-import type { ExamSittingRow } from "../application/ports";
+import { saveExamAnswer, startExamForSet, submitExam, type SaveExamAnswerInput, type SubmitExamOutput } from "../application/exam";
 
 /** 답을 고르면 풀이 + 고른 선지를 기록한다(채점은 서버). 게스트는 저장하지 않고 null. 클라이언트 값이라 모양부터 본다 */
 export async function recordAttemptAction(input: RecordAttemptInput): Promise<Result<string | null>> {
@@ -80,8 +79,8 @@ export async function saveExamAnswerAction(input: SaveExamAnswerInput): Promise<
   return saveExamAnswer(await sessionLearningDeps(), { sittingId: input.sittingId, questionId: input.questionId, selectedOrds: input.selectedOrds, confused: input.confused });
 }
 
-/** 제출. 응답은 응시 행(요약)뿐 — 문항별 정답은 결과 화면 로더가 준다 */
-export async function submitExamAction(input: { sittingId: string }): Promise<Result<{ sitting: ExamSittingRow }>> {
+/** 제출. 응답은 응시 행(요약)과 이미 제출돼 있었는지뿐 — 문항별 정답은 결과 화면 로더가 준다 */
+export async function submitExamAction(input: { sittingId: string }): Promise<Result<SubmitExamOutput>> {
   if (!str(input?.sittingId)) return BAD_INPUT;
   return submitExam(await sessionLearningDeps(), { sittingId: input.sittingId });
 }

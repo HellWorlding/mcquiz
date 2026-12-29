@@ -11,8 +11,10 @@ import { savedBoxIds } from "./saved-box";
 
 const LOGIN = "로그인이 필요합니다.";
 const NOT_FOUND = "응시를 찾을 수 없습니다";
-/** 응시 화면(getExamPaper)이 제출된 응시를 받았을 때. 화면은 이 문구로 결과 화면으로 보낸다 */
+/** 제출된 응시에 접근했을 때: 응시 화면(getExamPaper)·답안 저장(saveExamAnswer). 화면은 이 문구로 결과 화면·이미 제출 안내로 보낸다 */
 export const EXAM_ALREADY_SUBMITTED = "이미 제출된 응시입니다";
+/** DB exam_answer 가 제출된 응시에 던지는 문장 → EXAM_ALREADY_SUBMITTED 로 바꿔 화면이 구분하게 한다 */
+const DB_ALREADY_SUBMITTED = /이미 제출한 응시/;
 export const EXAM_NOT_SUBMITTED = "아직 제출하지 않은 응시입니다";
 /** 잘못된 id(uuid 형식 오류)는 "없음" 으로 보인다 */
 const msg = (e: unknown) => {
@@ -30,6 +32,8 @@ export type ExamDefaults = { durationSec: number; open: ExamSittingRow | null };
 /** selectedOrds = 고른 선지 ord 전부(빈 목록 = 선택 해제). 고를 수 있는 개수 상한(정답 수)은 화면이 정한다 — 서버는 막지 않는다 */
 export type SaveExamAnswerInput = { sittingId: string; questionId: string; selectedOrds: number[]; confused?: boolean };
 export type ExamSittingView = { sitting: ExamSittingRow; answers: ExamAnswerRow[]; remainingSec: number; serverNow: string };
+/** alreadySubmitted = 이 호출 전에 이미 제출돼 있었다(다른 탭·기기·시간 초과 확정). sitting 은 그때의 첫 결과 (ME5) */
+export type SubmitExamOutput = { sitting: ExamSittingRow; alreadySubmitted: boolean };
 
 /** 고정형 시험지(세트)의 paperRef */
 const fixedRef = (setId: string) => ({ setId });
@@ -118,17 +122,18 @@ export async function saveExamAnswer(deps: LearningDeps, input: SaveExamAnswerIn
     await deps.exams.answer({ sittingId: input.sittingId, questionId: input.questionId, selectedOrds: ords.sort((a, b) => a - b), ...(input.confused === undefined ? {} : { confused: input.confused }) });
     return ok(undefined);
   } catch (e) {
-    return err(msg(e));
+    const m = msg(e);
+    return err(DB_ALREADY_SUBMITTED.test(m) ? EXAM_ALREADY_SUBMITTED : m);
   }
 }
 
-/** 수동 제출. 이미 제출된 응시는 첫 결과를 그대로 돌려준다 (ME5) */
-export async function submitExam(deps: LearningDeps, input: { sittingId: string }): Promise<Result<{ sitting: ExamSittingRow }>> {
+/** 수동 제출. 이미 제출된 응시는 다시 채점하지 않고 첫 결과를 그대로 돌려준다 (ME5) — alreadySubmitted 로 알린다 */
+export async function submitExam(deps: LearningDeps, input: { sittingId: string }): Promise<Result<SubmitExamOutput>> {
   if (!deps.user) return err(LOGIN);
   try {
     const before = await ownSitting(deps, input.sittingId);
     if (!before) return err(NOT_FOUND);
-    return ok({ sitting: await deps.exams.submit(before.id, "manual") });
+    return ok({ sitting: await deps.exams.submit(before.id, "manual"), alreadySubmitted: before.submittedAt !== null });
   } catch (e) {
     return err(msg(e));
   }

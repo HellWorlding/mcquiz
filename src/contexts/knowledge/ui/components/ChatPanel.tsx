@@ -9,6 +9,7 @@ import type { AiQuota } from "../../domain/quota";
 import type { ChatReply, ChatRequest } from "../../application/chat";
 import { chatAction, openChatAction } from "../actions";
 import { classifyChatResponse, isLatestRequest, nextRequestSeq, readChatStream, type ChatOpen } from "../chat-stream";
+import { quotaNotice } from "../quota-notice";
 
 /** 화면에 쌓이는 한 턴. saved = 예전에 나눈 대화(DB 에서 불러옴) */
 export type Turn = ChatMessage & { sources?: ChatReply["sources"]; saved?: boolean };
@@ -225,6 +226,8 @@ export function ChatThread({ subjectId, subjectName, questionId, lessonId = null
   };
 
   const followups = question ? (revealed ? FOLLOWUPS_AFTER : FOLLOWUPS_BEFORE) : [];
+  // 한도를 다 쓰면(429) 남은 횟수 줄 대신 언제 다시 되는지 알리는 노란 안내. AI 가 꺼진 화면은 꺼짐 안내만
+  const spent = aiEnabled ? quotaNotice(quota) : null;
   const hasHistory = turns.some((x) => x.saved);
 
   return (
@@ -235,9 +238,19 @@ export function ChatThread({ subjectId, subjectName, questionId, lessonId = null
           <p className="text-sm text-muted">{t(mode === "grounded" ? "chat.desc" : "chat.desc_open", { subject: subjectName })}</p>
         </div>
       )}
-      <p className={`text-xs ${quota.remaining === 0 ? "text-bad" : "text-muted"}`}>
-        {t("chat.quota", { remaining: quota.remaining, limit: quota.limit, hours: quota.windowHours })}
-      </p>
+      {spent ? (
+        <div role="status" className="flex items-start gap-2 rounded-xl border border-warn/40 bg-warn-soft px-3 py-2 text-sm text-warn">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" className="mt-0.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 7v5l3 2" />
+          </svg>
+          <p className="min-w-0 break-words">{spent}</p>
+        </div>
+      ) : (
+        <p className={`text-xs ${quota.remaining === 0 ? "text-bad" : "text-muted"}`}>
+          {t("chat.quota", { remaining: quota.remaining, limit: quota.limit, hours: quota.windowHours })}
+        </p>
+      )}
       {question && (
         <div className="card text-sm">
           <div className="mb-1 text-xs font-semibold text-muted">{t("chat.context")}</div>

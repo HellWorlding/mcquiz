@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { err } from "@/shared/result";
 import { fakeDeps, makeQuestion, user } from "./fakes.test-util";
-import { examDefaults, getExamSitting, listExamSittings, saveExamAnswer, startExam, startExamForSet, submitExam } from "./exam";
+import { EXAM_ALREADY_SUBMITTED, examDefaults, getExamSitting, listExamSittings, saveExamAnswer, startExam, startExamForSet, submitExam } from "./exam";
 
 const T0 = "2026-12-02T00:00:00.000Z";
 const at = (sec: number) => new Date(Date.parse(T0) + sec * 1000).toISOString();
@@ -120,7 +120,7 @@ describe("모의고사 use case", () => {
     expect(r.ok && r.data.remainingSec).toBe(546);
   });
 
-  it("ME5: submitExam 두 번째 호출은 첫 결과 그대로, 제출 뒤 답안 저장은 err", async () => {
+  it("ME5: submitExam 두 번째 호출은 첫 결과 그대로(alreadySubmitted 로 구분), 제출 뒤 답안 저장은 EXAM_ALREADY_SUBMITTED", async () => {
     const { deps, st, id } = await started();
     await saveExamAnswer(deps, { sittingId: id, questionId: "q4", selectedOrds: [4] });
     st.now = at(100);
@@ -128,8 +128,23 @@ describe("모의고사 use case", () => {
     st.now = at(200);
     const b = await submitExam(deps, { sittingId: id });
     expect(a.ok && a.data.sitting).toMatchObject({ submitReason: "manual", submittedAt: at(100), correctCount: 1 });
-    expect(b).toEqual(a);
-    expect(await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrds: [1] })).toEqual({ ok: false, error: "이미 제출한 응시입니다" });
+    expect(a.ok && a.data.alreadySubmitted).toBe(false);
+    expect(b).toEqual(a.ok ? { ok: true, data: { ...a.data, alreadySubmitted: true } } : a);
+    expect(st.exams[0]).toMatchObject({ submittedAt: at(100), correctCount: 1 }); // 다시 채점하지 않는다
+    expect(await saveExamAnswer(deps, { sittingId: id, questionId: "q1", selectedOrds: [1] })).toEqual({ ok: false, error: EXAM_ALREADY_SUBMITTED });
+  });
+
+  it("다른 탭이 시간 초과로 확정한 응시를 제출하면 그 결과를 alreadySubmitted 로 돌려준다", async () => {
+    const { deps, st, id } = await started(300);
+    st.now = at(400); // 마감 + 유예 지남
+    await listExamSittings(deps, { subjectId: "S" }); // 다른 화면이 읽으며 timeout 확정
+    const r = await submitExam(deps, { sittingId: id });
+    expect(r.ok && r.data).toMatchObject({ alreadySubmitted: true, sitting: { submitReason: "timeout" } });
+  });
+
+  it("saveExamAnswer: 제출과 무관한 DB 오류는 문장 그대로", async () => {
+    const { deps, id } = await started();
+    expect(await saveExamAnswer(deps, { sittingId: id, questionId: "q9", selectedOrds: [1] })).toEqual({ ok: false, error: "시험지에 없는 문항입니다" });
   });
 
   it("listExamSittings: 만료된 미제출 행은 timeout 확정해 돌려준다", async () => {

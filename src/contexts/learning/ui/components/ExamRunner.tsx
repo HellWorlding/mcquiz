@@ -9,6 +9,7 @@ import { ExamQuestionCard } from "./ExamQuestionCard";
 import { OmrPanel, omrBubbleCount, type OmrRow } from "./OmrPanel";
 import { ExamSubmitModal } from "./ExamSubmitModal";
 import { ExamOmrSheet } from "./ExamOmrSheet";
+import { ExamTakenSheet } from "./ExamTakenSheet";
 import { toggleExamPick } from "../exam-pick";
 
 type Answer = { selectedOrds: readonly number[]; confused: boolean };
@@ -86,6 +87,9 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  /** 다른 탭·기기가 먼저 제출했다(409) — 이미 제출 시트를 띄우고 더 고치지 않는다 */
+  const [taken, setTaken] = useState(false);
+  const takenRef = useRef(false);
   const submittedRef = useRef(false);
   /** 마감 지남(이후 답 바꾸기·단축키 무시, 제출은 모달 없이 자동 제출) */
   const expiredRef = useRef(false);
@@ -98,6 +102,18 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
 
   const ids = sitting.questionIds;
   const answerOf = (qid: string): Answer => answersRef.current.get(qid) ?? EMPTY;
+
+  /** 이미 제출 시트: 잠그고(답·제출 무시) 재시도를 멈추고 열린 모달·시트를 닫는다 */
+  const showTaken = useCallback(() => {
+    takenRef.current = true;
+    submittedRef.current = true;
+    for (const h of retryTimers.current.values()) window.clearTimeout(h);
+    retryTimers.current.clear();
+    setConfirmOpen(false);
+    setSheetOpen(false);
+    setSubmitting(false);
+    setTaken(true);
+  }, []);
 
   const markFailed = (qid: string, state: SaveFail | null) => {
     if (state) failedIds.current.add(qid);
@@ -116,7 +132,14 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
     const a = answersRef.current.get(qid) ?? EMPTY;
     setPending((n) => n + 1);
     const p = saveExamAnswerAction({ sittingId: sitting.id, questionId: qid, selectedOrds: ordsOf(a), confused: a.confused })
-      .then((r) => r.ok)
+      .then((r) => {
+        // 다른 탭·기기가 먼저 제출했다. 내 제출이 진행 중이면 그 흐름(submit)이 takenRef 를 보고 시트를 띄운다
+        if (!r.ok && r.error === EXAM_ALREADY_SUBMITTED) {
+          takenRef.current = true;
+          if (!submittedRef.current) showTaken();
+        }
+        return r.ok;
+      })
       .catch(() => false)
       .then((ok) => {
         setPending((n) => n - 1);
@@ -229,8 +252,11 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
           for (const h of retryTimers.current.values()) window.clearTimeout(h);
           retryTimers.current.clear();
         } else if (!(await flushRef.current())) error = t("exam.run.save_failed_final");
+        if (takenRef.current) return showTaken();
         if (!error) {
           const r = await submitExamAction({ sittingId: sitting.id }).catch(() => null);
+          // 다른 탭·기기가 먼저 제출(manual)했으면 알린다. 시간 초과 확정이었으면 그대로 결과로
+          if (r?.ok && r.data.alreadySubmitted && r.data.sitting.submitReason === "manual") return showTaken();
           if (r && (r.ok || r.error === EXAM_ALREADY_SUBMITTED)) return router.replace(resultHref);
           error = r && !r.ok ? r.error : t("quiz.sync_error");
         }
@@ -245,7 +271,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
         return;
       }
     },
-    [sitting.id, router, resultHref, t],
+    [sitting.id, router, resultHref, t, showTaken],
   );
 
   /** [답안 제출] → 확인 모달(안 푼 번호 목록). 실제 제출은 모달의 확인. 마감 뒤(자동 제출 실패 재시도)는 모달 없이 */
@@ -318,7 +344,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
 
   /** 단축키: 1~9·0(10번) 선지 고르기·해제, ←/→ 이동, Q 헷갈림. Enter 는 쓰지 않는다(오제출 방지). 입력 중·모달/시트 열림 중엔 무시 */
   useEffect(() => {
-    if (confirmOpen || sheetOpen || expired) return;
+    if (confirmOpen || sheetOpen || expired || taken) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat || expiredRef.current) return;
       const el = e.target as HTMLElement | null;
@@ -442,6 +468,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
         onConfirm={() => void submit(false)}
         onCancel={() => setConfirmOpen(false)}
       />
+      <ExamTakenSheet open={taken} resultHref={resultHref} listHref={`/learn/exam/${sitting.subjectId}`} onLeave={() => router.replace(`/learn/exam/${sitting.subjectId}`)} />
     </div>
   );
 }

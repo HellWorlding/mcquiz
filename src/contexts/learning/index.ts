@@ -78,6 +78,7 @@ export {
   type ExamDefaults,
   type ExamDefaultsInput,
   type SaveExamAnswerInput,
+  type SubmitExamOutput,
   type ExamSittingView,
   type ExamPaperItem,
   type ExamPaperView,
