@@ -11,7 +11,7 @@ import { ExamSubmitModal } from "./ExamSubmitModal";
 import { ExamOmrSheet } from "./ExamOmrSheet";
 import { ExamTakenSheet } from "./ExamTakenSheet";
 import { toggleExamPick } from "../exam-pick";
-import { PendingLabel, SlowToast, usePendingDelay } from "./PendingFeedback";
+import { PendingAnnouncer, PendingLabel, SlowToast, usePendingDelay, useSlowRequests } from "./PendingFeedback";
 
 type Answer = { selectedOrds: readonly number[]; confused: boolean };
 const EMPTY: Answer = { selectedOrds: [], confused: false };
@@ -85,9 +85,11 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
   const [failed, setFailed] = useState<Map<string, SaveFail>>(() => new Map());
   const [pending, setPending] = useState(0);
   const [submitting, setSubmitting] = useState(false);
-  /** 제출 버튼은 1초 넘으면 "처리 중…", 답 저장·제출이 10초 넘게 안 끝나면 아래 "응답이 늦어요" (2026-12-29 시안) */
+  /** 제출 버튼은 1초 넘으면 "처리 중…", 답 저장·제출 요청 하나가 10초 넘게 안 끝나면 아래 "응답이 늦어요" (2026-12-29 시안) */
   const submitPhase = usePendingDelay(submitting);
-  const slowPhase = usePendingDelay(submitting || pending > 0);
+  const { slow, track } = useSlowRequests();
+  /** 제출이 끝나 결과 화면으로 가는 중 — 이동은 늦음으로 세지 않는다(제출 잠금 submittedRef 와 따로) */
+  const [navigating, setNavigating] = useState(false);
   const [expired, setExpired] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -144,7 +146,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
   const saveOnce = (qid: string, failState: SaveFail): Promise<boolean> => {
     const a = answersRef.current.get(qid) ?? EMPTY;
     setPending((n) => n + 1);
-    const p = saveExamAnswerAction({ sittingId: sitting.id, questionId: qid, selectedOrds: ordsOf(a), confused: a.confused })
+    const p = track(saveExamAnswerAction({ sittingId: sitting.id, questionId: qid, selectedOrds: ordsOf(a), confused: a.confused }))
       .then((r) => {
         // 다른 탭·기기가 먼저 제출했다. 내 제출이 진행 중이면 그 흐름(submit)이 takenRef 를 보고 시트를 띄운다
         if (!r.ok && r.error === EXAM_ALREADY_SUBMITTED) {
@@ -272,10 +274,13 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
         if (!error) {
           const mine = submitSentRef.current;
           submitSentRef.current = true;
-          const r = await submitExamAction({ sittingId: sitting.id }).catch(() => null);
+          const r = await track(submitExamAction({ sittingId: sitting.id })).catch(() => null);
           // 다른 곳에서 먼저 제출(manual)됐으면 알린다. 시간 초과 확정이거나, 응답을 못 받았던 내 제출이면 그대로 결과로
           if (r?.ok && r.data.alreadySubmitted && r.data.sitting.submitReason === "manual" && !mine) return showTaken();
-          if (r && (r.ok || r.error === EXAM_ALREADY_SUBMITTED)) return router.replace(resultHref);
+          if (r && (r.ok || r.error === EXAM_ALREADY_SUBMITTED)) {
+            setNavigating(true);
+            return router.replace(resultHref);
+          }
           if (takenRef.current) return showTaken(); // 기다리는 사이 저장이 "이미 제출" 을 받았다
           error = r && !r.ok ? r.error : t("quiz.sync_error");
         }
@@ -290,7 +295,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
         return;
       }
     },
-    [sitting.id, router, resultHref, t, showTaken],
+    [sitting.id, router, resultHref, t, showTaken, track],
   );
 
   /** [답안 제출] → 확인 모달(안 푼 번호 목록). 실제 제출은 모달의 확인. 마감 뒤(자동 제출 실패 재시도)는 모달 없이 */
@@ -472,6 +477,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
           <button type="button" className="btn-primary btn-sm shrink-0 whitespace-nowrap" disabled={submitting || taken} onClick={requestSubmit}>
             <PendingLabel phase={submitPhase}>{t("exam.run.submit")}</PendingLabel>
           </button>
+          <PendingAnnouncer phase={submitPhase} />
         </div>
         <p className="hidden text-xs text-muted md:block">{t("exam.run.shortcuts_ten")}</p>
       </section>
@@ -488,7 +494,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
         onConfirm={() => void submit(false)}
         onCancel={() => setConfirmOpen(false)}
       />
-      <SlowToast phase={taken ? "idle" : slowPhase} />
+      <SlowToast show={slow && !taken && !navigating} />
       <ExamTakenSheet open={taken} resultHref={resultHref} listHref={`/learn/exam/${sitting.subjectId}`} onLeave={() => router.replace(`/learn/exam/${sitting.subjectId}`)} />
     </div>
   );

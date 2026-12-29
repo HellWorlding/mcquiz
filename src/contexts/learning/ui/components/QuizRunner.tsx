@@ -16,7 +16,7 @@ import { cleanExplanation } from "@/shared/labels";
 import { NoteBox } from "./NoteBox";
 import { useT } from "@/shared/i18n/client";
 import { ReportButton } from "./ReportModal";
-import { SlowToast, usePendingDelay } from "./PendingFeedback";
+import { SlowToast, useSlowRequests } from "./PendingFeedback";
 
 const pts = (q: QuestionWithChoices) => (q.points && q.points > 0 ? q.points : 1);
 
@@ -279,9 +279,8 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
   const saving = useRef<Promise<void> | null>(null);
   // 서버 저장 실패(대개 새 버전 배포 직후 옛 화면이 서버를 부른 경우). 화면은 깨뜨리지 않고 안내만 띄운다
   const [syncError, setSyncError] = useState(false);
-  /** 답 기록(recordAttempt)이 진행 중인 수. 화면은 먼저 채점해 보이므로 버튼은 그대로 두고, 10초 넘게 안 끝나면 아래 "응답이 늦어요" (2026-12-29 시안) */
-  const [recording, setRecording] = useState(0);
-  const slowPhase = usePendingDelay(recording > 0);
+  /** 답 기록 요청(recordAttempt·헷갈림). 화면은 먼저 채점해 보이므로 버튼은 그대로 두고, 한 요청이 10초 넘게 안 끝나면 아래 "응답이 늦어요" (2026-12-29 시안) */
+  const { slow, track } = useSlowRequests();
 
   /** 진행 상태를 DB 에 저장 (게스트는 건너뜀). 호출 순서를 지키려고 직렬화한다. */
   const persist = useCallback(
@@ -473,18 +472,15 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       if (prev?.attemptId) {
         // 플래시카드에서 먼저 헷갈림을 눌러 둔 경우: 기존 기록은 두고 새 기록을 남긴다
       }
-      setRecording((n) => n + 1);
       try {
-        const r = await recordAttemptAction({ questionId: q.id, selectedOrds, confused, elapsedSec: elapsed[q.id] ?? 0 });
+        const r = await track(recordAttemptAction({ questionId: q.id, selectedOrds, confused, elapsedSec: elapsed[q.id] ?? 0 }));
         if (r.ok && r.data) setAnswers((s) => ({ ...s, [q.id]: { ...s[q.id], attemptId: r.data } }));
         else if (!r.ok) setSyncError(true);
       } catch {
         setSyncError(true);
-      } finally {
-        setRecording((n) => n - 1);
       }
     },
-    [hydrated, q, answered, picking, target, answers, isGuest, persist, questions, idx, elapsed, markTrial],
+    [hydrated, q, answered, picking, target, answers, isGuest, persist, questions, idx, elapsed, markTrial, track],
   );
 
   const toggleConfused = async () => {
@@ -501,9 +497,9 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     persist(questions, idx, nextAnswers, false);
     try {
       if (cur?.attemptId) {
-        await setConfusedAction(cur.attemptId, next);
+        await track(setConfusedAction(cur.attemptId, next));
       } else {
-        const r = await recordAttemptAction({ questionId: q.id, selectedOrds: [], confused: next });
+        const r = await track(recordAttemptAction({ questionId: q.id, selectedOrds: [], confused: next }));
         if (r.ok && r.data) setAnswers((s) => ({ ...s, [q.id]: { ...s[q.id], attemptId: r.data } }));
       }
     } catch {
@@ -657,6 +653,8 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     const totalSec = questions.reduce((s, x) => s + Math.min(TIMER_CAP, elapsed[x.id] ?? 0), 0);
     return (
       <section className="flex flex-col gap-4 pb-20">
+        {/* 결과 화면에서도 아직 끝나지 않은 답 기록이 10초를 넘으면 알린다 */}
+        <SlowToast show={slow} />
         <div className="card text-center">
           {!isGuest && unanswered > 0 && (
             <div className="mb-3 flex justify-center">
@@ -1028,7 +1026,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       </div>
     </aside>
     {!isGuest && subjectId && <ChatDock key={q.id} subjectId={subjectId} subjectName={title} question={toChatQuestion(q)} revealed={answered} open={chatOpen} onOpenChange={setChatOpen} displayOrder={order.map((c) => c.ord)} />}
-    <SlowToast phase={slowPhase} />
+    <SlowToast show={slow} />
     </div>
   );
 }

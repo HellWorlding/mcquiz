@@ -43,8 +43,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <NavProgress />
           </Suspense>
           <NavStall />
-          <OfflineBand />
-          <Nav />
+          {/* 끊김 띠와 Nav 를 한 상단 고정 묶음으로: 스크롤해도 띠가 Nav 위에 보인다. Nav 자체의 sticky 는 이 묶음 안에서 움직일 자리가 없어 그대로 둔다.
+              Nav 가 body 바로 아래가 아니게 되어 인쇄 규칙(globals.css 의 body > header)이 닿지 않으므로 묶음째 print:hidden */}
+          <div className="sticky top-0 z-20 print:hidden">
+            <OfflineBand />
+            <Nav />
+          </div>
           <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-8 pt-4">{children}</main>
           <footer className="mx-auto w-full max-w-3xl px-4 pb-8 text-center text-xs leading-relaxed text-muted/70">
             {t(lang, "footer.disclaimer", { email: env.adminEmail || "" })}
