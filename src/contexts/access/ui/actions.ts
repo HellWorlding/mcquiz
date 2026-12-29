@@ -81,10 +81,12 @@ export async function setPasswordAction(_prev: AuthState, formData: FormData): P
   return { message: "비밀번호를 저장했습니다. 다음부터는 이메일과 비밀번호로 로그인할 수 있습니다." };
 }
 
-export async function signoutAction() {
+/** 로그아웃 뒤 로그인 화면으로. 폼에 next(앱 안 경로)가 있으면 다시 로그인한 뒤 그리로 돌아온다 (403 화면의 "다른 계정으로 로그인") */
+export async function signoutAction(formData?: FormData) {
   const db = await sessionDb();
   await db.auth.signOut();
-  redirect("/login");
+  const next = formData?.get("next");
+  redirect(typeof next === "string" && next ? `/login?next=${encodeURIComponent(safeNext(next))}` : "/login");
 }
 
 /** admin 클라이언트는 "이메일로 다른 사람 찾기"(멤버 부여) 에만 붙인다 */

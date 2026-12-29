@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
     "/api/authoring/upload": ["./node_modules/pdf-parse/**/*", "./node_modules/pdfjs-dist/**/*", "./node_modules/@napi-rs/canvas*/**/*"],
   },
   experimental: {
+    // forbidden()·unauthorized() 로 403·401 화면을 띄운다(forbidden.tsx·unauthorized.tsx)
+    authInterrupts: true,
     serverActions: {
       bodySizeLimit: "20mb",
     },

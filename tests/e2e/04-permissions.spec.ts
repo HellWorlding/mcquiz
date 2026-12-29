@@ -4,14 +4,17 @@ import { seed, serviceDb } from "./seed";
 import { login, openPracticeSubjectFromHome } from "./helpers";
 
 test.describe("4. 권한", () => {
-  test("일반 사용자: /admin 은 홈으로 튕기고, 제한 과목은 보이지 않음", async ({ page }) => {
+  test("일반 사용자: /admin 은 403 화면, 제한 과목은 보이지 않음", async ({ page }) => {
     const s = seed();
     await login(page, USER_EMAIL);
 
-    await page.goto("/admin");
-    await expect(page).toHaveURL(/\/\?error=forbidden$/);
-    await expect(page.getByText("접근 권한이 없습니다.", { exact: true })).toBeVisible();
-    await expect(page.getByText(s.restrictedSubject.name)).toHaveCount(0);
+    // /admin 에는 loading.tsx 가 없어 스트리밍 전에 forbidden() 이 걸린다 → 상태 코드도 403
+    const res = await page.goto("/admin");
+    expect(res?.status()).toBe(403);
+    await expect(page).toHaveURL(/\/admin$/);
+    await expect(page.getByRole("heading", { name: "관계자만 들어갈 수 있어요" })).toBeVisible();
+    // 관리 화면의 틀(관리 메뉴)도 그려지지 않는다
+    await expect(page.getByRole("link", { name: "문제 업로드", exact: true })).toHaveCount(0);
 
     // loading.tsx 로 스트리밍이 먼저 시작돼 HTTP 상태는 200 일 수 있다 → 화면의 404 로 본다
     await page.goto(`/subjects/${s.restrictedSubject.id}`);
@@ -67,6 +70,6 @@ test.describe("4. 권한", () => {
     expect(res?.status()).toBe(200);
     await expect(page).toHaveURL(/\/admin\/upload$/);
     await expect(page.getByRole("link", { name: "문제 업로드", exact: true })).toBeVisible();
-    await expect(page.getByText("접근 권한이 없습니다.")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "관계자만 들어갈 수 있어요" })).toHaveCount(0);
   });
 });
