@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Result } from "@/shared/result";
 import type { CurrentUser } from "@/contexts/access";
-import { parseQuestionDoc, unitPathOf, type CatalogApi, type Question, type Unit } from "@/contexts/catalog";
+import { parseQuestionDoc, subjectSlugPath, unitPathOf, unitSlugPathOf, type CatalogApi, type Category, type Question, type Subject, type Unit } from "@/contexts/catalog";
 import { buildSavedExport, exportQuestionJson, questionDocWriter, recordFromStat, LEARNING_FILTERS, type ExportQuestion, type ExportRow, type ExportUnit, type LearningApi, type QuestionStat } from "@/contexts/learning";
 import type { KnowledgeApi } from "@/contexts/knowledge";
 import { LESSON_FORMAT, SUMMARY_FORMAT, printPathOfKind, type ContentExport, type ContentImportReport, type ContentKind, type ContentResult, type ImportContentInput, type KeywordsImportInput, type KeywordsImportReport } from "@/contexts/curriculum";
@@ -15,13 +15,19 @@ import { importSources, importUnits, type Doc, type KindArgs, type KindOutcome }
  */
 
 /** 도구 집합(이름)이나 응답 모양이 바뀌면 반드시 올린다 (M8 — tools.test.ts 의 스냅숏이 이름 목록과 함께 고정한다) */
-export const SERVER_VERSION = "2.9.0";
+export const SERVER_VERSION = "2.10.0";
+
+/**
+ * 모든 도구 설명 끝에 붙는 판 표시. 클라이언트는 도구 설명을 캐시하므로, 낡은 클라이언트는 옛 판을 보여 준다 →
+ * 응답에 붙는 server_version(withServerVersion)과 비교해 도구 목록이 낡았는지 알 수 있다.
+ */
+export const TOOL_VERSION_TAG = `(도구 판 ${SERVER_VERSION})`;
 
 /** MCP import_questions 한 번에 받는 문항 수 상한 (D-020). 넘으면 저장하지 않고 나눠 보내라고 안내한다 */
 export const IMPORT_BATCH_LIMIT = 100;
 
 export const SERVER_INSTRUCTIONS =
-  `mcquiz 는 객관식 퀴즈 앱입니다. 먼저 list_subjects 로 과목 id 를 얻고, list_units / list_questions / get_learning_summary 로 문항과 학습 기록을 읽으세요. 자료가 올라온 과목은 list_sources / search_sources(하이브리드 검색) / get_source 로 원자료 조각을 읽고 근거로 삼으세요. 새 과목이 필요하면 create_subject(관리자, 1시간 5개) 로 만들고 제한 과목은 grant_member 로 사용자를 추가하세요. 새 문항을 만들 때는 get_authoring_guide 를 읽고 import_questions(mode=check) 로 검사한 뒤 commit 하세요. 문항은 JSON(questions) 또는 노션·옵시디언에서 쓴 그대로의 문항 마크다운 문서(markdown + subject_id)로 보낼 수 있고, list_questions·get_question 의 format=markdown 응답이 같은 문서 형식입니다. import_questions 는 한 번에 ${IMPORT_BATCH_LIMIT}문항까지이니 더 많으면 나눠서 check→commit 을 반복하세요. list_subjects 응답의 tool_count·tool_names 가 지금 보이는 도구 목록과 다르면 도구 목록이 낡은 것이니, 사용자에게 다음을 알리세요: 먼저 커넥터 설정에서 도구 목록 새로고침(ChatGPT: Plugins 의 Refresh, Claude: Refresh tools list)을 하고 새 대화를 연다. 그래도 옛 목록이면 그때 커넥터를 제거하고 다시 추가한다. 레슨·키워드 요약은 get_authoring_guide 의 형식을 읽고 import_content(mode=check 먼저) 로 넣고 export_content 로 꺼냅니다 (관리자 또는 자기 개인 과목 주인만 쓸 수 있습니다). 단원(kind=unit)·원자료(kind=source)도 import_content 로 넣습니다(관리자만, check 먼저). 개념 확인 문항도 기본으로 문항 목록·검색·학습 요약에 포함되며 include_check=false 로 뺍니다. 응답 형식은 v2 (저장함 내보내기 mcquiz-saved-export v2 와 같은 문항 모양) 입니다.`;
+  `mcquiz 는 객관식 퀴즈 앱입니다. 먼저 list_subjects 로 과목 id 를 얻고, list_units / list_questions / get_learning_summary 로 문항과 학습 기록을 읽으세요. 자료가 올라온 과목은 list_sources / search_sources(하이브리드 검색) / get_source 로 원자료 조각을 읽고 근거로 삼으세요. 새 과목이 필요하면 create_subject(관리자, 1시간 5개) 로 만들고 제한 과목은 grant_member 로 사용자를 추가하세요. 새 문항을 만들 때는 get_authoring_guide 를 읽고 import_questions(mode=check) 로 검사한 뒤 commit 하세요. 문항은 JSON(questions) 또는 노션·옵시디언에서 쓴 그대로의 문항 마크다운 문서(markdown + subject_id)로 보낼 수 있고, list_questions·get_question 의 format=markdown 응답이 같은 문서 형식입니다. import_questions 는 한 번에 ${IMPORT_BATCH_LIMIT}문항까지이니 더 많으면 나눠서 check→commit 을 반복하세요. 모든 도구 응답 끝에는 server_version 이, 도구 설명 끝에는 "(도구 판 …)" 이 붙습니다. 응답의 server_version 이 그 도구 설명의 도구 판과 다르거나, list_subjects 응답의 tool_count·tool_names 가 지금 보이는 도구 목록과 다르면 도구 목록이 낡은 것이니, 사용자에게 다음을 알리세요: 먼저 커넥터 설정에서 도구 목록 새로고침(Claude: Refresh tools list, ChatGPT: 커넥터의 Refresh)을 하고 새 대화를 연다. 그래도 옛 목록이면 그때 커넥터를 제거하고 다시 추가한다. 레슨·키워드 요약은 get_authoring_guide 의 형식을 읽고 import_content(mode=check 먼저) 로 넣고 export_content 로 꺼냅니다 (관리자 또는 자기 개인 과목 주인만 쓸 수 있습니다). 단원(kind=unit)·원자료(kind=source)도 import_content 로 넣습니다(관리자만, check 먼저). 개념 확인 문항도 기본으로 문항 목록·검색·학습 요약에 포함되며 include_check=false 로 뺍니다. list_subjects 의 path("<대분류>/<과목>", 대분류 없으면 etc)와 list_units 의 slug_path 는 앱 주소용 영어 키워드이며, 아직 채우지 않았으면 null 입니다. 응답 형식은 v2 (저장함 내보내기 mcquiz-saved-export v2 와 같은 문항 모양) 입니다.`;
 
 /** 도구가 받는 것: 토큰 사용자와 세 컨텍스트의 공개 API. appHost 는 app_link 를 만들 때 쓴다 */
 /** Access 공개 API 중 도구가 쓰는 부분 */
@@ -67,11 +73,24 @@ export type ToolDef<S extends z.ZodObject<z.ZodRawShape>> = {
 };
 export type AnyToolDef = ToolDef<z.ZodObject<z.ZodRawShape>>;
 
-const defineTool = <S extends z.ZodObject<z.ZodRawShape>>(def: ToolDef<S>): ToolDef<S> => def;
+/** 설명 끝에 도구 판(TOOL_VERSION_TAG)을 붙인다 — 도구마다 손으로 쓰지 않는다 */
+const defineTool = <S extends z.ZodObject<z.ZodRawShape>>(def: ToolDef<S>): ToolDef<S> => ({ ...def, description: `${def.description} ${TOOL_VERSION_TAG}` });
 
 export const text = (s: string): ToolResult => ({ content: [{ type: "text", text: s }] });
 export const json = (v: unknown): ToolResult => text(JSON.stringify(v, null, 2));
 export const fail = (msg: string): ToolResult => ({ content: [{ type: "text", text: msg }], isError: true });
+
+/**
+ * 모든 응답(오류 포함) 끝에 판 한 줄을 따로 덧붙인다 (register.ts 가 감싼다). 첫 content(JSON 객체·배열·문서)는 글자 그대로 두어
+ * 배열·마크다운 응답의 모양과 기존 파서가 깨지지 않게 한다.
+ */
+export const withServerVersion = (r: ToolResult): ToolResult => ({ ...r, content: [...r.content, { type: "text", text: `server_version: ${SERVER_VERSION}` }] });
+
+/**
+ * 앱 주소를 만드는 한 곳. 지금은 기존 주소(uuid) 그대로다.
+ * TODO(주소 조각 2): 새 주소 경로(대분류/과목/단원 키워드)가 운영에 나오면 앱의 주소 함수로 바꾼다 — 그 전에는 새 주소를 내보내지 않는다.
+ */
+const appUrl = (ctx: ToolContext, path: string): string => `https://${ctx.appHost}${path}`;
 
 const SUBJECT_MISSING = "과목을 찾을 수 없거나 볼 권한이 없습니다.";
 
@@ -101,6 +120,10 @@ const toExportQuestion = (q: Question): ExportQuestion => ({
 
 const statMap = (stats: QuestionStat[]) => new Map(stats.map((s) => [s.questionId, s]));
 
+/** 과목 키워드 경로. 대분류는 한 번 읽은 목록에서 찾는다(행마다 조회하지 않는다). 대분류가 있는데 못 찾으면 지어내지 않고 null */
+const categoryMap = (cats: Category[]) => new Map(cats.map((c) => [c.id, c]));
+const pathOfSubject = (s: Subject, cats: Map<string, Category>): string | null => subjectSlugPath(s.slug, s.categoryId ? (cats.get(s.categoryId) ?? { slug: null }) : null);
+
 // ---- 도구 ----
 
 const listSubjects = defineTool({
@@ -108,13 +131,18 @@ const listSubjects = defineTool({
   annotations: READ_ONLY,
   title: "과목 목록",
   description:
-    "내가 볼 수 있는 과목과 문항 수(subjects). 다른 도구의 subject_id 는 여기서 얻는다. 서버 정보(server_version, tool_count, tool_names)도 함께 돌려준다 — 지금 보이는 도구 수와 tool_count 가 다르면 도구 목록이 낡은 것이다 — 먼저 커넥터 설정에서 도구 목록 새로고침(ChatGPT: Plugins 의 Refresh, Claude: Refresh tools list)을 하고 새 대화를 연다. 그래도 옛 목록이면 그때 커넥터를 제거하고 다시 추가한다. (응답 형식 v2)",
+    "내가 볼 수 있는 과목과 문항 수(subjects). 다른 도구의 subject_id 는 여기서 얻는다. 과목마다 주소 키워드 slug, 대분류 category({name, slug} 또는 null), path(\"<대분류 키워드>/<과목 키워드>\", 대분류 없으면 etc, 키워드가 비면 null). 서버 정보(server_version, tool_count, tool_names)도 함께 돌려준다 — server_version 이 이 설명 끝의 도구 판과 다르거나 지금 보이는 도구 수와 tool_count 가 다르면 도구 목록이 낡은 것이다 — 먼저 커넥터 설정에서 도구 목록 새로고침(Claude: Refresh tools list, ChatGPT: 커넥터의 Refresh)을 하고 새 대화를 연다. 그래도 옛 목록이면 그때 커넥터를 제거하고 다시 추가한다. (응답 형식 v2)",
   inputSchema: z.object({}),
   async run(ctx) {
     // 문항 수는 과목 수와 상관없이 조회 한 번 (과목마다 RPC 를 부르면 58개가 한꺼번에 나갔다, 2026-12-26 성능 점검)
-    const [subjects, counts] = await Promise.all([ctx.catalog.listSubjects(), ctx.catalog.questionCountsBySubject()]);
+    // 대분류도 조회 한 번 (RLS: 읽을 수 있는 과목이 든 대분류만 보인다)
+    const [subjects, counts, categories] = await Promise.all([ctx.catalog.listSubjects(), ctx.catalog.questionCountsBySubject(), ctx.catalog.listCategories()]);
+    const cats = categoryMap(categories);
     const rows = subjects
-      .map((s) => ({ id: s.id, name: s.name, visibility: s.visibility, question_count: counts.get(s.id) ?? 0 }))
+      .map((s) => {
+        const c = s.categoryId ? cats.get(s.categoryId) : undefined;
+        return { id: s.id, name: s.name, visibility: s.visibility, question_count: counts.get(s.id) ?? 0, slug: s.slug ?? null, category: c ? { name: c.name, slug: c.slug ?? null } : null, path: pathOfSubject(s, cats) };
+      })
       .sort((a, b) => a.name.localeCompare(b.name, "ko"));
     return json({ ...serverInfo(), subjects: rows });
   },
@@ -124,7 +152,7 @@ const listUnits = defineTool({
   name: "list_units",
   annotations: READ_ONLY,
   title: "단원 트리",
-  description: "과목의 단원 트리. 단원마다 경로(path), 문항 수, 우선순위, 내 회독별 점수(round_scores: k번째 풀이에서 n개 중 correct개). (응답 형식 v2)",
+  description: "과목의 단원 트리. 단원마다 경로(path), 주소 키워드 slug 와 그 경로 slug_path(최상위부터, 비면 null 자리), 문항 수, 우선순위, 내 회독별 점수(round_scores: k번째 풀이에서 n개 중 correct개). (응답 형식 v2)",
   inputSchema: z.object({ subject_id: z.string().uuid() }),
   async run(ctx, { subject_id }) {
     const [units, counts, scores] = await Promise.all([ctx.catalog.listUnits(subject_id), ctx.catalog.questionCountsByUnit(subject_id), ctx.learning.unitRoundScores(subject_id)]);
@@ -140,6 +168,8 @@ const listUnits = defineTool({
         no: u.no,
         title: u.title,
         path: unitPathOf(units, u.id),
+        slug: u.slug ?? null,
+        slug_path: unitSlugPathOf(units, u.id),
         priority: u.priority,
         question_count: counts.get(u.id) ?? 0,
         round_scores: (rounds.get(u.id) ?? []).sort((a, b) => a.round - b.round),
@@ -167,11 +197,12 @@ const listQuestions = defineTool({
   async run(ctx, { subject_id, unit_id, filter, limit, offset, format, include_check }) {
     // 조회 오류(allRows 가 던진다)를 예외로 올리지 않고 도구 오류로 돌려준다
     try {
-      const [subject, units, idsR, stats] = await Promise.all([
+      const [subject, units, idsR, stats, categories] = await Promise.all([
         ctx.catalog.getSubject(subject_id),
         ctx.catalog.listUnits(subject_id),
         ctx.learning.savedBoxIds(subject_id, filter, { unitId: unit_id ?? null, includeCheck: include_check }),
         ctx.learning.questionStats(subject_id),
+        ctx.catalog.listCategories(),
       ]);
       if (!subject) return fail(SUBJECT_MISSING);
       if (!idsR.ok) return fail(idsR.error);
@@ -184,7 +215,7 @@ const listQuestions = defineTool({
       const built = buildSavedExport({ subjectName: subject.name, exportedAt: new Date().toISOString(), filterLabel: filter === "all" ? null : filter, units: units.map(toExportUnit), rows }, questionDocWriter);
       if (format === "markdown") return text(`total=${total} offset=${offset} returned=${rows.length}\n\n${built.markdown}`);
       const j = built.json as { questions: unknown[] };
-      return json({ total, offset, returned: rows.length, questions: j.questions });
+      return json({ total, offset, returned: rows.length, subject_path: pathOfSubject(subject, categoryMap(categories)), questions: j.questions });
     } catch (e) {
       return fail(e instanceof Error ? e.message : String(e));
     }
@@ -200,11 +231,11 @@ const getQuestion = defineTool({
   async run(ctx, { question_id, format }) {
     const [q] = await ctx.catalog.questionsByIds([question_id]);
     if (!q) return fail("문항을 찾을 수 없거나 볼 권한이 없습니다.");
-    const [subject, units, stats, notes] = await Promise.all([ctx.catalog.getSubject(q.subjectId), ctx.catalog.listUnits(q.subjectId), ctx.learning.questionStats(q.subjectId), ctx.learning.notesFor([question_id])]);
+    const [subject, units, stats, notes, categories] = await Promise.all([ctx.catalog.getSubject(q.subjectId), ctx.catalog.listUnits(q.subjectId), ctx.learning.questionStats(q.subjectId), ctx.learning.notesFor([question_id]), ctx.catalog.listCategories()]);
     const row: ExportRow = { q: toExportQuestion(q), r: recordFromStat(statMap(stats).get(question_id), notes.get(question_id) ?? null) };
     if (format === "markdown")
       return text(buildSavedExport({ subjectName: subject?.name ?? "", exportedAt: new Date().toISOString(), filterLabel: null, units: units.map(toExportUnit), rows: [row] }, questionDocWriter).markdown);
-    return json({ id: q.id, ...exportQuestionJson(subject?.name ?? "", units.map(toExportUnit), row) });
+    return json({ id: q.id, ...exportQuestionJson(subject?.name ?? "", units.map(toExportUnit), row), subject_path: subject ? pathOfSubject(subject, categoryMap(categories)) : null });
   },
 });
 
@@ -341,7 +372,7 @@ const searchSources = defineTool({
         vec_rank: h.vecRank,
         kw_rank: h.kwRank,
         content: h.content,
-        app_link: `https://${ctx.appHost}/sources/${h.sourceId}?chunk=${h.id}`,
+        app_link: appUrl(ctx, `/sources/${h.sourceId}?chunk=${h.id}`),
       })),
     });
   },
@@ -531,7 +562,7 @@ const exportContentTool = defineTool({
       kind,
       subject_id,
       format,
-      print_url: `https://${ctx.appHost}${printPathOfKind(kind, subject_id)}`,
+      print_url: appUrl(ctx, printPathOfKind(kind, subject_id)),
       total_items: all.length,
       offset,
       returned: items.length,

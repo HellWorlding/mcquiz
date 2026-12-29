@@ -75,6 +75,19 @@ export function unitPathOf(units: Unit[], unitId: string | null): string[] {
   return path;
 }
 
+/** 단원 키워드 경로 (최상위 → 해당 단원, unitPathOf 와 같은 길이). 키워드가 빈 단원은 null 자리. 모르면 [] */
+export function unitSlugPathOf(units: Unit[], unitId: string | null): (string | null)[] {
+  const byId = new Map(units.map((u) => [u.id, u]));
+  const path: (string | null)[] = [];
+  let cur = unitId ? byId.get(unitId) : undefined;
+  let guard = 0;
+  while (cur && guard++ < 10) {
+    path.unshift(cur.slug ?? null);
+    cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+  }
+  return path;
+}
+
 /** 자식이 없는 단원들 */
 export function leafUnits(units: Unit[]): Unit[] {
   return units.filter((u) => !units.some((c) => c.parentId === u.id));

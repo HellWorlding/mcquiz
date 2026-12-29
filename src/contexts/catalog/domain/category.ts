@@ -1,7 +1,7 @@
 import { err, ok, type Result } from "@/shared/result";
 
 /** 대분류: 과목을 묶는 갈래. 권한 칸이 없고, 읽을 수 있는 과목이 든 대분류만 보인다 (D-049) */
-export type Category = { id: string; name: string; sort: number; createdAt: string };
+export type Category = { id: string; name: string; sort: number; createdAt: string; /** 주소 키워드 (아직 안 채웠으면 null) */ slug?: string | null };
 
 /** 학습 모드: 첫 화면 2x2 에서 고르는 네 가지 */
 export type LearningMode = "roadmap" | "summary" | "practice" | "exam";

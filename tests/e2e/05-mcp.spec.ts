@@ -52,14 +52,19 @@ test.describe("5. MCP 2.0", () => {
     const session = init.session;
 
     const list = await rpc(request, token, "tools/list", {}, session);
-    const tools = (list.body.result?.tools ?? []) as { name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }[];
+    const tools = (list.body.result?.tools ?? []) as { name: string; description?: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }[];
     expect(tools.map((t) => t.name)).toEqual(TOOL_NAMES);
+    // 낡은 도구 목록 알림: 모든 설명 끝에 도구 판
+    expect(tools.filter((t) => !t.description?.endsWith(`(도구 판 ${SERVER_VERSION})`)).map((t) => t.name)).toEqual([]);
     // T-050: 프로토콜 응답에 힌트가 실린다 — 읽기 11개만 readOnlyHint, import_questions·import_content 만 destructiveHint
     expect(tools.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name)).toEqual(TOOL_NAMES.filter((n) => !["import_questions", "create_subject", "grant_member", "import_content"].includes(n)));
     expect(tools.filter((t) => t.annotations?.destructiveHint === true).map((t) => t.name)).toEqual(["import_questions", "import_content"]);
     expect(tools.map((t) => t.name)).toEqual(expect.arrayContaining(["list_subjects", "search_sources", "get_source", "import_questions"]));
 
-    const subjects = toolJson((await rpc(request, token, "tools/call", { name: "list_subjects", arguments: {} }, session)).body) as { server_version: string; tool_count: number; tool_names: string[]; subjects: { id: string }[] };
+    const called = await rpc(request, token, "tools/call", { name: "list_subjects", arguments: {} }, session);
+    // 모든 응답 끝에 판 한 줄이 따로 붙는다 (첫 content 는 JSON 그대로)
+    expect((called.body.result?.content as { text: string }[]).at(-1)?.text).toBe(`server_version: ${SERVER_VERSION}`);
+    const subjects = toolJson(called.body) as { server_version: string; tool_count: number; tool_names: string[]; subjects: { id: string }[] };
     // M7: 서버 정보의 도구 수·이름 = 실제 tools/list
     expect(subjects).toMatchObject({ server_version: SERVER_VERSION, tool_count: tools.length, tool_names: tools.map((t) => t.name) });
     const text = JSON.stringify(subjects.subjects);

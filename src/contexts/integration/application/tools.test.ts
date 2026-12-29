@@ -4,7 +4,7 @@ import type { CatalogApi, Question, Unit } from "@/contexts/catalog";
 import type { LearningApi, QuestionStat } from "@/contexts/learning";
 import type { KnowledgeApi, SearchHit } from "@/contexts/knowledge";
 import { parseQuestionDoc } from "@/contexts/catalog";
-import { IMPORT_BATCH_LIMIT, SERVER_INSTRUCTIONS, SERVER_VERSION, serverInfo, tools, TOOL_LIST, TOOL_NAMES, type ToolContext } from "./tools";
+import { fail, IMPORT_BATCH_LIMIT, json, SERVER_INSTRUCTIONS, SERVER_VERSION, serverInfo, text, tools, TOOL_LIST, TOOL_NAMES, TOOL_VERSION_TAG, withServerVersion, type ToolContext } from "./tools";
 
 /**
  * MCP 도구는 규칙 없이 세 컨텍스트 공개 API 를 부르고 JSON 으로 바꾼다.
@@ -77,7 +77,8 @@ function ctx(f: Fakes = {}): ToolContext {
   return {
     user: f.user ?? user,
     access: (f.access ?? {}) as ToolContext["access"],
-    catalog: (f.catalog ?? {}) as CatalogApi,
+    // 대분류는 기본으로 없음 (과목 경로를 쓰는 도구가 한 번 읽는다)
+    catalog: { listCategories: async () => [], ...f.catalog } as CatalogApi,
     learning: (f.learning ?? {}) as LearningApi,
     knowledge: (f.knowledge ?? {}) as KnowledgeApi,
     curriculum: (f.curriculum ?? {}) as ToolContext["curriculum"],
@@ -94,7 +95,7 @@ describe("도구 목록", () => {
   });
   it("M8 도구 집합 스냅숏: 이름 목록이 바뀌면 이 테스트가 깨진다 → SERVER_VERSION 을 올리고 여기 둘 다 고친다", () => {
     expect({ version: SERVER_VERSION, names: TOOL_NAMES.join(",") }).toEqual({
-      version: "2.9.0",
+      version: "2.10.0",
       names: "list_subjects,list_units,list_questions,get_question,search_questions,get_learning_summary,get_authoring_guide,import_questions,create_subject,grant_member,list_sources,search_sources,get_source,import_content,export_content",
     });
   });
@@ -114,6 +115,23 @@ describe("도구 목록", () => {
     expect(SERVER_INSTRUCTIONS).toContain("도구 목록 새로고침");
     expect(SERVER_INSTRUCTIONS.indexOf("새로고침")).toBeLessThan(SERVER_INSTRUCTIONS.indexOf("제거하고 다시 추가"));
     expect(SERVER_INSTRUCTIONS).toContain(`${IMPORT_BATCH_LIMIT}문항`);
+    expect(SERVER_INSTRUCTIONS).toContain("server_version");
+    expect(SERVER_INSTRUCTIONS).toContain("도구 판");
+  });
+  it("낡은 도구 목록 알림: 모든 도구 설명 끝에 도구 판, list_subjects 설명도 server_version 비교를 안내한다", () => {
+    expect(TOOL_VERSION_TAG).toBe("(도구 판 2.10.0)");
+    for (const t of TOOL_LIST) expect(t.description.endsWith(` ${TOOL_VERSION_TAG}`)).toBe(true);
+    expect(tools.list_subjects.description).toContain("server_version 이 이 설명 끝의 도구 판과 다르거나");
+    expect(tools.list_subjects.description.indexOf("새로고침")).toBeLessThan(tools.list_subjects.description.indexOf("제거하고 다시 추가"));
+  });
+  it("모든 응답(JSON 객체·배열·문서·오류) 끝에 server_version 한 줄을 따로 붙이고 첫 content 는 글자 그대로 둔다", () => {
+    for (const r of [json({ a: 1 }), json([1, 2]), text("# 문서"), fail("오류")]) {
+      const w = withServerVersion(r);
+      expect(w.content[0]).toEqual(r.content[0]);
+      expect(w.content).toHaveLength(2);
+      expect(w.content[1]).toEqual({ type: "text", text: `server_version: ${SERVER_VERSION}` });
+      expect(w.isError).toBe(r.isError);
+    }
   });
 });
 
@@ -125,11 +143,17 @@ describe("list_questions", () => {
     const questionsByIds = vi.fn(async (ids: string[]) => ids.map((id) => questions.find((q) => q.id === id)!));
     const notesFor = vi.fn(async (ids: string[]) => new Map(ids.filter((id) => id === qid(1)).map((id) => [id, "메모 1"])));
     const c = ctx({
-      catalog: { getSubject: async () => ({ id: SUBJECT, name: "과목", visibility: "public", createdAt: "", examOnly: false }), listUnits: async () => units, questionsByIds },
+      catalog: { getSubject: async () => ({ id: SUBJECT, name: "과목", visibility: "public", createdAt: "", examOnly: false, categoryId: "c1", slug: "intro" }), listUnits: async () => units, questionsByIds, listCategories: async () => [{ id: "c1", name: "갈래", sort: 1, createdAt: "", slug: "group" }] },
       learning: { savedBoxIds, questionStats: async () => stats, notesFor },
     });
     return { c, savedBoxIds, questionsByIds, notesFor };
   }
+
+  it("JSON 응답 맨 위에 과목 경로 subject_path (문항 모양은 그대로)", async () => {
+    const out = parse(await tools.list_questions.run(fakes().c, { subject_id: SUBJECT, filter: "all", limit: 1, offset: 0, format: "json", include_check: true }));
+    expect(out.subject_path).toBe("group/intro");
+    expect(out.questions[0]).not.toHaveProperty("subject_path");
+  });
 
   it("저장함 id 조회가 던져도 예외 대신 도구 오류로 돌려준다", async () => {
     const { c } = fakes();
@@ -215,6 +239,7 @@ describe("get_question", () => {
     const out = parse(await tools.get_question.run(c, { question_id: qid(1), format: "json" }));
     expect(out).toMatchObject({ id: qid(1), subject: "과목", unit_path: ["Learning", "1강 - 기초"], format: "plain", my_record: { attempts: 1, last_result: "correct", note: "메모" } });
     expect(out).not.toHaveProperty("needs_review"); // JSON 모양은 그대로
+    expect(out.subject_path).toBeNull(); // 과목 키워드가 아직 없다
     expect((await tools.get_question.run(c, { question_id: qid(9), format: "json" })).isError).toBe(true);
     // D-023 markdown: 문항 마크다운 문서 한 문항 + 풀이 기록
     const md = (await tools.get_question.run(c, { question_id: qid(1), format: "markdown" })).content[0].text;
@@ -424,7 +449,7 @@ describe("list_subjects / get_source", () => {
       catalog: {
         listSubjects: async () => [
           { id: "s2", name: "나", visibility: "restricted", createdAt: "", examOnly: false },
-          { id: "s1", name: "가", visibility: "public", createdAt: "", examOnly: false },
+          { id: "s1", name: "가", visibility: "public", createdAt: "", examOnly: false, slug: "alpha" },
         ],
         questionCountsBySubject,
         questionCountsByUnit,
@@ -433,17 +458,49 @@ describe("list_subjects / get_source", () => {
     const out = await tools.list_subjects.run(c, {});
     expect(questionCountsBySubject).toHaveBeenCalledTimes(1);
     expect(questionCountsByUnit).not.toHaveBeenCalled();
-    // 응답 글자(필드 순서 포함)가 예전 과목별 조회 때와 똑같다
+    // 응답 글자(필드 순서 포함): 예전 네 칸 뒤에 주소 키워드 칸이 붙는다 (s1 은 대분류 없음 → etc, s2 는 키워드 없음 → null)
     const expected = {
       server_version: SERVER_VERSION,
       tool_count: 15,
       tool_names: TOOL_NAMES,
       subjects: [
-        { id: "s1", name: "가", visibility: "public", question_count: 5 },
-        { id: "s2", name: "나", visibility: "restricted", question_count: 0 },
+        { id: "s1", name: "가", visibility: "public", question_count: 5, slug: "alpha", category: null, path: "etc/alpha" },
+        { id: "s2", name: "나", visibility: "restricted", question_count: 0, slug: null, category: null, path: null },
       ],
     };
     expect(out.content[0].text).toBe(JSON.stringify(expected, null, 2));
+  });
+
+  it("list_subjects 경로: 대분류 키워드/과목 키워드, 대분류 키워드가 비거나 대분류를 못 찾으면 null, 대분류 조회는 한 번", async () => {
+    const listCategories = vi.fn(async () => [
+      { id: "c1", name: "갈래 하나", sort: 1, createdAt: "", slug: "group-one" },
+      { id: "c2", name: "갈래 둘", sort: 2, createdAt: "", slug: null },
+    ]);
+    const subj = (id: string, categoryId: string | null, slug: string | null) => ({ id, name: `과목 ${id}`, visibility: "public" as const, createdAt: "", examOnly: false, categoryId, slug });
+    const c = ctx({
+      catalog: { listSubjects: async () => [subj("a", "c1", "first"), subj("b", "c2", "second"), subj("c", "c9", "third"), subj("d", null, "fourth"), subj("e", "c1", null)], questionCountsBySubject: async () => new Map(), listCategories },
+    });
+    const rows = parse(await tools.list_subjects.run(c, {})).subjects as { id: string; slug: string | null; category: unknown; path: string | null }[];
+    expect(listCategories).toHaveBeenCalledTimes(1);
+    expect(rows.map((r) => [r.id, r.slug, r.category, r.path])).toEqual([
+      ["a", "first", { name: "갈래 하나", slug: "group-one" }, "group-one/first"],
+      ["b", "second", { name: "갈래 둘", slug: null }, null],
+      ["c", "third", null, null],
+      ["d", "fourth", null, "etc/fourth"],
+      ["e", null, { name: "갈래 하나", slug: "group-one" }, null],
+    ]);
+  });
+
+  it("list_units: 단원마다 slug 와 최상위부터의 slug_path (비면 null 자리)", async () => {
+    const c = ctx({
+      catalog: { listUnits: async () => [{ ...units[0], slug: "learning" }, units[1]], questionCountsByUnit: async () => new Map() },
+      learning: { unitRoundScores: async () => [] },
+    });
+    const rows = parse(await tools.list_units.run(c, { subject_id: SUBJECT })) as { id: string; slug: string | null; slug_path: (string | null)[] }[];
+    expect(rows.map((r) => [r.id, r.slug, r.slug_path])).toEqual([
+      [UNIT_A, "learning", ["learning"]],
+      [UNIT_A1, null, ["learning", null]],
+    ]);
   });
 
   it("get_source: knowledge.getSource + readChunks(from_ord, count) → source/from_ord/next_ord/chunks", async () => {

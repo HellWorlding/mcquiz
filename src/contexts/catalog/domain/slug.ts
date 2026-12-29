@@ -11,8 +11,10 @@ const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 /** JS \s 와 Postgres \s 가 다르므로 유니코드 공백을 먼저 보통 공백으로 바꾸고, 공백·숫자는 명시한다 (SQL 과 같은 문자 집합) */
 const UNICODE_SPACE = /[\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]/g;
 const LEAD_NO = /^[ \t\n\v\f\r]*([0-9]{1,3})[ \t\n\v\f\r]*(장|강)/;
+/** 대분류 없는 과목 묶음("기타")의 주소 구간 */
+export const NO_CATEGORY_SLUG = "etc";
 /** 대분류 키워드로 쓸 수 없는 값: etc 는 대분류 없는 과목 묶음("기타") 자리 (DB 검사 categories_slug_reserved_check) */
-export const RESERVED_CATEGORY_SLUGS: readonly string[] = ["etc"];
+export const RESERVED_CATEGORY_SLUGS: readonly string[] = [NO_CATEGORY_SLUG];
 /** 단원 키워드로 쓸 수 없는 값: lesson 은 레슨 주소 구간 `…/<단원>/lesson/<레슨>` 자리 (DB 검사 units_slug_reserved_check) */
 export const RESERVED_UNIT_SLUGS: readonly string[] = ["lesson"];
 /** 종류별 예약어인가 (DB 의 free_slug 도 쓰인 것으로 본다) */
@@ -109,4 +111,14 @@ export function checkSlugPlan(rows: SlugRow[], plan: { kind: SlugKind; id: strin
     else owners.set(at, r.id);
   }
   return { changes, unchanged, errors };
+}
+
+/**
+ * 과목 키워드 경로 `<대분류 키워드>/<과목 키워드>`. 대분류가 없는 과목(category=null)은 `etc/<과목 키워드>`.
+ * 과목이나 대분류 키워드가 아직 비었으면 null (경로를 지어내지 않는다).
+ */
+export function subjectSlugPath(subjectSlug: string | null | undefined, category: { slug?: string | null } | null): string | null {
+  if (!subjectSlug) return null;
+  if (category === null) return `${NO_CATEGORY_SLUG}/${subjectSlug}`;
+  return category.slug ? `${category.slug}/${subjectSlug}` : null;
 }

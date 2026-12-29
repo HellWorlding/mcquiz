@@ -1,6 +1,6 @@
 import type { AuthInfo, McpServer } from "@modelcontextprotocol/server";
 import type { Result } from "@/shared/result";
-import { fail, TOOL_LIST, type ToolContext, type ToolResult } from "../application/tools";
+import { fail, TOOL_LIST, withServerVersion, type ToolContext, type ToolResult } from "../application/tools";
 import { revalidatePublicOverview } from "@/contexts/catalog/server";
 import { toolContextFromAuth } from "./make-apis";
 
@@ -30,6 +30,7 @@ let loggedRegistration = false;
  * MCP 서버에 도구 15개(TOOL_LIST)를 등록한다. v1 의 11개 + create_subject, grant_member, import_content, export_content (종류 kind 는 tools.ts 의 표로 늘린다 — 이름·개수는 그대로). 응답 형식은 v2.
  * 모든 조회는 사용자 토큰 클라이언트로 하므로 RLS 가 그대로 적용된다 (볼 수 없는 과목은 애초에 안 나온다).
  * 프로세스(서버 인스턴스)마다 처음 한 번 `[mcp] tools registered: 15` 을 남긴다 — 런타임 로그에서 배포된 도구 수를 확인하려고 (F7).
+ * 모든 응답(시간 초과·인증 실패 포함) 끝에 server_version 한 줄을 붙인다 — 도구 설명의 도구 판과 비교해 낡은 도구 목록을 알아챈다.
  */
 export function registerTools(server: McpServer, makeContext: ToolContextFactory = toolContextFromAuth): void {
   if (!loggedRegistration) {
@@ -38,7 +39,7 @@ export function registerTools(server: McpServer, makeContext: ToolContextFactory
   }
   for (const tool of TOOL_LIST) {
     server.registerTool(tool.name, { title: tool.title, description: tool.description, inputSchema: tool.inputSchema, annotations: tool.annotations }, async (args, ctx) =>
-      timed(tool.name, async () => {
+      withServerVersion(await timed(tool.name, async () => {
         const c = await makeContext(ctx.http?.authInfo);
         if (!c.ok) return fail(c.error);
         const r = await tool.run(c.data, args);
@@ -46,7 +47,7 @@ export function registerTools(server: McpServer, makeContext: ToolContextFactory
         // 검사(check)만 한 호출도 비우지만 다음 요청 한 번이 새로 읽을 뿐이다
         if (!tool.annotations.readOnlyHint && !r.isError) revalidatePublicOverview();
         return r;
-      }),
+      })),
     );
   }
 }

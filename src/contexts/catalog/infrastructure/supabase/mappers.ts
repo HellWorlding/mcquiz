@@ -3,9 +3,9 @@ import { singleCorrectOrd } from "../../domain/answer";
 import type { Category, ModeOverviewRow } from "../../domain/category";
 import type { Choice, Collection, CollectionScope, Question, QuestionSet, Subject, Unit, Visibility } from "../../domain/types";
 
-export const toSubject = (r: Row<"catalog", "subjects">): Subject => ({ id: r.id, name: r.name, visibility: r.visibility as Visibility, createdAt: r.created_at, ownerId: r.owner_id, examOnly: r.exam_only, categoryId: r.category_id, shortName: r.short_name });
+export const toSubject = (r: Row<"catalog", "subjects">): Subject => ({ id: r.id, name: r.name, visibility: r.visibility as Visibility, createdAt: r.created_at, ownerId: r.owner_id, examOnly: r.exam_only, categoryId: r.category_id, shortName: r.short_name, slug: r.slug });
 
-export const toUnit = (r: Row<"catalog", "units">): Unit => ({ id: r.id, subjectId: r.subject_id, parentId: r.parent_id, no: r.no, title: r.title, sort: r.sort, priority: r.priority });
+export const toUnit = (r: Row<"catalog", "units">): Unit => ({ id: r.id, subjectId: r.subject_id, parentId: r.parent_id, no: r.no, title: r.title, sort: r.sort, priority: r.priority, slug: r.slug });
 
 type ChoiceRow = Pick<Row<"catalog", "choices">, "ord" | "text" | "explanation" | "is_correct">;
 
@@ -72,7 +72,7 @@ export function check(res: { error: { message: string } | null }): void {
   if (res.error) throw new Error(res.error.message);
 }
 
-export const toCategory = (r: Row<"catalog", "categories">): Category => ({ id: r.id, name: r.name, sort: r.sort, createdAt: r.created_at });
+export const toCategory = (r: Row<"catalog", "categories">): Category => ({ id: r.id, name: r.name, sort: r.sort, createdAt: r.created_at, slug: r.slug });
 
 type OverviewRow = { mode: string; category_id: string | null; category_name: string | null; category_sort: number | null; subject_id: string; subject_name: string; short_name: string | null; visibility: string; exam_only: boolean; content_count: number };
 /** 생성된 타입은 함수 결과 열을 전부 non-null 로 적지만, 대분류 없는 과목은 category_* 와 short_name 이 null 이다 */
