@@ -65,7 +65,7 @@ export function TapedDoorArt({ className }: { className?: string }) {
       <circle cx="170" cy="112" r="6" fill="#78350f" />
       <g transform="rotate(-16 140 98)">
         <rect x="28" y="84" width="224" height="30" fill="#facc15" stroke="#16181d" strokeWidth="2.5" />
-        <text x="140" y="105" textAnchor="middle" fontSize="15" fontWeight="800" fill="#16181d" letterSpacing="3">관계자 외 출입금지</text>
+        <text x="178" y="105" textAnchor="middle" fontSize="15" fontWeight="800" fill="#16181d" letterSpacing="1">관계자 외 출입금지</text>
       </g>
       <g transform="rotate(14 140 138)">
         <rect x="40" y="124" width="200" height="26" fill="#facc15" stroke="#16181d" strokeWidth="2.5" />
