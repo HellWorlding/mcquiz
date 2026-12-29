@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkSlugPlan, isSlug, slugBase, slugWords, uniqueSlug, type SlugRow } from "./slug";
+import { checkSlugPlan, isReservedSlug, isSlug, slugBase, slugWords, uniqueSlug, type SlugRow } from "./slug";
 
 const ID = "3f9a0c12-0000-4000-8000-000000000000";
 
@@ -61,6 +61,14 @@ describe("주소 키워드 (Slug)", () => {
     expect(uniqueSlug("my-notes", (s) => s === "my-notes")).toBe("my-notes-2");
   });
 
+  it("예약어: 대분류 etc, 단원 lesson (다른 종류에서는 쓸 수 있다)", () => {
+    expect(isReservedSlug("category", "etc")).toBe(true);
+    expect(isReservedSlug("unit", "lesson")).toBe(true);
+    expect(isReservedSlug("unit", "etc")).toBe(false);
+    expect(isReservedSlug("lesson", "lesson")).toBe(false);
+    expect(uniqueSlug(slugBase("unit", { name: "Lesson", id: ID }), (s) => isReservedSlug("unit", s))).toBe("lesson-2");
+  });
+
   it("겹치면 -2, -3 을 붙이고 60자를 넘지 않는다", () => {
     const taken = new Set(["indexes", "indexes-2"]);
     expect(uniqueSlug("joins", (s) => taken.has(s))).toBe("joins");
@@ -111,8 +119,10 @@ describe("주소 키워드 (Slug)", () => {
         { kind: "subject", id: "s2", slug: "alpha" },
         { kind: "subject", id: "s1", slug: "my-alpha" },
         { kind: "category", id: "c1", slug: "etc" },
+        { kind: "unit", id: "u2", slug: "lesson" },
       ]);
-      expect(r.errors).toHaveLength(6);
+      expect(r.errors).toHaveLength(7);
+      expect(r.errors.filter((e) => e.includes("예약어"))).toHaveLength(2);
       expect(r.errors.join("\n")).toMatch(/예약어/);
       expect(r.errors.join("\n")).toMatch(/개인 과목 전용/);
       expect(r.errors.join("\n")).toMatch(/겹침/);

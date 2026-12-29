@@ -24,7 +24,7 @@ drop function if exists catalog.apply_slugs(jsonb);
 drop function if exists catalog.slug_trigger();
 drop function if exists catalog.free_slug(text, uuid, jsonb, text);
 drop function if exists catalog.slug_base(text, text, int, uuid, boolean);
-drop function if exists catalog.resolve_old_slug(text, uuid, text);
+drop function if exists catalog.resolve_old_slug(text, text, uuid);
 drop table if exists catalog.slug_history;
 alter table catalog.categories drop column if exists slug;
 alter table catalog.subjects drop column if exists slug;

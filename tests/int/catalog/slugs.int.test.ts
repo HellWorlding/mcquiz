@@ -50,6 +50,9 @@ describe("주소 키워드 (slug)", () => {
     await unit(s.id, "Beta");
     expect((await cat.from("units").update({ slug: "Bad Slug" }).eq("id", a.id)).error?.code).toBe("23514");
     expect((await cat.from("units").update({ slug: "beta" }).eq("id", a.id)).error?.code).toBe("23505");
+    // lesson 은 레슨 주소 구간이라 단원 키워드로 예약: 직접 넣으면 거부, 제목이 Lesson 이면 lesson-2
+    expect((await cat.from("units").update({ slug: "lesson" }).eq("id", a.id)).error?.code).toBe("23514");
+    expect((await unit(s.id, "Lesson")).slug).toBe("lesson-2");
   });
 
   it("레슨은 같은 단원 안에서 고유하고 제목 앞 `5강` 을 l05 로 쓴다", async () => {
@@ -136,7 +139,15 @@ describe("주소 키워드 (slug)", () => {
     expect(bad.error).not.toBeNull();
     const { data } = await cat.from("units").select("id, slug").in("id", [a.id, b.id]);
     expect(Object.fromEntries(data!.map((u) => [u.id, u.slug]))).toEqual({ [a.id]: b.slug, [b.id]: a.slug });
+    // 같은 id 두 번·없는 id·개인 과목의 단원은 함수가 오류로 거부한다(아무것도 바뀌지 않음)
+    expect((await cat.rpc("apply_slugs", { p: { units: [{ id: a.id, slug: "x-one" }, { id: a.id, slug: "x-two" }] } })).error).not.toBeNull();
+    expect((await cat.rpc("apply_slugs", { p: { units: [{ id: crypto.randomUUID(), slug: "x-one" }] } })).error).not.toBeNull();
     const u = await userDb(`slug-apply-${tag}@example.com`);
+    const { data: mine, error: mErr } = await cat.from("subjects").insert({ name: `Apply Personal ${tag}`, visibility: "personal", owner_id: u.id }).select("id").single();
+    if (mErr) throw mErr;
+    cleanups.push(async () => void (await cat.from("subjects").delete().eq("id", mine.id)));
+    const pu = await unit(mine.id, "Personal Unit");
+    expect((await cat.rpc("apply_slugs", { p: { units: [{ id: pu.id, slug: "x-one" }] } })).error).not.toBeNull();
     expect((await u.db.schema("catalog").rpc("apply_slugs", { p: swap })).error).not.toBeNull();
     expect((await u.db.schema("catalog").rpc("fill_missing_slugs", { p_dry_run: true })).error).not.toBeNull();
   });

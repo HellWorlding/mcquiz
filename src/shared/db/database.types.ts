@@ -546,7 +546,7 @@ isOneToOne: false
             }[]
                            },
 "resolve_old_slug":
-{ Args: { "p_kind": string,"p_scope": string | null,"p_slug": string }; Returns: string
+{ Args: { "p_kind": string,"p_scope"?: string,"p_slug": string }; Returns: string
                            },
 "slug_base":
 { Args: { "p_id": string,"p_kind": string,"p_name": string,"p_no": number,"p_personal"?: boolean }; Returns: string

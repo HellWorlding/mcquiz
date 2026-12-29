@@ -22,10 +22,11 @@ let hiddenSlugs = { subject: "", category: "", unit: "", unitScope: "", lesson: 
 const probes: Probe[] = [
   { name: "catalog.categories 표", run: (db) => db.schema("catalog").from("categories").select("*") },
   { name: "catalog.subjects 표 (category_id·short_name 포함)", run: (db) => db.schema("catalog").from("subjects").select("*") },
+  { name: "catalog.units 표 (slug 포함)", run: (db) => db.schema("catalog").from("units").select("*") },
   { name: "catalog.slug_history 표 (옛 주소 키워드)", run: (db) => db.schema("catalog").from("slug_history").select("*") },
   { name: "curriculum.slug_history 표 (레슨 옛 주소 키워드)", run: (db) => db.schema("curriculum").from("slug_history").select("*") },
-  { name: "catalog.resolve_old_slug(제한 과목 옛 키워드)", run: (db) => db.schema("catalog").rpc("resolve_old_slug", { p_kind: "subject", p_scope: null, p_slug: hiddenSlugs.subject }) },
-  { name: "catalog.resolve_old_slug(제한 대분류 옛 키워드)", run: (db) => db.schema("catalog").rpc("resolve_old_slug", { p_kind: "category", p_scope: null, p_slug: hiddenSlugs.category }) },
+  { name: "catalog.resolve_old_slug(제한 과목 옛 키워드)", run: (db) => db.schema("catalog").rpc("resolve_old_slug", { p_kind: "subject", p_slug: hiddenSlugs.subject }) },
+  { name: "catalog.resolve_old_slug(제한 대분류 옛 키워드)", run: (db) => db.schema("catalog").rpc("resolve_old_slug", { p_kind: "category", p_slug: hiddenSlugs.category }) },
   { name: "catalog.resolve_old_slug(제한 과목 단원 옛 키워드)", run: (db) => db.schema("catalog").rpc("resolve_old_slug", { p_kind: "unit", p_scope: hiddenSlugs.unitScope, p_slug: hiddenSlugs.unit }) },
   { name: "curriculum.resolve_old_lesson_slug(제한 과목 레슨 옛 키워드)", run: (db) => db.schema("curriculum").rpc("resolve_old_lesson_slug", { p_unit: hiddenSlugs.lessonUnit, p_slug: hiddenSlugs.lesson }) },
   { name: "catalog.mode_overview()", run: (db) => db.schema("catalog").rpc("mode_overview") },
@@ -250,8 +251,8 @@ describe("제한 과목 누출 검사", () => {
 
   it("옛 주소 키워드: 외부인·anon 은 찾지 못하고(anon 은 실행 권한 없음), 멤버는 찾는다", async () => {
     const find = (db: Client) => Promise.all([
-      db.schema("catalog").rpc("resolve_old_slug", { p_kind: "subject", p_scope: null, p_slug: hiddenSlugs.subject }),
-      db.schema("catalog").rpc("resolve_old_slug", { p_kind: "category", p_scope: null, p_slug: hiddenSlugs.category }),
+      db.schema("catalog").rpc("resolve_old_slug", { p_kind: "subject", p_slug: hiddenSlugs.subject }),
+      db.schema("catalog").rpc("resolve_old_slug", { p_kind: "category", p_slug: hiddenSlugs.category }),
       db.schema("catalog").rpc("resolve_old_slug", { p_kind: "unit", p_scope: hiddenSlugs.unitScope, p_slug: hiddenSlugs.unit }),
       db.schema("curriculum").rpc("resolve_old_lesson_slug", { p_unit: hiddenSlugs.lessonUnit, p_slug: hiddenSlugs.lesson }),
     ]);

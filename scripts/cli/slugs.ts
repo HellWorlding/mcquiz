@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { allRows } from "@/shared/paginate";
 import type { Json } from "@/shared/db/database.types";
-import { checkSlugPlan, slugBase, uniqueSlug, RESERVED_CATEGORY_SLUGS, type SlugKind, type SlugRow } from "@/contexts/catalog";
+import { checkSlugPlan, isReservedSlug, slugBase, uniqueSlug, type SlugKind, type SlugRow } from "@/contexts/catalog";
 import { cliDeps, type Cli } from "./_deps";
 import { fail, parseArgs, summary } from "./_io";
 
@@ -57,7 +57,7 @@ function suggest(items: Item[]): Map<string, string> {
   const out = new Map<string, string>();
   for (const i of items) {
     if (i.slug) continue;
-    const taken = (c: string) => used.has(`${i.kind}|${i.scope}|${c}`) || (i.kind === "category" && RESERVED_CATEGORY_SLUGS.includes(c));
+    const taken = (c: string) => used.has(`${i.kind}|${i.scope}|${c}`) || isReservedSlug(i.kind, c);
     const s = uniqueSlug(slugBase(i.kind, { name: i.name, no: i.no, id: i.id }), taken);
     used.add(`${i.kind}|${i.scope}|${s}`);
     out.set(i.id, s);
