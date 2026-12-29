@@ -9,6 +9,8 @@ const WORDS_MAX = 4;
 const WORDS_CHARS = 40;
 const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const LEAD_NO = /^\s*(\d{1,3})\s*(장|강)/;
+/** 개인 과목 키워드 앞머리. 공개·제한 과목은 이것으로 시작할 수 없다 */
+export const PERSONAL_PREFIX = "my-";
 const NO_WORDS = new Set(["chapter", "ch", "unit", "lesson", "part", "day", "set"]);
 
 export const isSlug = (s: string) => s.length <= SLUG_MAX && SLUG_RE.test(s);
@@ -29,18 +31,24 @@ function numberOf(kind: SlugKind, name: string, no: number | null | undefined): 
 /**
  * 기본 키워드: 낱말 4개·40자까지, 단원은 `ch01-`, 레슨은 `l05-` 를 앞에 붙인다(제목 앞 번호 낱말은 뺀다).
  * 남는 영어가 없으면 `ch01`·`l05`, 번호도 없으면 `u-<id 앞 6자>`.
+ * 과목: 개인 과목은 `my-<기본>`, 다른 과목은 앞의 `my` 낱말을 뗀다(`my-` 는 개인 과목 전용, DB 검사 subjects_slug_personal_check).
  */
-export function slugBase(kind: SlugKind, item: { name: string; no?: number | null; id: string }): string {
+export function slugBase(kind: SlugKind, item: { name: string; no?: number | null; id: string; personal?: boolean }): string {
   const n = numberOf(kind, item.name, item.no);
   let w = slugWords(item.name);
   if (n !== null && w.length >= 2 && NO_WORDS.has(w[0]) && /^\d+$/.test(w[1]) && +w[1] === n) w = w.slice(2);
   else if (n !== null && w.length >= 1 && /^\d+$/.test(w[0]) && +w[0] === n) w = w.slice(1);
   w = w.slice(0, WORDS_MAX);
   while (w.join("-").length > WORDS_CHARS && w.length > 1) w = w.slice(0, -1);
-  const words = w.join("-").slice(0, WORDS_CHARS);
+  let words = w.join("-").slice(0, WORDS_CHARS);
+  const fallback = `u-${item.id.toLowerCase().replace(/-/g, "").slice(0, 6)}`;
+  if (kind === "subject") {
+    while (words === "my" || words.startsWith("my-")) words = words.slice(3);
+    if (item.personal) return `${PERSONAL_PREFIX}${words || fallback}`;
+  }
   const prefix = n === null ? "" : `${kind === "unit" ? "ch" : "l"}${n < 10 ? `0${n}` : n}`;
   if (prefix && words) return `${prefix}-${words}`;
-  return prefix || words || `u-${item.id.toLowerCase().replace(/-/g, "").slice(0, 6)}`;
+  return prefix || words || fallback;
 }
 
 /** 같은 범위에서 겹치면 `-2`, `-3` … (60자를 넘지 않게 앞을 줄인다) */
@@ -71,6 +79,7 @@ export function checkSlugPlan(rows: SlugRow[], plan: { kind: SlugKind; id: strin
     const row = byId.get(key(p));
     if (!row) errors.push(`${p.kind} ${p.id}: 없는 항목`);
     else if (!isSlug(p.slug)) errors.push(`${p.kind} ${p.id}: 형식이 틀림 "${p.slug}" (소문자·숫자·하이픈, ${SLUG_MAX}자 안)`);
+    else if (p.kind === "subject" && p.slug.startsWith(PERSONAL_PREFIX)) errors.push(`subject ${p.id}: "${PERSONAL_PREFIX}" 는 개인 과목 전용 "${p.slug}"`);
     else if (seen.has(key(p))) errors.push(`${p.kind} ${p.id}: 두 번 나옴`);
     else {
       seen.add(key(p));

@@ -66,6 +66,47 @@ describe("주소 키워드 (slug)", () => {
     expect(data.map((l) => l.slug).sort()).toEqual(["l05-query-planning", "l05-query-planning-2"]);
   });
 
+  it("레슨의 옛 키워드는 curriculum.slug_history 에 남고, 그 레슨을 읽을 수 있는 사람만 찾는다", async () => {
+    const s = await tempSubject("public"); cleanups.push(s.cleanup);
+    const u = await unit(s.id, "History Unit");
+    const cur = admin.schema("curriculum");
+    const { data: lessons, error } = await cur.from("lessons").insert([
+      { subject_id: s.id, unit_id: u.id, title: "Published Lesson", status: "published" },
+      { subject_id: s.id, unit_id: u.id, title: "Draft Lesson", track_id: (await cur.from("tracks").insert({ subject_id: s.id, name: `초안 트랙 ${tag}` }).select("id").single()).data!.id },
+    ]).select("id, slug").order("title", { ascending: false });
+    if (error) throw error;
+    for (const l of lessons) {
+      const r = await cur.from("lessons").update({ slug: `${l.slug}-new` }).eq("id", l.id);
+      if (r.error) throw r.error;
+    }
+    const { data: hist } = await cur.from("slug_history").select("entity_id, scope_id, old_slug").eq("scope_id", u.id).order("old_slug");
+    expect(hist).toEqual([
+      { entity_id: lessons[1].id, scope_id: u.id, old_slug: "draft-lesson" },
+      { entity_id: lessons[0].id, scope_id: u.id, old_slug: "published-lesson" },
+    ]);
+    expect((await cat.from("slug_history").select("id").in("entity_id", lessons.map((l) => l.id))).data).toEqual([]);
+    const user = await userDb(`slug-lesson-${tag}@example.com`);
+    const c = user.db.schema("curriculum");
+    expect((await c.rpc("resolve_old_lesson_slug", { p_unit: u.id, p_slug: "published-lesson" })).data).toBe(lessons[0].id);
+    expect((await c.rpc("resolve_old_lesson_slug", { p_unit: u.id, p_slug: "draft-lesson" })).data).toBeNull();
+    expect((await c.from("slug_history").insert({ entity_id: lessons[0].id, scope_id: u.id, old_slug: "fake" })).error).not.toBeNull();
+  });
+
+  it("개인 과목은 my-<기본> 을 받고, 공개·제한 과목은 my- 로 시작할 수 없다", async () => {
+    const owner = await userDb(`slug-owner-${tag}@example.com`);
+    const name = `Shared Name ${tag}`;
+    const { data: pub, error: pErr } = await cat.from("subjects").insert({ name, visibility: "public" }).select("id, slug").single();
+    if (pErr) throw pErr;
+    cleanups.push(async () => void (await cat.from("subjects").delete().eq("id", pub.id)));
+    const { data: mine, error: mErr } = await cat.from("subjects").insert({ name, visibility: "personal", owner_id: owner.id }).select("id, slug").single();
+    if (mErr) throw mErr;
+    cleanups.push(async () => void (await cat.from("subjects").delete().eq("id", mine.id)));
+    expect(pub.slug).toBe(slugBase("subject", { name, id: pub.id }));
+    expect(mine.slug).toBe(slugBase("subject", { name, id: mine.id, personal: true }));
+    expect(mine.slug).toBe(`my-${pub.slug}`);
+    expect((await cat.from("subjects").update({ slug: "my-taken" }).eq("id", pub.id)).error?.code).toBe("23514");
+  });
+
   it("옛 키워드는 그 항목을 읽을 수 있는 사람만 찾는다 (표·함수 모두), 사용자는 기록 표에 쓸 수 없다", async () => {
     const pub = await tempSubject("public"); cleanups.push(pub.cleanup);
     const hidden = await tempSubject("restricted"); cleanups.push(hidden.cleanup);

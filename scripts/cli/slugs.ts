@@ -21,26 +21,30 @@ const KINDS = Object.keys(GROUPS) as SlugKind[];
 
 type Item = SlugRow & { name: string; no: number | null; parent: string | null; sort: number };
 
-/** 네 표를 끝까지 읽어 종류·범위·이름·부모를 붙인다 (service role 이라 제한·개인 과목도 모두) */
+/**
+ * 네 표를 끝까지 읽어 종류·범위·이름·부모를 붙인다 (service role 이라 제한 과목도 모두).
+ * 개인 과목과 그 단원·레슨은 뺀다: 이름이 다른 사용자의 데이터이고, 키워드는 트리거가 my- 로 만든다(공개·제한 과목과 겹칠 수 없다).
+ */
 async function load(cli: Cli): Promise<Item[]> {
   const cat = cli.db.schema("catalog");
   const [cats, subs, units, lessons] = await Promise.all([
     allRows((a, b) => cat.from("categories").select("id, name, slug, sort").order("id").range(a, b)),
-    allRows((a, b) => cat.from("subjects").select("id, name, slug, category_id").order("id").range(a, b)),
+    allRows((a, b) => cat.from("subjects").select("id, name, slug, category_id").is("owner_id", null).order("id").range(a, b)),
     allRows((a, b) => cat.from("units").select("id, subject_id, parent_id, title, no, slug, sort").order("id").range(a, b)),
     allRows((a, b) => cli.db.schema("curriculum").from("lessons").select("id, subject_id, unit_id, title, slug").order("id").range(a, b)),
   ]);
   const catName = new Map(cats.map((c) => [c.id, c.name]));
   const subName = new Map(subs.map((s) => [s.id, s.name]));
-  const unitTitle = new Map(units.map((u) => [u.id, u.title]));
+  const shared = { units: units.filter((u) => subName.has(u.subject_id)), lessons: lessons.filter((l) => subName.has(l.subject_id)) };
+  const unitTitle = new Map(shared.units.map((u) => [u.id, u.title]));
   return [
     ...cats.map((c) => ({ kind: "category" as const, id: c.id, scope: "", slug: c.slug, name: c.name, no: null, parent: null, sort: c.sort })),
     ...subs.map((s) => ({ kind: "subject" as const, id: s.id, scope: "", slug: s.slug, name: s.name, no: null, parent: s.category_id ? (catName.get(s.category_id) ?? null) : null, sort: 0 })),
-    ...units.map((u) => ({
+    ...shared.units.map((u) => ({
       kind: "unit" as const, id: u.id, scope: `${u.subject_id}:${u.parent_id ?? ""}`, slug: u.slug, name: u.title, no: u.no, sort: u.sort,
       parent: [subName.get(u.subject_id), u.parent_id ? unitTitle.get(u.parent_id) : null].filter(Boolean).join(" > "),
     })),
-    ...lessons.map((l) => ({ kind: "lesson" as const, id: l.id, scope: l.unit_id, slug: l.slug, name: l.title, no: null, sort: 0, parent: `${subName.get(l.subject_id) ?? ""} > ${unitTitle.get(l.unit_id) ?? ""}` })),
+    ...shared.lessons.map((l) => ({ kind: "lesson" as const, id: l.id, scope: l.unit_id, slug: l.slug, name: l.title, no: null, sort: 0, parent: `${subName.get(l.subject_id) ?? ""} > ${unitTitle.get(l.unit_id) ?? ""}` })),
   ];
 }
 

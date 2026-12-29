@@ -540,7 +540,7 @@ isOneToOne: false
 { Args: { "p_kind": string,"p_scope": string,"p_slug": string }; Returns: string
                            },
 "slug_base":
-{ Args: { "p_id": string,"p_kind": string,"p_name": string,"p_no": number }; Returns: string
+{ Args: { "p_id": string,"p_kind": string,"p_name": string,"p_no": number,"p_personal"?: boolean }; Returns: string
                            },
 "unit_subtree":
 { Args: { "root_ids": (string)[] }; Returns: string[]
@@ -626,6 +626,20 @@ isOneToOne: false
       referencedColumns: ["id","subject_id"]
     }
                   ]
+                },"slug_history": {
+                  Row: {
+                    "created_at": string,"entity_id": string,"id": string,"old_slug": string,"scope_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"entity_id": string,"id"?: string,"old_slug": string,"scope_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"entity_id"?: string,"id"?: string,"old_slug"?: string,"scope_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"summaries": {
                   Row: {
                     "body": NonNullable<Json>,"created_at": string,"id": string,"status": string,"subject_id": string,"track_id": string | null,"unit_id": string | null,"updated_at": string
@@ -692,6 +706,9 @@ isOneToOne: false
 { Args: { "p_lesson": string,"p_questions": Json }; Returns: {
               "action": string,"idx": number,"question_id": string
             }[]
+                           },
+"resolve_old_lesson_slug":
+{ Args: { "p_slug": string,"p_unit": string }; Returns: string
                            }
           }
           Enums: {

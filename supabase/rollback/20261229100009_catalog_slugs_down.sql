@@ -2,7 +2,7 @@
 -- 실행: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/rollback/20261229100009_catalog_slugs_down.sql
 -- 그다음: npx supabase migration repair --status reverted 20261229100009
 -- 순서: 이 파일보다 뒤 타임스탬프의 롤백을 먼저 실행한다(주소 2/4 라우트가 slug 를 읽기 시작했으면 그 앱을 먼저 되돌린다).
--- 잃는 것: CLI(slugs apply)로 넣은 키워드와 옛 키워드 기록이 모두 사라진다. 되살리려면 승인 목록으로 다시 apply 한다.
+-- 잃는 것: CLI(slugs apply)로 넣은 키워드와 옛 키워드 기록(catalog·curriculum 두 표)이 모두 사라진다. 되살리려면 승인 목록으로 다시 apply 한다.
 begin;
 drop trigger if exists categories_slug on catalog.categories;
 drop trigger if exists categories_slug_history on catalog.categories;
@@ -12,8 +12,11 @@ drop trigger if exists units_slug on catalog.units;
 drop trigger if exists units_slug_history on catalog.units;
 drop trigger if exists lessons_slug on curriculum.lessons;
 drop trigger if exists lessons_slug_history on curriculum.lessons;
+drop function if exists curriculum.lesson_slug_trigger();
+drop function if exists curriculum.resolve_old_lesson_slug(uuid, text);
+drop table if exists curriculum.slug_history;
 drop function if exists catalog.slug_trigger();
-drop function if exists catalog.slug_base(text, text, int, uuid);
+drop function if exists catalog.slug_base(text, text, int, uuid, boolean);
 drop function if exists catalog.resolve_old_slug(text, uuid, text);
 drop table if exists catalog.slug_history;
 alter table catalog.categories drop column if exists slug;

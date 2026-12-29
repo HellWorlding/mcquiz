@@ -44,6 +44,16 @@ describe("주소 키워드 (Slug)", () => {
     expect(slugBase("subject", { name: "한글 과목", id: ID.toUpperCase() })).toBe("u-3f9a0c");
   });
 
+  it("과목: 개인 과목은 my-<기본>, 다른 과목은 앞의 my 낱말을 뗀다", () => {
+    expect(slugBase("subject", { name: "Database Internals", id: ID, personal: true })).toBe("my-database-internals");
+    expect(slugBase("subject", { name: "한글 과목", id: ID, personal: true })).toBe("my-u-3f9a0c");
+    expect(slugBase("subject", { name: "My Notes", id: ID })).toBe("notes");
+    expect(slugBase("subject", { name: "My my", id: ID })).toBe("u-3f9a0c");
+    expect(slugBase("subject", { name: "My Notes", id: ID, personal: true })).toBe("my-notes");
+    expect(slugBase("unit", { name: "My Notes", id: ID })).toBe("my-notes");
+    expect(uniqueSlug("my-notes", (s) => s === "my-notes")).toBe("my-notes-2");
+  });
+
   it("겹치면 -2, -3 을 붙이고 60자를 넘지 않는다", () => {
     const taken = new Set(["indexes", "indexes-2"]);
     expect(uniqueSlug("joins", (s) => taken.has(s))).toBe("joins");
@@ -91,8 +101,10 @@ describe("주소 키워드 (Slug)", () => {
         { kind: "unit", id: "nope", slug: "x" },
         { kind: "unit", id: "u1", slug: "Bad Slug" },
         { kind: "subject", id: "s2", slug: "alpha" },
+        { kind: "subject", id: "s1", slug: "my-alpha" },
       ]);
-      expect(r.errors).toHaveLength(4);
+      expect(r.errors).toHaveLength(5);
+      expect(r.errors.join("\n")).toMatch(/개인 과목 전용/);
       expect(r.errors.join("\n")).toMatch(/겹침/);
       expect(r.errors.join("\n")).toMatch(/없는 항목/);
       expect(r.errors.join("\n")).toMatch(/형식/);

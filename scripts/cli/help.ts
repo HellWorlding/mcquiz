@@ -39,6 +39,7 @@ export const HELP = `mcquiz CLI  (service role · .env.local 을 읽는다 · �
 
 주소 키워드 (slugs, 대분류 > 과목 > 단원 > 레슨의 영어 주소)
   slugs export [--missing] [--out <경로>]         id·종류·이름·부모·지금 키워드·제안(slug) JSON → content/slugs/ (제한 과목 이름이 들어 있어 git 제외)
+                                                   개인 과목과 그 단원·레슨은 빠진다 (키워드는 자동으로 my-…)
   slugs apply <파일.json> [--check]                파일의 slug 를 적힌 id 에만 넣는다. --check 는 형식·겹침·개수만 보고 쓰지 않는다
                                                    파일 모양: { "categories":[{"id","slug"}], "subjects":[…], "units":[…], "lessons":[…] } (export 결과를 고쳐 쓴다)
 
