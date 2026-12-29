@@ -11,6 +11,7 @@ import { ExamSubmitModal } from "./ExamSubmitModal";
 import { ExamOmrSheet } from "./ExamOmrSheet";
 import { ExamTakenSheet } from "./ExamTakenSheet";
 import { toggleExamPick } from "../exam-pick";
+import { PendingLabel, SlowToast, usePendingDelay } from "./PendingFeedback";
 
 type Answer = { selectedOrds: readonly number[]; confused: boolean };
 const EMPTY: Answer = { selectedOrds: [], confused: false };
@@ -84,6 +85,9 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
   const [failed, setFailed] = useState<Map<string, SaveFail>>(() => new Map());
   const [pending, setPending] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  /** 제출 버튼은 1초 넘으면 "처리 중…", 답 저장·제출이 10초 넘게 안 끝나면 아래 "응답이 늦어요" (2026-12-29 시안) */
+  const submitPhase = usePendingDelay(submitting);
+  const slowPhase = usePendingDelay(submitting || pending > 0);
   const [expired, setExpired] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -466,7 +470,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
             {t("exam.run.sheet_progress", { done: answeredCount, total })}
           </button>
           <button type="button" className="btn-primary btn-sm shrink-0 whitespace-nowrap" disabled={submitting || taken} onClick={requestSubmit}>
-            {t("exam.run.submit")}
+            <PendingLabel phase={submitPhase}>{t("exam.run.submit")}</PendingLabel>
           </button>
         </div>
         <p className="hidden text-xs text-muted md:block">{t("exam.run.shortcuts_ten")}</p>
@@ -484,6 +488,7 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
         onConfirm={() => void submit(false)}
         onCancel={() => setConfirmOpen(false)}
       />
+      <SlowToast phase={taken ? "idle" : slowPhase} />
       <ExamTakenSheet open={taken} resultHref={resultHref} listHref={`/learn/exam/${sitting.subjectId}`} onLeave={() => router.replace(`/learn/exam/${sitting.subjectId}`)} />
     </div>
   );

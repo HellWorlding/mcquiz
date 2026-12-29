@@ -1,0 +1,57 @@
+"use client";
+import { useEffect, useState, type ReactNode } from "react";
+import { useT } from "@/shared/i18n/client";
+import { watchPending, type PendingPhase } from "../pending-delay";
+
+/**
+ * 서버 액션을 기다리는 버튼의 피드백 (2026-12-29 시안). 기다림 상태(useTransition 의 isPending, submitting 등)를 그대로 넘긴다.
+ * 기다림이 끝나면 바로 idle. 다시 시작하면 1초부터 다시 센다.
+ */
+export function usePendingDelay(pending: boolean): PendingPhase {
+  const [phase, setPhase] = useState<PendingPhase>("idle");
+  useEffect(() => {
+    if (!pending) return;
+    const stop = watchPending(setPhase);
+    return () => {
+      stop();
+      setPhase("idle");
+    };
+  }, [pending]);
+  return pending ? phase : "idle";
+}
+
+/** 버튼 글자: 평소에는 children, 1초 넘게 기다리면 작은 회전 표시 + "처리 중…" (움직임 줄이기면 돌지 않는다) */
+export function PendingLabel({ phase, children }: { phase: PendingPhase; children: ReactNode }) {
+  const t = useT();
+  if (phase === "idle") return <>{children}</>;
+  return (
+    <span className="inline-flex items-center justify-center gap-2">
+      <svg className="size-4 shrink-0 motion-safe:animate-spin" viewBox="0 0 18 18" aria-hidden="true">
+        <circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" strokeOpacity=".35" strokeWidth="2.5" />
+        <path d="M9 2 a7 7 0 0 1 7 7" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+      </svg>
+      {t("auth.processing")}
+    </span>
+  );
+}
+
+/**
+ * 10초 넘게 기다리면 화면 아래에 뜨는 "응답이 늦어요". 다시 시도는 부르는 쪽 몫이다 — onRetry 가 있을 때만 버튼을 보인다.
+ * 답이 저장됐다고 약속하지 않는다(기기에 모아 다시 보내기는 다른 조각). 알림 자리는 늘 두어 화면 읽기 프로그램이 읽게 한다.
+ */
+export function SlowToast({ phase, onRetry }: { phase: PendingPhase; onRetry?: () => void }) {
+  return (
+    <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[60] mx-auto max-w-md">
+      {phase === "slow" && (
+        <div className="pointer-events-auto flex items-center justify-between gap-3 rounded-2xl bg-[#16181d] px-4 py-3.5 text-white shadow-lg dark:bg-[#2a2d35]">
+          <span className="min-w-0 break-words text-sm leading-normal">응답이 늦어요</span>
+          {onRetry && (
+            <button type="button" className="shrink-0 text-sm font-bold text-[#93c5fd]" onClick={onRetry}>
+              다시 시도
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
