@@ -139,7 +139,7 @@ const M = {
 
   // 퀴즈 풀이
   "quiz.exit": ["← 나가기", "← Exit"],
-  "quiz.sync_error": ["저장이 실패했습니다. 새 버전이 배포된 뒤일 수 있어요. 새로고침하면 저장된 데까지 이어서 풀 수 있습니다.", "Saving failed. A new version may have been deployed. Reload to continue from where it was saved."],
+  "quiz.sync_error": ["앱이 방금 새 버전으로 바뀌어 이 답을 담지 못했어요. 새로고침하면 저장된 곳부터 이어서 풀 수 있어요.", "The app was just updated, so this answer didn't go through. Reload to pick up where your progress was saved."],
   "quiz.sync_reload": ["새로고침", "Reload"],
   "quiz.nav": ["번호", "Questions"],
   "quiz.skip": ["건너뛰기", "Skip"],
@@ -364,10 +364,8 @@ const M = {
   "chat.history": ["— 이 문항으로 나눈 이전 대화 —", "— Earlier conversation about this question —"],
   "chat.q_hint": ["힌트 줘 (정답 말고)", "Give me a hint (not the answer)"],
   "chat.q_concept": ["이 문항의 핵심 개념은?", "What is the key concept here?"],
-  "footer.disclaimer": [
-    "문제와 해설은 AI가 만든 학습용 자료라 실제 시험·교재와 다를 수 있습니다. 틀린 곳은 문항의 \"신고\"나 게시판, 또는 {email} 로 알려 주세요.",
-    "Questions and explanations are AI-generated study material and may differ from official exams or textbooks. Report errors via \"Report\" on a question, the board, or {email}.",
-  ],
+  "footer.disclaimer": ["AI가 만든 학습 자료라 틀릴 수 있어요 ·", "AI-generated study material, may contain errors ·"],
+  "footer.report": ["오류 제보", "Report an error"],
   "nav.board": ["게시판", "Board"],
   "report.button": ["신고", "Report"],
   "report.title": ["문항 신고", "Report this question"],

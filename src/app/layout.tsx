@@ -50,8 +50,15 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <Nav />
           </div>
           <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-8 pt-4">{children}</main>
-          <footer className="mx-auto w-full max-w-3xl px-4 pb-8 text-center text-xs leading-relaxed text-muted/70">
-            {t(lang, "footer.disclaimer", { email: env.adminEmail || "" })}
+          <footer className="mx-auto w-full max-w-3xl truncate px-4 pb-8 text-center text-xs text-muted/70">
+            {t(lang, "footer.disclaimer")}{" "}
+            {env.adminEmail ? (
+              <a href={`mailto:${env.adminEmail}`} className="underline underline-offset-2">
+                {t(lang, "footer.report")}
+              </a>
+            ) : (
+              t(lang, "footer.report")
+            )}
           </footer>
         </LangProvider>
         {analyticsEnabled(env.gaMeasurementId, process.env.VERCEL_ENV) && <Analytics measurementId={env.gaMeasurementId} audience={audienceOf((await cookies()).get(AUDIENCE_COOKIE)?.value)} />}
