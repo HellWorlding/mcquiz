@@ -34,7 +34,7 @@ export default function StallOverlay() {
         <ErrorScene
           kind="504"
           title={TITLE}
-          body="30초 동안 서버가 답하지 않았어요. 인터넷이 느리거나 서버가 바빠요. 풀던 답은 저장돼 있어요."
+          body="30초 동안 서버가 답하지 않았어요. 인터넷이 느리거나 서버가 바빠요. 다시 시도하면 보던 화면으로 갈게요."
           primary={{ label: "다시 시도", onClick: again }}
           secondary={{ label: "처음 화면으로", href: "/", hard: true }}
         />
