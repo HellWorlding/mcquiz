@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { SERVER_VERSION, TOOL_NAMES } from "@/contexts/integration";
 import { USER_EMAIL } from "./env";
-import { accessToken, EVIDENCE_WORD, seed } from "./seed";
+import { accessToken, EVIDENCE_WORD, seed, serviceDb } from "./seed";
 
 type RpcResponse = { jsonrpc: "2.0"; id: number; result?: Record<string, unknown>; error?: { code: number; message: string } };
 
@@ -62,8 +62,8 @@ test.describe("5. MCP 2.0", () => {
     expect(tools.map((t) => t.name)).toEqual(expect.arrayContaining(["list_subjects", "search_sources", "get_source", "import_questions"]));
 
     const called = await rpc(request, token, "tools/call", { name: "list_subjects", arguments: {} }, session);
-    // 모든 응답 끝에 판 한 줄이 따로 붙는다 (첫 content 는 JSON 그대로)
-    expect((called.body.result?.content as { text: string }[]).at(-1)?.text).toBe(`server_version: ${SERVER_VERSION}`);
+    // 모든 응답 끝에 스스로 설명하는 판 한 줄이 따로 붙는다 (첫 content 는 JSON 그대로)
+    expect((called.body.result?.content as { text: string }[]).at(-1)?.text).toContain(`server_version: ${SERVER_VERSION} — `);
     const subjects = toolJson(called.body) as { server_version: string; tool_count: number; tool_names: string[]; subjects: { id: string }[] };
     // M7: 서버 정보의 도구 수·이름 = 실제 tools/list
     expect(subjects).toMatchObject({ server_version: SERVER_VERSION, tool_count: tools.length, tool_names: tools.map((t) => t.name) });
@@ -78,5 +78,53 @@ test.describe("5. MCP 2.0", () => {
     expect(found.mode).toBe("keyword");
     expect(found.results.length).toBeGreaterThan(0);
     expect(found.results[0].source_id).toBe(s.sourceId);
+  });
+
+  test("비멤버의 list_subjects: 제한 과목만 든 대분류도, 섞인 대분류의 제한 과목도 글자 하나 나오지 않는다 (RLS)", async ({ request }) => {
+    const s = seed();
+    const cat = serviceDb().schema("catalog");
+    const tag = Date.now().toString(36);
+    const restricted = (await cat.from("subjects").select("slug").eq("id", s.restrictedSubject.id).single()).data;
+    const made: string[] = [];
+    const mk = async (name: string, slug: string) => {
+      const { data, error } = await cat.from("categories").insert({ name, slug }).select("id").single();
+      if (error) throw new Error(error.message);
+      made.push(data.id);
+      return data.id;
+    };
+    const move = async (subjectId: string, categoryId: string | null) => {
+      const r = await cat.from("subjects").update({ category_id: categoryId }).eq("id", subjectId);
+      if (r.error) throw new Error(r.error.message);
+    };
+    const token = await accessToken(USER_EMAIL);
+    const subjectsText = async () => {
+      const init = await rpc(request, token, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "0" } });
+      const r = (await rpc(request, token, "tools/call", { name: "list_subjects", arguments: {} }, init.session)).body;
+      toolJson(r); // 오류가 아니다
+      return (r.result?.content as { text: string }[]).map((c) => c.text).join("\n");
+    };
+    const hidden = [s.restrictedSubject.id, s.restrictedSubject.name, ...(restricted?.slug ? [restricted.slug] : [])];
+    try {
+      // (i) 제한 과목만 든 대분류: 이름·키워드가 응답 어디에도 없다
+      const onlyName = `__e2e_제한만_${tag}`;
+      const onlySlug = `e2e-only-${tag}`;
+      await move(s.restrictedSubject.id, await mk(onlyName, onlySlug));
+      const t1 = await subjectsText();
+      for (const w of [onlyName, onlySlug, ...hidden]) expect(t1).not.toContain(w);
+
+      // (ii) 공개·제한 과목이 섞인 대분류: 공개 과목의 대분류는 보이되 제한 형제의 id·이름·키워드는 없다
+      const mixedName = `__e2e_섞임_${tag}`;
+      const mixedSlug = `e2e-mixed-${tag}`;
+      const mixed = await mk(mixedName, mixedSlug);
+      await move(s.publicSubject.id, mixed);
+      await move(s.restrictedSubject.id, mixed);
+      const t2 = await subjectsText();
+      expect(t2).toContain(mixedSlug);
+      for (const w of hidden) expect(t2).not.toContain(w);
+    } finally {
+      await move(s.publicSubject.id, null);
+      await move(s.restrictedSubject.id, null);
+      for (const id of made) await cat.from("categories").delete().eq("id", id);
+    }
   });
 });

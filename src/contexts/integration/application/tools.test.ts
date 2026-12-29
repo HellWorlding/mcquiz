@@ -4,7 +4,7 @@ import type { CatalogApi, Question, Unit } from "@/contexts/catalog";
 import type { LearningApi, QuestionStat } from "@/contexts/learning";
 import type { KnowledgeApi, SearchHit } from "@/contexts/knowledge";
 import { parseQuestionDoc } from "@/contexts/catalog";
-import { fail, IMPORT_BATCH_LIMIT, json, SERVER_INSTRUCTIONS, SERVER_VERSION, serverInfo, text, tools, TOOL_LIST, TOOL_NAMES, TOOL_VERSION_TAG, withServerVersion, type ToolContext } from "./tools";
+import { fail, IMPORT_BATCH_LIMIT, json, SERVER_INSTRUCTIONS, SERVER_VERSION, SERVER_VERSION_LINE, serverInfo, text, tools, TOOL_LIST, TOOL_NAMES, TOOL_VERSION_TAG, withServerVersion, type ToolContext } from "./tools";
 
 /**
  * MCP 도구는 규칙 없이 세 컨텍스트 공개 API 를 부르고 JSON 으로 바꾼다.
@@ -116,7 +116,15 @@ describe("도구 목록", () => {
     expect(SERVER_INSTRUCTIONS.indexOf("새로고침")).toBeLessThan(SERVER_INSTRUCTIONS.indexOf("제거하고 다시 추가"));
     expect(SERVER_INSTRUCTIONS).toContain(`${IMPORT_BATCH_LIMIT}문항`);
     expect(SERVER_INSTRUCTIONS).toContain("server_version");
-    expect(SERVER_INSTRUCTIONS).toContain("도구 판");
+    expect(SERVER_INSTRUCTIONS).toContain("도구 판과 다르거나 도구 판이 없거나");
+    // path 는 주소가 아니다: 링크는 app_link·print_url 만
+    expect(SERVER_INSTRUCTIONS).toContain("path 로 URL 을 만들지 말고");
+    expect(SERVER_INSTRUCTIONS).not.toContain("앱 주소용");
+  });
+  it("응답 끝 줄은 스스로 설명한다 (낡은 클라이언트는 새 지시문·도구 판을 캐시하지 않았다): 한 줄, 판·다르거나 없으면·새로고침 안내", () => {
+    expect(SERVER_VERSION_LINE.startsWith(`server_version: ${SERVER_VERSION} — `)).toBe(true);
+    expect(SERVER_VERSION_LINE).not.toContain("\n");
+    for (const w of ["다르거나 없으면", "도구 목록이 낡은 것", "Refresh tools list", "ChatGPT", "새 대화"]) expect(SERVER_VERSION_LINE).toContain(w);
   });
   it("낡은 도구 목록 알림: 모든 도구 설명 끝에 도구 판, list_subjects 설명도 server_version 비교를 안내한다", () => {
     expect(TOOL_VERSION_TAG).toBe("(도구 판 2.10.0)");
@@ -129,7 +137,7 @@ describe("도구 목록", () => {
       const w = withServerVersion(r);
       expect(w.content[0]).toEqual(r.content[0]);
       expect(w.content).toHaveLength(2);
-      expect(w.content[1]).toEqual({ type: "text", text: `server_version: ${SERVER_VERSION}` });
+      expect(w.content[1]).toEqual({ type: "text", text: SERVER_VERSION_LINE });
       expect(w.isError).toBe(r.isError);
     }
   });
@@ -148,6 +156,26 @@ describe("list_questions", () => {
     });
     return { c, savedBoxIds, questionsByIds, notesFor };
   }
+
+  it("대분류는 JSON 이고 과목에 대분류가 있을 때만 읽는다 (markdown·대분류 없음은 조회 없음)", async () => {
+    const { c } = fakes();
+    const listCategories = vi.fn(async () => []);
+    c.catalog.listCategories = listCategories;
+    const args = { subject_id: SUBJECT, filter: "all" as const, limit: 1, offset: 0, include_check: true };
+    await tools.list_questions.run(c, { ...args, format: "markdown" });
+    expect(listCategories).not.toHaveBeenCalled();
+    c.catalog.getSubject = async () => ({ id: SUBJECT, name: "과목", visibility: "public", createdAt: "", examOnly: false, categoryId: null, slug: "intro" });
+    expect(parse(await tools.list_questions.run(c, { ...args, format: "json" })).subject_path).toBe("etc/intro");
+    expect(listCategories).not.toHaveBeenCalled();
+  });
+
+  it("대분류 읽기가 실패해도 문항은 돌려주고 subject_path 만 null", async () => {
+    const { c } = fakes();
+    c.catalog.listCategories = async () => { throw new Error("categories down"); };
+    const r = await tools.list_questions.run(c, { subject_id: SUBJECT, filter: "all", limit: 1, offset: 0, format: "json", include_check: true });
+    expect(r.isError).toBeUndefined();
+    expect(parse(r)).toMatchObject({ subject_path: null, returned: 1 });
+  });
 
   it("JSON 응답 맨 위에 과목 경로 subject_path (문항 모양은 그대로)", async () => {
     const out = parse(await tools.list_questions.run(fakes().c, { subject_id: SUBJECT, filter: "all", limit: 1, offset: 0, format: "json", include_check: true }));
@@ -240,6 +268,14 @@ describe("get_question", () => {
     expect(out).toMatchObject({ id: qid(1), subject: "과목", unit_path: ["Learning", "1강 - 기초"], format: "plain", my_record: { attempts: 1, last_result: "correct", note: "메모" } });
     expect(out).not.toHaveProperty("needs_review"); // JSON 모양은 그대로
     expect(out.subject_path).toBeNull(); // 과목 키워드가 아직 없다
+    // markdown 은 경로를 쓰지 않으므로 대분류를 읽지 않는다 (대분류가 있는 과목이어도)
+    const listCategories = vi.fn(async () => []);
+    c.catalog.listCategories = listCategories;
+    c.catalog.getSubject = async () => ({ id: SUBJECT, name: "과목", visibility: "public", createdAt: "", examOnly: false, categoryId: "c1", slug: "intro" });
+    await tools.get_question.run(c, { question_id: qid(1), format: "markdown" });
+    expect(listCategories).not.toHaveBeenCalled();
+    expect(parse(await tools.get_question.run(c, { question_id: qid(1), format: "json" })).subject_path).toBeNull(); // 대분류를 못 찾음
+    expect(listCategories).toHaveBeenCalledTimes(1);
     expect((await tools.get_question.run(c, { question_id: qid(9), format: "json" })).isError).toBe(true);
     // D-023 markdown: 문항 마크다운 문서 한 문항 + 풀이 기록
     const md = (await tools.get_question.run(c, { question_id: qid(1), format: "markdown" })).content[0].text;
@@ -489,6 +525,24 @@ describe("list_subjects / get_source", () => {
       ["d", "fourth", null, "etc/fourth"],
       ["e", null, { name: "갈래 하나", slug: "group-one" }, null],
     ]);
+  });
+
+  it("list_subjects: 대분류 읽기가 실패해도 도구는 성공하고 대분류 있는 과목의 category·path 만 null (진단 입구를 막지 않는다)", async () => {
+    const c = ctx({
+      catalog: {
+        listSubjects: async () => [
+          { id: "a", name: "가", visibility: "public", createdAt: "", examOnly: false, categoryId: "c1", slug: "first" },
+          { id: "b", name: "나", visibility: "public", createdAt: "", examOnly: false, categoryId: null, slug: "second" },
+        ],
+        questionCountsBySubject: async () => new Map(),
+        listCategories: async () => { throw new Error("categories down"); },
+      },
+    });
+    const r = await tools.list_subjects.run(c, {});
+    expect(r.isError).toBeUndefined();
+    const out = parse(r);
+    expect(out.tool_count).toBe(15);
+    expect(out.subjects.map((x: { category: unknown; path: unknown }) => [x.category, x.path])).toEqual([[null, null], [null, "etc/second"]]);
   });
 
   it("list_units: 단원마다 slug 와 최상위부터의 slug_path (비면 null 자리)", async () => {

@@ -72,4 +72,11 @@ describe("단원 찾기·경로", () => {
     expect(unitSlugPathOf(withSlugs, null)).toEqual([]);
     expect(unitSlugPathOf(withSlugs, "없음")).toEqual([]);
   });
+  it("unitSlugPathOf 는 순환이어도 끝나고(10단에서 멈춤), 없는 부모에서는 거기까지만 돌려준다", () => {
+    const cyc = [{ ...u("p", "q", null, 1), slug: "p" }, { ...u("q", "p", null, 1), slug: "q" }];
+    const got = unitSlugPathOf(cyc, "p");
+    expect(got).toHaveLength(10);
+    expect(got.slice(-2)).toEqual(["q", "p"]);
+    expect(unitSlugPathOf([{ ...u("c", "사라진 부모", null, 1), slug: "child" }], "c")).toEqual(["child"]);
+  });
 });

@@ -27,7 +27,7 @@ export const TOOL_VERSION_TAG = `(도구 판 ${SERVER_VERSION})`;
 export const IMPORT_BATCH_LIMIT = 100;
 
 export const SERVER_INSTRUCTIONS =
-  `mcquiz 는 객관식 퀴즈 앱입니다. 먼저 list_subjects 로 과목 id 를 얻고, list_units / list_questions / get_learning_summary 로 문항과 학습 기록을 읽으세요. 자료가 올라온 과목은 list_sources / search_sources(하이브리드 검색) / get_source 로 원자료 조각을 읽고 근거로 삼으세요. 새 과목이 필요하면 create_subject(관리자, 1시간 5개) 로 만들고 제한 과목은 grant_member 로 사용자를 추가하세요. 새 문항을 만들 때는 get_authoring_guide 를 읽고 import_questions(mode=check) 로 검사한 뒤 commit 하세요. 문항은 JSON(questions) 또는 노션·옵시디언에서 쓴 그대로의 문항 마크다운 문서(markdown + subject_id)로 보낼 수 있고, list_questions·get_question 의 format=markdown 응답이 같은 문서 형식입니다. import_questions 는 한 번에 ${IMPORT_BATCH_LIMIT}문항까지이니 더 많으면 나눠서 check→commit 을 반복하세요. 모든 도구 응답 끝에는 server_version 이, 도구 설명 끝에는 "(도구 판 …)" 이 붙습니다. 응답의 server_version 이 그 도구 설명의 도구 판과 다르거나, list_subjects 응답의 tool_count·tool_names 가 지금 보이는 도구 목록과 다르면 도구 목록이 낡은 것이니, 사용자에게 다음을 알리세요: 먼저 커넥터 설정에서 도구 목록 새로고침(Claude: Refresh tools list, ChatGPT: 커넥터의 Refresh)을 하고 새 대화를 연다. 그래도 옛 목록이면 그때 커넥터를 제거하고 다시 추가한다. 레슨·키워드 요약은 get_authoring_guide 의 형식을 읽고 import_content(mode=check 먼저) 로 넣고 export_content 로 꺼냅니다 (관리자 또는 자기 개인 과목 주인만 쓸 수 있습니다). 단원(kind=unit)·원자료(kind=source)도 import_content 로 넣습니다(관리자만, check 먼저). 개념 확인 문항도 기본으로 문항 목록·검색·학습 요약에 포함되며 include_check=false 로 뺍니다. list_subjects 의 path("<대분류>/<과목>", 대분류 없으면 etc)와 list_units 의 slug_path 는 앱 주소용 영어 키워드이며, 아직 채우지 않았으면 null 입니다. 응답 형식은 v2 (저장함 내보내기 mcquiz-saved-export v2 와 같은 문항 모양) 입니다.`;
+  `mcquiz 는 객관식 퀴즈 앱입니다. 먼저 list_subjects 로 과목 id 를 얻고, list_units / list_questions / get_learning_summary 로 문항과 학습 기록을 읽으세요. 자료가 올라온 과목은 list_sources / search_sources(하이브리드 검색) / get_source 로 원자료 조각을 읽고 근거로 삼으세요. 새 과목이 필요하면 create_subject(관리자, 1시간 5개) 로 만들고 제한 과목은 grant_member 로 사용자를 추가하세요. 새 문항을 만들 때는 get_authoring_guide 를 읽고 import_questions(mode=check) 로 검사한 뒤 commit 하세요. 문항은 JSON(questions) 또는 노션·옵시디언에서 쓴 그대로의 문항 마크다운 문서(markdown + subject_id)로 보낼 수 있고, list_questions·get_question 의 format=markdown 응답이 같은 문서 형식입니다. import_questions 는 한 번에 ${IMPORT_BATCH_LIMIT}문항까지이니 더 많으면 나눠서 check→commit 을 반복하세요. 모든 도구 응답 끝에는 server_version 이, 도구 설명 끝에는 "(도구 판 …)" 이 붙습니다. 응답의 server_version 이 그 도구 설명의 도구 판과 다르거나 도구 판이 없거나, list_subjects 응답의 tool_count·tool_names 가 지금 보이는 도구 목록과 다르면 도구 목록이 낡은 것이니, 사용자에게 다음을 알리세요: 먼저 커넥터 설정에서 도구 목록 새로고침(Claude: Refresh tools list, ChatGPT: 커넥터의 Refresh)을 하고 새 대화를 연다. 그래도 옛 목록이면 그때 커넥터를 제거하고 다시 추가한다. 레슨·키워드 요약은 get_authoring_guide 의 형식을 읽고 import_content(mode=check 먼저) 로 넣고 export_content 로 꺼냅니다 (관리자 또는 자기 개인 과목 주인만 쓸 수 있습니다). 단원(kind=unit)·원자료(kind=source)도 import_content 로 넣습니다(관리자만, check 먼저). 개념 확인 문항도 기본으로 문항 목록·검색·학습 요약에 포함되며 include_check=false 로 뺍니다. list_subjects 의 path("<대분류>/<과목>", 대분류 없으면 etc)는 과목의 키워드 경로, list_units 의 slug_path 는 단원의 키워드 경로이며(아직 채우지 않았으면 null) 주소가 아닙니다. path 로 URL 을 만들지 말고, 링크는 응답의 app_link·print_url 칸에 있는 것만 쓰세요. 응답 형식은 v2 (저장함 내보내기 mcquiz-saved-export v2 와 같은 문항 모양) 입니다.`;
 
 /** 도구가 받는 것: 토큰 사용자와 세 컨텍스트의 공개 API. appHost 는 app_link 를 만들 때 쓴다 */
 /** Access 공개 API 중 도구가 쓰는 부분 */
@@ -81,10 +81,15 @@ export const json = (v: unknown): ToolResult => text(JSON.stringify(v, null, 2))
 export const fail = (msg: string): ToolResult => ({ content: [{ type: "text", text: msg }], isError: true });
 
 /**
- * 모든 응답(오류 포함) 끝에 판 한 줄을 따로 덧붙인다 (register.ts 가 감싼다). 첫 content(JSON 객체·배열·문서)는 글자 그대로 두어
- * 배열·마크다운 응답의 모양과 기존 파서가 깨지지 않게 한다.
+ * 응답 끝 판 한 줄. 스스로 설명한다 — 낡은 클라이언트는 새 지시문·설명을 캐시하지 않았으므로(2.9.0 이하는 도구 판도 없다) 이 줄만 보고도 판단하게.
  */
-export const withServerVersion = (r: ToolResult): ToolResult => ({ ...r, content: [...r.content, { type: "text", text: `server_version: ${SERVER_VERSION}` }] });
+export const SERVER_VERSION_LINE = `server_version: ${SERVER_VERSION} — 도구 설명 끝의 "(도구 판 …)" 이 이 값과 다르거나 없으면 도구 목록이 낡은 것입니다. 사용자에게 커넥터의 도구 목록 새로고침(Claude: Refresh tools list / ChatGPT: 커넥터 Refresh) 뒤 새 대화를 열라고 알려 주세요.`;
+
+/**
+ * 도구 처리기가 돌려준 응답(인증 실패·시간 초과 포함) 끝에 판 한 줄을 따로 덧붙인다 (register.ts 가 감싼다). 첫 content(JSON 객체·배열·문서)는
+ * 글자 그대로 두어 배열·마크다운 응답의 모양과 기존 파서가 깨지지 않게 한다.
+ */
+export const withServerVersion = (r: ToolResult): ToolResult => ({ ...r, content: [...r.content, { type: "text", text: SERVER_VERSION_LINE }] });
 
 /**
  * 앱 주소를 만드는 한 곳. 지금은 기존 주소(uuid) 그대로다.
@@ -123,6 +128,10 @@ const statMap = (stats: QuestionStat[]) => new Map(stats.map((s) => [s.questionI
 /** 과목 키워드 경로. 대분류는 한 번 읽은 목록에서 찾는다(행마다 조회하지 않는다). 대분류가 있는데 못 찾으면 지어내지 않고 null */
 const categoryMap = (cats: Category[]) => new Map(cats.map((c) => [c.id, c]));
 const pathOfSubject = (s: Subject, cats: Map<string, Category>): string | null => subjectSlugPath(s.slug, s.categoryId ? (cats.get(s.categoryId) ?? { slug: null }) : null);
+/** 대분류 목록. 경로는 덧붙는 칸이라 읽기에 실패해도 도구는 계속한다(경로만 null) */
+const categoriesOrNone = (ctx: ToolContext): Promise<Category[]> => ctx.catalog.listCategories().catch(() => []);
+/** 과목 하나의 경로: 대분류가 있을 때만 대분류를 읽는다 */
+const subjectPathOf = async (ctx: ToolContext, s: Subject): Promise<string | null> => pathOfSubject(s, s.categoryId ? categoryMap(await categoriesOrNone(ctx)) : new Map());
 
 // ---- 도구 ----
 
@@ -131,12 +140,12 @@ const listSubjects = defineTool({
   annotations: READ_ONLY,
   title: "과목 목록",
   description:
-    "내가 볼 수 있는 과목과 문항 수(subjects). 다른 도구의 subject_id 는 여기서 얻는다. 과목마다 주소 키워드 slug, 대분류 category({name, slug} 또는 null), path(\"<대분류 키워드>/<과목 키워드>\", 대분류 없으면 etc, 키워드가 비면 null). 서버 정보(server_version, tool_count, tool_names)도 함께 돌려준다 — server_version 이 이 설명 끝의 도구 판과 다르거나 지금 보이는 도구 수와 tool_count 가 다르면 도구 목록이 낡은 것이다 — 먼저 커넥터 설정에서 도구 목록 새로고침(Claude: Refresh tools list, ChatGPT: 커넥터의 Refresh)을 하고 새 대화를 연다. 그래도 옛 목록이면 그때 커넥터를 제거하고 다시 추가한다. (응답 형식 v2)",
+    "내가 볼 수 있는 과목과 문항 수(subjects). 다른 도구의 subject_id 는 여기서 얻는다. 과목마다 주소 키워드 slug, 대분류 category({name, slug} 또는 null), path(과목의 키워드 경로 \"<대분류 키워드>/<과목 키워드>\", 대분류 없으면 etc, 키워드가 비면 null — 주소가 아니니 URL 을 만들지 않는다). 서버 정보(server_version, tool_count, tool_names)도 함께 돌려준다 — server_version 이 이 설명 끝의 도구 판과 다르거나 도구 판이 없거나 지금 보이는 도구 수와 tool_count 가 다르면 도구 목록이 낡은 것이다 — 먼저 커넥터 설정에서 도구 목록 새로고침(Claude: Refresh tools list, ChatGPT: 커넥터의 Refresh)을 하고 새 대화를 연다. 그래도 옛 목록이면 그때 커넥터를 제거하고 다시 추가한다. (응답 형식 v2)",
   inputSchema: z.object({}),
   async run(ctx) {
     // 문항 수는 과목 수와 상관없이 조회 한 번 (과목마다 RPC 를 부르면 58개가 한꺼번에 나갔다, 2026-12-26 성능 점검)
     // 대분류도 조회 한 번 (RLS: 읽을 수 있는 과목이 든 대분류만 보인다)
-    const [subjects, counts, categories] = await Promise.all([ctx.catalog.listSubjects(), ctx.catalog.questionCountsBySubject(), ctx.catalog.listCategories()]);
+    const [subjects, counts, categories] = await Promise.all([ctx.catalog.listSubjects(), ctx.catalog.questionCountsBySubject(), categoriesOrNone(ctx)]);
     const cats = categoryMap(categories);
     const rows = subjects
       .map((s) => {
@@ -197,12 +206,11 @@ const listQuestions = defineTool({
   async run(ctx, { subject_id, unit_id, filter, limit, offset, format, include_check }) {
     // 조회 오류(allRows 가 던진다)를 예외로 올리지 않고 도구 오류로 돌려준다
     try {
-      const [subject, units, idsR, stats, categories] = await Promise.all([
+      const [subject, units, idsR, stats] = await Promise.all([
         ctx.catalog.getSubject(subject_id),
         ctx.catalog.listUnits(subject_id),
         ctx.learning.savedBoxIds(subject_id, filter, { unitId: unit_id ?? null, includeCheck: include_check }),
         ctx.learning.questionStats(subject_id),
-        ctx.catalog.listCategories(),
       ]);
       if (!subject) return fail(SUBJECT_MISSING);
       if (!idsR.ok) return fail(idsR.error);
@@ -215,7 +223,7 @@ const listQuestions = defineTool({
       const built = buildSavedExport({ subjectName: subject.name, exportedAt: new Date().toISOString(), filterLabel: filter === "all" ? null : filter, units: units.map(toExportUnit), rows }, questionDocWriter);
       if (format === "markdown") return text(`total=${total} offset=${offset} returned=${rows.length}\n\n${built.markdown}`);
       const j = built.json as { questions: unknown[] };
-      return json({ total, offset, returned: rows.length, subject_path: pathOfSubject(subject, categoryMap(categories)), questions: j.questions });
+      return json({ total, offset, returned: rows.length, subject_path: await subjectPathOf(ctx, subject), questions: j.questions });
     } catch (e) {
       return fail(e instanceof Error ? e.message : String(e));
     }
@@ -231,11 +239,11 @@ const getQuestion = defineTool({
   async run(ctx, { question_id, format }) {
     const [q] = await ctx.catalog.questionsByIds([question_id]);
     if (!q) return fail("문항을 찾을 수 없거나 볼 권한이 없습니다.");
-    const [subject, units, stats, notes, categories] = await Promise.all([ctx.catalog.getSubject(q.subjectId), ctx.catalog.listUnits(q.subjectId), ctx.learning.questionStats(q.subjectId), ctx.learning.notesFor([question_id]), ctx.catalog.listCategories()]);
+    const [subject, units, stats, notes] = await Promise.all([ctx.catalog.getSubject(q.subjectId), ctx.catalog.listUnits(q.subjectId), ctx.learning.questionStats(q.subjectId), ctx.learning.notesFor([question_id])]);
     const row: ExportRow = { q: toExportQuestion(q), r: recordFromStat(statMap(stats).get(question_id), notes.get(question_id) ?? null) };
     if (format === "markdown")
       return text(buildSavedExport({ subjectName: subject?.name ?? "", exportedAt: new Date().toISOString(), filterLabel: null, units: units.map(toExportUnit), rows: [row] }, questionDocWriter).markdown);
-    return json({ id: q.id, ...exportQuestionJson(subject?.name ?? "", units.map(toExportUnit), row), subject_path: subject ? pathOfSubject(subject, categoryMap(categories)) : null });
+    return json({ id: q.id, ...exportQuestionJson(subject?.name ?? "", units.map(toExportUnit), row), subject_path: subject ? await subjectPathOf(ctx, subject) : null });
   },
 });
 
