@@ -28,6 +28,12 @@ export const NAV_START_EVENT = "mcquiz:nav-start";
 export const NAV_PROGRESS_GIVE_UP_MS = 15_000;
 
 /**
+ * 이동을 시작하고 이만큼 지나도 막대가 끝나지 않으면(틀만 떠 있고 내용이 안 옴) 504 화면을 덮는다 (2026-12-29 시안).
+ * 주소가 안 바뀐 채 15초가 지나면 막대를 먼저 거두므로(취소된 이동일 수 있다) 그 경우는 504 를 띄우지 않는다.
+ */
+export const NAV_STALL_MS = 30_000;
+
+/**
  * React 가 Suspense 내용 공개를 미루는 시간 (react-dom 19 의 FALLBACK_THROTTLE_MS). 결정 숫자가 아니라 React 의 동작이다.
  * React 는 자리표시(fallback)가 그려진 뒤 이 시간이 지나기 전에는 그 안의 내용을 공개하지 않는다 — 서버가 50ms 에 보내도
  * 실제 교체는 틀이 놓인 뒤 약 300ms 에 일어난다. 그래서 틀의 지연은 "누른 순간" 이 아니라 "틀이 놓인 순간" 부터 센다.

@@ -12,6 +12,7 @@ import { AUDIENCE_COOKIE, analyticsEnabled, audienceOf } from "@/shared/analytic
 import { Analytics } from "@/shared/ui/Analytics";
 import { Suspense } from "react";
 import { NavProgress } from "./_ui/NavProgress";
+import { NavStall } from "./_ui/NavStall";
 
 const font = Noto_Sans_KR({ variable: "--font-app", subsets: ["latin"], weight: ["400", "500", "700"] });
 
@@ -40,6 +41,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <Suspense fallback={null}>
             <NavProgress />
           </Suspense>
+          <NavStall />
           <Nav />
           <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-8 pt-4">{children}</main>
           <footer className="mx-auto w-full max-w-3xl px-4 pb-8 text-center text-xs leading-relaxed text-muted/70">

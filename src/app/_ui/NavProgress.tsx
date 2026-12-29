@@ -34,7 +34,7 @@ export function NavProgress() {
     const onPop = () => {
       // popstate 때 주소는 이미 새 주소다. 경로·검색어가 그대로면(#만 바뀜) 화면 이동이 아니다
       const to = `${window.location.pathname}?${new URLSearchParams(window.location.search).toString()}`;
-      if (to !== here.current) navProgress.start();
+      if (to !== here.current) navProgress.start(null, window.location.href);
     };
     const onStart = (e: Event) => {
       const title = e instanceof CustomEvent && typeof e.detail?.title === "string" ? e.detail.title : null;
@@ -63,7 +63,7 @@ export function NavProgress() {
         href: a.href,
         current: window.location.href,
       });
-      if (go) navProgress.start(a.getAttribute("data-shell-title"));
+      if (go) navProgress.start(a.getAttribute("data-shell-title"), a.href);
     };
     document.addEventListener("click", onClick, true);
     return () => document.removeEventListener("click", onClick, true);

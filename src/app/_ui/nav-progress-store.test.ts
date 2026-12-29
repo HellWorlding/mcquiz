@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NAV_PROGRESS_GIVE_UP_MS } from "./nav-timing";
+import { NAV_PROGRESS_GIVE_UP_MS, NAV_STALL_MS } from "./nav-timing";
 
 // 상태가 모듈에 하나뿐이라 테스트마다 새로 읽는다
 async function freshStore() {
@@ -100,5 +100,59 @@ describe("navProgress", () => {
     p.start();
     vi.advanceTimersByTime(20);
     expect(p.isActive()).toBe(true);
+  });
+
+  it("504: 틀만 떠 있고 30초가 지나면 멈춤으로 알리고, 내용이 오면 저절로 풀린다", async () => {
+    const p = await freshStore();
+    const heard = vi.fn();
+    p.subscribe(heard);
+    p.start(null, "https://example.test/learn/practice");
+    // 틀은 레이아웃 효과로 뜨므로 주소 바뀜(useEffect)보다 먼저 센다
+    const shell = p.shellMounted();
+    p.routeChanged();
+    vi.advanceTimersByTime(NAV_STALL_MS - 1);
+    expect(p.isStalled()).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(p.isStalled()).toBe(true);
+    expect(p.target()).toBe("https://example.test/learn/practice");
+    const calls = heard.mock.calls.length;
+    shell();
+    await flush();
+    expect(p.isStalled()).toBe(false);
+    expect(p.target()).toBeNull();
+    expect(heard.mock.calls.length).toBeGreaterThan(calls);
+  });
+
+  it("504: 주소가 끝내 안 바뀐 이동(취소일 수 있다)은 15초에 거두고 멈춤으로 보지 않는다", async () => {
+    const p = await freshStore();
+    p.start();
+    vi.advanceTimersByTime(NAV_STALL_MS + 1);
+    expect(p.isActive()).toBe(false);
+    expect(p.isStalled()).toBe(false);
+  });
+
+  it("504: 30초 안에 끝난 이동, 이동 없이 뜬 틀(첫 화면 자리표시)은 멈춤이 아니다", async () => {
+    const p = await freshStore();
+    p.start();
+    p.routeChanged();
+    vi.advanceTimersByTime(NAV_STALL_MS * 2);
+    expect(p.isStalled()).toBe(false);
+    const s = p.shellMounted();
+    vi.advanceTimersByTime(NAV_STALL_MS * 2);
+    expect(p.isStalled()).toBe(false);
+    s();
+  });
+
+  it("504: 멈춘 뒤 새 이동을 시작하면 풀리고 시계를 새로 센다", async () => {
+    const p = await freshStore();
+    p.start();
+    const s = p.shellMounted();
+    vi.advanceTimersByTime(NAV_STALL_MS);
+    expect(p.isStalled()).toBe(true);
+    p.start();
+    expect(p.isStalled()).toBe(false);
+    vi.advanceTimersByTime(NAV_STALL_MS - 1);
+    expect(p.isStalled()).toBe(false);
+    s();
   });
 });
