@@ -37,13 +37,13 @@ export function PendingLabel({ phase, children }: { phase: PendingPhase; childre
 
 /**
  * 10초 넘게 기다리면 화면 아래에 뜨는 "응답이 늦어요". 다시 시도는 부르는 쪽 몫이다 — onRetry 가 있을 때만 버튼을 보인다.
- * 답이 저장됐다고 약속하지 않는다(기기에 모아 다시 보내기는 다른 조각). 알림 자리는 늘 두어 화면 읽기 프로그램이 읽게 한다.
+ * 답이 저장됐다고 약속하지 않는다(기기에 모아 다시 보내기는 다른 조각). 알림 자리는 늘 두어 화면 읽기 프로그램이 읽게 한다. 누를 것이 없으면 탭을 막지 않게 아래 버튼으로 통과시킨다.
  */
 export function SlowToast({ phase, onRetry }: { phase: PendingPhase; onRetry?: () => void }) {
   return (
     <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-[60] mx-auto max-w-md">
       {phase === "slow" && (
-        <div className="pointer-events-auto flex items-center justify-between gap-3 rounded-2xl bg-[#16181d] px-4 py-3.5 text-white shadow-lg dark:bg-[#2a2d35]">
+        <div className={`${onRetry ? "pointer-events-auto" : ""} flex items-center justify-between gap-3 rounded-2xl bg-[#16181d] px-4 py-3.5 text-white shadow-lg dark:bg-[#2a2d35]`}>
           <span className="min-w-0 break-words text-sm leading-normal">응답이 늦어요</span>
           {onRetry && (
             <button type="button" className="shrink-0 text-sm font-bold text-[#93c5fd]" onClick={onRetry}>
