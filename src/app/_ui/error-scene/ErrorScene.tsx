@@ -1,13 +1,13 @@
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
-import { Black_Han_Sans } from "next/font/google";
-import { AnswerSheetArt, BrokenPencilArt, HourglassArt, LockedNoteArt, SleepingCardArt, TapedDoorArt } from "./art";
 
 /**
- * 큰 숫자·제목 글꼴. 한글 글리프는 구글 글꼴의 unicode-range 조각으로 받는다(루트 레이아웃의 Noto Sans KR 과 같은 방식).
- * 오류 화면은 드물어 미리 받지 않는다(preload: false). 받는 동안은 대체 글꼴로 먼저 보인다(swap)
+ * 큰 숫자·제목 글꼴 Black Han Sans(OFL, 저작권·라이선스는 글꼴 파일의 name 표에 남아 있다). 오류 화면 제목·숫자에 쓰는 글자만 담은
+ * 8.6KB 파일(public/fonts, 담은 글자는 display-glyphs.ts)을 이 화면이 그려질 때만 받는다. next/font 로 두면 글꼴 CSS 가 오류 경계를 따라
+ * 모든 페이지 머리에 미리 받기로 실려서(2026-12-30 측정, 43KB) @font-face 를 화면 안의 <style> 로 둔다. 받는 동안·오프라인에는 대체 글꼴(swap)
  */
-const display = Black_Han_Sans({ weight: "400", subsets: ["latin"], display: "swap", preload: false, fallback: ["Apple SD Gothic Neo", "Noto Sans KR", "sans-serif"] });
+const FONT_FACE = `@font-face{font-family:"Error Display";src:url(/fonts/error-display-v1.woff2) format("woff2");font-display:swap}`;
+const DISPLAY: CSSProperties = { fontFamily: '"Error Display", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif' };
 
 export type SceneKind = "404" | "401" | "403" | "500" | "503" | "504";
 
@@ -24,20 +24,11 @@ const TONES: Record<SceneKind, { accent: string; tint: string; tintDark: string;
   "504": { accent: "#6d28d9", tint: "#f1ecfe", tintDark: "#2a1a4a", inkDark: "#c4b5fd" },
 };
 
-const ART: Record<SceneKind, (p: { className?: string }) => ReactNode> = {
-  "404": AnswerSheetArt,
-  "401": LockedNoteArt,
-  "403": TapedDoorArt,
-  "500": BrokenPencilArt,
-  "503": SleepingCardArt,
-  "504": HourglassArt,
-};
-
-/** 화면의 버튼 하나: 주소(hard 면 전체 새로 열기), 누르기, 또는 서버 액션 폼 */
+/** 화면의 버튼 하나: 주소(hard 면 전체 새로 열기), 누르기, 또는 폼(서버 액션, 또는 주소로 GET — fields 를 검색어로 싣는다) */
 export type SceneAction =
   | { label: string; href: string; hard?: boolean }
   | { label: string; onClick: () => void }
-  | { label: string; form: (formData: FormData) => void | Promise<void>; fields?: ReactNode };
+  | { label: string; form: string | ((formData: FormData) => void | Promise<void>); fields?: ReactNode };
 
 /** 웹 시안의 "자주 가는 곳" (넓은 화면에서만) */
 const SHORTCUTS = [
@@ -101,27 +92,30 @@ export function ErrorScene({
   secondary?: SceneAction;
   footnote?: ReactNode;
   shortcuts?: boolean;
+  /** 그림판의 그림. 오류 경계(error·global-error·504 덮개)는 바로 그린 것(SceneWithArt), 404·403·401 은 뒤에 받는 것(LazySceneArt) */
   art?: ReactNode;
   /** 설명과 버튼 사이에 넣을 것 (503 의 남은 시간 막대 등) */
   children?: ReactNode;
 }) {
   const tone = TONES[kind];
-  const Art = ART[kind];
   const vars = { "--es-accent": tone.accent, "--es-tint": tone.tint, "--es-tint-dark": tone.tintDark, "--es-ink-dark": tone.inkDark } as CSSProperties;
-  const num = `${display.className} leading-none tracking-wide text-(--es-accent) dark:text-(--es-ink-dark)`;
+  const num = "leading-none tracking-wide text-(--es-accent) dark:text-(--es-ink-dark)";
   return (
     <section style={vars} className="mx-auto flex w-full max-w-md flex-col gap-6 py-2 md:max-w-none md:flex-row-reverse md:items-center md:gap-10 md:py-8">
       <div className="flex flex-col items-center justify-center gap-1 rounded-3xl bg-(--es-tint) px-4 py-8 md:aspect-square md:w-80 md:shrink-0 dark:bg-(--es-tint-dark)">
-        <p aria-hidden="true" className={`${num} text-8xl md:hidden`}>
+        <style href="error-display-font" precedence="default">
+          {FONT_FACE}
+        </style>
+        <p aria-hidden="true" style={DISPLAY} className={`${num} text-8xl md:hidden`}>
           {number}
         </p>
-        {art ?? <Art className="h-auto w-full max-w-[280px] md:max-w-none" />}
+        {art}
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-3">
-        <p aria-hidden="true" className={`${num} hidden text-[120px] md:block`}>
+        <p aria-hidden="true" style={DISPLAY} className={`${num} hidden text-[120px] md:block`}>
           {number}
         </p>
-        <h1 className={`${display.className} text-[27px] leading-snug md:text-4xl`}>
+        <h1 style={DISPLAY} className="text-[27px] leading-snug md:text-4xl">
           <span className="sr-only">{number} </span>
           {title}
         </h1>

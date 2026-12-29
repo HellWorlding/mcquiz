@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { SceneKind } from "./ErrorScene";
 
 /** 오류 화면 그림 (2026-12-29 그림판 시안 그대로). 꾸밈이라 화면 읽기에서 뺀다 */
 function Svg({ children, className }: { children: ReactNode; className?: string }) {
@@ -64,7 +65,7 @@ export function TapedDoorArt({ className }: { className?: string }) {
       <circle cx="170" cy="112" r="6" fill="#78350f" />
       <g transform="rotate(-16 140 98)">
         <rect x="28" y="84" width="224" height="30" fill="#facc15" stroke="#16181d" strokeWidth="2.5" />
-        <text x="140" y="105" textAnchor="middle" fontSize="15" fontWeight="800" fill="#16181d" letterSpacing="3">관계자 외 출입금지</text>
+        <text x="178" y="105" textAnchor="middle" fontSize="15" fontWeight="800" fill="#16181d" letterSpacing="1">관계자 외 출입금지</text>
       </g>
       <g transform="rotate(14 140 138)">
         <rect x="40" y="124" width="200" height="26" fill="#facc15" stroke="#16181d" strokeWidth="2.5" />
@@ -134,4 +135,19 @@ export function HourglassArt({ className }: { className?: string }) {
       <rect x="208" y="36" width="12" height="8" rx="2" fill="#4c1d95" />
     </Svg>
   );
+}
+
+const ART: Record<SceneKind, (p: { className?: string }) => ReactNode> = {
+  "404": AnswerSheetArt,
+  "401": LockedNoteArt,
+  "403": TapedDoorArt,
+  "500": BrokenPencilArt,
+  "503": SleepingCardArt,
+  "504": HourglassArt,
+};
+
+/** 그림판에 들어가는 오류별 그림. 자리 크기(280×200 비율)는 lazy-art 의 자리표시와 같다 */
+export function SceneArt({ kind }: { kind: SceneKind }) {
+  const Art = ART[kind];
+  return <Art className="h-auto w-full max-w-[280px] md:max-w-none" />;
 }

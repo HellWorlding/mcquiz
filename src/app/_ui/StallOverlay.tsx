@@ -2,7 +2,7 @@
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { navProgress } from "./nav-progress-store";
-import { ErrorScene } from "./error-scene/ErrorScene";
+import { SceneWithArt } from "./error-scene/scene-with-art";
 import { STALL_TITLE, stallScene } from "./error-scene/scenes";
 
 /**
@@ -40,7 +40,7 @@ export default function StallOverlay() {
   return createPortal(
     <div ref={ref} data-nav-stall="" role="dialog" aria-modal="true" aria-label={STALL_TITLE} className="fixed inset-0 z-[70] overflow-y-auto bg-background px-4 pb-8 pt-[max(1rem,env(safe-area-inset-top))]">
       <div className="mx-auto w-full max-w-3xl">
-        <ErrorScene {...stallScene(again)} />
+        <SceneWithArt {...stallScene(again)} />
       </div>
     </div>,
     document.body,
