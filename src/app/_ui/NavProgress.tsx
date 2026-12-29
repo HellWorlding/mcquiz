@@ -52,6 +52,8 @@ export function NavProgress() {
     const onClick = (e: MouseEvent) => {
       const a = e.target instanceof Element ? e.target.closest("a[href]") : null;
       if (!(a instanceof HTMLAnchorElement)) return;
+      // 504 덮개 안의 링크는 문서를 새로 연다 — 이동으로 세면 덮개가 먼저 걷혀 멈춘 화면이 비친다
+      if (a.closest("[data-nav-stall]")) return;
       const go = isInternalNavigation({
         button: e.button,
         metaKey: e.metaKey,
