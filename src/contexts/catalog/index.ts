@@ -10,6 +10,7 @@ export { toShellOverview, shellStep, type ShellOverview, type ShellCategory, typ
 export type { TreeNode } from "./domain/tree";
 export { buildTree, flattenTree, subtreeIds } from "./domain/tree";
 export { unitPathOf, descendantIds, findUnitByNo, leafUnits } from "./domain/unit";
+export { isSlug, slugBase, slugWords, uniqueSlug, checkSlugPlan, SLUG_KINDS, SLUG_MAX, PERSONAL_PREFIX, RESERVED_CATEGORY_SLUGS, RESERVED_UNIT_SLUGS, isReservedSlug, type SlugKind, type SlugRow, type SlugChange, type SlugPlanCheck } from "./domain/slug";
 export { validateQuestion, validateQuestions, sortChoices, parseQuestionFormat, isQuestionFormat, MIN_CHOICES, MAX_CHOICES, type FailedQuestion } from "./domain/question";
 export { correctOrds, correctCount, isMultiAnswer, singleCorrectOrd, gradeSelection, answerList, multiAnswerSummary } from "./domain/answer";
 export { lintMarkdown, lintQuestionMarkdown, looksLikeUnfencedCode, bodyPlaces, excerpt, plainFormatSql, MARKDOWN_WARNINGS, type MarkdownBodies } from "./domain/markdown-lint";

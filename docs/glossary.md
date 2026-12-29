@@ -53,6 +53,7 @@
 | 문항 수 | QuestionCount | 단원·묶음별 개수 | question_counts_by_unit | |
 | 학습 모드 | LearningMode (`roadmap` `summary` `practice` `exam`) | 첫 화면 2x2 에서 고르는 네 가지: 학습 로드맵·키워드 요약·문제 풀기·모의고사 | LEARNING_MODES | D-049. 로드맵·요약은 내용이 생기기 전까지 "준비 중" |
 | 대분류 | Category | 과목을 묶는 갈래. 권한 칸이 없고, 읽을 수 있는 과목이 든 대분류만 보인다 | catalog.categories, subjects.category_id | D-049. 배정은 관리자 화면·CLI 로만(시드에 넣지 않는다). 대분류 없는 과목은 화면에서 "기타" |
+| 주소 키워드 | Slug | 대분류 > 과목 > 단원 > 레슨 주소에 쓰는 영어 키워드. 대분류·과목은 전체, 단원은 같은 부모, 레슨은 같은 단원 안에서 고유. 바꾸면 옛 값은 옛 키워드 기록으로 넘긴다 | categories·subjects·units.slug, curriculum.lessons.slug, catalog.slug_history, slugBase | 새 항목은 DB 트리거가 기본값을 만든다. 지금 있는 것은 CLI `slugs apply` 로 넣는다(값은 저장소에 두지 않는다) |
 | 중분류 | = 과목 Subject | 대분류 아래의 과목. 새 이름을 만들지 않는다 | subjects | 화면에는 짧은 이름을 쓴다 |
 | 소분류 | = 단원 Unit | 과목 아래의 단원 트리 그대로 | units | |
 | 짧은 이름 | ShortName | 화면(카드·이어서 줄)에 쓰는 과목의 짧은 이름. 없으면 과목 이름 | subjects.short_name, subjectLabel | 40자까지 |

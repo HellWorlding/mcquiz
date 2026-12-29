@@ -11,6 +11,7 @@ const GROUPS: Record<string, () => Promise<Command>> = {
   sources: () => import("./cli/sources"),
   questions: () => import("./cli/questions"),
   units: () => import("./cli/units"),
+  slugs: () => import("./cli/slugs"),
   learning: () => import("./cli/learning"),
   mcp: () => import("./cli/mcp"),
   analytics: () => import("./cli/analytics"),
