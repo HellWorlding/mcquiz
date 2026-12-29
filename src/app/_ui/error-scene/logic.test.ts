@@ -42,7 +42,7 @@ describe("자동 재시도", () => {
   });
   it("실패한 화면이 곧바로 다시 그려진 것(기다리던 시도 없음)도 잇는다", () => {
     const failed = { tries: 2, pendingSince: null, failedAt: 1_000 };
-    expect(onSceneShown(failed, 1_000 + RETRY_EVERY_MS)).toBe(failed);
+    expect(onSceneShown(failed, 1_000 + RETRY_EVERY_MS)).toEqual(failed);
   });
   it("처음이거나, 실패 뒤 오래 지났거나, 기다리던 시도가 너무 오래됐으면 새 장애로 0 부터", () => {
     expect(onSceneShown(EMPTY_RETRY_LOG, 5)).toEqual(EMPTY_RETRY_LOG);

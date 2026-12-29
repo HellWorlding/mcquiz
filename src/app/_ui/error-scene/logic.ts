@@ -34,7 +34,7 @@ export const RETRY_PENDING_MAX_MS = 10 * 60_000;
 /** 503 화면이 뜰 때. 기다리던 시도가 있으면 그 시도가 실패한 것: 실패 시각을 적고 횟수를 잇는다. 방금 실패한 화면이 다시 그려진 것도 잇는다. 아니면 새 장애 */
 export function onSceneShown(log: RetryLog, now: number): RetryLog {
   if (log.pendingSince !== null && now - log.pendingSince <= RETRY_PENDING_MAX_MS) return { tries: log.tries, pendingSince: null, failedAt: now };
-  if (log.pendingSince === null && log.failedAt !== null && now - log.failedAt <= RETRY_EVERY_MS * 2) return log;
+  if (log.pendingSince === null && log.failedAt !== null && now - log.failedAt <= RETRY_EVERY_MS * 2) return { ...log };
   return EMPTY_RETRY_LOG;
 }
 

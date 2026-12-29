@@ -113,7 +113,7 @@ function UnavailableScene({ retry, online }: { retry: () => void; online: boolea
       body={!online ? "인터넷이 다시 연결되면 바로 다시 시도할게요." : auto ? `${again} ${left}초 뒤에 다시 연결해 볼게요.` : `${again} 아래 버튼으로 다시 시도해 주세요.`}
       primary={{ label: "지금 다시 시도", onClick: () => attempt(true) }}
       secondary={{ label: "처음 화면으로", href: "/", hard: true }}
-      footnote={!online ? undefined : auto ? "세 번 실패하면 자동 시도를 멈춰요" : "자동 시도를 세 번 해서 멈췄어요"}
+      footnote={!online || auto ? undefined : "자동 시도를 멈췄어요"}
     >
       {auto && (
         <div aria-hidden="true" className="mb-2 h-2 overflow-hidden rounded bg-(--es-tint) dark:bg-(--es-tint-dark)">
