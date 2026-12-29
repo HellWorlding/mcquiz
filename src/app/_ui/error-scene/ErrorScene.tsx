@@ -3,8 +3,11 @@ import type { CSSProperties, ReactNode } from "react";
 import { Black_Han_Sans } from "next/font/google";
 import { AnswerSheetArt, BrokenPencilArt, HourglassArt, LockedNoteArt, SleepingCardArt, TapedDoorArt } from "./art";
 
-/** 큰 숫자·제목 글꼴. 한글 글리프는 구글 글꼴의 unicode-range 조각으로 받는다(루트 레이아웃의 Noto Sans KR 과 같은 방식) */
-const display = Black_Han_Sans({ weight: "400", subsets: ["latin"], display: "swap", fallback: ["Apple SD Gothic Neo", "Noto Sans KR", "sans-serif"] });
+/**
+ * 큰 숫자·제목 글꼴. 한글 글리프는 구글 글꼴의 unicode-range 조각으로 받는다(루트 레이아웃의 Noto Sans KR 과 같은 방식).
+ * 오류 화면은 드물어 미리 받지 않는다(preload: false). 받는 동안은 대체 글꼴로 먼저 보인다(swap)
+ */
+const display = Black_Han_Sans({ weight: "400", subsets: ["latin"], display: "swap", preload: false, fallback: ["Apple SD Gothic Neo", "Noto Sans KR", "sans-serif"] });
 
 export type SceneKind = "404" | "401" | "403" | "500" | "503" | "504";
 
