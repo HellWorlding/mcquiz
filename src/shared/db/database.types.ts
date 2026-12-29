@@ -273,14 +273,14 @@ isOneToOne: false
           Tables: {
             "categories": {
                   Row: {
-                    "created_at": string,"id": string,"name": string,"sort": number
+                    "created_at": string,"id": string,"name": string,"slug": string | null,"sort": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"name": string,"sort"?: number
+                    "created_at"?: string,"id"?: string,"name": string,"slug"?: string | null,"sort"?: number
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"name"?: string,"sort"?: number
+                    "created_at"?: string,"id"?: string,"name"?: string,"slug"?: string | null,"sort"?: number
                   }
                   Relationships: [
                     
@@ -415,16 +415,30 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"subjects": {
+                },"slug_history": {
                   Row: {
-                    "base_subject_id": string | null,"category_id": string | null,"created_at": string,"exam_only": boolean,"id": string,"name": string,"owner_id": string | null,"short_name": string | null,"visibility": string
+                    "created_at": string,"entity_id": string,"id": string,"kind": string,"old_slug": string,"scope_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "base_subject_id"?: string | null,"category_id"?: string | null,"created_at"?: string,"exam_only"?: boolean,"id"?: string,"name": string,"owner_id"?: string | null,"short_name"?: string | null,"visibility"?: string
+                    "created_at"?: string,"entity_id": string,"id"?: string,"kind": string,"old_slug": string,"scope_id"?: string | null
                   }
                   Update: {
-                    "base_subject_id"?: string | null,"category_id"?: string | null,"created_at"?: string,"exam_only"?: boolean,"id"?: string,"name"?: string,"owner_id"?: string | null,"short_name"?: string | null,"visibility"?: string
+                    "created_at"?: string,"entity_id"?: string,"id"?: string,"kind"?: string,"old_slug"?: string,"scope_id"?: string | null
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"subjects": {
+                  Row: {
+                    "base_subject_id": string | null,"category_id": string | null,"created_at": string,"exam_only": boolean,"id": string,"name": string,"owner_id": string | null,"short_name": string | null,"slug": string | null,"visibility": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "base_subject_id"?: string | null,"category_id"?: string | null,"created_at"?: string,"exam_only"?: boolean,"id"?: string,"name": string,"owner_id"?: string | null,"short_name"?: string | null,"slug"?: string | null,"visibility"?: string
+                  }
+                  Update: {
+                    "base_subject_id"?: string | null,"category_id"?: string | null,"created_at"?: string,"exam_only"?: boolean,"id"?: string,"name"?: string,"owner_id"?: string | null,"short_name"?: string | null,"slug"?: string | null,"visibility"?: string
                   }
                   Relationships: [
                     {
@@ -443,14 +457,14 @@ isOneToOne: false
                   ]
                 },"units": {
                   Row: {
-                    "created_at": string,"id": string,"no": number | null,"parent_id": string | null,"priority": number | null,"sort": number,"subject_id": string,"title": string
+                    "created_at": string,"id": string,"no": number | null,"parent_id": string | null,"priority": number | null,"slug": string | null,"sort": number,"subject_id": string,"title": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"no"?: number | null,"parent_id"?: string | null,"priority"?: number | null,"sort"?: number,"subject_id": string,"title": string
+                    "created_at"?: string,"id"?: string,"no"?: number | null,"parent_id"?: string | null,"priority"?: number | null,"slug"?: string | null,"sort"?: number,"subject_id": string,"title": string
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"no"?: number | null,"parent_id"?: string | null,"priority"?: number | null,"sort"?: number,"subject_id"?: string,"title"?: string
+                    "created_at"?: string,"id"?: string,"no"?: number | null,"parent_id"?: string | null,"priority"?: number | null,"slug"?: string | null,"sort"?: number,"subject_id"?: string,"title"?: string
                   }
                   Relationships: [
                     {
@@ -522,6 +536,12 @@ isOneToOne: false
               "n": number,"unit_id": string
             }[]
                            },
+"resolve_old_slug":
+{ Args: { "p_kind": string,"p_scope": string,"p_slug": string }; Returns: string
+                           },
+"slug_base":
+{ Args: { "p_id": string,"p_kind": string,"p_name": string,"p_no": number }; Returns: string
+                           },
 "unit_subtree":
 { Args: { "root_ids": (string)[] }; Returns: string[]
                            }
@@ -588,14 +608,14 @@ isOneToOne: false
           Tables: {
             "lessons": {
                   Row: {
-                    "body_md": string,"created_at": string,"created_by": string | null,"id": string,"status": string,"subject_id": string,"title": string,"track_id": string | null,"unit_id": string,"updated_at": string,"version": number
+                    "body_md": string,"created_at": string,"created_by": string | null,"id": string,"slug": string | null,"status": string,"subject_id": string,"title": string,"track_id": string | null,"unit_id": string,"updated_at": string,"version": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "body_md"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"status"?: string,"subject_id": string,"title": string,"track_id"?: string | null,"unit_id": string,"updated_at"?: string,"version"?: number
+                    "body_md"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"slug"?: string | null,"status"?: string,"subject_id": string,"title": string,"track_id"?: string | null,"unit_id": string,"updated_at"?: string,"version"?: number
                   }
                   Update: {
-                    "body_md"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"status"?: string,"subject_id"?: string,"title"?: string,"track_id"?: string | null,"unit_id"?: string,"updated_at"?: string,"version"?: number
+                    "body_md"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"slug"?: string | null,"status"?: string,"subject_id"?: string,"title"?: string,"track_id"?: string | null,"unit_id"?: string,"updated_at"?: string,"version"?: number
                   }
                   Relationships: [
                     {

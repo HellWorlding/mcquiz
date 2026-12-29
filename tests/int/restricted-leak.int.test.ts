@@ -20,6 +20,7 @@ let hiddenQuestion = "";
 const probes: Probe[] = [
   { name: "catalog.categories 표", run: (db) => db.schema("catalog").from("categories").select("*") },
   { name: "catalog.subjects 표 (category_id·short_name 포함)", run: (db) => db.schema("catalog").from("subjects").select("*") },
+  { name: "catalog.slug_history 표 (옛 주소 키워드)", run: (db) => db.schema("catalog").from("slug_history").select("*") },
   { name: "catalog.mode_overview()", run: (db) => db.schema("catalog").rpc("mode_overview") },
   { name: "catalog.guest_mode_overview()", run: (db) => db.schema("catalog").rpc("guest_mode_overview") },
   { name: "curriculum.tracks 표", run: (db) => db.schema("curriculum").from("tracks").select("*") },
