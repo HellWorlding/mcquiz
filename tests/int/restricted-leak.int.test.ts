@@ -16,12 +16,18 @@ type Probe = { name: string; run: (db: Client, hiddenSubjectId: string) => Promi
 
 /** 제한 과목의 문항 id (beforeAll 에서 채운다). 풀이 기록 함수 검사용 */
 let hiddenQuestion = "";
+/** 제한 과목·대분류·단원·레슨의 옛 키워드와 그 범위 (beforeAll 에서 채운다). 옛 키워드 찾기 함수 검사용 */
+let hiddenSlugs = { subject: "", category: "", unit: "", unitScope: "", lesson: "", lessonUnit: "" };
 
 const probes: Probe[] = [
   { name: "catalog.categories 표", run: (db) => db.schema("catalog").from("categories").select("*") },
   { name: "catalog.subjects 표 (category_id·short_name 포함)", run: (db) => db.schema("catalog").from("subjects").select("*") },
   { name: "catalog.slug_history 표 (옛 주소 키워드)", run: (db) => db.schema("catalog").from("slug_history").select("*") },
   { name: "curriculum.slug_history 표 (레슨 옛 주소 키워드)", run: (db) => db.schema("curriculum").from("slug_history").select("*") },
+  { name: "catalog.resolve_old_slug(제한 과목 옛 키워드)", run: (db) => db.schema("catalog").rpc("resolve_old_slug", { p_kind: "subject", p_scope: null, p_slug: hiddenSlugs.subject }) },
+  { name: "catalog.resolve_old_slug(제한 대분류 옛 키워드)", run: (db) => db.schema("catalog").rpc("resolve_old_slug", { p_kind: "category", p_scope: null, p_slug: hiddenSlugs.category }) },
+  { name: "catalog.resolve_old_slug(제한 과목 단원 옛 키워드)", run: (db) => db.schema("catalog").rpc("resolve_old_slug", { p_kind: "unit", p_scope: hiddenSlugs.unitScope, p_slug: hiddenSlugs.unit }) },
+  { name: "curriculum.resolve_old_lesson_slug(제한 과목 레슨 옛 키워드)", run: (db) => db.schema("curriculum").rpc("resolve_old_lesson_slug", { p_unit: hiddenSlugs.lessonUnit, p_slug: hiddenSlugs.lesson }) },
   { name: "catalog.mode_overview()", run: (db) => db.schema("catalog").rpc("mode_overview") },
   { name: "catalog.guest_mode_overview()", run: (db) => db.schema("catalog").rpc("guest_mode_overview") },
   { name: "curriculum.tracks 표", run: (db) => db.schema("curriculum").from("tracks").select("*") },
@@ -127,6 +133,27 @@ describe("제한 과목 누출 검사", () => {
     await fill(pub.id, open.categoryId, `열린 짧은 이름 ${tag}`);
     secrets = [res.id, res.name, hidden.categoryId, hiddenCategoryName, hiddenShortName, hiddenLessons.trackName, hidden.draftSecret, hiddenLessons.draftCheckSecret, ...hiddenLessons.texts];
 
+    // 주소 키워드: 제한 과목·그 대분류·단원·레슨의 키워드를 두 번 바꿔 옛 키워드 기록을 만든다. 옛 값·지금 값 모두 비밀이다
+    // (자동 키워드는 공개 쪽 것과 겹칠 수 있어 비밀 검사가 헛짚으므로, 겹치지 않는 값으로 바꾼다)
+    const k = `leak-${tag.replace(/_/g, "-").toLowerCase()}`;
+    const { data: hu } = await admin.schema("catalog").from("units").select("id, parent_id").eq("subject_id", res.id).order("created_at").limit(1).single();
+    const { data: hl } = await admin.schema("curriculum").from("lessons").select("id, unit_id").eq("subject_id", res.id).eq("status", "published").single();
+    const renames: [() => PromiseLike<{ error: unknown }>, string][] = [];
+    for (const n of ["old", "now"]) {
+      renames.push(
+        [() => admin.schema("catalog").from("subjects").update({ slug: `${k}-subject-${n}` }).eq("id", res.id), `${k}-subject-${n}`],
+        [() => admin.schema("catalog").from("categories").update({ slug: `${k}-category-${n}` }).eq("id", hidden.categoryId), `${k}-category-${n}`],
+        [() => admin.schema("catalog").from("units").update({ slug: `${k}-unit-${n}` }).eq("id", hu!.id), `${k}-unit-${n}`],
+        [() => admin.schema("curriculum").from("lessons").update({ slug: `${k}-lesson-${n}` }).eq("id", hl!.id), `${k}-lesson-${n}`],
+      );
+    }
+    for (const [run, slug] of renames) {
+      const { error: sErr } = await run();
+      if (sErr) throw sErr;
+      secrets.push(slug);
+    }
+    hiddenSlugs = { subject: `${k}-subject-old`, category: `${k}-category-old`, unit: `${k}-unit-old`, unitScope: hu!.parent_id ?? res.id, lesson: `${k}-lesson-old`, lessonUnit: hl!.unit_id };
+
     // 제한 과목의 그림 하나: 게시 레슨이 참조한다 (멤버는 읽고, 비멤버·게스트는 못 읽어야 한다)
     const file = `${crypto.randomUUID()}.png`;
     hiddenImage = { path: `${res.id}/${file}`, file };
@@ -219,6 +246,23 @@ describe("제한 과목 누출 검사", () => {
       for (const s of secrets) expect(text.includes(s)).toBe(false);
       expect(data!.some((r) => r.subject_id === open.subjectId && r.category_name === open.categoryName)).toBe(true);
     }
+  });
+
+  it("옛 주소 키워드: 외부인·anon 은 찾지 못하고(anon 은 실행 권한 없음), 멤버는 찾는다", async () => {
+    const find = (db: Client) => Promise.all([
+      db.schema("catalog").rpc("resolve_old_slug", { p_kind: "subject", p_scope: null, p_slug: hiddenSlugs.subject }),
+      db.schema("catalog").rpc("resolve_old_slug", { p_kind: "category", p_scope: null, p_slug: hiddenSlugs.category }),
+      db.schema("catalog").rpc("resolve_old_slug", { p_kind: "unit", p_scope: hiddenSlugs.unitScope, p_slug: hiddenSlugs.unit }),
+      db.schema("curriculum").rpc("resolve_old_lesson_slug", { p_unit: hiddenSlugs.lessonUnit, p_slug: hiddenSlugs.lesson }),
+    ]);
+    for (const r of await find(outsider)) {
+      expect(r.error).toBeNull();
+      expect(r.data).toBeNull();
+    }
+    for (const r of await find(anon())) expect(r.error).not.toBeNull();
+    const seen = await find(member);
+    expect(seen.map((r) => r.data === null)).toEqual([false, false, false, false]);
+    expect(seen[0].data).toBe(hidden.subjectId);
   });
 
   it("검사 자체 확인: 멤버에게는 제한 과목과 그 대분류가 보인다", async () => {

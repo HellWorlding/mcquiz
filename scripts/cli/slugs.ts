@@ -1,19 +1,22 @@
 /**
  * slugs export [--missing] [--out <경로>]   주소 키워드 초안용 목록 → content/slugs/ (git 제외: 제한 과목 이름이 들어 있다)
  * slugs apply <파일.json> [--check]          승인된 키워드를 적힌 id 에만 넣는다. --check 는 형식·겹침·개수만 보고 쓰지 않는다
+ * slugs fill [--check]                       키워드가 빈 행(개인 과목 포함)을 규칙대로 채운다. apply 뒤에 돌린다
  * 키워드 값은 저장소·마이그레이션에 두지 않는다(제한 과목 이름과 그 영어 번역이 공개 저장소에 남지 않게, 주소 1/4).
- * 바뀐 키워드의 옛 값은 DB 트리거가 catalog.slug_history 에 남긴다.
+ * 쓰기는 DB 함수가 한 트랜잭션으로 한다(catalog 하나, curriculum 하나). 바뀐 키워드의 옛 값은 트리거가 slug_history 에 남긴다.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { allRows } from "@/shared/paginate";
-import { checkSlugPlan, slugBase, uniqueSlug, type SlugChange, type SlugKind, type SlugRow } from "@/contexts/catalog";
+import type { Json } from "@/shared/db/database.types";
+import { checkSlugPlan, slugBase, uniqueSlug, RESERVED_CATEGORY_SLUGS, type SlugKind, type SlugRow } from "@/contexts/catalog";
 import { cliDeps, type Cli } from "./_deps";
 import { fail, parseArgs, summary } from "./_io";
 
 const USAGE = `사용법:
   slugs export [--missing] [--out <경로>]
-  slugs apply <파일.json> [--check]`;
+  slugs apply <파일.json> [--check]
+  slugs fill [--check]`;
 
 const GROUPS = { category: "categories", subject: "subjects", unit: "units", lesson: "lessons" } as const satisfies Record<SlugKind, string>;
 type Group = (typeof GROUPS)[SlugKind];
@@ -54,7 +57,8 @@ function suggest(items: Item[]): Map<string, string> {
   const out = new Map<string, string>();
   for (const i of items) {
     if (i.slug) continue;
-    const s = uniqueSlug(slugBase(i.kind, { name: i.name, no: i.no, id: i.id }), (c) => used.has(`${i.kind}|${i.scope}|${c}`));
+    const taken = (c: string) => used.has(`${i.kind}|${i.scope}|${c}`) || (i.kind === "category" && RESERVED_CATEGORY_SLUGS.includes(c));
+    const s = uniqueSlug(slugBase(i.kind, { name: i.name, no: i.no, id: i.id }), taken);
     used.add(`${i.kind}|${i.scope}|${s}`);
     out.set(i.id, s);
   }
@@ -68,6 +72,8 @@ async function runExport(cli: Cli, missingOnly: boolean, out: string | undefined
     .filter((i) => i.kind === k && (!missingOnly || !i.slug))
     .map((i) => ({ id: i.id, kind: i.kind, name: i.name, parent: i.parent, current: i.slug, slug: i.slug ?? suggested.get(i.id) }))]));
   const path = out ?? join("content", "slugs", `slugs_${new Date().toISOString().slice(0, 10)}.json`);
+  const rel = relative(resolve("content"), resolve(path));
+  if (!rel || rel.startsWith("..") || resolve(rel) === rel) fail(`--out 은 content/ 아래여야 합니다 (제한 과목 이름이 git 추적 위치에 남지 않게): ${path}`);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${JSON.stringify(doc, null, 2)}\n`, "utf8");
   summary(`${path} (${KINDS.map((k) => `${GROUPS[k]} ${(doc[GROUPS[k]] as unknown[]).length}`).join(", ")}${missingOnly ? ", 키워드 없는 것만" : ""})`);
@@ -81,7 +87,7 @@ function readPlan(file: string): { plan: { kind: SlugKind; id: string; slug: str
   } catch (e) {
     return fail(`${file} 을 읽지 못했습니다: ${e instanceof Error ? e.message : String(e)}`);
   }
-  if (!doc || typeof doc !== "object") fail("JSON 맨 위는 { categories, subjects, units, lessons } 객체여야 합니다.");
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) fail("JSON 맨 위는 { categories, subjects, units, lessons } 객체여야 합니다.");
   const plan: { kind: SlugKind; id: string; slug: string }[] = [];
   let skipped = 0;
   for (const kind of KINDS) {
@@ -96,20 +102,6 @@ function readPlan(file: string): { plan: { kind: SlugKind; id: string; slug: str
   return { plan, skipped };
 }
 
-async function write(cli: Cli, kind: SlugKind, id: string, slug: string | null) {
-  const cat = cli.db.schema("catalog");
-  const r =
-    kind === "category" ? await cat.from("categories").update({ slug }).eq("id", id)
-    : kind === "subject" ? await cat.from("subjects").update({ slug }).eq("id", id)
-    : kind === "unit" ? await cat.from("units").update({ slug }).eq("id", id)
-    : await cli.db.schema("curriculum").from("lessons").update({ slug }).eq("id", id);
-  if (r.error) fail(`${kind} ${id} → ${slug}: ${r.error.message}`);
-}
-
-async function inBatches(changes: SlugChange[], run: (c: SlugChange) => Promise<void>) {
-  for (let i = 0; i < changes.length; i += 10) await Promise.all(changes.slice(i, i + 10).map(run));
-}
-
 async function runApply(cli: Cli, file: string, check: boolean) {
   const { plan, skipped } = readPlan(file);
   const items = await load(cli);
@@ -122,13 +114,25 @@ async function runApply(cli: Cli, file: string, check: boolean) {
   }
   if (check) return summary("검사만 했습니다 (--check). 쓰지 않았습니다.");
 
-  // 맞바꾸기·이어 바꾸기: 다른 항목이 가져갈 키워드를 쥔 항목은 먼저 비운다 (옛 값은 트리거가 기록)
-  const scopeOf = new Map(items.map((i) => [`${i.kind}:${i.id}`, i.scope]));
-  const targets = new Set(r.changes.map((c) => `${c.kind}|${scopeOf.get(`${c.kind}:${c.id}`)}|${c.to}`));
-  const holders = r.changes.filter((c) => c.from && targets.has(`${c.kind}|${scopeOf.get(`${c.kind}:${c.id}`)}|${c.from}`));
-  await inBatches(holders, (c) => write(cli, c.kind, c.id, null));
-  await inBatches(r.changes, (c) => write(cli, c.kind, c.id, c.to));
-  summary(`키워드 ${r.changes.length}개를 넣었습니다 (${counts}).`);
+  // 한 트랜잭션씩 두 번: catalog(대분류·과목·단원) → curriculum(레슨). 맞바꾸기·이어 바꾸기는 함수 안에서 비운 뒤 넣는다.
+  // 둘째가 실패하면 첫째는 들어간 채로 남는다. 이미 같은 값은 건너뛰므로 같은 파일로 다시 apply 하면 된다.
+  const payload = Object.fromEntries(KINDS.map((k) => [GROUPS[k], r.changes.filter((c) => c.kind === k).map((c) => ({ id: c.id, slug: c.to }))])) as Json;
+  const done = await cli.db.schema("catalog").rpc("apply_slugs", { p: payload });
+  if (done.error) fail(`대분류·과목·단원 적용 실패 (아무것도 바뀌지 않음): ${done.error.message}`);
+  console.log(`대분류·과목·단원: ${JSON.stringify(done.data)}`);
+  const lessons = await cli.db.schema("curriculum").rpc("apply_lesson_slugs", { p: payload });
+  if (lessons.error) fail(`레슨 적용 실패: ${lessons.error.message}\n  대분류·과목·단원은 이미 들어갔습니다. 고친 뒤 같은 파일로 다시 apply 하세요(이미 같은 값은 건너뜁니다).`);
+  summary(`키워드 ${r.changes.length}개를 넣었습니다 (${counts}, 레슨 ${lessons.data}).`);
+}
+
+/** 빈 키워드를 규칙대로 채운다(DB 함수, (created_at, id) 순서). --check 는 빈 개수만 센다 */
+async function runFill(cli: Cli, check: boolean) {
+  const cat = await cli.db.schema("catalog").rpc("fill_missing_slugs", { p_dry_run: check });
+  if (cat.error) fail(`대분류·과목·단원 채우기 실패 (아무것도 바뀌지 않음): ${cat.error.message}`);
+  const les = await cli.db.schema("curriculum").rpc("fill_missing_lesson_slugs", { p_dry_run: check });
+  if (les.error) fail(`레슨 채우기 실패: ${les.error.message}\n  대분류·과목·단원은 이미 채웠습니다. 다시 fill 하면 남은 것만 채웁니다.`);
+  const counts: Record<string, number> = { ...(cat.data as Record<string, number>), lessons: les.data ?? 0 };
+  summary(`${check ? "빈 키워드 (--check, 쓰지 않음)" : "채운 키워드"}: ${KINDS.map((k) => `${GROUPS[k]} ${counts[GROUPS[k]] ?? 0}`).join(", ")}`);
 }
 
 export async function run(argv: string[]): Promise<void> {
@@ -140,5 +144,6 @@ export async function run(argv: string[]): Promise<void> {
     if (!file) fail(`slugs apply 에는 JSON 파일이 필요합니다.\n${USAGE}`);
     return runApply(await cliDeps({ ai: false }), file, p.flags.has("check"));
   }
+  if (sub === "fill") return runFill(await cliDeps({ ai: false }), p.flags.has("check"));
   fail(`slugs 하위 명령이 올바르지 않습니다.\n${USAGE}`);
 }

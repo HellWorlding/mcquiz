@@ -37,6 +37,13 @@ describe("주소 키워드 (Slug)", () => {
     expect(slugBase("lesson", { name: "Query Planning", id: ID })).toBe("query-planning");
   });
 
+  it("NBSP·전각 공백 같은 유니코드 공백은 보통 공백과 같다 (SQL 과 같게)", () => {
+    expect(slugBase("lesson", { name: "\u00a05강 Query\u00a0Planning", id: ID })).toBe("l05-query-planning");
+    expect(slugBase("unit", { name: "\u30003장\u2003Joins", id: ID })).toBe("ch03-joins");
+    expect(slugBase("unit", { name: "\ufeff7장 x", id: ID })).toBe("ch07-x");
+    expect(slugBase("unit", { name: "７장 Full Width", id: ID })).toBe("full-width");
+  });
+
   it("영어가 남지 않으면 번호만, 번호도 없으면 u-<id 앞 6자>", () => {
     expect(slugBase("unit", { name: "교육의 이해", no: 7, id: ID })).toBe("ch07");
     expect(slugBase("lesson", { name: "3강 교육의 이해", id: ID })).toBe("l03");
@@ -66,6 +73,7 @@ describe("주소 키워드 (Slug)", () => {
 
   describe("적용 목록 검사", () => {
     const rows: SlugRow[] = [
+      { kind: "category", id: "c1", scope: "", slug: null },
       { kind: "subject", id: "s1", scope: "", slug: "alpha" },
       { kind: "subject", id: "s2", scope: "", slug: null },
       { kind: "unit", id: "u1", scope: "s1:", slug: "ch01" },
@@ -87,7 +95,7 @@ describe("주소 키워드 (Slug)", () => {
     });
 
     it("서로 맞바꾸기는 허용한다", () => {
-      const r = checkSlugPlan([...rows.slice(0, 1), { ...rows[1], slug: "beta" }], [
+      const r = checkSlugPlan([...rows.slice(1, 2), { ...rows[2], slug: "beta" }], [
         { kind: "subject", id: "s1", slug: "beta" },
         { kind: "subject", id: "s2", slug: "alpha" },
       ]);
@@ -102,8 +110,10 @@ describe("주소 키워드 (Slug)", () => {
         { kind: "unit", id: "u1", slug: "Bad Slug" },
         { kind: "subject", id: "s2", slug: "alpha" },
         { kind: "subject", id: "s1", slug: "my-alpha" },
+        { kind: "category", id: "c1", slug: "etc" },
       ]);
-      expect(r.errors).toHaveLength(5);
+      expect(r.errors).toHaveLength(6);
+      expect(r.errors.join("\n")).toMatch(/예약어/);
       expect(r.errors.join("\n")).toMatch(/개인 과목 전용/);
       expect(r.errors.join("\n")).toMatch(/겹침/);
       expect(r.errors.join("\n")).toMatch(/없는 항목/);

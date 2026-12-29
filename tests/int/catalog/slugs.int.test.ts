@@ -92,8 +92,9 @@ describe("주소 키워드 (slug)", () => {
     expect((await c.from("slug_history").insert({ entity_id: lessons[0].id, scope_id: u.id, old_slug: "fake" })).error).not.toBeNull();
   });
 
-  it("개인 과목은 my-<기본> 을 받고, 공개·제한 과목은 my- 로 시작할 수 없다", async () => {
+  it("개인 과목은 my-<기본> 을 주인별로 고유하게 받고(남의 과목 수가 접미에 드러나지 않음), 공개·제한 과목은 my- 로 시작할 수 없다", async () => {
     const owner = await userDb(`slug-owner-${tag}@example.com`);
+    const other = await userDb(`slug-other-${tag}@example.com`);
     const name = `Shared Name ${tag}`;
     const { data: pub, error: pErr } = await cat.from("subjects").insert({ name, visibility: "public" }).select("id, slug").single();
     if (pErr) throw pErr;
@@ -104,7 +105,56 @@ describe("주소 키워드 (slug)", () => {
     expect(pub.slug).toBe(slugBase("subject", { name, id: pub.id }));
     expect(mine.slug).toBe(slugBase("subject", { name, id: mine.id, personal: true }));
     expect(mine.slug).toBe(`my-${pub.slug}`);
+    const { data: theirs, error: tErr } = await cat.from("subjects").insert([
+      { name, visibility: "personal", owner_id: other.id },
+      { name: `${name}!`, visibility: "personal", owner_id: other.id },
+    ]).select("id, slug");
+    if (tErr) throw tErr;
+    cleanups.push(async () => void (await cat.from("subjects").delete().in("id", theirs.map((t) => t.id))));
+    expect(theirs.map((t) => t.slug)).toEqual([mine.slug, `${mine.slug}-2`]);
     expect((await cat.from("subjects").update({ slug: "my-taken" }).eq("id", pub.id)).error?.code).toBe("23514");
+  });
+
+  it("대분류 키워드 etc 는 예약어다: 직접 넣으면 거부, 이름이 Etc 면 etc-2", async () => {
+    // 이름은 고유해야 하므로 꼬리표를 한글 글자로 바꿔 붙인다(영어 낱말은 etc 하나만 남는다)
+    const hangulTag = [...tag].map((c) => String.fromCharCode(0xac00 + c.charCodeAt(0))).join("");
+    const { data, error } = await cat.from("categories").insert({ name: `Etc ${hangulTag}`, sort: 99 }).select("id, slug").single();
+    if (error) throw error;
+    cleanups.push(async () => void (await cat.from("categories").delete().eq("id", data.id)));
+    expect(data.slug).toMatch(/^etc-\d+$/);
+    expect((await cat.from("categories").update({ slug: "etc" }).eq("id", data.id)).error?.code).toBe("23514");
+  });
+
+  it("apply_slugs 는 맞바꾸기를 한 트랜잭션에 하고, 하나라도 틀리면 아무것도 바꾸지 않으며, 다시 불러도 같다", async () => {
+    const s = await tempSubject("public"); cleanups.push(s.cleanup);
+    const a = await unit(s.id, "Swap A");
+    const b = await unit(s.id, "Swap B");
+    const swap = { units: [{ id: a.id, slug: b.slug }, { id: b.id, slug: a.slug }] };
+    expect((await cat.rpc("apply_slugs", { p: swap })).data).toEqual({ categories: 0, subjects: 0, units: 2 });
+    expect((await cat.rpc("apply_slugs", { p: swap })).data).toEqual({ categories: 0, subjects: 0, units: 0 });
+    const bad = await cat.rpc("apply_slugs", { p: { units: [{ id: a.id, slug: "fine-one" }, { id: b.id, slug: "Bad Slug" }] } });
+    expect(bad.error).not.toBeNull();
+    const { data } = await cat.from("units").select("id, slug").in("id", [a.id, b.id]);
+    expect(Object.fromEntries(data!.map((u) => [u.id, u.slug]))).toEqual({ [a.id]: b.slug, [b.id]: a.slug });
+    const u = await userDb(`slug-apply-${tag}@example.com`);
+    expect((await u.db.schema("catalog").rpc("apply_slugs", { p: swap })).error).not.toBeNull();
+    expect((await u.db.schema("catalog").rpc("fill_missing_slugs", { p_dry_run: true })).error).not.toBeNull();
+  });
+
+  it("fill 은 키워드가 빈 단원·레슨을 규칙대로 채운다 (--check 는 세기만)", async () => {
+    const s = await tempSubject("public"); cleanups.push(s.cleanup);
+    const a = await unit(s.id, "Fill Me", { no: 4 });
+    const { data: lesson, error } = await admin.schema("curriculum").from("lessons").insert({ subject_id: s.id, unit_id: a.id, title: "9강 Fill Lesson" }).select("id, slug").single();
+    if (error) throw error;
+    await cat.from("units").update({ slug: null }).eq("id", a.id);
+    await admin.schema("curriculum").from("lessons").update({ slug: null }).eq("id", lesson.id);
+    const dry = await cat.rpc("fill_missing_slugs", { p_dry_run: true });
+    expect((dry.data as { units: number }).units).toBeGreaterThanOrEqual(1);
+    expect((await cat.from("units").select("slug").eq("id", a.id).single()).data?.slug).toBeNull();
+    expect((await cat.rpc("fill_missing_slugs", {})).error).toBeNull();
+    expect((await admin.schema("curriculum").rpc("fill_missing_lesson_slugs", {})).error).toBeNull();
+    expect((await cat.from("units").select("slug").eq("id", a.id).single()).data?.slug).toBe("ch04-fill-me");
+    expect((await admin.schema("curriculum").from("lessons").select("slug").eq("id", lesson.id).single()).data?.slug).toBe(lesson.slug);
   });
 
   it("옛 키워드는 그 항목을 읽을 수 있는 사람만 찾는다 (표·함수 모두), 사용자는 기록 표에 쓸 수 없다", async () => {

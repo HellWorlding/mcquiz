@@ -1,9 +1,12 @@
--- 의미 있는 주소 1/4: 주소 키워드(slug) 열, 옛 키워드 기록, 새 항목 기본 키워드.
+-- 의미 있는 주소 1/4: 주소 키워드(slug) 열, 옛 키워드 기록, 새 항목 기본 키워드, 적용·채우기 함수.
 -- 되돌리기: supabase/rollback/20261229100009_catalog_slugs_down.sql
--- 확장 단계라 열은 null 을 허용한다. 지금 있는 행은 승인된 목록을 CLI(slugs apply)로 채운다 — 제한 과목 이름이 저장소에 남지 않게 값은 여기 쓰지 않는다.
+-- 확장 단계라 열은 null 을 허용한다. 지금 있는 행은 승인된 목록을 CLI(slugs apply)로 넣고, 남은 것은 slugs fill 로 규칙대로 채운다.
+--   제한 과목 이름이 저장소에 남지 않게 값은 여기 쓰지 않는다. 배포 때 긴 잠금을 피하려고 채우기는 여기서 돌리지 않는다.
 -- 채우기가 끝나면 별도 PR 에서 not null 로 바꾼다(전환 단계).
--- 대분류·과목·단원의 기록·트리거는 catalog, 레슨은 curriculum 스키마 안에서 끝낸다(다른 스키마 표를 쓰지 않는다).
+-- 대분류·과목·단원의 기록·트리거·함수는 catalog, 레슨은 curriculum 스키마 안에서 끝낸다(다른 스키마 표를 쓰지 않는다).
+-- 레슨 주소는 `…/<단원>/lesson/<레슨 키워드>` 처럼 lesson 구간을 따로 둔다 → 하위 단원과 레슨 키워드가 같아도 겹치지 않는다(스키마 변경 없음).
 -- 키워드 규칙은 src/contexts/catalog/domain/slug.ts(slugBase)와 같다. 한쪽을 고치면 다른 쪽도 고친다.
+set local lock_timeout = '5s';
 
 -- 1. 열·형식·범위 안 고유
 alter table catalog.categories add column slug text;
@@ -11,18 +14,22 @@ alter table catalog.subjects add column slug text;
 alter table catalog.units add column slug text;
 alter table curriculum.lessons add column slug text;
 alter table catalog.categories add constraint categories_slug_check check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and char_length(slug) <= 60);
+-- etc 는 대분류 없는 과목 묶음("기타") 자리다
+alter table catalog.categories add constraint categories_slug_reserved_check check (slug <> 'etc');
 alter table catalog.subjects add constraint subjects_slug_check check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and char_length(slug) <= 60);
--- my- 는 개인 과목 전용: 개인 과목이 공개·제한 과목의 자연스러운 키워드를 먼저 차지할 수 없다
+-- my- 는 개인 과목 전용: 개인 과목이 공개·제한 과목의 자연스러운 키워드를 차지할 수 없다
 alter table catalog.subjects add constraint subjects_slug_personal_check check (owner_id is not null or slug not like 'my-%');
 alter table catalog.units add constraint units_slug_check check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and char_length(slug) <= 60);
 alter table curriculum.lessons add constraint lessons_slug_check check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and char_length(slug) <= 60);
--- 과목은 전체에서 고유(대분류를 옮겨도 겹치지 않는다). 단원은 같은 부모 안, 레슨은 같은 단원 안(unit_id 는 not null, 단원×트랙마다 한 편)
+-- 공개·제한 과목은 그들끼리 고유(대분류를 옮겨도 겹치지 않는다), 개인 과목은 주인별로 고유(접미 번호가 남의 과목 수를 드러내지 않게).
+-- 단원은 같은 부모 안, 레슨은 같은 단원 안(unit_id 는 not null, 단원×트랙마다 한 편)
 create unique index categories_slug_key on catalog.categories (slug) where slug is not null;
-create unique index subjects_slug_key on catalog.subjects (slug) where slug is not null;
+create unique index subjects_slug_key on catalog.subjects (slug) where slug is not null and owner_id is null;
+create unique index subjects_personal_slug_key on catalog.subjects (owner_id, slug) where slug is not null and owner_id is not null;
 create unique index units_slug_key on catalog.units (subject_id, coalesce(parent_id, '00000000-0000-0000-0000-000000000000'::uuid), slug) where slug is not null;
 create unique index lessons_slug_key on curriculum.lessons (unit_id, slug) where slug is not null;
-comment on column catalog.categories.slug is '주소 키워드(영어). 전체에서 고유. 바꾸면 옛 값은 catalog.slug_history 로';
-comment on column catalog.subjects.slug is '주소 키워드(영어). 전체에서 고유. 개인 과목만 my- 로 시작한다. 바꾸면 옛 값은 catalog.slug_history 로';
+comment on column catalog.categories.slug is '주소 키워드(영어). 전체에서 고유, etc 는 예약. 바꾸면 옛 값은 catalog.slug_history 로';
+comment on column catalog.subjects.slug is '주소 키워드(영어). 공개·제한 과목끼리 고유, 개인 과목은 주인별 고유이고 my- 로 시작한다. 바꾸면 옛 값은 catalog.slug_history 로';
 comment on column catalog.units.slug is '주소 키워드(영어). 같은 과목·같은 부모 단원 안에서 고유';
 comment on column curriculum.lessons.slug is '주소 키워드(영어). 같은 단원 안에서 고유. 바꾸면 옛 값은 curriculum.slug_history 로';
 
@@ -62,15 +69,17 @@ $$;
 revoke all on function catalog.resolve_old_slug(text, uuid, text) from public, anon;
 grant execute on function catalog.resolve_old_slug(text, uuid, text) to authenticated, service_role;
 
--- 3. 기본 키워드 (slugBase 와 같은 규칙): ASCII 소문자 낱말 4개·40자, 단원 ch01-·레슨 l05- 접두, 없으면 u-<id 앞 6자>.
---    과목: 개인 과목은 my-<기본>, 다른 과목은 앞의 my 낱말을 뗀다. 표를 읽지 않는 순수 함수라 curriculum 트리거도 부른다
+-- 3. 기본 키워드 (slugBase 와 같은 규칙): 유니코드 공백은 보통 공백으로, ASCII 소문자 낱말 4개·40자,
+--    단원 ch01-·레슨 l05- 접두, 없으면 u-<id 앞 6자>. 과목: 개인 과목은 my-<기본>, 다른 과목은 앞의 my 낱말을 뗀다.
+--    표를 읽지 않는 순수 함수라 curriculum 트리거도 부른다
 create function catalog.slug_base(p_kind text, p_name text, p_no int, p_id uuid, p_personal boolean default false)
 returns text language plpgsql immutable set search_path = '' as $$
 declare
-  lead text[] := case when p_kind in ('unit', 'lesson') then regexp_match(p_name, '^\s*(\d{1,3})\s*(장|강)') end;
+  nm text := regexp_replace(p_name, '[   -     　﻿]', ' ', 'g');
+  lead text[] := case when p_kind in ('unit', 'lesson') then regexp_match(nm, '^[ \t\n\v\f\r]*([0-9]{1,3})[ \t\n\v\f\r]*(장|강)') end;
   n int := case when p_kind in ('unit', 'lesson') then coalesce(p_no, lead[1]::int) end;
   w text[] := array_remove(regexp_split_to_array(btrim(regexp_replace(regexp_replace(
-    translate(p_name, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), '[''’]', '', 'g'), '[^a-z0-9]+', ' ', 'g')), ' '), '');
+    translate(nm, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), '[''’]', '', 'g'), '[^a-z0-9]+', ' ', 'g')), ' '), '');
   len int;
   s text;
   pre text;
@@ -78,9 +87,9 @@ begin
   if n < 0 then n := null; end if;
   len := coalesce(array_length(w, 1), 0);
   if n is not null and len >= 2 and w[1] = any (array['chapter', 'ch', 'unit', 'lesson', 'part', 'day', 'set'])
-     and (case when w[2] ~ '^\d+$' then w[2]::numeric = n else false end) then
+     and (case when w[2] ~ '^[0-9]+$' then w[2]::numeric = n else false end) then
     w := w[3:];
-  elsif n is not null and len >= 1 and (case when w[1] ~ '^\d+$' then w[1]::numeric = n else false end) then
+  elsif n is not null and len >= 1 and (case when w[1] ~ '^[0-9]+$' then w[1]::numeric = n else false end) then
     w := w[2:];
   end if;
   w := w[1:4];
@@ -101,23 +110,50 @@ end $$;
 revoke all on function catalog.slug_base(text, text, int, uuid, boolean) from public, anon, authenticated;
 grant execute on function catalog.slug_base(text, text, int, uuid, boolean) to service_role;
 
--- 4. 트리거 하나를 catalog 세 표에 단다(인자 = 종류). definer: 호출자가 못 읽는 같은 범위 행(남의 개인 과목 등)과도 겹치지 않게 보고, 기록 표에 쓴다.
---    BEFORE: 키워드 없이 넣으면 기본 키워드, 단원을 다른 부모로 옮겨 겹치면 -2, -3. 범위별 잠금으로 동시 삽입을 한 줄로 세운다.
+-- 4. 범위 안에서 비어 있는 키워드: base 가 쓰였으면 -2, -3 … (대분류는 etc 도 쓰인 것으로 본다).
+--    범위: 대분류 전체, 과목은 주인(공개·제한은 주인 없음 하나), 단원은 (과목, 부모). 범위별 잠금으로 동시 쓰기를 한 줄로 세운다.
+--    definer: 호출자가 못 읽는 같은 범위 행과도 겹치지 않게 본다(과목 범위가 주인별이라 남의 개인 과목은 보지 않는다)
+create function catalog.free_slug(p_kind text, p_id uuid, p_row jsonb, p_base text)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  zero constant uuid := '00000000-0000-0000-0000-000000000000';
+  owner uuid := (p_row->>'owner_id')::uuid;
+  subj uuid := (p_row->>'subject_id')::uuid;
+  parent uuid := coalesce((p_row->>'parent_id')::uuid, zero);
+  cand text := p_base;
+  i int := 1;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('catalog.slug:' || p_kind || ':'
+    || coalesce(case p_kind when 'subject' then owner::text when 'unit' then subj::text || ':' || parent::text end, ''), 0));
+  while (case p_kind
+    when 'category' then cand = 'etc' or exists (select 1 from catalog.categories c where c.slug = cand and c.id <> p_id)
+    when 'subject' then exists (select 1 from catalog.subjects s where s.slug = cand and s.id <> p_id and s.owner_id is not distinct from owner)
+    else exists (select 1 from catalog.units u where u.slug = cand and u.id <> p_id
+      and u.subject_id = subj and coalesce(u.parent_id, zero) = parent)
+  end) loop
+    i := i + 1;
+    cand := rtrim(left(p_base, 60 - char_length(i::text) - 1), '-') || '-' || i;
+  end loop;
+  return cand;
+end $$;
+revoke all on function catalog.free_slug(text, uuid, jsonb, text) from public, anon, authenticated;
+grant execute on function catalog.free_slug(text, uuid, jsonb, text) to service_role;
+
+-- 트리거 하나를 catalog 세 표에 단다(인자 = 종류). definer 라 기록 표에 쓴다.
+--    BEFORE: 키워드 없이 넣으면 기본 키워드, 단원을 다른 부모로 옮겨 겹치면 -2, -3.
 --    AFTER UPDATE: 키워드가 바뀌거나 범위가 바뀌면 옛 (범위, 키워드)를 기록한다.
 create function catalog.slug_trigger()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare
   k text := tg_argv[0];
   r jsonb := to_jsonb(new);
+  o jsonb;
   scope uuid := case k when 'unit' then coalesce((r->>'parent_id')::uuid, (r->>'subject_id')::uuid) end;
   old_scope uuid;
-  base text;
-  i int := 1;
 begin
   if tg_op = 'UPDATE' then
-    r := to_jsonb(old);
-    old_scope := case k when 'unit' then coalesce((r->>'parent_id')::uuid, (r->>'subject_id')::uuid) end;
-    r := to_jsonb(new);
+    o := to_jsonb(old);
+    old_scope := case k when 'unit' then coalesce((o->>'parent_id')::uuid, (o->>'subject_id')::uuid) end;
   end if;
   if tg_when = 'AFTER' then
     if old.slug is not null and (new.slug is distinct from old.slug or scope is distinct from old_scope) then
@@ -127,18 +163,8 @@ begin
   end if;
   if tg_op = 'INSERT' and new.slug is not null then return new; end if;
   if tg_op = 'UPDATE' and (new.slug is null or new.slug is distinct from old.slug or scope is not distinct from old_scope) then return new; end if;
-  perform pg_advisory_xact_lock(hashtextextended('catalog.slug:' || k || ':' || coalesce(scope::text, ''), 0));
-  base := coalesce(new.slug, catalog.slug_base(k, coalesce(r->>'name', r->>'title'), (r->>'no')::int, new.id, r->>'owner_id' is not null));
-  new.slug := base;
-  while (case k
-    when 'category' then exists (select 1 from catalog.categories c where c.slug = new.slug and c.id <> new.id)
-    when 'subject' then exists (select 1 from catalog.subjects s where s.slug = new.slug and s.id <> new.id)
-    else exists (select 1 from catalog.units u where u.slug = new.slug and u.id <> new.id
-      and u.subject_id = (r->>'subject_id')::uuid and u.parent_id is not distinct from (r->>'parent_id')::uuid)
-  end) loop
-    i := i + 1;
-    new.slug := rtrim(left(base, 60 - char_length(i::text) - 1), '-') || '-' || i;
-  end loop;
+  new.slug := catalog.free_slug(k, new.id, r,
+    coalesce(new.slug, catalog.slug_base(k, coalesce(r->>'name', r->>'title'), (r->>'no')::int, new.id, r->>'owner_id' is not null)));
   return new;
 end $$;
 revoke all on function catalog.slug_trigger() from public, anon, authenticated;
@@ -156,7 +182,65 @@ create trigger units_slug before insert or update of slug, parent_id, subject_id
 create trigger units_slug_history after update of slug, parent_id, subject_id on catalog.units
   for each row execute function catalog.slug_trigger('unit');
 
--- 5. 레슨: 기록 표·찾기 함수·트리거를 curriculum 안에 둔다. 범위(scope_id) = 그때의 unit_id
+-- 승인 목록 적용(service role 전용, CLI slugs apply). 한 트랜잭션: 바뀌는 행을 먼저 비우고(맞바꾸기·이어 바꾸기, 옛 값은 트리거가 기록) 새 값을 넣는다.
+-- 이미 같은 값인 행은 건드리지 않으므로 같은 파일로 다시 불러도 안전하다. 개인 과목은 받지 않는다. 형식·겹침 오류면 전부 되돌린다.
+create function catalog.apply_slugs(p jsonb)
+returns jsonb language plpgsql security invoker set search_path = '' as $$
+declare
+  n_cat int; n_sub int; n_unit int;
+begin
+  update catalog.categories t set slug = null from jsonb_to_recordset(coalesce(p->'categories', '[]')) x(id uuid, slug text)
+    where t.id = x.id and x.slug is not null and t.slug is distinct from x.slug;
+  update catalog.subjects t set slug = null from jsonb_to_recordset(coalesce(p->'subjects', '[]')) x(id uuid, slug text)
+    where t.id = x.id and t.owner_id is null and x.slug is not null and t.slug is distinct from x.slug;
+  update catalog.units t set slug = null from jsonb_to_recordset(coalesce(p->'units', '[]')) x(id uuid, slug text)
+    where t.id = x.id and x.slug is not null and t.slug is distinct from x.slug;
+  update catalog.categories t set slug = x.slug from jsonb_to_recordset(coalesce(p->'categories', '[]')) x(id uuid, slug text)
+    where t.id = x.id and x.slug is not null and t.slug is null;
+  get diagnostics n_cat = row_count;
+  update catalog.subjects t set slug = x.slug from jsonb_to_recordset(coalesce(p->'subjects', '[]')) x(id uuid, slug text)
+    where t.id = x.id and t.owner_id is null and x.slug is not null and t.slug is null;
+  get diagnostics n_sub = row_count;
+  update catalog.units t set slug = x.slug from jsonb_to_recordset(coalesce(p->'units', '[]')) x(id uuid, slug text)
+    where t.id = x.id and x.slug is not null and t.slug is null;
+  get diagnostics n_unit = row_count;
+  return jsonb_build_object('categories', n_cat, 'subjects', n_sub, 'units', n_unit);
+end $$;
+revoke all on function catalog.apply_slugs(jsonb) from public, anon, authenticated;
+grant execute on function catalog.apply_slugs(jsonb) to service_role;
+
+-- 빈 키워드 채우기(service role 전용, CLI slugs fill). 트리거가 못 본 기존 행(개인 과목과 그 단원 포함)에 규칙대로 넣는다.
+-- 순서는 (created_at, id) 로 정해져 있어 같은 상태면 같은 결과다. p_dry_run 이면 빈 개수만 센다
+create function catalog.fill_missing_slugs(p_dry_run boolean default false)
+returns jsonb language plpgsql security invoker set search_path = '' as $$
+declare
+  r record;
+  n_cat int := 0; n_sub int := 0; n_unit int := 0;
+begin
+  if p_dry_run then
+    return jsonb_build_object(
+      'categories', (select count(*) from catalog.categories where slug is null),
+      'subjects', (select count(*) from catalog.subjects where slug is null),
+      'units', (select count(*) from catalog.units where slug is null));
+  end if;
+  for r in select * from catalog.categories where slug is null order by created_at, id loop
+    update catalog.categories set slug = catalog.free_slug('category', r.id, to_jsonb(r), catalog.slug_base('category', r.name, null, r.id)) where id = r.id;
+    n_cat := n_cat + 1;
+  end loop;
+  for r in select * from catalog.subjects where slug is null order by created_at, id loop
+    update catalog.subjects set slug = catalog.free_slug('subject', r.id, to_jsonb(r), catalog.slug_base('subject', r.name, null, r.id, r.owner_id is not null)) where id = r.id;
+    n_sub := n_sub + 1;
+  end loop;
+  for r in select * from catalog.units where slug is null order by created_at, id loop
+    update catalog.units set slug = catalog.free_slug('unit', r.id, to_jsonb(r), catalog.slug_base('unit', r.title, r.no, r.id)) where id = r.id;
+    n_unit := n_unit + 1;
+  end loop;
+  return jsonb_build_object('categories', n_cat, 'subjects', n_sub, 'units', n_unit);
+end $$;
+revoke all on function catalog.fill_missing_slugs(boolean) from public, anon, authenticated;
+grant execute on function catalog.fill_missing_slugs(boolean) to service_role;
+
+-- 5. 레슨: 기록 표·찾기·트리거·적용·채우기를 curriculum 안에 둔다. 범위(scope_id) = 그때의 unit_id
 create table curriculum.slug_history (
   id uuid primary key default gen_random_uuid(),
   entity_id uuid not null,
@@ -185,12 +269,25 @@ $$;
 revoke all on function curriculum.resolve_old_lesson_slug(uuid, text) from public, anon;
 grant execute on function curriculum.resolve_old_lesson_slug(uuid, text) to authenticated, service_role;
 
--- catalog.slug_trigger 와 같은 일을 레슨에 한다. 읽고 쓰는 표는 curriculum 것뿐이다
+-- catalog.free_slug 와 같은 일을 레슨에 한다(같은 단원 안). 읽고 쓰는 표는 curriculum 것뿐이다
+create function curriculum.free_lesson_slug(p_id uuid, p_unit uuid, p_base text)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  cand text := p_base;
+  i int := 1;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('curriculum.lesson_slug:' || p_unit::text, 0));
+  while exists (select 1 from curriculum.lessons l where l.unit_id = p_unit and l.slug = cand and l.id <> p_id) loop
+    i := i + 1;
+    cand := rtrim(left(p_base, 60 - char_length(i::text) - 1), '-') || '-' || i;
+  end loop;
+  return cand;
+end $$;
+revoke all on function curriculum.free_lesson_slug(uuid, uuid, text) from public, anon, authenticated;
+grant execute on function curriculum.free_lesson_slug(uuid, uuid, text) to service_role;
+
 create function curriculum.lesson_slug_trigger()
 returns trigger language plpgsql security definer set search_path = '' as $$
-declare
-  base text;
-  i int := 1;
 begin
   if tg_when = 'AFTER' then
     if old.slug is not null and (new.slug is distinct from old.slug or new.unit_id is distinct from old.unit_id) then
@@ -200,13 +297,7 @@ begin
   end if;
   if tg_op = 'INSERT' and new.slug is not null then return new; end if;
   if tg_op = 'UPDATE' and (new.slug is null or new.slug is distinct from old.slug or new.unit_id = old.unit_id) then return new; end if;
-  perform pg_advisory_xact_lock(hashtextextended('curriculum.lesson_slug:' || new.unit_id::text, 0));
-  base := coalesce(new.slug, catalog.slug_base('lesson', new.title, null, new.id));
-  new.slug := base;
-  while exists (select 1 from curriculum.lessons l where l.unit_id = new.unit_id and l.slug = new.slug and l.id <> new.id) loop
-    i := i + 1;
-    new.slug := rtrim(left(base, 60 - char_length(i::text) - 1), '-') || '-' || i;
-  end loop;
+  new.slug := curriculum.free_lesson_slug(new.id, new.unit_id, coalesce(new.slug, catalog.slug_base('lesson', new.title, null, new.id)));
   return new;
 end $$;
 revoke all on function curriculum.lesson_slug_trigger() from public, anon, authenticated;
@@ -215,3 +306,38 @@ create trigger lessons_slug before insert or update of slug, unit_id on curricul
   for each row execute function curriculum.lesson_slug_trigger();
 create trigger lessons_slug_history after update of slug, unit_id on curriculum.lessons
   for each row execute function curriculum.lesson_slug_trigger();
+
+-- 레슨 승인 목록 적용(catalog.apply_slugs 와 같은 방식, p->'lessons'). 다시 불러도 안전하다
+create function curriculum.apply_lesson_slugs(p jsonb)
+returns int language plpgsql security invoker set search_path = '' as $$
+declare
+  n int;
+begin
+  update curriculum.lessons t set slug = null from jsonb_to_recordset(coalesce(p->'lessons', '[]')) x(id uuid, slug text)
+    where t.id = x.id and x.slug is not null and t.slug is distinct from x.slug;
+  update curriculum.lessons t set slug = x.slug from jsonb_to_recordset(coalesce(p->'lessons', '[]')) x(id uuid, slug text)
+    where t.id = x.id and x.slug is not null and t.slug is null;
+  get diagnostics n = row_count;
+  return n;
+end $$;
+revoke all on function curriculum.apply_lesson_slugs(jsonb) from public, anon, authenticated;
+grant execute on function curriculum.apply_lesson_slugs(jsonb) to service_role;
+
+-- 레슨 빈 키워드 채우기(catalog.fill_missing_slugs 와 같은 방식)
+create function curriculum.fill_missing_lesson_slugs(p_dry_run boolean default false)
+returns int language plpgsql security invoker set search_path = '' as $$
+declare
+  r record;
+  n int := 0;
+begin
+  if p_dry_run then
+    return (select count(*) from curriculum.lessons where slug is null);
+  end if;
+  for r in select id, unit_id, title from curriculum.lessons where slug is null order by created_at, id loop
+    update curriculum.lessons set slug = curriculum.free_lesson_slug(r.id, r.unit_id, catalog.slug_base('lesson', r.title, null, r.id)) where id = r.id;
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+revoke all on function curriculum.fill_missing_lesson_slugs(boolean) from public, anon, authenticated;
+grant execute on function curriculum.fill_missing_lesson_slugs(boolean) to service_role;

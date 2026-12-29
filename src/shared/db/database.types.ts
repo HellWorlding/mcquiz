@@ -493,6 +493,9 @@ isOneToOne: false
 "apply_import":
 { Args: { "p_payload": string }; Returns: Json
                            },
+"apply_slugs":
+{ Args: { "p": Json }; Returns: Json
+                           },
 "can_edit_collection":
 { Args: { "cid": string }; Returns: boolean
                            },
@@ -512,6 +515,12 @@ isOneToOne: false
                            },
 "ensure_personal_subject":
 { Args: { "p_base": string }; Returns: string
+                           },
+"fill_missing_slugs":
+{ Args: { "p_dry_run"?: boolean }; Returns: Json
+                           },
+"free_slug":
+{ Args: { "p_base": string,"p_id": string,"p_kind": string,"p_row": Json }; Returns: string
                            },
 "guest_mode_overview":
 { Args: Record<PropertyKey, never>; Returns: {
@@ -537,7 +546,7 @@ isOneToOne: false
             }[]
                            },
 "resolve_old_slug":
-{ Args: { "p_kind": string,"p_scope": string,"p_slug": string }; Returns: string
+{ Args: { "p_kind": string,"p_scope": string | null,"p_slug": string }; Returns: string
                            },
 "slug_base":
 { Args: { "p_id": string,"p_kind": string,"p_name": string,"p_no": number,"p_personal"?: boolean }; Returns: string
@@ -680,7 +689,10 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "check_question_used":
+            "apply_lesson_slugs":
+{ Args: { "p": Json }; Returns: number
+                           },
+"check_question_used":
 { Args: { "p_question": string }; Returns: boolean
                            },
 "check_signature":
@@ -688,6 +700,12 @@ isOneToOne: false
                            },
 "editable_subject_ids":
 { Args: Record<PropertyKey, never>; Returns: string[]
+                           },
+"fill_missing_lesson_slugs":
+{ Args: { "p_dry_run"?: boolean }; Returns: number
+                           },
+"free_lesson_slug":
+{ Args: { "p_base": string,"p_id": string,"p_unit": string }; Returns: string
                            },
 "guest_summaries":
 { Args: { "p_subject": string }; Returns: {

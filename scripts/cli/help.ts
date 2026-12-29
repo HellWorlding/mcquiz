@@ -40,8 +40,10 @@ export const HELP = `mcquiz CLI  (service role · .env.local 을 읽는다 · �
 주소 키워드 (slugs, 대분류 > 과목 > 단원 > 레슨의 영어 주소)
   slugs export [--missing] [--out <경로>]         id·종류·이름·부모·지금 키워드·제안(slug) JSON → content/slugs/ (제한 과목 이름이 들어 있어 git 제외)
                                                    개인 과목과 그 단원·레슨은 빠진다 (키워드는 자동으로 my-…)
-  slugs apply <파일.json> [--check]                파일의 slug 를 적힌 id 에만 넣는다. --check 는 형식·겹침·개수만 보고 쓰지 않는다
+  slugs apply <파일.json> [--check]                파일의 slug 를 적힌 id 에만 넣는다. --check 는 형식·겹침·예약어·개수만 보고 쓰지 않는다
                                                    파일 모양: { "categories":[{"id","slug"}], "subjects":[…], "units":[…], "lessons":[…] } (export 결과를 고쳐 쓴다)
+                                                   DB 함수 두 번(대분류·과목·단원 → 레슨)이 각각 한 트랜잭션. 레슨에서 실패하면 앞의 것은 남는다 → 같은 파일로 다시 apply (안전)
+  slugs fill [--check]                             키워드가 빈 행(개인 과목·그 단원·레슨 포함)을 규칙대로 채운다. 순서: apply(승인 값) → fill(나머지)
 
 학습 (learning)
   learning export <이메일> "<과목>" [--top N] [--out <경로>]
