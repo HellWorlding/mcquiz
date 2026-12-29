@@ -26,7 +26,7 @@ export function OfflineBand() {
             <path d="M2 6 a9 9 0 0 1 12 0 M4.5 8.6 a5.5 5.5 0 0 1 7 0 M7 11.2 a2 2 0 0 1 2 0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
             <line x1="2" y1="14" x2="14" y2="2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
           </svg>
-          <span className="min-w-0 break-words">인터넷이 끊겼어요 · 연결되면 다시 시도할게요</span>
+          <span className="min-w-0 break-words">인터넷이 끊겼어요 · 연결을 확인해 주세요</span>
         </div>
       )}
     </div>
