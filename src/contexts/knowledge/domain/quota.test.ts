@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AI_LIMIT_ADMIN, AI_LIMIT_USER, computeQuota, quotaAfterCharge, quotaExceededMessage, quotaLimit } from "./quota";
+import { AI_LIMIT_ADMIN, AI_LIMIT_USER, computeQuota, isQuotaExceededMessage, kstLabel, quotaAfterCharge, quotaExceededMessage, quotaLimit } from "./quota";
 
 const now = new Date("2026-11-28T12:00:00Z");
 const h = (hoursAgo: number) => new Date(now.getTime() - hoursAgo * 3600 * 1000).toISOString();
@@ -34,5 +34,18 @@ describe("K5 AI 한도", () => {
   it("quotaAfterCharge 는 준비 때 resetAt 이 있으면 그대로 둔다", () => {
     const prep = { limit: 10, used: 3, remaining: 7, windowHours: 12, resetAt: "2026-12-05T09:00:00.000Z" };
     expect(quotaAfterCharge(prep, { at: "2026-12-05T01:00:00.000Z", used: 4 })).toMatchObject({ used: 4, remaining: 6, resetAt: "2026-12-05T09:00:00.000Z" });
+  });
+
+  it("한도 초과 문장의 다시 되는 시각은 서버 시간대와 상관없이 한국 시각", () => {
+    const q = { limit: 10, used: 10, remaining: 0, windowHours: 12, resetAt: "2026-12-30T06:05:00.000Z" };
+    expect(quotaExceededMessage(q)).toBe("AI 질문 한도(12시간에 10회)를 다 썼습니다. 12월 30일 오후 3:05 이후에 다시 할 수 있습니다.");
+    expect(quotaExceededMessage({ ...q, resetAt: null })).toBe("AI 질문 한도(12시간에 10회)를 다 썼습니다.");
+    expect(isQuotaExceededMessage(quotaExceededMessage(q))).toBe(true);
+    expect(isQuotaExceededMessage("답을 받지 못했습니다")).toBe(false);
+  });
+  it("kstLabel: 자정·해 넘김·잘못된 값", () => {
+    expect(kstLabel("2026-12-30T15:05:00.000Z")).toBe("12월 31일 오전 12:05");
+    expect(kstLabel("2026-12-31T15:00:00.000Z")).toBe("1월 1일 오전 12:00");
+    expect(kstLabel("nope")).toBeNull();
   });
 });

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { CurrentUser } from "@/contexts/access";
 import { makeCatalogApi } from "@/contexts/catalog/server";
 import { makeLearningApi, makeLearningDeps } from "@/contexts/learning/server";
-import type { LearningApi, LearningDeps } from "@/contexts/learning";
+import { EXAM_ALREADY_SUBMITTED, type LearningApi, type LearningDeps } from "@/contexts/learning";
 import { serviceDb, tempSubject, userDb } from "../helpers";
 
 /**
@@ -87,6 +87,8 @@ describe("learning 모의고사 읽기 모델 (ME1)", () => {
     expect(sub.ok).toBe(true);
     expect(JSON.stringify(sub)).not.toContain("SECRET_");
     expect(await api.getExamPaper({ id })).toEqual({ ok: false, error: "이미 제출된 응시입니다" });
+    // 제출된 응시에 답 저장: DB 문장("이미 제출한 응시")을 화면이 가르는 코드로 바꾼다 — DB 문구가 바뀌면 여기서 깨진다
+    expect(await api.saveExamAnswer({ sittingId: id, questionId: paper.ids[0], selectedOrds: [1] })).toEqual({ ok: false, error: EXAM_ALREADY_SUBMITTED });
 
     const r = await api.getExamResult({ id });
     if (!r.ok) throw new Error(r.error);

@@ -5,7 +5,7 @@ import { assembleQuiz, deleteSession, getSession, listUnfinishedSessions, record
 import { dismiss, markSaved, savedBox, savedBoxIds, savedBoxSummary, savedIdsFor, undismiss, type SavedBoxOptions, type SavedBoxRow } from "./saved-box";
 import { listNotes, notesFor, saveNote } from "./notes";
 import { questionStats, subjectActivity, unitAttemptCounts, unitProgress, unitRoundScores } from "./stats";
-import { questionInOpenExam, examDefaults, getExamPaper, getExamResult, getExamSitting, listExamSittings, saveExamAnswer, startExam, startExamForSet, submitExam, type ExamDefaults, type ExamDefaultsInput, type ExamPaperView, type ExamResultView, type ExamSittingView, type SaveExamAnswerInput, type StartExamForSetInput, type StartExamInput } from "./exam";
+import { questionInOpenExam, examDefaults, getExamPaper, getExamResult, getExamSitting, listExamSittings, saveExamAnswer, startExam, startExamForSet, submitExam, type ExamDefaults, type ExamDefaultsInput, type ExamPaperView, type ExamResultView, type ExamSittingView, type SaveExamAnswerInput, type StartExamForSetInput, type StartExamInput, type SubmitExamOutput } from "./exam";
 import { finishCheckRound, listLessonProgress, recordLessonPage } from "./lesson-progress";
 import type { LessonProgress } from "../domain/lesson-progress";
 import { hasRecords } from "./records";
@@ -47,7 +47,7 @@ export type LearningApi = {
   /** 결과 화면용 (제출된 응시만) */
   getExamResult(input: { id: string }): Promise<Result<ExamResultView>>;
   saveExamAnswer(input: SaveExamAnswerInput): Promise<Result<void>>;
-  submitExam(input: { sittingId: string }): Promise<Result<{ sitting: ExamSittingRow }>>;
+  submitExam(input: { sittingId: string }): Promise<Result<SubmitExamOutput>>;
   listExamSittings(input: { subjectId: string; limit?: number }): Promise<Result<ExamSittingRow[]>>;
   /** 이 문항이 내 진행 중(미제출·마감 전) 모의고사 응시에 들어 있나. 챗봇이 정답 공개를 끄는 데 쓴다 */
   questionInOpenExam(questionId: string): Promise<Result<boolean>>;

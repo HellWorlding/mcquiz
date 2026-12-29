@@ -39,8 +39,25 @@ export function quotaAfterCharge(q: AiQuota, charge: AiCharge): AiQuota {
   return { ...q, used: charge.used, remaining: Math.max(0, q.limit - charge.used), resetAt };
 }
 
-/** 한도 초과 안내 문구 (옛 chatAction 과 같은 문장) */
-export function quotaExceededMessage(q: AiQuota): string {
-  const reset = q.resetAt ? new Date(q.resetAt).toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" }) : "";
-  return `AI 질문 한도(${q.windowHours}시간에 ${q.limit}회)를 다 썼습니다. ${reset ? `${reset} 이후에 다시 할 수 있습니다.` : ""}`;
+/**
+ * ISO 시각 → 한국 시각 "12월 31일 오전 9:30". 서버(Vercel 은 UTC)·브라우저 어디서 만들어도 같은 글자가 되게
+ * 시간대 설정에 기대지 않고 +9시간 뒤 UTC 값으로 손으로 만든다(하이드레이션 일치). 읽을 수 없으면 null
+ */
+export function kstLabel(iso: string): string | null {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  const d = new Date(ms + 9 * 3600 * 1000);
+  const h = d.getUTCHours();
+  return `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${h < 12 ? "오전" : "오후"} ${h % 12 || 12}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
 }
+
+const EXCEEDED_HEAD = "AI 질문 한도(";
+
+/** 한도 초과 안내 문구 (옛 chatAction 과 같은 문장). 다시 되는 시각은 한국 시각 */
+export function quotaExceededMessage(q: AiQuota): string {
+  const reset = q.resetAt ? kstLabel(q.resetAt) : null;
+  return `${EXCEEDED_HEAD}${q.windowHours}시간에 ${q.limit}회)를 다 썼습니다.${reset ? ` ${reset} 이후에 다시 할 수 있습니다.` : ""}`;
+}
+
+/** 서버가 돌려준 오류 문장이 한도 초과 안내인가 (화면이 같은 내용을 두 번 그리지 않게) */
+export const isQuotaExceededMessage = (message: string): boolean => message.startsWith(EXCEEDED_HEAD);
