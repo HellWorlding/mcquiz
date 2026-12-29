@@ -2,6 +2,7 @@
 import { useRef } from "react";
 import { useT } from "@/shared/i18n/client";
 import { useDialog } from "./use-dialog";
+import { PendingAnnouncer, PendingLabel, usePendingDelay } from "./PendingFeedback";
 
 type Props = {
   open: boolean;
@@ -20,6 +21,8 @@ export function ExamSubmitModal({ open, unanswered, submitting, error, onConfirm
   const cancelRef = useRef<HTMLButtonElement>(null);
   const close = () => !submitting && onCancel();
   useDialog(open, close, boxRef, cancelRef);
+  /** 누른 확인 버튼에도 같은 1초 규칙: 1초 넘으면 회전 표시 + "처리 중…" */
+  const phase = usePendingDelay(submitting);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center" onClick={close}>
@@ -56,8 +59,9 @@ export function ExamSubmitModal({ open, unanswered, submitting, error, onConfirm
             {t("exam.submit.cancel")}
           </button>
           <button type="button" className="btn-primary" disabled={submitting} onClick={onConfirm}>
-            {submitting ? t("auth.processing") : t("exam.submit.confirm")}
+            <PendingLabel phase={phase}>{t("exam.submit.confirm")}</PendingLabel>
           </button>
+          <PendingAnnouncer phase={phase} />
         </div>
       </div>
     </div>

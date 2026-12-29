@@ -15,6 +15,10 @@ const M = {
   "nav.signup": ["가입", "Sign up"],
   "common.loading": ["불러오는 중…", "Loading…"],
   "common.navigating": ["화면을 여는 중", "Opening page"],
+  // 늦은 응답·인터넷 끊김 (2026-12-29 시안). 답이 저장됐다고 약속하지 않는다
+  "feedback.slow": ["응답이 늦어요", "This is taking a while"],
+  "feedback.retry": ["다시 시도", "Try again"],
+  "feedback.offline": ["인터넷이 끊겼어요 · 연결을 확인해 주세요", "You're offline · Check your connection"],
   "common.all": ["전체", "All"],
   "common.start": ["시작", "Start"],
   "common.next": ["다음", "Next"],
