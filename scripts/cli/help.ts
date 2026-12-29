@@ -37,6 +37,11 @@ export const HELP = `mcquiz CLI  (service role · .env.local 을 읽는다 · �
   units priority "<과목>" clear                    순위 모두 지우기
   units priority "<과목>"                          현재 순위 보기
 
+주소 키워드 (slugs, 대분류 > 과목 > 단원 > 레슨의 영어 주소)
+  slugs export [--missing] [--out <경로>]         id·종류·이름·부모·지금 키워드·제안(slug) JSON → content/slugs/ (제한 과목 이름이 들어 있어 git 제외)
+  slugs apply <파일.json> [--check]                파일의 slug 를 적힌 id 에만 넣는다. --check 는 형식·겹침·개수만 보고 쓰지 않는다
+                                                   파일 모양: { "categories":[{"id","slug"}], "subjects":[…], "units":[…], "lessons":[…] } (export 결과를 고쳐 쓴다)
+
 학습 (learning)
   learning export <이메일> "<과목>" [--top N] [--out <경로>]
                                                    학습 요약 Markdown → content/exports/ (출제 분석용, 이메일은 넣지 않는다)
