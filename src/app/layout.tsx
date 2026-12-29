@@ -52,12 +52,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-8 pt-4">{children}</main>
           <footer className="mx-auto w-full max-w-3xl truncate px-4 pb-8 text-center text-xs text-muted/70">
             {t(lang, "footer.disclaimer")}{" "}
-            {env.adminEmail ? (
+            {env.adminEmail && (
               <a href={`mailto:${env.adminEmail}`} className="underline underline-offset-2">
-                {t(lang, "footer.report")}
+                {env.adminEmail}
               </a>
-            ) : (
-              t(lang, "footer.report")
             )}
           </footer>
         </LangProvider>
