@@ -433,8 +433,11 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       mounted.current = false;
     };
   }, []);
+  // 조립 주소(/quiz?…)는 seed 를 붙이는 라우터 갱신(D-026, replaceState(null))이 그려진 뒤에 만든다. 그 갱신은 전환이라
+  // 서버 액션과 같은 전환에 묶여 액션이 끝난 뒤에 그려지고, 그때 라우터가 주소를 자기 주소(seed 붙은 조립 주소)로 다시 써서 세션 주소를 덮는다
+  const seedCommitted = pathname !== "/quiz" || !!search?.has("seed");
   useEffect(() => {
-    if (!hydrated || isGuest || guestLocked || initial.length === 0 || sessionRef.current) return;
+    if (!hydrated || !seedCommitted || isGuest || guestLocked || initial.length === 0 || sessionRef.current) return;
     const ids = initial.map((x) => x.id);
     const key = `${snapshotKey({ sessionId: null, quizKey }, ids)}:${seed}`;
     let pending = startingSessions.get(key);
@@ -455,7 +458,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       if (id && mounted.current && !sessionRef.current) adoptSession(id, ids);
     };
     saving.current = (saving.current ?? Promise.resolve()).then(run, run);
-  }, [hydrated, isGuest, guestLocked, initial, quizKey, seed, subjectId, title, adoptSession]);
+  }, [hydrated, seedCommitted, isGuest, guestLocked, initial, quizKey, seed, subjectId, title, adoptSession]);
   const tick30 = !!qid && !answered && (elapsed[qid] ?? 0) > 0 && (elapsed[qid] ?? 0) % 30 === 0;
   useEffect(() => {
     if (!tick30 || isGuest) return;

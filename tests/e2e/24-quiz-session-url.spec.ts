@@ -17,6 +17,12 @@ async function userIdOf(email: string): Promise<string> {
   expect(r.error).toBeNull();
   return r.data!.id;
 }
+/** 지금 주소의 세션 id. 세션 주소가 아니면 여기서 바로 실패한다 (undefined 로 DB 를 묻지 않게) */
+function sessionIdOfPage(url: string): string {
+  const m = new URL(url).pathname.match(/^\/quiz\/([0-9a-f-]{36})$/);
+  expect(m, `세션 주소가 아님: ${url}`).not.toBeNull();
+  return m![1];
+}
 const added = (before: Set<string>, after: Set<string>) => [...after].filter((id) => !before.has(id));
 
 test.describe("24. 풀이 세션 주소 /quiz/<uuid> (주소 4/4)", () => {
@@ -32,8 +38,10 @@ test.describe("24. 풀이 세션 주소 /quiz/<uuid> (주소 4/4)", () => {
     await page.goto(`/quiz?subject=${s.publicSubject.id}&count=all&order=seq`);
     await expectQuestion(page, 1, QUESTION_COUNT);
     await expect(page).toHaveURL(SESSION_URL);
-    const sessionId = new URL(page.url()).pathname.split("/")[2];
     await settle();
+    // 액션이 끝난 뒤에도 세션 주소가 남는다 (라우터가 조립 주소로 되돌리지 않는다)
+    await page.waitForTimeout(500);
+    const sessionId = sessionIdOfPage(page.url());
     // 세션은 하나만 생긴다 (마운트가 두 번 돌아도)
     const fresh = await sessions().select("id, answers, finished").eq("id", sessionId).single();
     expect(fresh.error).toBeNull();
@@ -98,7 +106,8 @@ test.describe("24. 풀이 세션 주소 /quiz/<uuid> (주소 4/4)", () => {
     await expect(page.getByText("정답!", { exact: true })).toBeVisible();
     await settle();
     await expect(page).toHaveURL(SESSION_URL);
-    const sessionId = new URL(page.url()).pathname.split("/")[2];
+    await page.waitForTimeout(500);
+    const sessionId = sessionIdOfPage(page.url());
     try {
       expect(added(before, await sessionIdsOf(userId))).toEqual([sessionId]);
       const row = await sessions().select("answers").eq("id", sessionId).single();
