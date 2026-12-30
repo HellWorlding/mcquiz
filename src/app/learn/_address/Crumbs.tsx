@@ -23,7 +23,7 @@ export async function Crumbs({ items }: { items: Crumb[] }) {
         {items.map((c, i) => {
           const last = i === items.length - 1;
           return (
-            <li key={i} className={`flex items-center ${last ? "min-w-0 shrink-[0.25]" : i === 0 ? "min-w-11 shrink" : "min-w-16 shrink"}`}>
+            <li key={i} className={`flex items-center ${last ? "min-w-0 shrink-[0.25]" : !c.href ? "min-w-9 shrink" : i === 0 ? "min-w-11 shrink" : "min-w-16 shrink"}`}>
               {i > 0 && (
                 <span aria-hidden="true" className="w-5 shrink-0 text-center">
                   ›
