@@ -8,7 +8,7 @@ import { firstUnansweredIndex, isAnswered, unansweredCount, visibleMarks } from 
 import { acceptAddressSnapshot, listHashOf, snapshotKey, type QuizSnapshot } from "../../domain/snapshot";
 import { readSnapshot, removeSnapshot, tabStore, writeSnapshot } from "../snapshot-store";
 import { choiceMark, cleanPicks, correctOrdsOf, gradeQuiz, pendingPicksOf, pickChoice, pickTarget, shortcutIndex } from "../choice-pick";
-import { dismissQuestionsAction, recordAttemptAction, saveProgressAction, saveQuestionAction, setConfusedAction, undismissQuestionsAction } from "../actions";
+import { dismissQuestionsAction, recordAttemptAction, saveProgressAction, saveQuestionAction, setConfusedAction, startSessionAction, undismissQuestionsAction } from "../actions";
 import { QuestionBadges, SourceQuote } from "@/shared/ui/QuestionMeta";
 import { Markdown, formatOf } from "@/shared/ui/Markdown";
 import { EvidencePanel, ChatDock, type ChatDockQuestion } from "@/contexts/knowledge/ui";
@@ -126,6 +126,12 @@ function shuffleChoices(q: QuestionWithChoices, salt: number): Choice[] {
 }
 
 const subscribeNone = () => () => {};
+
+/**
+ * 화면을 열 때 만드는 세션 요청 (주소 4/4). 키 = 주소 키·문항 목록·seed. 같은 화면이 두 번 마운트돼도(StrictMode·빠른 재마운트)
+ * 끝나기 전의 요청을 함께 기다려 세션은 하나다. 끝나면 지운다 — 그 뒤에 다시 마운트되면 탭 스냅샷의 세션 id 로 이어 간다
+ */
+const startingSessions = new Map<string, Promise<string | null>>();
 
 /**
  * 풀이 화면. 뒤로가기·새로고침으로 다시 조립돼도 이어 풀도록 진행 상태를 탭 저장소에 스냅샷으로 남긴다 (D-021).
@@ -284,6 +290,24 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
   /** 답 기록 요청(recordAttempt·헷갈림). 화면은 먼저 채점해 보이므로 버튼은 그대로 두고, 한 요청이 10초 넘게 안 끝나면 아래 "응답이 늦어요" (2026-12-29 시안) */
   const { slow, track } = useSlowRequests();
 
+  /** 새로 생긴 세션을 이 화면의 세션으로 삼는다: 주소를 /quiz/<세션> 으로 (라우터 이동 없이, D-021) */
+  const adoptSession = useCallback(
+    (id: string, ids: string[]) => {
+      sessionRef.current = id;
+      setSessionId(id);
+      // 세션이 생기면 주소 키 스냅샷은 지운다 (같은 주소로 새로 시작할 때 옛 상태가 끼어들지 않게). 이후는 세션 키로 저장된다
+      const store = tabStore();
+      if (store) removeSnapshot(store, snapshotKey({ sessionId: null, quizKey }, ids));
+      try {
+        const path = window.location.pathname;
+        if (path === "/quiz" || path.startsWith("/quiz/")) window.history.replaceState(window.history.state, "", quizSessionHref(id));
+      } catch {
+        // 주소 교체 실패는 무시
+      }
+    },
+    [quizKey],
+  );
+
   /** 진행 상태를 DB 에 저장 (게스트는 건너뜀). 호출 순서를 지키려고 직렬화한다. */
   const persist = useCallback(
     (qs: QuestionWithChoices[], pos: number, ans: Record<string, Answer>, finished: boolean) => {
@@ -310,22 +334,11 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
           return;
         }
         if (!r.ok) setSyncError(true);
-        if (r.ok && r.data && !sessionRef.current) {
-          sessionRef.current = r.data;
-          setSessionId(r.data);
-          // 세션이 생기면 주소 키 스냅샷은 지운다 (같은 주소로 새로 시작할 때 옛 상태가 끼어들지 않게). 이후는 세션 키로 저장된다
-          const store = tabStore();
-          if (store) removeSnapshot(store, snapshotKey({ sessionId: null, quizKey }, qs.map((x) => x.id)));
-          try {
-            window.history.replaceState(window.history.state, "", quizSessionHref(r.data));
-          } catch {
-            // 주소 교체 실패는 무시
-          }
-        }
+        if (r.ok && r.data && !sessionRef.current) adoptSession(r.data, qs.map((x) => x.id));
       };
       saving.current = (saving.current ?? Promise.resolve()).then(run, run);
     },
-    [isGuest, subjectId, title, quizKey],
+    [isGuest, subjectId, title, adoptSession],
   );
   const [showHint, setShowHint] = useState(false);
   const [showAll, setShowAll] = useState(false);
@@ -410,6 +423,39 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
   useEffect(() => {
     latest.current = { questions, idx, answers, finished };
   }, [questions, idx, answers, finished]);
+  // 주소 4/4: 로그인 사용자는 화면이 열리면 곧바로 세션을 만들고 주소를 /quiz/<세션> 으로 (서버 액션 = POST, 페이지 읽기·미리 불러오기는 쓰지 않는다).
+  // 이미 세션이 있으면(이어 풀기·세션 주소·스냅샷 복원) 만들지 않는다. 답 0개 세션은 이어서 풀기 목록에 나오지 않는다(SQL 이 거른다).
+  // 저장 줄(saving)에 함께 서서 첫 답 저장이 세션을 하나 더 만들지 않게 한다. 실패하면 예전처럼 첫 저장이 세션을 만든다
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!hydrated || isGuest || guestLocked || initial.length === 0 || sessionRef.current) return;
+    const ids = initial.map((x) => x.id);
+    const key = `${snapshotKey({ sessionId: null, quizKey }, ids)}:${seed}`;
+    let pending = startingSessions.get(key);
+    if (!pending) {
+      pending = startSessionAction({ subjectId, title, questionIds: ids, position: latest.current.idx }).then(
+        (r) => (r.ok ? r.data : null),
+        () => null,
+      );
+      const mine = pending;
+      void mine.finally(() => {
+        if (startingSessions.get(key) === mine) startingSessions.delete(key);
+      });
+      startingSessions.set(key, pending);
+    }
+    const run = async () => {
+      const id = await pending;
+      // 기다리는 동안 화면을 떠났으면 주소를 바꾸지 않는다 (빈 세션은 목록에 나오지 않는다)
+      if (id && mounted.current && !sessionRef.current) adoptSession(id, ids);
+    };
+    saving.current = (saving.current ?? Promise.resolve()).then(run, run);
+  }, [hydrated, isGuest, guestLocked, initial, quizKey, seed, subjectId, title, adoptSession]);
   const tick30 = !!qid && !answered && (elapsed[qid] ?? 0) > 0 && (elapsed[qid] ?? 0) % 30 === 0;
   useEffect(() => {
     if (!tick30 || isGuest) return;

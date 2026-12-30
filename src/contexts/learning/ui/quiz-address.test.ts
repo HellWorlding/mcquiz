@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSessionId, oldQuizSessionTarget, quizSessionHref, sessionIdOfAddress } from "./quiz-address";
+import { isBadQuizSessionPath, isSessionId, oldQuizSessionTarget, quizSessionHref, sessionIdOfAddress } from "./quiz-address";
 
 const ID = "0b4f2a3c-1d2e-4f50-8a6b-7c8d9e0f1a2b";
 
@@ -36,5 +36,13 @@ describe("풀이 세션 주소", () => {
     expect(oldQuizSessionTarget("/quiz", new URLSearchParams("session=bad"))).toBeNull();
     expect(oldQuizSessionTarget(`/quiz/${ID}`, new URLSearchParams(`session=${ID}`))).toBeNull();
     expect(oldQuizSessionTarget("/quizzes", new URLSearchParams(`session=${ID}`))).toBeNull();
+  });
+
+  it("uuid 가 아닌 세션 주소는 404 대상", () => {
+    expect(isBadQuizSessionPath("/quiz/not-a-session")).toBe(true);
+    expect(isBadQuizSessionPath(`/quiz/${ID}/x`)).toBe(true);
+    expect(isBadQuizSessionPath(`/quiz/${ID}`)).toBe(false);
+    expect(isBadQuizSessionPath("/quiz")).toBe(false);
+    expect(isBadQuizSessionPath("/quizzes/x")).toBe(false);
   });
 });

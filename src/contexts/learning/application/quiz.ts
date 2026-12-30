@@ -223,6 +223,36 @@ export async function saveProgress(deps: LearningDeps, input: SaveProgressInput)
   }
 }
 
+/** 화면을 열 때 만드는 세션의 문항 수·제목 길이 상한 (퀴즈 문항 수에 따로 정한 상한이 없어 1000) */
+export const MAX_SESSION_QUESTIONS = 1000;
+export const MAX_SESSION_TITLE = 200;
+
+export type StartSessionInput = {
+  subjectId: string | null;
+  title: string;
+  questionIds: string[];
+  position: number;
+};
+
+/**
+ * 풀이 화면이 열릴 때 세션을 만든다 (주소 4/4: 주소가 곧바로 /quiz/<세션 uuid>). 답은 비어 있고 끝내지 않은 세션이다.
+ * 답이 0개인 세션은 이어서 풀기 목록·진행에 나오지 않는다(SQL practice_overview 가 거른다). 게스트는 만들지 않고 null.
+ * 화면의 마운트 효과(서버 액션, POST)만 부른다 — 페이지 읽기(GET)·미리 불러오기는 쓰지 않는다.
+ */
+export async function startSession(deps: LearningDeps, input: StartSessionInput): Promise<Result<string | null>> {
+  if (!deps.user) return ok(null);
+  if (input.questionIds.length === 0) return err("문항이 없습니다");
+  // 화면을 열 때마다 부르는 쓰기라 크기를 묶는다. 넘으면 만들지 않고, 화면은 예전처럼 첫 저장 때 세션을 만든다
+  if (input.questionIds.length > MAX_SESSION_QUESTIONS || input.title.length > MAX_SESSION_TITLE) return err("입력이 너무 큽니다");
+  const position = Number.isInteger(input.position) ? Math.min(Math.max(0, input.position), input.questionIds.length - 1) : 0;
+  try {
+    const row = { subjectId: input.subjectId, title: input.title, questionIds: input.questionIds, position, answers: {}, finished: false, updatedAt: deps.clock.now() };
+    return ok(await deps.sessions.insert(deps.user.id, row));
+  } catch (e) {
+    return err(msg(e));
+  }
+}
+
 export async function deleteSession(deps: LearningDeps, sessionId: string): Promise<Result<void>> {
   if (!deps.user) return ok(undefined);
   try {
@@ -233,7 +263,7 @@ export async function deleteSession(deps: LearningDeps, sessionId: string): Prom
   }
 }
 
-/** L7. 끝내지 않은 내 퀴즈 (최근 10개) */
+/** L7. 끝내지 않은 내 퀴즈 (최근 10개). 답 0개 세션도 든다 — 화면의 이어서 풀기는 practice_overview(learning.session_has_answer 로 거름)를 쓴다. 새로 쓸 곳이 생기면 같은 정의로 거를 것 */
 export async function listUnfinishedSessions(deps: LearningDeps, subjectId: string): Promise<UnfinishedSession[]> {
   if (!deps.user) return [];
   return deps.sessions.listUnfinished(subjectId, 10);

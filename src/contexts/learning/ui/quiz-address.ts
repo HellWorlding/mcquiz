@@ -26,3 +26,6 @@ export function oldQuizSessionTarget(pathname: string, search: URLSearchParams):
   const qs = rest.toString();
   return `${quizSessionHref(id)}${qs ? `?${qs}` : ""}`;
 }
+
+/** `/quiz/<…>` 인데 세션 주소 모양(uuid)이 아니다 → proxy 가 앱의 404 로 다시 쓴다(상태 404) */
+export const isBadQuizSessionPath = (pathname: string): boolean => pathname.startsWith("/quiz/") && sessionIdOfAddress(pathname, null) === null;
