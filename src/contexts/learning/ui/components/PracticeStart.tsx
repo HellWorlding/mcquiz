@@ -159,7 +159,7 @@ export function PracticeStart({ subject, units, unitCounts, unitRounds, unitProg
               <Link href={`/quiz?session=${s.id}`} className="btn-primary btn-sm">
                 {s.title} · {Math.min(s.position + 1, s.total)}/{s.total}
               </Link>
-              <span className="text-muted">{new Date(s.updatedAt).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+              <span className="text-muted">{new Date(s.updatedAt).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Seoul" })}</span>
               <button
                 className="btn-ghost btn-sm ml-auto text-bad"
                 disabled={sessionPending}

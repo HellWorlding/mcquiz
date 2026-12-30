@@ -85,7 +85,7 @@ export function LimitSettingsForm({ settings, usage }: { settings: LimitSettings
         </button>
         {msg && <span className={`text-sm ${msg.ok ? "text-ok" : "text-warn"}`}>{msg.text}</span>}
       </div>
-      {settings.updatedAt && <p className="text-xs text-muted">마지막 수정 {new Date(settings.updatedAt).toLocaleString("ko-KR")}</p>}
+      {settings.updatedAt && <p className="text-xs text-muted">마지막 수정 {new Date(settings.updatedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}</p>}
     </div>
   );
 }

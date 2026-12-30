@@ -106,7 +106,7 @@ export function BoardView({
                   {statusLabel(p.status)}
                 </span>
                 <span className="text-muted">
-                  {p.author} · {new Date(p.createdAt).toLocaleDateString("ko-KR")}
+                  {p.author} · {new Date(p.createdAt).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" })}
                 </span>
                 {(p.userId === userId || isAdmin) && (
                   <button

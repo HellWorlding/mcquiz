@@ -288,7 +288,7 @@ export async function previewImport(deps: CatalogDeps, input: PreviewImportInput
       questions.push({ ...q, key: `q${i}`, subjectId, unitId, unitConfidence, unitCandidates });
     }
 
-    const suggestedTitle = fileTitle ?? sourceFilename?.split(",")[0]?.replace(/\.[a-z0-9]+$/i, "") ?? `붙여넣기 ${new Date().toLocaleDateString("ko-KR")}`;
+    const suggestedTitle = fileTitle ?? sourceFilename?.split(",")[0]?.replace(/\.[a-z0-9]+$/i, "") ?? `붙여넣기 ${new Date().toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" })}`;
     return { questions, warnings, format, suggestedTitle, sourceFilename, subjectOverrides };
   });
 }
