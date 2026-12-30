@@ -3,6 +3,7 @@ import type { OptionalField } from "../domain/import/types";
 import type { AuthUser } from "@/contexts/access";
 import type { Choice, Collection, CollectionScope, PrintQuestion, Question, QuestionFormat, QuestionSet, Subject, Unit, Visibility } from "../domain/types";
 import type { Category, ModeOverviewRow } from "../domain/category";
+import type { AddressedSubject } from "../domain/address";
 import type { ParsedQuestion, ParseResult } from "../domain/import/types";
 import type { UnitCandidate } from "../domain/import/classify";
 
@@ -37,6 +38,17 @@ export type CategoryRepo = {
    * catalog.guest_mode_overview 를 부른다 — 거르는 일은 SQL 이 한다.
    */
   overview(opts: { publicOnly: boolean }): Promise<ModeOverviewRow[]>;
+};
+
+/**
+ * 키워드 주소 해석 (주소 2/4). 로그인은 세션 클라이언트(RLS), 게스트는 공개 과목만 다루는 정의자 함수로 구현한다 —
+ * 읽을 수 없는 과목은 없는 것과 똑같이 null 이다(있는지 드러내지 않는다).
+ */
+export type AddressRepo = {
+  /** 과목 칸(지금 키워드 또는 uuid) → 과목. 없거나 읽을 수 없으면 null. 게스트판은 옛 키워드까지 찾는다 */
+  subject(segment: string): Promise<AddressedSubject | null>;
+  /** 옛 키워드 → 항목 id (가장 최근 기록, 범위는 단원만: 부모 단원 id 또는 과목 id). 없거나 읽을 수 없으면 null */
+  oldSlug(kind: "category" | "subject" | "unit", slug: string, scope: string | null): Promise<string | null>;
 };
 
 export type UnitInsert = { subjectId: string; parentId: string | null; title: string; no: number | null; sort: number };

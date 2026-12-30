@@ -21,6 +21,8 @@ export type LessonMeta = {
   status: ContentStatus;
   version: number;
   updatedAt: string;
+  /** 주소 키워드 (아직 안 채웠으면 null) */
+  slug?: string | null;
 };
 export type Lesson = LessonMeta & { bodyMd: string; createdBy: string | null };
 

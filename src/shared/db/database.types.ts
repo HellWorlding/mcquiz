@@ -524,7 +524,15 @@ isOneToOne: false
                            },
 "guest_mode_overview":
 { Args: Record<PropertyKey, never>; Returns: {
-              "category_id": string,"category_name": string,"category_sort": number,"content_count": number,"exam_only": boolean,"mode": string,"short_name": string,"subject_id": string,"subject_name": string,"visibility": string
+              "category_id": string,"category_name": string,"category_slug": string,"category_sort": number,"content_count": number,"exam_only": boolean,"mode": string,"short_name": string,"subject_id": string,"subject_name": string,"subject_slug": string,"visibility": string
+            }[]
+                           },
+"guest_resolve_old_slug":
+{ Args: { "p_kind": string,"p_scope"?: string,"p_slug": string }; Returns: string
+                           },
+"guest_subject_address":
+{ Args: { "p_segment": string }; Returns: {
+              "category_id": string,"category_slug": string,"exam_only": boolean,"subject_id": string,"subject_slug": string
             }[]
                            },
 "lock_slug_scope":
@@ -532,7 +540,7 @@ isOneToOne: false
                            },
 "mode_overview":
 { Args: Record<PropertyKey, never>; Returns: {
-              "category_id": string,"category_name": string,"category_sort": number,"content_count": number,"exam_only": boolean,"mode": string,"short_name": string,"subject_id": string,"subject_name": string,"visibility": string
+              "category_id": string,"category_name": string,"category_slug": string,"category_sort": number,"content_count": number,"exam_only": boolean,"mode": string,"short_name": string,"subject_id": string,"subject_name": string,"subject_slug": string,"visibility": string
             }[]
                            },
 "personal_item_problem":

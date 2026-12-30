@@ -1,10 +1,15 @@
 import type { ModeCategory } from "./category";
+import { categorySegment, subjectAddress, type SubjectAddress } from "./address";
 
 /** 주소의 cat 값으로 "기타"(대분류 없음) 묶음을 가리킬 때 쓰는 값 */
 export const NO_CATEGORY_PARAM = "none";
 
-/** 대분류 카드·주소에 쓰는 값: 대분류 id, 없으면 "none" */
+/** 옛 주소 ?cat= 의 값: 대분류 id, 없으면 "none" (옛 주소를 새 주소로 넘길 때만 쓴다) */
 export const categoryParam = (c: Pick<ModeCategory, "id">): string => c.id ?? NO_CATEGORY_PARAM;
+
+/** 대분류 칸이 이 대분류를 가리키는가: 지금 칸(키워드·etc), 대분류 id, 옛 ?cat= 값(id·none) 모두 받는다 */
+export const matchesCategory = (c: Pick<ModeCategory, "id" | "slug">, seg: string): boolean =>
+  seg === categorySegment(c) || seg === categoryParam(c);
 
 /**
  * 모드 목록에서 지금 보여 줄 단계.
@@ -12,13 +17,13 @@ export const categoryParam = (c: Pick<ModeCategory, "id">): string => c.id ?? NO
  * - categories: 대분류 카드
  * - subjects: 한 대분류의 과목 카드. skippedCategories 면 대분류 단계를 건너뛰고 온 것(돌아갈 대분류 목록이 없다)
  * - subject: 과목이 하나뿐이라 과목 화면으로 바로 간다
- * - missing: cat 값이 볼 수 있는 대분류가 아니다 (없거나 권한 없음 — 둘을 구분하지 않는다)
+ * - missing: cat 값(대분류 칸 또는 옛 ?cat= 값)이 볼 수 있는 대분류가 아니다 (없거나 권한 없음 — 둘을 구분하지 않는다)
  */
 export type ModeStep =
   | { kind: "empty" }
   | { kind: "categories"; categories: ModeCategory[] }
   | { kind: "subjects"; category: ModeCategory; skippedCategories: boolean }
-  | { kind: "subject"; subjectId: string }
+  | { kind: "subject"; subjectId: string; address: SubjectAddress }
   | { kind: "missing" };
 
 /**
@@ -43,13 +48,16 @@ export function resolveModeStep(categories: ModeCategory[], cat: string | null |
   if (visible.length === 0) return cat ? { kind: "missing" } : { kind: "empty" };
   let category: ModeCategory | undefined;
   if (cat) {
-    category = visible.find((c) => categoryParam(c) === cat);
+    category = visible.find((c) => matchesCategory(c, cat));
     if (!category) return { kind: "missing" };
   } else if (visible.length === 1) {
     category = visible[0];
   } else {
     return { kind: "categories", categories: visible };
   }
-  if (category.subjects.length === 1 && !opts.noSkip) return { kind: "subject", subjectId: category.subjects[0].id };
+  if (category.subjects.length === 1 && !opts.noSkip) {
+    const s = category.subjects[0];
+    return { kind: "subject", subjectId: s.id, address: subjectAddress({ ...s, categoryId: category.id }, category.slug) };
+  }
   return { kind: "subjects", category, skippedCategories: visible.length === 1 };
 }

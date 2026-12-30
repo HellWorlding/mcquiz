@@ -38,7 +38,7 @@ describe("visibleOverview", () => {
 
   it("목록 단계는 거른 결과를 다시 거르지 않고 쓴다 (홈과 같은 판단)", () => {
     const v = visibleOverview(overview, { showEmpty: false });
-    expect(resolveModeStep(v.practice, null, { showEmpty: true })).toEqual({ kind: "subject", subjectId: "a" });
+    expect(resolveModeStep(v.practice, null, { showEmpty: true })).toMatchObject({ kind: "subject", subjectId: "a" });
     expect(resolveModeStep(v.exam, null, { showEmpty: true })).toEqual({ kind: "empty" });
   });
 });
@@ -69,7 +69,7 @@ describe("hideInOverview (개인 숨기기, D-053)", () => {
   });
   it("숨기고 과목이 하나만 남으면 모드 목록 단계는 그 과목으로 넘긴다 (첫 화면 → /learn/<mode> 가 과목 화면으로)", () => {
     const v = hideInOverview(ov, { categoryIds: ["c2"], subjectIds: ["a", "d"] });
-    expect(resolveModeStep(v.practice, null, { showEmpty: true })).toEqual({ kind: "subject", subjectId: "b" });
+    expect(resolveModeStep(v.practice, null, { showEmpty: true })).toMatchObject({ kind: "subject", subjectId: "b" });
     expect(modeHasContent(v, "practice")).toBe(true);
   });
 });

@@ -4,7 +4,9 @@ export {
   CONTENT_STATUSES, DEFAULT_TRACK, LESSON_BODY_MAX_BYTES, LESSON_TITLE_MAX, TRACK_NAME_MAX,
   isContentStatus, validateTrackName, validateLessonTitle, validateLessonBody, lessonSlotKey, sortTracks, lessonsOfTrack, moveTrackSorts, nextTrackSlot,
 } from "./domain/lesson";
-export type { CurriculumDeps, TrackRepo, LessonRepo, KeywordSummaryRepo } from "./application/ports";
+export type { CurriculumDeps, TrackRepo, LessonRepo, LessonAddressRepo, KeywordSummaryRepo } from "./application/ports";
+export { lessonSegment, lessonHref, summaryUnitHref, printHref } from "./domain/address";
+export { resolveLessonSegment, type LessonAddressDeps, type LessonLocation } from "./application/address";
 export { listTracks, listLessonMeta, lessonForDialogue, type DialogueLesson } from "./application/lessons";
 export type { CurriculumApi } from "./application/api";
 export type { SummaryKeyword, SummarySection, SummaryView, SummaryUnitRef } from "./domain/summary";
