@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { PREFIX, USER_EMAIL } from "./env";
 import { serviceDb } from "./seed";
-import { login, next, trackPosts } from "./helpers";
+import { login, next, subjectPath, trackPosts } from "./helpers";
 
 /**
  * 복수 정답 10/12: 정답 수만큼 고르면 자동 채점, 그 전에는 다시 누르면 해제. 기록은 서버(record_attempt)가 고른 선지 전부로 채점한다.
@@ -130,7 +130,7 @@ test.describe("21b. 레슨 개념 확인의 복수 정답", () => {
 
       const settle = trackPosts(page);
       await login(page, USER_EMAIL);
-      await page.goto(`/learn/roadmap/${sid}`);
+      await page.goto(await subjectPath("roadmap", sid));
       await page.getByRole("link", { name: /지어낸 복수 정답 레슨/ }).first().click();
       await page.waitForURL(/\/lesson\//);
       await page.getByRole("button", { name: "개념 확인 풀기 ›" }).click();

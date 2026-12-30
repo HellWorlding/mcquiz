@@ -25,7 +25,7 @@ export { normalizePrompt } from "./domain/import/dedupe";
 export { AUTHORING_GUIDE } from "./domain/import/authoring-guide";
 export { parseQuestionDoc, toQuestionDoc, looksLikeQuestionDoc, difficultyFromDoc, difficultyToDoc, QUESTION_DOC_RECORD_HEADING, type QuestionDocItem, type QuestionDocResult } from "./domain/import/question-doc";
 
-export { resolveSubjectPath, resolveOldCategory, type AddressDeps, type SubjectLocation } from "./application/address";
+export { resolveSubjectPath, resolveOldCategory, subjectAppPath, type AddressDeps, type SubjectLocation } from "./application/address";
 export type { CatalogDeps, AddressRepo, SubjectRepo, CategoryRepo, UnitRepo, QuestionRepo, SetRepo, CollectionRepo, AiParser, TextExtractor, QuestionInsert, ImportWrite, ImportWriteResult, QuestionBodies, MarkdownProbe } from "./application/ports";
 export type { CatalogApi } from "./application/api";
 export { makeApi as makeCatalogApiFromDeps } from "./application/api";

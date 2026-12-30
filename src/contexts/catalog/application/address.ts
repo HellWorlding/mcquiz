@@ -1,6 +1,7 @@
 import type { Result } from "@/shared/result";
-import { addressOf, childBySegment, isUuid, sameSegments, unitSegments, type AddressedSubject, type SubjectAddress } from "../domain/address";
-import type { Unit } from "../domain/types";
+import { addressOf, childBySegment, isUuid, sameSegments, subjectAddress, subjectHref, unitSegments, type AddressedSubject, type SubjectAddress } from "../domain/address";
+import type { Category, LearningMode } from "../domain/category";
+import type { Subject, Unit } from "../domain/types";
 import { attempt } from "./guards";
 import type { AddressRepo, UnitRepo } from "./ports";
 
@@ -65,4 +66,26 @@ export async function resolveSubjectPath(deps: AddressDeps, input: { category: s
 /** 옛 대분류 키워드 → 대분류 id (모드 목록의 대분류 칸을 못 찾았을 때). 없거나 읽을 수 없으면 null */
 export async function resolveOldCategory(deps: Pick<AddressDeps, "addresses">, segment: string): Promise<Result<string | null>> {
   return attempt(() => deps.addresses.oldSlug("category", segment, null));
+}
+
+/**
+ * 과목 id → 앱의 과목 화면 경로 (키워드 주소 `/learn/<모드>/<대분류 | etc>/<과목>[/rest]`, 키워드가 빈 칸은 id).
+ * 공개 API(CatalogApi)를 받는 쪽(MCP·HTTP 내보내기)이 같은 모양을 내도록 한 곳에 둔다. 대분류가 있을 때만 대분류를 읽는다.
+ * 과목을 못 읽으면(권한·오류) 옛 id 경로 — 앱이 지금 주소로 넘기거나(읽을 수 있는 사람) 404 를 보인다. 던지지 않는다
+ */
+export async function subjectAppPath(
+  api: { getSubject(id: string): Promise<Subject | null>; listCategories(): Promise<Category[]> },
+  mode: LearningMode,
+  subjectId: string,
+  ...rest: string[]
+): Promise<string> {
+  const fallback = [`/learn/${mode}`, encodeURIComponent(subjectId), ...rest].join("/");
+  try {
+    const s = await api.getSubject(subjectId);
+    if (!s) return fallback;
+    const cats = s.categoryId ? await api.listCategories().catch((): Category[] => []) : [];
+    return subjectHref(mode, subjectAddress(s, cats.find((c) => c.id === s.categoryId)?.slug), ...rest);
+  } catch {
+    return fallback;
+  }
 }

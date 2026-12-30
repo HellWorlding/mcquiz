@@ -179,8 +179,8 @@ export async function resolveOldCategorySlug(segment: string): Promise<Result<st
   return resolveOldCategory(await addressDeps(), segment);
 }
 
-/** 과목 id 만 아는 링크용: 그 모드의 과목 키워드 주소. 못 풀면(읽을 수 없음·DB 오류) 옛 id 주소 — 그 주소도 지금 주소로 넘어가거나 404 다 */
+/** 과목 id 만 아는 링크용: 그 모드의 과목 키워드 주소. 못 풀면(읽을 수 없음·DB 오류) 옛 id 주소 — 그 주소도 지금 주소로 넘어가거나 404 다. 던지지 않는다 */
 export async function subjectHrefOf(mode: LearningMode, subjectId: string): Promise<string> {
-  const r = await resolveAddress({ category: "", subject: subjectId });
-  return r.ok && r.data ? subjectHref(mode, r.data.address) : `/learn/${mode}/${encodeURIComponent(subjectId)}`;
+  const r = await resolveAddress({ category: "", subject: subjectId }).catch(() => null);
+  return r?.ok && r.data ? subjectHref(mode, r.data.address) : `/learn/${mode}/${encodeURIComponent(subjectId)}`;
 }

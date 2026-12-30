@@ -3,7 +3,7 @@ import type { ContentStatus, KeywordSummary, TrackId } from "./lesson";
 import { orderUnits, readSummaryBody, readUnitPath, type SummarySection, type SummaryUnitRef } from "./summary";
 
 /**
- * 키워드 요약을 로드맵처럼 두 층으로 본다 (2026-12-26 결정 "로드맵처럼"): 목차 지도(/learn/summary/[id]) → 강 화면(/learn/summary/[id]/unit/[unitId]).
+ * 키워드 요약을 로드맵처럼 두 층으로 본다 (2026-12-26 결정 "로드맵처럼"): 목차 지도(/learn/summary/<대분류>/<과목>) → 강 화면(…/<과목>/<단원 칸…>).
  * 여기는 "목차에 어떤 단원이 어떤 순서로 놓이는지" 와 "강 화면의 이전·다음 강" 을 정하는 순수 함수만 둔다.
  */
 

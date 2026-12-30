@@ -19,7 +19,7 @@ export default async function WorksheetPage({ params, searchParams }: { params: 
   const loc = await locate("practice", { category: cat, subject: seg }, { tail: ["print"], query: queryOf(sp) });
   if (!loc) return <p role="alert" className="card text-bad">{t("print.load_failed")}</p>;
   const id = loc.subject.id;
-  if (loc.subject.examOnly) redirect(subjectHref("exam", loc.address));
+  if (loc.subject.examOnly) redirect(`${subjectHref("exam", loc.address)}${queryOf(sp, ["units", "mode"])}`);
   const subject = await getSubject(id);
   if (!subject) notFound();
   const { unitIds, mode } = parseWorksheetParams(sp);

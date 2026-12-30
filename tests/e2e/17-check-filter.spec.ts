@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { PREFIX, USER_EMAIL } from "./env";
 import { serviceDb } from "./seed";
-import { login } from "./helpers";
+import { login, subjectPath } from "./helpers";
 
 const NORMAL = "보통 문항 하나: 지어낸 질문";
 const CHECK = "개념 확인 문항 하나: 지어낸 질문";
@@ -29,7 +29,7 @@ test.describe("17. 개념 확인 포함 거름망", () => {
 
       await login(page, USER_EMAIL);
       const startWith = async (includeCheck: boolean) => {
-        await page.goto(`/learn/practice/${subject.id}`);
+        await page.goto(await subjectPath("practice", subject.id));
         await page.getByRole("checkbox", { name: /거름망 단원/ }).check();
         const filter = page.getByRole("checkbox", { name: /개념 확인 포함/ });
         await expect(filter).toBeChecked(); // 기본은 켬 (D-054)

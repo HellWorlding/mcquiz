@@ -46,6 +46,9 @@ describe("GET /api/v2/content/export", () => {
     expect(await res.json()).toMatchObject({ ok: true, kind: "lesson", format: "json", items: [], print_url: `/learn/roadmap/${SUBJECT}/print` });
     const sum = await handlers(learner).exportHandler(get(`kind=summary&subject_id=${SUBJECT}&format=md`));
     expect(await sum.json()).toMatchObject({ print_url: `/learn/summary/${SUBJECT}/print` });
+    // 과목 주소 함수를 주면 MCP 와 같은 키워드 주소 (주소 2/4)
+    const keyed = makeContentHandlers({ getDeps: async () => fakeContentDeps(learner, { editable: [SUBJECT] }).deps, subjectPath: async (m) => `/learn/${m}/cs/intro` });
+    expect(await (await keyed.exportHandler(get(`kind=summary&subject_id=${SUBJECT}&format=md`))).json()).toMatchObject({ print_url: "/learn/summary/cs/intro/print" });
     expect((await handlers(learner).exportHandler(get(`kind=lesson&subject_id=abc`))).status).toBe(400);
     expect((await handlers(learner).exportHandler(get(`kind=x&subject_id=${SUBJECT}`))).status).toBe(400);
   });

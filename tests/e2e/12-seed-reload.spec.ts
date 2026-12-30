@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { USER_EMAIL } from "./env";
 import { QUESTION_COUNT, seed } from "./seed";
-import { currentQuestionNo, login } from "./helpers";
+import { currentQuestionNo, login, subjectPath } from "./helpers";
 
 /** 위쪽 위치 표시 "n / total" */
 const at = (page: Page, n: number, total: number) =>
@@ -56,10 +56,14 @@ test.describe("12. 첫 답 전 새로고침에도 같은 세트 (D-026)", () => 
     expect(hydrationErrors).toEqual([]);
 
     // 다른 페이지에서는 당겨서 새로고침이 그대로 (클래스가 떨어진다)
+    // 나가기 링크는 키워드 주소다 (주소 2/4). 옛 id 주소는 넘김이 끝난 뒤에 확인한다 — 넘기는 중 evaluate 는 실행 맥락이 사라진다
+    const practice = await subjectPath("practice", s.publicSubject.id);
     await page.getByRole("link", { name: "← 나가기", exact: true }).click();
-    await page.waitForURL(/\/learn\/practice\//);
+    await page.waitForURL((u) => u.pathname === practice);
     await expect.poll(() => overscrollY(page)).not.toBe("none");
     await page.goto(`/learn/practice/${s.publicSubject.id}`);
+    await page.waitForURL((u) => u.pathname === practice);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     expect(await overscrollY(page)).not.toBe("none");
   });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Lesson, Track } from "./lesson";
 import type { SummaryUnitRef } from "./summary";
-import { buildPrintLessons, printPath } from "./lesson-print";
+import { buildPrintLessons } from "./lesson-print";
 
 const S = "11111111-2222-4333-8444-555555555555";
 const units: SummaryUnitRef[] = [
@@ -35,9 +35,3 @@ describe("buildPrintLessons", () => {
   });
 });
 
-describe("printPath", () => {
-  it("모드별 주소", () => {
-    expect(printPath("roadmap", S)).toBe(`/learn/roadmap/${S}/print`);
-    expect(printPath("summary", S)).toBe(`/learn/summary/${S}/print`);
-  });
-});

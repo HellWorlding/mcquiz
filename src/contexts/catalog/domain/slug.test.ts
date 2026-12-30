@@ -65,8 +65,10 @@ describe("주소 키워드 (Slug)", () => {
     expect(uniqueSlug("my-notes", (s) => s === "my-notes")).toBe("my-notes-2");
   });
 
-  it("예약어: 대분류 etc, 단원 lesson·print (다른 종류에서는 쓸 수 있다)", () => {
+  it("예약어: 대분류 etc·none, 단원 lesson·print (다른 종류에서는 쓸 수 있다)", () => {
     expect(isReservedSlug("category", "etc")).toBe(true);
+    expect(isReservedSlug("category", "none")).toBe(true);
+    expect(isReservedSlug("subject", "none")).toBe(false);
     expect(isReservedSlug("unit", "lesson")).toBe(true);
     expect(isReservedSlug("unit", "print")).toBe(true);
     expect(isReservedSlug("subject", "print")).toBe(false);

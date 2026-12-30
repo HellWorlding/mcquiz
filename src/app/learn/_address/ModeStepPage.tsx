@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, permanentRedirect, redirect } from "next/navigation";
-import { categoryHref, categorySegment, isLearningMode, isUuid, modeHref, subjectHref } from "@/contexts/catalog";
+import { categoryHref, isLearningMode, isUuid, modeHref } from "@/contexts/catalog";
 import { getAuthUser } from "@/contexts/access/server";
 import { loadHidden } from "@/contexts/learning/ui/loaders";
 import { HideButton } from "@/contexts/learning/ui/components/HideButton";
@@ -8,6 +8,7 @@ import { loadModeStep, resolveOldCategorySlug } from "@/contexts/catalog/ui/load
 import { ModeList } from "@/contexts/catalog/ui/components/ModeList";
 import { getT } from "@/shared/i18n/server";
 import { firstParam, queryOf, redirectOldAddress, type SearchParams } from "./locate";
+import { modeStepTarget } from "./decide";
 
 const LoadFailed = async () => {
   const t = await getT();
@@ -17,7 +18,8 @@ const LoadFailed = async () => {
 /**
  * 모드별 대분류·과목 목록: /learn/<모드> 와 /learn/<모드>/<대분류 칸> (칸 = 대분류 키워드, 키워드가 빈 대분류는 id, 대분류 없음은 etc).
  * 옛 주소: ?cat=<대분류 id | none> 와 /learn/<모드>/<과목 id> 는 지금 주소로 308. 옛 대분류 키워드는 기록으로 찾아 넘긴다.
- * 단계 건너뛰기: 과목이 하나면 과목 화면으로 넘긴다. 볼 수 없는 대분류는 없는 것과 같게 404.
+ * 단계 건너뛰기: 과목이 하나면 과목 화면으로 넘긴다(307). /learn/<모드> 는 대분류가 하나뿐이어도 그 자리에서 그린다. 볼 수 없는 대분류는 없는 것과 같게 404.
+ * 넘김 판단은 decide.ts 의 modeStepTarget(순수).
  */
 export async function ModeStepPage({ mode, segment, sp }: { mode: string; segment?: string; sp: SearchParams }) {
   if (!isLearningMode(mode)) notFound();
@@ -33,18 +35,21 @@ export async function ModeStepPage({ mode, segment, sp }: { mode: string; segmen
   const step = await loadModeStep(mode, cat, user ? loadHidden() : undefined, { noSkip: editing });
   if (!step.ok) return <LoadFailed />;
   const data = step.data;
-  // 숨기기 모드에서 고른 대분류의 마지막 과목까지 숨기면 그 대분류가 사라진다 → 404 대신 대분류 목록(숨기기 모드 유지)으로
-  if (data.kind === "missing" && editing && cat) redirect(`${modeHref(mode)}?edit=hide`);
-  if (data.kind === "missing") {
+  const target = modeStepTarget(mode, { segment, legacy, editing, sp }, data);
+  if (target === "missing") {
     // 옛 대분류 키워드: 기록에서 id 를 찾아 그 칸으로 넘긴다(키워드가 있으면 거기서 한 번 더 지금 칸으로)
     const old = segment && !isUuid(segment) ? await resolveOldCategorySlug(segment) : null;
     if (old?.ok && old.data) permanentRedirect(`${modeHref(mode)}/${old.data}${queryOf(sp)}`);
     notFound();
   }
-  if (data.kind === "subject") redirect(subjectHref(mode, data.address));
-  if (data.kind === "subjects" && cat !== categorySegment(data.category)) permanentRedirect(`${categoryHref(mode, data.category)}${queryOf(sp, ["cat"])}`);
+  if (target) {
+    if (target.permanent) permanentRedirect(target.to);
+    redirect(target.to);
+  }
+  if (data.kind === "missing" || data.kind === "subject") notFound(); // 위에서 넘겼다 (타입 좁히기)
   // 숨기기 모드(?edit=hide): "고르세요" 줄의 버튼 하나로 켜고 끈다. 켜졌을 때만 카드 귀퉁이에 숨기기가 나온다 (2026-12-26 결정)
-  const here = data.kind === "subjects" ? categoryHref(mode, data.category) : modeHref(mode);
+  // 대분류 칸으로 들어왔을 때만 그 칸을 유지한다(/learn/<모드> 는 대분류가 하나여도 그 자리)
+  const here = data.kind === "subjects" && cat !== undefined ? categoryHref(mode, data.category) : modeHref(mode);
   const t = await getT();
   const toggle = user ? (
     <Link

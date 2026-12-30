@@ -12,6 +12,7 @@ import { loadCheckQuestions, loadLessonProgress } from "@/contexts/learning/ui/l
 import { LessonCheck } from "@/contexts/learning/ui/components/LessonCheck";
 import { getT } from "@/shared/i18n/server";
 import { firstParam, locate, queryOf, redirectOldAddress, requestPath, type SearchParams } from "../../../../_address/locate";
+import { movedTo, withUnits } from "../../../../_address/decide";
 
 export const metadata = { title: "레슨" };
 
@@ -43,7 +44,13 @@ export default async function LessonPage({ params, searchParams }: { params: Pro
   if (!found.ok) return failed;
   if (!found.data || found.data.lesson.subjectId !== id) notFound();
   const lessonId = found.data.lesson.id;
-  if (!found.data.exact) permanentRedirect(lessonHref(base, unitSegments(units, found.data.lesson.unitId), found.data.lesson, queryOf(sp)));
+  if (!found.data.exact) {
+    // 단원 칸을 못 만들면(단원이 이 과목 목록에 없음) 넘기지 않고 404 — 짧은 주소로 다시 오는 고리를 막는다
+    const segs = withUnits(unitSegments(units, found.data.lesson.unitId));
+    const to = segs && movedTo(lessonHref(base, segs, found.data.lesson, queryOf(sp)), requestPath("roadmap", [cat, seg, ...rest], queryOf(sp)));
+    if (!to) notFound();
+    permanentRedirect(to);
+  }
 
   const [subject, loaded, progress, checks, nextLesson] = await Promise.all([
     getSubject(id),

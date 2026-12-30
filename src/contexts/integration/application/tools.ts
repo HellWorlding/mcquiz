@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Result } from "@/shared/result";
 import type { CurrentUser } from "@/contexts/access";
-import { parseQuestionDoc, subjectAddress, subjectHref, subjectSlugPath, unitPathOf, unitSlugPathOf, type CatalogApi, type Category, type Question, type Subject, type Unit } from "@/contexts/catalog";
+import { parseQuestionDoc, subjectAppPath, subjectSlugPath, unitPathOf, unitSlugPathOf, type CatalogApi, type Category, type Question, type Subject, type Unit } from "@/contexts/catalog";
 import { buildSavedExport, exportQuestionJson, questionDocWriter, recordFromStat, LEARNING_FILTERS, type ExportQuestion, type ExportRow, type ExportUnit, type LearningApi, type QuestionStat } from "@/contexts/learning";
 import type { KnowledgeApi } from "@/contexts/knowledge";
 import { LESSON_FORMAT, SUMMARY_FORMAT, printHref, type ContentExport, type ContentImportReport, type ContentKind, type ContentResult, type ImportContentInput, type KeywordsImportInput, type KeywordsImportReport } from "@/contexts/curriculum";
@@ -91,7 +91,7 @@ export const SERVER_VERSION_LINE = `server_version: ${SERVER_VERSION} — 도구
  */
 export const withServerVersion = (r: ToolResult): ToolResult => ({ ...r, content: [...r.content, { type: "text", text: SERVER_VERSION_LINE }] });
 
-/** 앱 주소를 만드는 한 곳. 과목 화면 경로는 subjectAppPath(앱의 키워드 주소 함수)로 만든다 (주소 2/4) */
+/** 앱 주소를 만드는 한 곳. 과목 화면 경로는 catalog 의 subjectAppPath(HTTP 내보내기와 같은 함수)로 만든다 (주소 2/4) */
 const appUrl = (ctx: ToolContext, path: string): string => `https://${ctx.appHost}${path}`;
 
 const SUBJECT_MISSING = "과목을 찾을 수 없거나 볼 권한이 없습니다.";
@@ -127,18 +127,6 @@ const categoryMap = (cats: Category[]) => new Map(cats.map((c) => [c.id, c]));
 const pathOfSubject = (s: Subject, cats: Map<string, Category>): string | null => subjectSlugPath(s.slug, s.categoryId ? (cats.get(s.categoryId) ?? { slug: null }) : null);
 /** 대분류 목록. 경로는 덧붙는 칸이라 읽기에 실패해도 도구는 계속한다(경로만 null) */
 const categoriesOrNone = (ctx: ToolContext): Promise<Category[]> => ctx.catalog.listCategories().catch(() => []);
-/**
- * 앱의 과목 화면 경로 (키워드 주소 `/learn/<모드>/<대분류 | etc>/<과목>[/rest]`, 키워드가 빈 칸은 id). 대분류가 있을 때만 대분류를 읽는다.
- * 과목을 못 읽으면 옛 id 경로 — 앱이 지금 주소로 넘기거나(읽을 수 있는 사람) 404 를 보인다
- */
-const subjectAppPath = async (ctx: ToolContext, mode: "practice" | "exam" | "roadmap" | "summary", subjectId: string, ...rest: string[]): Promise<string> => {
-  const s = await Promise.resolve()
-    .then(() => ctx.catalog.getSubject(subjectId))
-    .catch(() => null);
-  if (!s) return [`/learn/${mode}`, encodeURIComponent(subjectId), ...rest].join("/");
-  const cat = s.categoryId ? categoryMap(await categoriesOrNone(ctx)).get(s.categoryId) : undefined;
-  return subjectHref(mode, subjectAddress(s, cat?.slug), ...rest);
-};
 /** 과목 하나의 경로: 대분류가 있을 때만 대분류를 읽는다 */
 const subjectPathOf = async (ctx: ToolContext, s: Subject): Promise<string | null> => pathOfSubject(s, s.categoryId ? categoryMap(await categoriesOrNone(ctx)) : new Map());
 
@@ -579,7 +567,7 @@ const exportContentTool = defineTool({
       kind,
       subject_id,
       format,
-      print_url: appUrl(ctx, printHref(await subjectAppPath(ctx, kind === "lesson" ? "roadmap" : "summary", subject_id))),
+      print_url: appUrl(ctx, printHref(await subjectAppPath(ctx.catalog, kind === "lesson" ? "roadmap" : "summary", subject_id))),
       total_items: all.length,
       offset,
       returned: items.length,

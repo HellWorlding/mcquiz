@@ -13,8 +13,8 @@ const UNICODE_SPACE = /[\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\
 const LEAD_NO = /^[ \t\n\v\f\r]*([0-9]{1,3})[ \t\n\v\f\r]*(장|강)/;
 /** 대분류 없는 과목 묶음("기타")의 주소 구간 */
 export const NO_CATEGORY_SLUG = "etc";
-/** 대분류 키워드로 쓸 수 없는 값: etc 는 대분류 없는 과목 묶음("기타") 자리 (DB 검사 categories_slug_reserved_check) */
-export const RESERVED_CATEGORY_SLUGS: readonly string[] = [NO_CATEGORY_SLUG];
+/** 대분류 키워드로 쓸 수 없는 값: etc 는 대분류 없는 과목 묶음("기타") 자리, none 은 옛 주소 ?cat=none 자리 (DB 검사 categories_slug_reserved_check) */
+export const RESERVED_CATEGORY_SLUGS: readonly string[] = [NO_CATEGORY_SLUG, "none"];
 /**
  * 단원 키워드로 쓸 수 없는 값 (DB 검사 units_slug_reserved_check): lesson 은 레슨 주소 구간 `…/<단원>/lesson/<레슨>`,
  * print 는 인쇄 화면 `…/<과목>/print` 자리(요약 강 화면 `…/<과목>/<단원>` 과 겹치지 않게)
@@ -97,7 +97,7 @@ export function checkSlugPlan(rows: SlugRow[], plan: { kind: SlugKind; id: strin
     const row = byId.get(key(p));
     if (!row) errors.push(`${p.kind} ${p.id}: 없는 항목`);
     else if (!isSlug(p.slug)) errors.push(`${p.kind} ${p.id}: 형식이 틀림 "${p.slug}" (소문자·숫자·하이픈, ${SLUG_MAX}자 안, uuid 모양 금지)`);
-    else if (isReservedSlug(p.kind, p.slug)) errors.push(`${p.kind} ${p.id}: "${p.slug}" 는 예약어 (대분류 etc·단원 lesson, print)`);
+    else if (isReservedSlug(p.kind, p.slug)) errors.push(`${p.kind} ${p.id}: "${p.slug}" 는 예약어 (대분류 etc, none·단원 lesson, print)`);
     else if (p.kind === "subject" && p.slug.startsWith(PERSONAL_PREFIX)) errors.push(`subject ${p.id}: "${PERSONAL_PREFIX}" 는 개인 과목 전용 "${p.slug}"`);
     else if (seen.has(key(p))) errors.push(`${p.kind} ${p.id}: 두 번 나옴`);
     else {

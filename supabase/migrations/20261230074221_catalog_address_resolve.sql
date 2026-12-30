@@ -3,11 +3,15 @@
 -- 1) mode_overview·guest_mode_overview 끝에 category_slug·subject_slug 열을 붙인다(반환 모양이 바뀌어 drop → create, 나머지는 20261224131707 과 같다).
 --    옛 앱은 덧붙은 열을 무시하므로 배포 순서와 상관없다.
 -- 2) anon 은 대분류 표와 옛 키워드 기록을 못 읽는다 → 공개 과목만 다루는 정의자 함수 두 개. 공개가 아니면 아무것도 돌려주지 않는다(있는지도 드러내지 않는다).
--- 3) 주소 칸이 모호하지 않게 (팀장 결정 12-30): 단원 키워드 print 예약(인쇄 화면 …/<과목>/print 와 요약 강 화면 …/<과목>/<단원> 이 겹친다),
+-- 3) 주소 칸이 모호하지 않게 (팀장 결정 12-30): 대분류 키워드 none·단원 키워드 print 예약(인쇄 화면 …/<과목>/print 와 요약 강 화면 …/<과목>/<단원> 이 겹친다),
 --    uuid 모양 키워드 금지(주소 칸이 uuid 모양이면 언제나 id 로 읽는다). 운영에는 둘 다 해당 행이 없다(확인 12-30). 기본 키워드는 낱말 4개까지라 uuid 모양이 나오지 않는다.
 --    TS 규칙은 src/contexts/catalog/domain/slug.ts(isSlug·RESERVED_UNIT_SLUGS)와 같다.
 set local lock_timeout = '5s';
 
+-- 대분류 none 은 옛 주소 ?cat=none("기타") 자리라 예약(etc 와 함께)
+alter table catalog.categories drop constraint categories_slug_reserved_check;
+alter table catalog.categories add constraint categories_slug_reserved_check check (slug not in ('etc', 'none'));
+comment on column catalog.categories.slug is '주소 키워드(영어). 전체에서 고유, etc·none 은 예약, uuid 모양 금지. 바꾸면 옛 값은 catalog.slug_history 로';
 alter table catalog.units drop constraint units_slug_reserved_check;
 alter table catalog.units add constraint units_slug_reserved_check check (slug not in ('lesson', 'print'));
 alter table catalog.categories add constraint categories_slug_not_uuid_check check (slug !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
@@ -17,7 +21,7 @@ alter table catalog.units add constraint units_slug_not_uuid_check check (slug !
 alter table curriculum.lessons add constraint lessons_slug_not_uuid_check check (slug !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
 comment on column catalog.units.slug is '주소 키워드(영어). 같은 과목·같은 부모 단원 안에서 고유, lesson·print 는 예약, uuid 모양 금지';
 
--- 빈 키워드 찾기: 단원은 print 도 쓰인 것으로 본다(20261229100009 과 같고 예약어만 늘었다)
+-- 빈 키워드 찾기: 대분류는 none, 단원은 print 도 쓰인 것으로 본다(20261229100009 과 같고 예약어만 늘었다)
 create or replace function catalog.free_slug(p_kind text, p_id uuid, p_row jsonb, p_base text)
 returns text language plpgsql security definer set search_path = '' as $$
 declare
@@ -30,7 +34,7 @@ declare
 begin
   perform catalog.lock_slug_scope(p_kind, p_row);
   while (case p_kind
-    when 'category' then cand = 'etc' or exists (select 1 from catalog.categories c where c.slug = cand and c.id <> p_id)
+    when 'category' then cand in ('etc', 'none') or exists (select 1 from catalog.categories c where c.slug = cand and c.id <> p_id)
     when 'subject' then exists (select 1 from catalog.subjects s where s.slug = cand and s.id <> p_id and s.owner_id is not distinct from owner)
     else cand in ('lesson', 'print') or exists (select 1 from catalog.units u where u.slug = cand and u.id <> p_id
       and u.subject_id = subj and coalesce(u.parent_id, zero) = parent)

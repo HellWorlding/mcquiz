@@ -14,7 +14,8 @@ import { ReportButton } from "./ReportModal";
 /** 단원 경로 라벨용 평면 목록 */
 export type ExamResultUnit = { id: string; parent_id: string | null; no: number | null; title: string };
 
-type Props = { view: ExamResultView; units: ExamResultUnit[] };
+/** listHref: 그 과목의 모의고사 화면 (키워드 주소, page 가 만든다) */
+type Props = { view: ExamResultView; units: ExamResultUnit[]; listHref: string };
 type ResultQuestion = ExamResultItem["question"];
 
 /** AI 채팅에 넘기는 문항 모양 (Knowledge 의 ChatDockQuestion). 정답 표시는 선지의 is_correct (복수 정답) */
@@ -30,7 +31,7 @@ function mmss(sec: number): string {
 }
 
 /** 모의고사 결과: 점수 머리 → 다시 볼 문항(틀림·안 푼·헷갈림·저장함) → 맞은 문항. 둘 다 해설까지 (D-031 Q7·Q11) */
-export function ExamResult({ view, units }: Props) {
+export function ExamResult({ view, units, listHref }: Props) {
   const t = useT();
   const { sitting, score, summary, review, rest, missingNumbers, submitReason, elapsedSec } = view;
   const [wrongOnly, setWrongOnly] = useState(false);
@@ -104,7 +105,7 @@ export function ExamResult({ view, units }: Props) {
             {t("exam.result.retake")}
           </Link>
         )}
-        <Link href={`/learn/exam/${sitting.subjectId}`} className="btn-secondary">
+        <Link href={listHref} className="btn-secondary">
           {t("exam.result.back")}
         </Link>
       </div>
