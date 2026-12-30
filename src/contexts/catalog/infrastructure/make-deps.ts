@@ -51,7 +51,11 @@ export function makeCatalogApi(db: Db, user: AuthUser | CurrentUser | null, extr
   return makeApi(makeCatalogDeps(db, user, extra));
 }
 
-/** 키워드 주소 해석 deps (주소 2/4). db 는 세션 클라이언트 — 로그인이면 RLS, 게스트(guest)면 공개 과목만 다루는 정의자 함수 */
-export function makeAddressDeps(db: Db, opts: { guest: boolean }): AddressDeps {
-  return { addresses: addressRepo(db, opts), units: unitRepo(db) };
+/**
+ * 키워드 주소 해석 deps (주소 2/4). db 는 세션 클라이언트 — 로그인이면 RLS, 게스트(guest)면 공개 과목만 다루는 정의자 함수.
+ * categoryNames: 로그인 해석이 과목과 함께 읽은 대분류 이름 (대분류 id → 이름, 경로 표시용 주소 3/4). 게스트 함수는 이름을 주지 않아 비어 있다
+ */
+export function makeAddressDeps(db: Db, opts: { guest: boolean }): AddressDeps & { categoryNames: ReadonlyMap<string, string | null> } {
+  const categoryNames = new Map<string, string | null>();
+  return { addresses: addressRepo(db, { ...opts, categoryNames }), units: unitRepo(db), categoryNames };
 }

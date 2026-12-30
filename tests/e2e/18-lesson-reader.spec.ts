@@ -1,7 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { PREFIX, USER_EMAIL } from "./env";
 import { serviceDb } from "./seed";
-import { login } from "./helpers";
+import { login, subjectPath } from "./helpers";
 
 test.describe("18. 레슨 책 보기와 개념 확인", () => {
   test("읽기 → 확인 문항 → 메달", async ({ page }) => {
@@ -99,5 +99,94 @@ test.describe("18. 레슨 책 보기와 개념 확인", () => {
     } finally {
       await cat.from("subjects").delete().eq("id", subject!.id);
     }
+  });
+});
+
+/** 학습 화면 위 경로 한 줄 (주소 3/4) */
+const crumbs = (page: Page) => page.getByRole("navigation", { name: "경로", exact: true });
+
+/** 한 줄(줄바꿈 없음)·페이지 가로 넘침 없음·마지막 칸이 화면 안·앞 칸 링크는 폭 44px 이상 */
+async function expectCrumbsFit(page: Page, nav: Locator) {
+  const o = await nav.locator("ol").evaluate((ol) => {
+    const items = Array.from(ol.children).map((li) => li.getBoundingClientRect());
+    const links = Array.from(ol.querySelectorAll("a")).map((a) => a.getBoundingClientRect().width);
+    const last = ol.lastElementChild!.getBoundingClientRect();
+    return { tops: new Set(items.map((r) => Math.round(r.top))).size, links, lastRight: last.right, lastWidth: last.width, vw: document.documentElement.clientWidth };
+  });
+  expect(o.tops, "경로 칸이 한 줄").toBe(1);
+  for (const w of o.links) expect(w, "경로 링크 폭 44px").toBeGreaterThanOrEqual(44);
+  expect(o.lastRight, "마지막 칸이 화면 안").toBeLessThanOrEqual(o.vw);
+  expect(o.lastWidth, "마지막 칸이 보인다").toBeGreaterThan(40);
+  const page_ = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+  expect(page_.sw, "페이지 가로 넘침").toBeLessThanOrEqual(page_.cw);
+}
+
+test.describe("18. 경로 한 줄 (주소 3/4, 360px)", () => {
+  test.use({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true });
+
+  test("대분류 › 과목 › 단원 › 레슨: 앞 칸은 같은 모드의 키워드 주소, 지금 화면은 링크 아님, 폰에서 한 줄", async ({ page, browser }) => {
+    const cat = serviceDb().schema("catalog");
+    const stamp = Date.now().toString(36);
+    const { data: c, error: ce } = await cat.from("categories").insert({ name: `${PREFIX}아주긴대분류이름_우주항공과학기술_${stamp}` }).select("id").single();
+    if (ce || !c) throw ce ?? new Error("대분류 시드 실패");
+    const { data: subject, error: se } = await cat
+      .from("subjects")
+      .insert({ name: `${PREFIX}경로과목_천체역학과궤도계산의기초이론_${stamp}`, visibility: "public", category_id: c.id })
+      .select("id, name")
+      .single();
+    if (se || !subject) throw se ?? new Error("과목 시드 실패");
+    try {
+      const { data: unit } = await cat.from("units").insert({ subject_id: subject.id, no: 1, title: "지어낸 단원 케플러의 세 가지 법칙과 그 응용", sort: 1 }).select("id").single();
+      const lessonTitle = "지어낸 레슨 타원 궤도의 이심률을 구하는 아주 긴 제목";
+      await serviceDb().schema("curriculum").from("lessons").insert({ subject_id: subject.id, unit_id: unit!.id, title: lessonTitle, body_md: "## 첫째 쪽\n본문", status: "published" });
+      const roadmap = await subjectPath("roadmap", subject.id);
+      const categoryPath = roadmap.split("/").slice(0, 4).join("/");
+
+      await login(page, USER_EMAIL);
+      // 과목 화면: 대분류(링크) › 과목(지금 화면)
+      await page.goto(roadmap);
+      let nav = crumbs(page);
+      await expect(nav.getByRole("listitem")).toHaveCount(2);
+      await expect(nav.getByRole("link")).toHaveCount(1);
+      await expect(nav.getByRole("link")).toHaveAttribute("href", categoryPath);
+      await expect(nav.locator('[aria-current="page"]')).toHaveText(subject.name);
+      await expectCrumbsFit(page, nav);
+
+      // 레슨 화면: 대분류 › 과목 › 단원(로드맵엔 단원 화면이 없어 이름만) › 레슨(지금 화면)
+      await page.getByRole("link", { name: /지어낸 레슨/ }).first().click();
+      await page.waitForURL(/\/lesson\//);
+      nav = crumbs(page);
+      await expect(nav.getByRole("listitem")).toHaveCount(4);
+      await expect(nav.getByRole("link")).toHaveCount(2);
+      await expect(nav.locator('[aria-current="page"]')).toHaveText(lessonTitle);
+      await expectCrumbsFit(page, nav);
+
+      // 과목 칸을 누르면 같은 모드의 과목 화면으로
+      await nav.getByRole("link").nth(1).click();
+      await expect(page).toHaveURL((u) => u.pathname === roadmap);
+
+      // 게스트(공개 과목, 문제 풀기)도 대분류 이름이 보인다 — 게스트 해석은 이름을 주지 않아 공개 읽기 모델에서 찾는다
+      const guestCtx = await browser.newContext({ viewport: { width: 360, height: 780 } });
+      try {
+        const guest = await guestCtx.newPage();
+        await guest.goto(await subjectPath("practice", subject.id));
+        const g = crumbs(guest);
+        await expect(g.getByRole("link")).toHaveText(new RegExp(`아주긴대분류이름_우주항공과학기술_${stamp}`));
+        await expect(g.locator('[aria-current="page"]')).toHaveText(subject.name);
+      } finally {
+        await guestCtx.close();
+      }
+    } finally {
+      await cat.from("subjects").delete().eq("id", subject.id);
+      await cat.from("categories").delete().eq("id", c.id);
+    }
+  });
+
+  test("대분류 화면은 대분류 한 칸(지금 화면)", async ({ page }) => {
+    await login(page, USER_EMAIL);
+    await page.goto("/learn/practice/etc");
+    const nav = crumbs(page);
+    await expect(nav.getByRole("listitem")).toHaveCount(1);
+    await expect(nav.locator('[aria-current="page"]')).toHaveText("기타");
   });
 });

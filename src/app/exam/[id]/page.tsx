@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/contexts/access/server";
 import { EXAM_ALREADY_SUBMITTED } from "@/contexts/learning";
+import { subjectHrefOf } from "@/contexts/catalog/ui/loaders";
 import { loadExamPaper } from "@/contexts/learning/ui/loaders";
 import { ExamRunner } from "@/contexts/learning/ui/components/ExamRunner";
 import { getT } from "@/shared/i18n/server";
@@ -21,5 +22,5 @@ export default async function ExamSittingPage({ params }: { params: Promise<{ id
       </section>
     );
   }
-  return <ExamRunner paper={r.data} />;
+  return <ExamRunner paper={r.data} listHref={await subjectHrefOf("exam", r.data.sitting.subjectId)} />;
 }

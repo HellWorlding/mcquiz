@@ -9,6 +9,7 @@ import { ModeList } from "@/contexts/catalog/ui/components/ModeList";
 import { getT } from "@/shared/i18n/server";
 import { firstParam, queryOf, redirectOldAddress, type SearchParams } from "./locate";
 import { modeStepTarget } from "./decide";
+import { Crumbs } from "./Crumbs";
 
 const LoadFailed = async () => {
   const t = await getT();
@@ -63,12 +64,17 @@ export async function ModeStepPage({ mode, segment, sp }: { mode: string; segmen
       {editing ? t("hide.done") : t("hide.button")}
     </Link>
   ) : undefined;
+  // 경로 한 줄(주소 3/4): 대분류 칸으로 들어온 대분류 화면에만. 대분류 칸 하나뿐이라 지금 화면(링크 아님)이다
+  const crumbs = data.kind === "subjects" && cat !== undefined ? [{ name: data.category.name ?? t("learn.other"), href: null }] : [];
   return (
-    <ModeList
-      mode={mode}
-      step={data}
-      hideToggle={toggle}
-      hideSlot={editing ? (kind, id, name) => <HideButton kind={kind} targetId={id} name={name} /> : undefined}
-    />
+    <>
+      <Crumbs items={crumbs} />
+      <ModeList
+        mode={mode}
+        step={data}
+        hideToggle={toggle}
+        hideSlot={editing ? (kind, id, name) => <HideButton kind={kind} targetId={id} name={name} /> : undefined}
+      />
+    </>
   );
 }

@@ -1,8 +1,8 @@
 import "server-only";
 import { notFound, permanentRedirect, redirect } from "next/navigation";
-import { subjectHref, type LearningMode, type SubjectLocation } from "@/contexts/catalog";
+import { NO_CATEGORY_SLUG, subjectHref, type LearningMode, type SubjectLocation } from "@/contexts/catalog";
 import { movedTo, requestPath, type SearchParams } from "./decide";
-import { resolveAddress } from "@/contexts/catalog/ui/loaders";
+import { loadCategoryName, resolveAddress } from "@/contexts/catalog/ui/loaders";
 import { oldSubjectTarget } from "./old";
 
 /**
@@ -51,4 +51,13 @@ export async function redirectOldAddress(mode: LearningMode, subjectId: string, 
   if (t.action === "missing") notFound();
   if (t.status === 308) permanentRedirect(t.location);
   redirect(t.location);
+}
+
+/**
+ * 경로 한 줄(주소 3/4)의 대분류 이름. etc 칸(대분류 없음·개인 과목)은 읽지 않는다.
+ * 로그인은 locate 가 이미 읽은 값이라 DB 를 다시 부르지 않는다. 실패하면 null — 칸 키워드를 보인다. 던지지 않는다
+ */
+export function crumbCategoryName(loc: SubjectLocation): Promise<string | null> {
+  const id = loc.subject.categoryId;
+  return id && loc.address.category !== NO_CATEGORY_SLUG ? loadCategoryName(id).catch(() => null) : Promise.resolve(null);
 }

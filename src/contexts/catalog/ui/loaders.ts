@@ -174,6 +174,17 @@ export async function resolveAddress(input: { category: string; subject: string;
   return resolveSubjectPath(await addressDeps(), input);
 }
 
+/**
+ * 경로 표시(주소 3/4)의 대분류 이름. 새로 읽지 않는다: 로그인은 같은 요청의 주소 해석(resolveAddress)이 과목과 함께 읽은 값,
+ * 게스트는 공개 읽기 모델(모드 목록 틀과 같은 것, 운영은 요청 간 캐시). 모르면 null — 화면이 칸 키워드를 대신 쓴다. 던지지 않는다
+ */
+export async function loadCategoryName(categoryId: string): Promise<string | null> {
+  const { categoryNames } = await addressDeps();
+  if (categoryNames.has(categoryId)) return categoryNames.get(categoryId) ?? null;
+  const rows = await cachedPublicOverviewRows().catch(() => []);
+  return rows.find((r) => r.categoryId === categoryId)?.categoryName ?? null;
+}
+
 /** 옛 대분류 키워드 → 대분류 id (읽을 수 없으면 null) */
 export async function resolveOldCategorySlug(segment: string): Promise<Result<string | null>> {
   return resolveOldCategory(await addressDeps(), segment);

@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { subjectHref, unitSegments } from "@/contexts/catalog";
+import { subjectHref, subjectLabel, unitSegments } from "@/contexts/catalog";
 import { getSubject, listUnits } from "@/contexts/catalog/ui/loaders";
 import { printHref, summaryUnitHref } from "@/contexts/curriculum";
 import { loadSummaryMap } from "@/contexts/curriculum/ui/loaders";
 import { KeywordSummaryMap } from "@/contexts/curriculum/ui/components/KeywordSummaryView";
 import { loadHiddenUnitIds } from "@/contexts/learning/ui/loaders";
 import { getT } from "@/shared/i18n/server";
-import { locate, queryOf, redirectOldAddress, type SearchParams } from "../../../_address/locate";
+import { crumbCategoryName, locate, queryOf, redirectOldAddress, type SearchParams } from "../../../_address/locate";
+import { SubjectCrumbs } from "../../../_address/Crumbs";
 
 /** 강 화면 링크. 단원 목록을 못 읽었거나 단원을 못 찾으면 null(누를 수 없는 칸) — 과목 주소 끝에 / 만 붙은 링크를 만들지 않는다 */
 const unitLink = (base: string, units: Parameters<typeof unitSegments>[0], unitId: string): string | null => {
@@ -33,18 +34,21 @@ export default async function SummaryPage({ params, searchParams }: { params: Pr
   const units = listUnits(id);
   // 숨긴 단원 읽기도 요약·과목 읽기와 함께 보낸다
   const hidden = loadHiddenUnitIds(units);
-  const [subject, page, unitList] = await Promise.all([getSubject(id), loadSummaryMap(id, units, hidden), units.catch(() => [])]);
+  const [subject, page, unitList, catName] = await Promise.all([getSubject(id), loadSummaryMap(id, units, hidden), units.catch(() => []), crumbCategoryName(loc)]);
   if (!subject) notFound();
   if (!page.ok) return failed;
   const base = subjectHref("summary", loc.address);
   return (
-    <div className="flex flex-col gap-4">
-      {page.data.printable && (
-        <Link href={printHref(base)} className="btn-secondary btn-sm self-end">
-          {t("print.open")}
-        </Link>
-      )}
-      <KeywordSummaryMap unitHref={(u) => unitLink(base, unitList, u)} subjectName={subject.name} page={page.data} />
-    </div>
+    <>
+      <SubjectCrumbs mode="summary" address={loc.address} categoryName={catName} subjectName={subjectLabel(subject)} />
+      <div className="flex flex-col gap-4">
+        {page.data.printable && (
+          <Link href={printHref(base)} className="btn-secondary btn-sm self-end">
+            {t("print.open")}
+          </Link>
+        )}
+        <KeywordSummaryMap unitHref={(u) => unitLink(base, unitList, u)} subjectName={subject.name} page={page.data} />
+      </div>
+    </>
   );
 }
