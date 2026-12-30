@@ -19,6 +19,42 @@ const M = {
   "feedback.slow": ["응답이 늦어요", "This is taking a while"],
   "feedback.retry": ["다시 시도", "Try again"],
   "feedback.offline": ["인터넷이 끊겼어요 · 연결을 확인해 주세요", "You're offline · Check your connection"],
+  // 전체 화면 오류 (app/_ui/error-scene). 한국어 제목은 잘라 둔 큰 글꼴(display-glyphs.ts)에 든 글자만 쓴다 — 영어 제목은 대체 굵은 글꼴
+  "errors.page_title": ["오류 · MCQuiz", "Error · MCQuiz"],
+  "errors.home": ["처음 화면으로", "Back to home"],
+  "errors.retry": ["다시 시도", "Try again"],
+  "errors.shortcuts": ["자주 가는 곳", "Popular pages"],
+  "errors.shortcut.practice": ["문제 풀기", "Practice"],
+  "errors.shortcut.roadmap": ["로드맵", "Roadmap"],
+  "errors.shortcut.saved": ["저장함", "Saved"],
+  "errors.shortcut.weak": ["약점 다시 풀기", "Review weak spots"],
+  "errors.404.title": ["페이지를 찾을 수 없어요", "Page not found"],
+  "errors.404.body": ["주소가 바뀌었거나 없어진 페이지예요. 찾던 과목은 목록에서 다시 찾을 수 있어요.", "The address changed or the page is gone. You can find your subject again in the list."],
+  "errors.404.subjects": ["과목 목록 보기", "Browse subjects"],
+  "errors.404.requested": ["찾던 주소 · {path}", "Requested address · {path}"],
+  "errors.401.title": ["로그인이 필요해요", "Please log in"],
+  "errors.401.body": ["저장함과 풀이 기록은 내 계정에 쌓여요. 로그인하면 보던 화면으로 바로 돌아와요.", "Your saved questions and history are kept in your account. Log in and you'll come right back here."],
+  "errors.401.login": ["로그인하고 돌아가기", "Log in and come back"],
+  "errors.401.signup": ["새로 가입하기", "Sign up"],
+  "errors.401.browse": ["로그인 없이 공개 과목 둘러보기 ›", "Browse public subjects without logging in ›"],
+  "errors.403.meta": ["권한이 없어요", "No access"],
+  "errors.403.title": ["관계자만 들어갈 수 있어요", "Staff only"],
+  "errors.403.body": ["관리 화면은 관리자 계정으로만 열려요. 지금 계정에는 권한이 없어요.", "Admin pages open only for admin accounts. This account doesn't have access."],
+  "errors.403.switch": ["다른 계정으로 로그인", "Log in with another account"],
+  "errors.403.account": ["로그인한 계정 · {account}", "Signed in as {account}"],
+  "errors.500.title": ["그리다가 연필이 부러졌어요", "Our pencil snapped"],
+  "errors.500.body": ["새 버전이 막 배포됐다면 새로고침으로 대부분 해결돼요. 풀던 퀴즈는 그대로 이어져요.", "If a new version just went live, refreshing usually fixes it. Your quiz picks up where you left off."],
+  "errors.500.reload": ["새로고침", "Refresh"],
+  "errors.500.digest": ["오류 코드 · {digest} (문의할 때 알려 주세요)", "Error code · {digest} (include it when you contact us)"],
+  "errors.503.title_online": ["서버가 잠깐 쉬고 있어요", "The server is taking a break"],
+  "errors.503.title_offline": ["인터넷 연결이 끊겼어요", "You're offline"],
+  "errors.503.body_offline": ["인터넷이 다시 연결되면 바로 다시 시도할게요.", "We'll try again as soon as you're back online."],
+  "errors.503.body_auto": ["풀던 화면은 다시 연결되면 이어서 볼 수 있어요. {n}초 뒤에 다시 연결해 볼게요.", "Once reconnected, you can pick up where you left off. Reconnecting in {n}s."],
+  "errors.503.body_manual": ["풀던 화면은 다시 연결되면 이어서 볼 수 있어요. 아래 버튼으로 다시 시도해 주세요.", "Once reconnected, you can pick up where you left off. Use the button below to try again."],
+  "errors.503.retry_now": ["지금 다시 시도", "Try again now"],
+  "errors.503.stopped": ["자동 시도를 멈췄어요", "Stopped retrying automatically"],
+  "errors.504.title": ["응답이 너무 늦어요", "This is taking too long"],
+  "errors.504.body": ["30초 동안 서버가 답하지 않았어요. 인터넷이 느리거나 서버가 바빠요. 다시 시도하면 가려던 화면을 새로 열어요.", "The server hasn't answered for 30 seconds. Your connection may be slow or the server busy. Trying again reopens the page you were heading to."],
   "common.all": ["전체", "All"],
   "common.start": ["시작", "Start"],
   "common.next": ["다음", "Next"],
@@ -43,7 +79,6 @@ const M = {
   // 홈
   "home.tagline": ["문제 파일을 올리면 바로 풀 수 있는 객관식 퀴즈 앱", "Multiple-choice quiz app: upload questions, start practicing"],
   "home.empty": ["아직 볼 수 있는 과목이 없습니다. 관리자에게 권한을 요청하세요.", "No subjects available yet. Ask the admin for access."],
-  "home.forbidden": ["접근 권한이 없습니다.", "You don't have access to that page."],
 
   // 로그인/가입
   "auth.login": ["로그인", "Log in"],
@@ -676,7 +711,7 @@ export type MsgKey = keyof typeof M;
 export function t(lang: Lang, key: MsgKey, vars?: Record<string, string | number>): string {
   const pair = M[key];
   let s: string = lang === "en" ? pair[1] : pair[0];
-  if (vars) for (const [k, v] of Object.entries(vars)) s = s.replace(new RegExp(`\\{${k}\\}`, "g"), String(v));
+  if (vars) for (const [k, v] of Object.entries(vars)) s = s.replace(new RegExp(`\\{${k}\\}`, "g"), () => String(v));
   return s;
 }
 

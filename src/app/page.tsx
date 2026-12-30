@@ -37,7 +37,6 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   }
   return (
     <section className="flex flex-col gap-6">
-      {error === "forbidden" && <p className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">{t("home.forbidden")}</p>}
       {error === "link" && <p className="rounded-lg bg-bad-soft px-3 py-2 text-sm text-bad">{t("home.link_expired")}</p>}
       <h1 className="text-2xl font-bold">{t("mode.title")}</h1>
       <Suspense fallback={<ModeGrid overview={null} pending={<ModeBadgeSkeleton />} />}>

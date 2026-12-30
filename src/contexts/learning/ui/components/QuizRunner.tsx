@@ -606,9 +606,20 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
 
   if (questions.length === 0) {
     return (
-      <div className="card mt-6 text-center">
-        <p className="text-muted">{guestLocked ? t("quiz.guest_locked", { n: guestLimit ?? 5 }) : (error ?? t("quiz.empty"))}</p>
-        <div className="mt-4 flex flex-wrap justify-center gap-2">
+      <div className={guestLocked ? "mt-6" : "card mt-6 text-center"}>
+        {guestLocked ? (
+          // AI 질문 한도 안내(ChatPanel)와 같은 노란 안내: 오늘 체험을 다 썼다는 것은 오류가 아니라 기다리면 풀리는 한도다
+          <div role="status" className="flex items-start gap-2 rounded-xl border border-warn/40 bg-warn-soft px-3 py-2 text-sm text-warn">
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" className="mt-0.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v5l3 2" />
+            </svg>
+            <p className="min-w-0 break-words">{t("quiz.guest_locked", { n: guestLimit ?? 5 })}</p>
+          </div>
+        ) : (
+          <p className="text-muted">{error ?? t("quiz.empty")}</p>
+        )}
+        <div className={`mt-4 flex flex-wrap gap-2 ${guestLocked ? "" : "justify-center"}`}>
           {guestLocked && (
             <Link href={loginHref} className="btn-primary">
               {t("quiz.guest_trial_login")}

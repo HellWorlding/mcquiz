@@ -30,14 +30,6 @@ export type SceneAction =
   | { label: string; onClick: () => void }
   | { label: string; form: string | ((formData: FormData) => void | Promise<void>); fields?: ReactNode };
 
-/** 웹 시안의 "자주 가는 곳" (넓은 화면에서만) */
-const SHORTCUTS = [
-  ["/learn/practice", "문제 풀기"],
-  ["/learn/roadmap", "로드맵"],
-  ["/saved", "저장함"],
-  ["/weak", "약점 다시 풀기"],
-] as const;
-
 const BUTTON = "min-h-12 w-full md:w-auto md:px-7";
 
 function ActionButton({ action, className }: { action: SceneAction; className: string }) {
@@ -80,7 +72,7 @@ export function ErrorScene({
   primary,
   secondary,
   footnote,
-  shortcuts = false,
+  shortcuts,
   art,
   children,
 }: {
@@ -91,7 +83,8 @@ export function ErrorScene({
   primary: SceneAction;
   secondary?: SceneAction;
   footnote?: ReactNode;
-  shortcuts?: boolean;
+  /** 웹 시안의 "자주 가는 곳" (넓은 화면에서만). 제목·링크 문구는 장면(scenes.tsx)이 번역해 넘긴다 */
+  shortcuts?: { title: string; links: { href: string; label: string }[] };
   /** 그림판의 그림. 오류 경계(error·global-error·504 덮개)는 바로 그린 것(SceneWithArt), 404·403·401 은 뒤에 받는 것(LazySceneArt) */
   art?: ReactNode;
   /** 설명과 버튼 사이에 넣을 것 (503 의 남은 시간 막대 등) */
@@ -126,10 +119,10 @@ export function ErrorScene({
           {secondary && <ActionButton action={secondary} className="btn-secondary" />}
         </div>
         {shortcuts && (
-          <nav aria-label="자주 가는 곳" className="mt-4 hidden flex-col gap-2 md:flex">
-            <span className="text-xs tracking-wide text-muted">자주 가는 곳</span>
+          <nav aria-label={shortcuts.title} className="mt-4 hidden flex-col gap-2 md:flex">
+            <span className="text-xs tracking-wide text-muted">{shortcuts.title}</span>
             <div className="flex flex-wrap gap-2">
-              {SHORTCUTS.map(([href, label]) => (
+              {shortcuts.links.map(({ href, label }) => (
                 <Link key={href} href={href} className="inline-flex min-h-11 items-center rounded-xl border border-border bg-card px-4 text-sm font-semibold hover:bg-accent-soft/40">
                   {label}
                 </Link>
