@@ -37,6 +37,8 @@ export async function ModeStepPage({ mode, segment, sp }: { mode: string; segmen
   const data = step.data;
   const target = modeStepTarget(mode, { segment, legacy, editing, sp }, data);
   if (target === "missing") {
+    // 로드맵(로그인 전용)의 옛 과목 id 주소: 게스트는 과목이 없든 볼 수 없든 똑같이 로그인으로 보낸다(예전 /learn/roadmap/<id> 와 같은 길, 있는지 드러내지 않는다)
+    if (mode === "roadmap" && !user && segment && isUuid(segment)) redirect(`/login?next=${encodeURIComponent(`${modeHref(mode)}/${segment}${queryOf(sp)}`)}`);
     // 옛 대분류 키워드: 기록에서 id 를 찾아 그 칸으로 넘긴다(키워드가 있으면 거기서 한 번 더 지금 칸으로)
     const old = segment && !isUuid(segment) ? await resolveOldCategorySlug(segment) : null;
     if (old?.ok && old.data) permanentRedirect(`${modeHref(mode)}/${old.data}${queryOf(sp)}`);

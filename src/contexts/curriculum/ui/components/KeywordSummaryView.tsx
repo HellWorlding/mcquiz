@@ -16,7 +16,7 @@ const hasStar = (s: SummarySection) => s.keywords.some((k) => k.star);
  * 요약 있는 단원은 누르면 그 강 화면으로, 없는 단원은 흐린 칸. 과목 결론은 위, 과목 마무리는 아래.
  * 키워드 본문은 그리지 않는다 — 과목 단위 요약 중 단원을 찾지 못한 칸만 예외로 지도 아래에 둔다(다른 곳에서 볼 수 없으므로).
  */
-export async function KeywordSummaryMap({ unitHref, subjectName, page }: { /** 강 화면 주소 (page 가 단원 칸으로 만든다, 주소 2/4) */ unitHref: (unitId: string) => string; subjectName: string; page: SummaryMapPage }) {
+export async function KeywordSummaryMap({ unitHref, subjectName, page }: { /** 강 화면 주소 (page 가 단원 칸으로 만든다, 주소 2/4). 만들 수 없으면 null — 그 칸은 누를 수 없다 */ unitHref: (unitId: string) => string | null; subjectName: string; page: SummaryMapPage }) {
   const t = await getT();
   const hasMap = page.stops.some((s) => s.enabled);
   const empty = !hasMap && !page.conclusion && !page.wrapUp && page.extras.length === 0;
@@ -62,7 +62,7 @@ export async function KeywordSummaryMap({ unitHref, subjectName, page }: { /** �
  * 목차 지도 칸: 요약 있는 단원 = 파란 칸(초안뿐이면 점선 + "초안"), 없는 단원 = 흐린 칸(링크 없음).
  * 요약 있는 칸은 이름표 아래 "키워드 n · ★ m" (2026-12-26 결정). 흐린 칸은 수 없음
  */
-function mapStop(unitHref: (unitId: string) => string, s: SummaryMapPageStop, i: number, t: T): ZigzagStop {
+function mapStop(unitHref: (unitId: string) => string | null, s: SummaryMapPageStop, i: number, t: T): ZigzagStop {
   const state = !s.enabled ? ` (${t("summary.no_summary")})` : s.draft ? ` (${t("roadmap.draft")})` : "";
   const meta = s.enabled && s.counts ? t("summary.unit_counts", { n: s.counts.keywords, star: s.counts.starred }) : undefined;
   return {

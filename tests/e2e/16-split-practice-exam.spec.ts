@@ -1,11 +1,17 @@
 import { expect, test } from "@playwright/test";
 import { PREFIX, USER_EMAIL } from "./env";
 import { seed, serviceDb } from "./seed";
-import { login, subjectPath } from "./helpers";
+import { login, subjectPath, warmAddressRoutes } from "./helpers";
 
 const examLinks = 'a[href^="/exam/start"]';
 
 test.describe("16. 문제 풀기와 모의고사 화면 나누기", () => {
+  // 개발 서버의 첫 컴파일이 proxy 판정 제한(2초)을 넘지 않게 옛 주소 길을 먼저 데운다
+  test.beforeAll(async () => {
+    test.setTimeout(180_000);
+    await warmAddressRoutes(seed().publicSubject.id);
+  });
+
   test("일반 과목: 문제 풀기는 단원만(묶음·세트 탭 없음), 모의고사 주소는 문제 풀기로 넘어간다", async ({ page }) => {
     const s = seed();
     await login(page, USER_EMAIL);

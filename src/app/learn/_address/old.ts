@@ -6,7 +6,7 @@ import { listUnits, loadModeStep, resolveAddress } from "@/contexts/catalog/ui/l
 import { resolveLesson } from "@/contexts/curriculum/ui/loaders";
 import { loadHidden } from "@/contexts/learning/ui/loaders";
 import { firstParam, modeStepTarget, oldTailOf, queryOf, withUnits, type SearchParams } from "./decide";
-import type { OldAddressDecision, OldForm } from "./old-form";
+import { leaveToPage, type OldAddressDecision, type OldForm } from "./old-form";
 
 /**
  * 옛 주소 → 넘길 곳 (주소 2/4, DB 를 읽는다). proxy 의 판정 처리기와 화면 안의 넘김(locate.ts)이 같이 쓴다.
@@ -61,6 +61,8 @@ async function modeStepDecision(mode: LearningMode, input: { segment?: string; l
 
 /** proxy 판정: 옛 모양 하나 → 넘김(308, 과목 하나 건너뛰기·숨기기 모드는 307) · 없음(404) · 화면에 맡김 */
 export async function decideOldForm(form: OldForm, sp: SearchParams): Promise<OldAddressDecision> {
+  // 로드맵 게스트는 과목을 보지 않고 화면에 맡긴다(화면이 로그인으로) — proxy 도 먼저 거르지만 처리기도 지킨다
+  if (leaveToPage(form, !!(await getAuthUser()))) return { action: "next" };
   const out = await decide(form, sp);
   return out.action === "failed" ? { action: "next" } : out;
 }

@@ -1,9 +1,15 @@
 import { expect, test } from "@playwright/test";
 import { ADMIN_EMAIL, E2E_BASE_URL, USER_EMAIL } from "./env";
 import { seed, serviceDb } from "./seed";
-import { login, openPracticeSubjectFromHome, subjectPath } from "./helpers";
+import { login, openPracticeSubjectFromHome, subjectPath, warmAddressRoutes } from "./helpers";
 
 test.describe("4. 권한", () => {
+  // 개발 서버의 첫 컴파일이 proxy 판정 제한(2초)을 넘지 않게 옛 주소 길을 먼저 데운다
+  test.beforeAll(async () => {
+    test.setTimeout(180_000);
+    await warmAddressRoutes(seed().publicSubject.id);
+  });
+
   test("일반 사용자: /admin 은 403 화면, 제한 과목은 보이지 않음", async ({ page }) => {
     const s = seed();
     await login(page, USER_EMAIL);

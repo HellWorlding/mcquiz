@@ -9,6 +9,12 @@ import { loadHiddenUnitIds } from "@/contexts/learning/ui/loaders";
 import { getT } from "@/shared/i18n/server";
 import { locate, queryOf, redirectOldAddress, type SearchParams } from "../../../_address/locate";
 
+/** 강 화면 링크. 단원 목록을 못 읽었거나 단원을 못 찾으면 null(누를 수 없는 칸) — 과목 주소 끝에 / 만 붙은 링크를 만들지 않는다 */
+const unitLink = (base: string, units: Parameters<typeof unitSegments>[0], unitId: string): string | null => {
+  const segs = unitSegments(units, unitId);
+  return segs.length > 0 ? summaryUnitHref(base, segs) : null;
+};
+
 /**
  * 키워드 요약 모드의 과목 화면 /learn/summary/<대분류>/<과목> = 목차 지도 (2026-12-26 결정 "로드맵처럼"): 단원 칸을 누르면 강 화면(…/<단원 칸>)으로 간다.
  * 본문 없는 요약 목록과 과목 단위 행(결론·마무리)만 읽는다. 요약은 세션 클라이언트 + RLS 로 게시된 것만(편집자는 초안도).
@@ -38,7 +44,7 @@ export default async function SummaryPage({ params, searchParams }: { params: Pr
           {t("print.open")}
         </Link>
       )}
-      <KeywordSummaryMap unitHref={(u) => summaryUnitHref(base, unitSegments(unitList, u))} subjectName={subject.name} page={page.data} />
+      <KeywordSummaryMap unitHref={(u) => unitLink(base, unitList, u)} subjectName={subject.name} page={page.data} />
     </div>
   );
 }

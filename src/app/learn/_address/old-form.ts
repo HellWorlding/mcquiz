@@ -52,3 +52,20 @@ export function isDocumentRequest(method: string, headers: { get(name: string): 
 
 /** 처리기가 proxy 에 돌려주는 판정 */
 export type OldAddressDecision = { action: "redirect"; location: string; status: 307 | 308 } | { action: "missing" } | { action: "next" };
+
+/**
+ * 판정을 묻지 않고 화면에 맡길 옛 주소: 로드맵(레슨 표는 로그인 전용)의 게스트 요청. 화면이 받은 주소 그대로 로그인으로 보낸다 —
+ * 공개·제한·없는 과목 id 가 모두 같은 길이라 있는지 드러나지 않는다(팀장 결정 12-30)
+ */
+export const leaveToPage = (form: OldForm, loggedIn: boolean): boolean => !loggedIn && form.kind !== "subjects" && form.mode === "roadmap";
+
+/**
+ * 판정 처리기를 부를 origin: 앱 자신의 호스트일 때만(대표 도메인 또는 로컬 개발·e2e). 그 밖의 Host 머리글은 믿지 않고 null(화면에 맡긴다).
+ * 주소 고정용 환경변수(사이트 URL)는 앱에 없어 proxy 의 대표 도메인 규칙(NEXT_PUBLIC_CANONICAL_HOST)을 쓴다
+ */
+export function selfOrigin(url: { protocol: string; hostname: string; port: string }, canonicalHost: string): string | null {
+  const local = url.hostname === "127.0.0.1" || url.hostname === "localhost";
+  if (url.hostname !== canonicalHost && !local) return null;
+  const protocol = local ? url.protocol : "https:";
+  return `${protocol}//${url.hostname}${local && url.port ? `:${url.port}` : ""}`;
+}
