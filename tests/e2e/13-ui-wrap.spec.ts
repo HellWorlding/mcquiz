@@ -106,9 +106,9 @@ async function openMenu(page: Page) {
   const menu = page.locator("header").getByRole("button", { name: "메뉴", exact: true });
   const sheet = page.getByRole("dialog", { name: "메뉴" });
   await expect(async () => {
-    await menu.click();
+    if (!(await sheet.isVisible())) await menu.click();
     await expect(sheet).toBeVisible({ timeout: 1_000 });
-  }).toPass();
+  }).toPass({ timeout: 15_000 });
   return { menu, sheet };
 }
 

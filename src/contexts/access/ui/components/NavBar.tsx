@@ -112,7 +112,7 @@ export function NavBar({ signedIn, isAdmin }: Props) {
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-card/90 backdrop-blur">
       <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-1.5 md:py-3">
-        <Link href="/" {...GUARD} className="inline-flex h-11 shrink-0 items-center whitespace-nowrap text-lg font-bold tracking-tight">
+        <Link href="/" {...GUARD} className="inline-flex h-11 md:h-auto shrink-0 items-center whitespace-nowrap text-lg font-bold tracking-tight">
           MCQuiz
         </Link>
         <nav className="hidden min-w-0 items-center gap-1 overflow-x-auto text-sm [scrollbar-width:none] md:flex">
