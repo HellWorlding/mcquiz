@@ -151,9 +151,12 @@ test.describe("18. 경로 한 줄 (주소 3/4, 360px)", () => {
           .from("lessons")
           .insert({ subject_id: s.id, unit_id: unit.id, title: s.id === subject.id ? lessonTitle : "지어낸 다른 레슨", body_md: "## 첫째 쪽\n본문", status: "published" });
         if (le) throw le;
+        // 보통 문항은 세트에 든다(questions_kind_shape_check: normal 은 set_id 필수)
+        const { data: set, error: ste } = await cat.from("question_sets").insert({ subject_id: s.id, title: `${PREFIX}경로세트` }).select("id").single();
+        if (ste || !set) throw ste ?? new Error("세트 시드 실패");
         const { data: q, error: qe } = await cat
           .from("questions")
-          .insert({ subject_id: s.id, set_id: null, unit_id: unit.id, ord: 1, kind: "normal", prompt: "경로 줄 지어낸 문항", correct_choice: 1, choice_count: 4, explanation: null })
+          .insert({ subject_id: s.id, set_id: set.id, unit_id: unit.id, ord: 1, kind: "normal", prompt: "경로 줄 지어낸 문항", correct_choice: 1, choice_count: 4, explanation: null })
           .select("id")
           .single();
         if (qe || !q) throw qe ?? new Error("문항 시드 실패");
