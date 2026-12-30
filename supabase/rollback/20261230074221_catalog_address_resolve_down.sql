@@ -2,11 +2,40 @@
 -- 실행: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/rollback/20261230074221_catalog_address_resolve_down.sql
 -- 그다음: npx supabase migration repair --status reverted 20261230074221
 -- 순서: 키워드 주소 라우트(주소 2/4)를 읽는 앱을 먼저 되돌린다 — 그 앱은 읽기 모델의 키워드 열과 게스트 해석 함수를 쓴다.
--- 읽기 모델은 20261224131707 의 모양(키워드 열 없음)으로 돌린다. 잃는 데이터는 없다.
+-- 읽기 모델은 20261224131707 의 모양(키워드 열 없음)으로, 단원 예약어·free_slug 는 20261229100009 로 돌린다. uuid 모양 금지 검사를 뺀다. 잃는 데이터는 없다.
 begin;
 set local lock_timeout = '5s';
 drop function if exists catalog.guest_resolve_old_slug(text, text, uuid);
 drop function if exists catalog.guest_subject_address(text);
+alter table catalog.units drop constraint if exists units_slug_reserved_check;
+alter table catalog.units add constraint units_slug_reserved_check check (slug <> 'lesson');
+alter table catalog.categories drop constraint if exists categories_slug_not_uuid_check;
+alter table catalog.subjects drop constraint if exists subjects_slug_not_uuid_check;
+alter table catalog.units drop constraint if exists units_slug_not_uuid_check;
+alter table curriculum.lessons drop constraint if exists lessons_slug_not_uuid_check;
+comment on column catalog.units.slug is '주소 키워드(영어). 같은 과목·같은 부모 단원 안에서 고유, lesson 은 예약';
+create or replace function catalog.free_slug(p_kind text, p_id uuid, p_row jsonb, p_base text)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  zero constant uuid := '00000000-0000-0000-0000-000000000000';
+  owner uuid := (p_row->>'owner_id')::uuid;
+  subj uuid := (p_row->>'subject_id')::uuid;
+  parent uuid := coalesce((p_row->>'parent_id')::uuid, zero);
+  cand text := p_base;
+  i int := 1;
+begin
+  perform catalog.lock_slug_scope(p_kind, p_row);
+  while (case p_kind
+    when 'category' then cand = 'etc' or exists (select 1 from catalog.categories c where c.slug = cand and c.id <> p_id)
+    when 'subject' then exists (select 1 from catalog.subjects s where s.slug = cand and s.id <> p_id and s.owner_id is not distinct from owner)
+    else cand = 'lesson' or exists (select 1 from catalog.units u where u.slug = cand and u.id <> p_id
+      and u.subject_id = subj and coalesce(u.parent_id, zero) = parent)
+  end) loop
+    i := i + 1;
+    cand := rtrim(left(p_base, 60 - char_length(i::text) - 1), '-') || '-' || i;
+  end loop;
+  return cand;
+end $$;
 drop function if exists catalog.mode_overview();
 drop function if exists catalog.guest_mode_overview();
 CREATE FUNCTION catalog.mode_overview()

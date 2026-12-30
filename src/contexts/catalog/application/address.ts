@@ -1,15 +1,15 @@
 import type { Result } from "@/shared/result";
-import { addressOf, childBySegment, sameSegments, unitSegments, type AddressedSubject, type SubjectAddress } from "../domain/address";
+import { addressOf, childBySegment, isUuid, sameSegments, unitSegments, type AddressedSubject, type SubjectAddress } from "../domain/address";
 import type { Unit } from "../domain/types";
 import { attempt } from "./guards";
 import type { AddressRepo, UnitRepo } from "./ports";
 
 export type AddressDeps = { addresses: AddressRepo; units: Pick<UnitRepo, "list"> };
 
-/** 과목 칸 → 과목: 지금 키워드·id 로 먼저, 없으면 옛 키워드 기록으로 */
+/** 과목 칸 → 과목: 지금 키워드·id 로 먼저, 없으면 옛 키워드 기록으로 (uuid 모양 칸은 id 뿐이라 기록을 보지 않는다) */
 async function subjectBySegment(deps: AddressDeps, segment: string): Promise<AddressedSubject | null> {
   const now = await deps.addresses.subject(segment);
-  if (now) return now;
+  if (now || isUuid(segment)) return now;
   const old = await deps.addresses.oldSlug("subject", segment, null);
   return old ? deps.addresses.subject(old) : null;
 }
@@ -17,7 +17,7 @@ async function subjectBySegment(deps: AddressDeps, segment: string): Promise<Add
 /** 부모 아래 칸 하나 → 단원: 지금 키워드·id, 없으면 그 범위(부모 단원, 최상위는 과목)의 옛 키워드 */
 async function unitBySegment(deps: AddressDeps, subjectId: string, units: Unit[], parentId: string | null, segment: string): Promise<Unit | null> {
   const now = childBySegment(units, parentId, segment);
-  if (now) return now;
+  if (now || isUuid(segment)) return now;
   const old = await deps.addresses.oldSlug("unit", segment, parentId ?? subjectId);
   return (old && units.find((u) => u.id === old)) || null;
 }

@@ -5,7 +5,7 @@ import type { Unit } from "./types";
 /**
  * 키워드 주소 (주소 2/4): `/learn/<모드>/<대분류 키워드 | etc>/<과목 키워드>[/<단원 키워드>…]` (순수).
  * 키워드가 아직 빈 항목은 그 칸에 id 를 쓴다 — 링크는 늘 열리고, 키워드가 채워지면 옛 칸(id)은 새 주소로 넘어간다.
- * 해석은 칸마다 키워드와 id 를 둘 다 받는다.
+ * 해석은 칸마다 키워드와 id 를 둘 다 받는다. 키워드는 uuid 모양일 수 없으므로(DB 검사·isSlug) uuid 모양 칸은 언제나 id 다.
  */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (s: string): boolean => UUID_RE.test(s);
@@ -53,10 +53,10 @@ export function unitSegments(units: Pick<Unit, "id" | "parentId" | "slug">[], un
   return out;
 }
 
-/** 부모 아래에서 칸(지금 키워드 또는 id)이 가리키는 단원. 없으면 null */
+/** 부모 아래에서 칸이 가리키는 단원: uuid 모양이면 id, 아니면 지금 키워드 (키워드는 uuid 모양일 수 없다 — DB 검사). 없으면 null */
 export function childBySegment<U extends Pick<Unit, "id" | "parentId" | "slug">>(units: U[], parentId: string | null, seg: string): U | null {
   const id = isUuid(seg) ? seg.toLowerCase() : null;
-  return units.find((u) => u.parentId === parentId && (u.slug === seg || (id !== null && u.id.toLowerCase() === id))) ?? null;
+  return units.find((u) => u.parentId === parentId && (id !== null ? u.id.toLowerCase() === id : u.slug === seg)) ?? null;
 }
 
 /** 칸 목록이 지금 주소와 같은가 (다르면 지금 주소로 넘긴다) */

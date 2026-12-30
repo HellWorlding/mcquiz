@@ -67,6 +67,14 @@ describe("키워드 주소 풀기 (use case)", () => {
     expect(await resolveSubjectPath(deps, { category: "cs", subject: "secret-subject" })).toEqual({ ok: true, data: null });
   });
 
+  it("uuid 모양 칸은 id 뿐: 못 찾으면 옛 키워드 기록을 보지 않는다", async () => {
+    const { deps } = fake([]);
+    let asked = 0;
+    deps.addresses.oldSlug = async () => (asked++, null);
+    expect(await resolveSubjectPath(deps, { category: "cs", subject: SID })).toEqual({ ok: true, data: null });
+    expect(asked).toBe(0);
+  });
+
   it("옛 대분류 키워드, 포트 오류는 Result 로", async () => {
     const { deps } = fake([], [], { "category:null:compsci": "c1" });
     expect(await resolveOldCategory(deps, "compsci")).toEqual({ ok: true, data: "c1" });

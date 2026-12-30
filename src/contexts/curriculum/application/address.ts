@@ -3,6 +3,8 @@ import type { LessonMeta } from "../domain/lesson";
 import { lessonSegment } from "../domain/address";
 import type { LessonAddressRepo } from "./ports";
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export type LessonAddressDeps = { lessonAddresses: LessonAddressRepo };
 
 /** 해석한 레슨. exact 가 아니면(id 칸·옛 키워드·다른 단원으로 옮김) 화면은 지금 주소로 넘긴다 */
@@ -15,7 +17,8 @@ export type LessonLocation = { lesson: LessonMeta; exact: boolean };
 export async function resolveLessonSegment(deps: LessonAddressDeps, unitId: string | null, segment: string): Promise<Result<LessonLocation | null>> {
   try {
     let lesson = await deps.lessonAddresses.lesson(unitId, segment);
-    if (!lesson && unitId) {
+    // uuid 모양 칸은 id 뿐(키워드는 uuid 모양일 수 없다)이라 옛 키워드 기록을 보지 않는다
+    if (!lesson && unitId && !UUID.test(segment)) {
       const old = await deps.lessonAddresses.oldSlug(unitId, segment);
       lesson = old ? await deps.lessonAddresses.lesson(null, old) : null;
     }

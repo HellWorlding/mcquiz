@@ -15,8 +15,11 @@ const LEAD_NO = /^[ \t\n\v\f\r]*([0-9]{1,3})[ \t\n\v\f\r]*(장|강)/;
 export const NO_CATEGORY_SLUG = "etc";
 /** 대분류 키워드로 쓸 수 없는 값: etc 는 대분류 없는 과목 묶음("기타") 자리 (DB 검사 categories_slug_reserved_check) */
 export const RESERVED_CATEGORY_SLUGS: readonly string[] = [NO_CATEGORY_SLUG];
-/** 단원 키워드로 쓸 수 없는 값: lesson 은 레슨 주소 구간 `…/<단원>/lesson/<레슨>` 자리 (DB 검사 units_slug_reserved_check) */
-export const RESERVED_UNIT_SLUGS: readonly string[] = ["lesson"];
+/**
+ * 단원 키워드로 쓸 수 없는 값 (DB 검사 units_slug_reserved_check): lesson 은 레슨 주소 구간 `…/<단원>/lesson/<레슨>`,
+ * print 는 인쇄 화면 `…/<과목>/print` 자리(요약 강 화면 `…/<과목>/<단원>` 과 겹치지 않게)
+ */
+export const RESERVED_UNIT_SLUGS: readonly string[] = ["lesson", "print"];
 /** 종류별 예약어인가 (DB 의 free_slug 도 쓰인 것으로 본다) */
 export const isReservedSlug = (kind: SlugKind, slug: string) =>
   (kind === "category" && RESERVED_CATEGORY_SLUGS.includes(slug)) || (kind === "unit" && RESERVED_UNIT_SLUGS.includes(slug));
@@ -24,7 +27,10 @@ export const isReservedSlug = (kind: SlugKind, slug: string) =>
 export const PERSONAL_PREFIX = "my-";
 const NO_WORDS = new Set(["chapter", "ch", "unit", "lesson", "part", "day", "set"]);
 
-export const isSlug = (s: string) => s.length <= SLUG_MAX && SLUG_RE.test(s);
+/** uuid 모양 (DB 검사 *_slug_not_uuid_check): 주소 칸이 uuid 모양이면 언제나 id 로 읽으므로 키워드로 쓸 수 없다 */
+const UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export const isSlug = (s: string) => s.length <= SLUG_MAX && SLUG_RE.test(s) && !UUID_SHAPE.test(s);
 
 /** 이름 → ASCII 소문자 낱말 (따옴표는 붙이고, 나머지 문장부호·한글은 버린다) */
 export function slugWords(name: string): string[] {
@@ -90,8 +96,8 @@ export function checkSlugPlan(rows: SlugRow[], plan: { kind: SlugKind; id: strin
   for (const p of plan) {
     const row = byId.get(key(p));
     if (!row) errors.push(`${p.kind} ${p.id}: 없는 항목`);
-    else if (!isSlug(p.slug)) errors.push(`${p.kind} ${p.id}: 형식이 틀림 "${p.slug}" (소문자·숫자·하이픈, ${SLUG_MAX}자 안)`);
-    else if (isReservedSlug(p.kind, p.slug)) errors.push(`${p.kind} ${p.id}: "${p.slug}" 는 예약어 (대분류 etc·단원 lesson)`);
+    else if (!isSlug(p.slug)) errors.push(`${p.kind} ${p.id}: 형식이 틀림 "${p.slug}" (소문자·숫자·하이픈, ${SLUG_MAX}자 안, uuid 모양 금지)`);
+    else if (isReservedSlug(p.kind, p.slug)) errors.push(`${p.kind} ${p.id}: "${p.slug}" 는 예약어 (대분류 etc·단원 lesson, print)`);
     else if (p.kind === "subject" && p.slug.startsWith(PERSONAL_PREFIX)) errors.push(`subject ${p.id}: "${PERSONAL_PREFIX}" 는 개인 과목 전용 "${p.slug}"`);
     else if (seen.has(key(p))) errors.push(`${p.kind} ${p.id}: 두 번 나옴`);
     else {

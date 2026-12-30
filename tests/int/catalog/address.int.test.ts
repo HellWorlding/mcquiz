@@ -82,4 +82,19 @@ describe("키워드 주소 해석", () => {
     expect(await addressRepo(member.db, { guest: false }).subject(p!.slug!)).toMatchObject({ id: p!.id, personal: true, categoryId: null });
     expect(await addressRepo(outsider.db, { guest: false }).subject(p!.slug!)).toBeNull();
   });
+
+  it("단원 키워드 print 는 예약(직접 넣으면 거부, 제목이 Print 면 print-2), uuid 모양 키워드는 어느 표에서나 거부", async () => {
+    const s = await tempSubject("public"); cleanups.push(s.cleanup);
+    const { data: u } = await cat.from("units").insert({ subject_id: s.id, title: "Print" }).select("id, slug").single();
+    expect(u?.slug).toBe("print-2");
+    expect((await cat.from("units").update({ slug: "print" }).eq("id", u!.id)).error?.code).toBe("23514");
+    const uuidish = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    expect((await cat.from("units").update({ slug: uuidish }).eq("id", u!.id)).error?.code).toBe("23514");
+    expect((await cat.from("subjects").update({ slug: uuidish }).eq("id", s.id)).error?.code).toBe("23514");
+    const c = await categoryWith(s.id);
+    expect((await cat.from("categories").update({ slug: uuidish }).eq("id", c.id)).error?.code).toBe("23514");
+    const { data: l, error } = await admin.schema("curriculum").from("lessons").insert({ subject_id: s.id, unit_id: u!.id, title: "Lesson One", body_md: "x" }).select("id").single();
+    if (error) throw error;
+    expect((await admin.schema("curriculum").from("lessons").update({ slug: uuidish }).eq("id", l.id)).error?.code).toBe("23514");
+  });
 });

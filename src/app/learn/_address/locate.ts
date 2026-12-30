@@ -11,6 +11,9 @@ import { resolveLesson } from "@/contexts/curriculum/ui/loaders";
  */
 export type SearchParams = Record<string, string | string[] | undefined>;
 
+/** 옛 uuid 주소에서 과목 id 뒤에 오던 칸 */
+const OLD_TAILS: readonly string[] = ["print", "lesson", "unit"];
+
 export const firstParam = (v: string | string[] | undefined): string | undefined => (Array.isArray(v) ? v[0] : v);
 
 /** 받은 query 를 그대로 다시 쓴다 (drop 은 뺀다). 비면 "" */
@@ -47,9 +50,11 @@ export async function locate(
  * 옛 uuid 주소 `/learn/<모드>/<과목 id>[/<rest…>]` 를 지금 주소로 넘긴다(308).
  * rest: [] 과목 화면(요약은 옛 ?unit= 도) · ["print"] · 로드맵 ["lesson", <레슨 id>] · 요약 ["unit", <단원 id>]. 그 밖의 모양은 404.
  * 첫 칸이 읽을 수 있는 과목 id 가 아니면 false — 부르는 쪽이 새 주소(키워드가 빈 대분류의 id 칸)로 다룬다. DB 오류는 null.
+ * 둘째 칸이 옛 모양(print·lesson·unit)이 아니면 조회 없이 false: uuid 칸 뒤의 보통 과목 칸은 새 주소다(대분류 id 칸).
  */
 export async function redirectOldAddress(mode: LearningMode, subjectId: string, rest: readonly string[], sp: SearchParams): Promise<false | null> {
   if (!isUuid(subjectId)) return false;
+  if (rest.length > 0 && !OLD_TAILS.includes(rest[0])) return false;
   const r = await resolveAddress({ category: "", subject: subjectId });
   if (!r.ok) return null;
   if (!r.data) return false;

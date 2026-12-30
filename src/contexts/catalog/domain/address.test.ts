@@ -47,6 +47,8 @@ describe("키워드 주소 풀기", () => {
     expect(childBySegment(units, null, ID.toUpperCase())?.id).toBe(ID);
     // id 칸은 uuid 모양일 때만 (키워드 없는 단원의 id 가 uuid 가 아니면 찾지 않는다)
     expect(childBySegment(units, null, "u3")).toBeNull();
+    // uuid 모양 칸은 언제나 id 로 읽는다 (키워드는 uuid 모양일 수 없다)
+    expect(childBySegment([U("u9", null, ID)], null, ID)).toBeNull();
     expect(childBySegment(units, "u2", "ch01-intro")).toBeNull();
   });
 
