@@ -3,7 +3,8 @@ import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { navProgress } from "./nav-progress-store";
 import { SceneWithArt } from "./error-scene/scene-with-art";
-import { STALL_TITLE, stallScene } from "./error-scene/scenes";
+import { stallScene } from "./error-scene/scenes";
+import { useT } from "@/shared/i18n/client";
 
 /**
  * 504 덮개 (NavStall 이 멈췄을 때만 불러온다). body 바로 아래에 그려 나머지 화면을 inert 로 막고(걷히면 되돌림) 제목으로 포커스를 옮긴다.
@@ -12,6 +13,7 @@ import { STALL_TITLE, stallScene } from "./error-scene/scenes";
  */
 export default function StallOverlay() {
   const ref = useRef<HTMLDivElement>(null);
+  const t = useT();
   useEffect(() => {
     const me = ref.current;
     if (!me) return;
@@ -38,9 +40,9 @@ export default function StallOverlay() {
   }, []);
   const again = () => window.location.assign(navProgress.target() ?? window.location.href);
   return createPortal(
-    <div ref={ref} data-nav-stall="" role="dialog" aria-modal="true" aria-label={STALL_TITLE} className="fixed inset-0 z-[70] overflow-y-auto bg-background px-4 pb-8 pt-[max(1rem,env(safe-area-inset-top))]">
+    <div ref={ref} data-nav-stall="" role="dialog" aria-modal="true" aria-label={t("errors.504.title")} className="fixed inset-0 z-[70] overflow-y-auto bg-background px-4 pb-8 pt-[max(1rem,env(safe-area-inset-top))]">
       <div className="mx-auto w-full max-w-3xl">
-        <SceneWithArt {...stallScene(again)} />
+        <SceneWithArt {...stallScene(t, again)} />
       </div>
     </div>,
     document.body,
