@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { authCookieName, isPrefetchRequest, prefetchSessionState, userFromClaims } from "@/contexts/access";
+import { ADDRESS_DECISION_HEADER, ADDRESS_DECISION_PATH, MISSING_PATH, isDocumentRequest, oldFormOf, type OldAddressDecision } from "@/app/learn/_address/old-form";
 
 const PROTECTED_PREFIXES = ["/subjects", "/learn", "/quiz", "/exam", "/saved", "/weak", "/admin", "/collections", "/account", "/chat", "/notes", "/board", "/sources", "/oauth", "/authoring"];
 
@@ -16,6 +17,9 @@ export async function proxy(request: NextRequest) {
     url.port = "";
     return NextResponse.redirect(url, 308);
   }
+
+  // 옛 주소 판정 처리기를 proxy 자신이 부른 요청: 바깥 요청이 이미 세션을 갱신해 쿠키를 넘겼다 — 여기서 다시 갱신하지 않는다(갱신 토큰은 한 번만 쓸 수 있다)
+  if (request.nextUrl.pathname === ADDRESS_DECISION_PATH && request.headers.get(ADDRESS_DECISION_HEADER) === "1") return NextResponse.next();
 
   let response = NextResponse.next({ request });
   let loggedIn: boolean;
@@ -73,12 +77,46 @@ export async function proxy(request: NextRequest) {
     url.search = "";
     return redirectKeepingCookies(url, response);
   }
+  // 옛 주소(주소 2/4): 글자 검사로 옛 모양인 문서 요청만 판정 처리기에 묻고 진짜 308 / 앱의 404(상태 404) 를 준다.
+  // 보통 요청은 이 검사(접두어 비교) 말고 하는 일이 없다. 판정이 실패하면 화면 안의 넘김(meta refresh)이 대신한다
+  const old = isDocumentRequest(request.method, request.headers) ? oldFormOf(pathname, request.nextUrl.searchParams) : null;
+  if (old) {
+    const decision = await askOldAddress(request);
+    if (decision?.action === "redirect") return redirectKeepingCookies(new URL(decision.location, request.url), response, decision.status);
+    if (decision?.action === "missing") return rewriteKeepingCookies(new URL(MISSING_PATH, request.url), request, response);
+  }
   return response;
 }
 
+/** 옛 주소 판정 처리기 호출. 갱신한 쿠키를 그대로 실어 같은 사용자로 읽는다. 실패·시간 초과는 null(화면에 맡긴다) */
+async function askOldAddress(request: NextRequest): Promise<OldAddressDecision | null> {
+  try {
+    const url = new URL(ADDRESS_DECISION_PATH, request.url);
+    url.searchParams.set("u", request.nextUrl.pathname + request.nextUrl.search);
+    const res = await fetch(url, {
+      headers: { cookie: request.cookies.toString(), [ADDRESS_DECISION_HEADER]: "1" },
+      cache: "no-store",
+      redirect: "manual",
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as OldAddressDecision;
+  } catch {
+    return null;
+  }
+}
+
+/** 404 경로로 다시 쓴다(주소창은 그대로) — 앱의 404 화면이 404 상태로 나온다. 갱신한 세션 쿠키·캐시 헤더는 싣는다 */
+function rewriteKeepingCookies(url: URL, request: NextRequest, from: NextResponse): NextResponse {
+  return keepCookies(NextResponse.rewrite(url, { request }), from);
+}
+
 /** 갱신한 세션 쿠키·캐시 헤더를 돌려보내기 응답에도 싣는다 (갱신 토큰은 한 번만 쓸 수 있어 버리면 다음 요청이 로그아웃된다) */
-function redirectKeepingCookies(url: URL, from: NextResponse): NextResponse {
-  const res = NextResponse.redirect(url);
+function redirectKeepingCookies(url: URL, from: NextResponse, status?: 307 | 308): NextResponse {
+  return keepCookies(NextResponse.redirect(url, status), from);
+}
+
+function keepCookies(res: NextResponse, from: NextResponse): NextResponse {
   from.cookies.getAll().forEach((c) => res.cookies.set(c));
   for (const key of ["cache-control", "expires", "pragma"]) {
     const v = from.headers.get(key);

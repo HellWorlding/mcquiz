@@ -21,6 +21,13 @@ test.describe("4. 권한", () => {
     await expect(page.getByRole("heading", { name: "404" })).toBeVisible();
     await expect(page.getByText(s.restrictedSubject.name)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "시작", exact: true })).toHaveCount(0);
+    // 옛 id 주소는 proxy 가 판정한다: 권한이 없으면 넘기지 않고(308·location 없음) 진짜 404 — 없는 id 와 같다
+    for (const path of [`/learn/practice/${s.restrictedSubject.id}`, `/learn/practice/${s.restrictedSubject.id}/print`, `/subjects/${s.restrictedSubject.id}`, "/learn/practice/00000000-0000-4000-8000-000000000000"]) {
+      const res = await page.request.get(path, { maxRedirects: 0 });
+      expect(res.status(), path).toBe(404);
+      expect(res.headers()["location"], path).toBeUndefined();
+      expect(await res.text()).not.toContain(s.restrictedSubject.name);
+    }
     // 새 주소(문제 풀기·모의고사)도 같다: 옛 id 주소, 키워드 주소(없는 주소와 같은 404, 지금 주소로 넘기지도 않는다)
     const keyword = (await subjectPath("practice", s.restrictedSubject.id)).split("/").slice(3).join("/");
     for (const mode of ["practice", "exam", "roadmap", "summary"]) {

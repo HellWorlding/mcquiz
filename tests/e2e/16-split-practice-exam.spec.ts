@@ -14,6 +14,17 @@ test.describe("16. 문제 풀기와 모의고사 화면 나누기", () => {
     const practice = await subjectPath("practice", s.publicSubject.id);
     await page.goto(`/subjects/${s.publicSubject.id}`);
     await expect(page).toHaveURL(new RegExp(`${practice}$`));
+    // 옛 주소는 proxy 가 진짜 308 로 넘긴다 (쿼리 유지)
+    for (const [path, want] of [
+      [`/learn/practice/${s.publicSubject.id}`, practice],
+      [`/learn/practice/${s.publicSubject.id}/print?mode=answers`, `${practice}/print?mode=answers`],
+      [`/subjects/${s.publicSubject.id}`, practice],
+    ]) {
+      const res = await page.request.get(path, { maxRedirects: 0 });
+      expect(res.status(), path).toBe(308);
+      const loc = new URL(res.headers()["location"], "http://x");
+      expect(loc.pathname + loc.search, path).toBe(want);
+    }
     await expect(page.getByRole("heading", { name: s.publicSubject.name })).toBeVisible();
     await expect(page.getByRole("button", { name: "세트", exact: true })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "묶음", exact: true })).toHaveCount(0);

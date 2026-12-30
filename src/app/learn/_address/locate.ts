@@ -1,15 +1,15 @@
 import "server-only";
-import { notFound, permanentRedirect } from "next/navigation";
-import { subjectHref, unitSegments, type LearningMode, type SubjectLocation } from "@/contexts/catalog";
-import { lessonHref, summaryUnitHref } from "@/contexts/curriculum";
-import { movedTo, oldTailOf, queryOf, requestPath, withUnits, type SearchParams } from "./decide";
-import { listUnits, resolveAddress } from "@/contexts/catalog/ui/loaders";
-import { resolveLesson } from "@/contexts/curriculum/ui/loaders";
+import { notFound, permanentRedirect, redirect } from "next/navigation";
+import { subjectHref, type LearningMode, type SubjectLocation } from "@/contexts/catalog";
+import { movedTo, requestPath, type SearchParams } from "./decide";
+import { resolveAddress } from "@/contexts/catalog/ui/loaders";
+import { oldSubjectTarget } from "./old";
 
 /**
  * 키워드 주소 라우트의 공통 길 (주소 2/4). 주소는 `/learn/<모드>/<대분류 | etc>/<과목>[/<단원>…]`.
  * 없는 주소와 읽을 수 없는 과목은 똑같이 404(있는지 드러내지 않는다). 지금 주소가 아닌 칸(id·옛 키워드)은 지금 주소로 넘긴다
- * (loading.tsx 경계 안이라 브라우저에는 대개 200 + meta refresh — decide.ts 머리말). 넘김 판단(순수)은 decide.ts.
+ * 옛 모양의 문서 요청은 proxy 가 먼저 진짜 308·404 로 끝낸다(old-form.ts·old.ts). 여기 넘김은 그 밖의 길의 대비책이고,
+ * loading.tsx 경계 안이라 브라우저에는 대개 200 + meta refresh 다(decide.ts 머리말). 넘김 판단(순수)은 decide.ts.
  */
 export { firstParam, queryOf, requestPath, type SearchParams } from "./decide";
 
@@ -45,26 +45,10 @@ export async function locate(
  * 둘째 칸이 옛 모양(print·lesson·unit)이 아니면 조회 없이 false: uuid 칸 뒤의 보통 과목 칸은 새 주소다(대분류 id 칸).
  */
 export async function redirectOldAddress(mode: LearningMode, subjectId: string, rest: readonly string[], sp: SearchParams): Promise<false | null> {
-  const tail = oldTailOf(mode, subjectId, rest, sp);
-  if (!tail) return false;
-  const r = await resolveAddress({ category: "", subject: subjectId });
-  if (!r.ok) return null;
-  if (!r.data) return false;
-  if (tail.kind === "missing") notFound();
-  const id = r.data.subject.id;
-  const base = subjectHref(mode, r.data.address);
-  if (tail.kind === "subject") permanentRedirect(`${base}${queryOf(sp)}`);
-  if (tail.kind === "print") permanentRedirect(`${base}/print${queryOf(sp)}`);
-  const units = await listUnits(id);
-  if (tail.kind === "lesson") {
-    const l = await resolveLesson(null, tail.id);
-    if (!l.ok) return null;
-    if (!l.data || l.data.lesson.subjectId !== id) notFound();
-    const segs = withUnits(unitSegments(units, l.data.lesson.unitId));
-    if (!segs) notFound();
-    permanentRedirect(lessonHref(base, segs, l.data.lesson, queryOf(sp)));
-  }
-  const segs = withUnits(unitSegments(units, tail.id));
-  if (!segs) notFound();
-  permanentRedirect(`${summaryUnitHref(base, segs)}${queryOf(sp, tail.drop)}`);
+  const t = await oldSubjectTarget(mode, subjectId, rest, sp);
+  if (!t || t.action === "next") return false;
+  if (t.action === "failed") return null;
+  if (t.action === "missing") notFound();
+  if (t.status === 308) permanentRedirect(t.location);
+  redirect(t.location);
 }

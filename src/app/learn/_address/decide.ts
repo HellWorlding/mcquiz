@@ -1,5 +1,6 @@
 import { categoryHref, categorySegment, isUuid, modeHref, subjectHref, type LearningMode, type ModeStep } from "@/contexts/catalog";
 import { summaryUnitParam } from "@/contexts/curriculum";
+import { OLD_TAILS } from "./old-form";
 
 /**
  * 키워드 주소 라우트의 넘김 판단 (순수, 주소 2/4). DB 를 읽는 쪽은 locate.ts·ModeStepPage.tsx.
@@ -7,7 +8,8 @@ import { summaryUnitParam } from "@/contexts/curriculum";
  * 넘김 응답에 대해 (Next 16.4.5 확인): 과목 화면·모드 목록은 loading.tsx 경계 안에 있어 HTML 껍데기가 먼저 나간다.
  * 그 뒤에 permanentRedirect 를 던지면 Next 는 상태 코드를 바꿀 수 없어 200 + `<meta http-equiv="refresh" content="0;url=…">`
  * (+ RSC 의 클라이언트 넘김)으로 넘긴다(next/dist/server/app-render/make-get-server-inserted-html.js). 껍데기 전에 던질 때만 진짜 308 이다.
- * 동작은 같다(브라우저는 곧바로 새 주소로 간다). 진짜 308 이 필요하면 proxy 에서 옛 모양(uuid 칸·?cat=·/unit/·/lesson/)을 넘김 전용 라우트 처리기로 보내야 한다.
+ * 그래서 옛 모양(old-form.ts)의 문서 요청은 proxy 가 먼저 판정 처리기(/api/learn/address)에 물어 진짜 308·404 를 준다.
+ * 화면 안의 넘김은 proxy 가 잡지 않는 길(화면 이동 RSC 요청, 판정 실패, 지금 주소의 틀린 칸·옛 키워드)의 대비책이다.
  */
 export type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -31,8 +33,6 @@ export const requestPath = (mode: LearningMode, segments: readonly string[], que
 /** 넘길 곳이 지금 주소와 같으면 넘기지 않는다(고리). 부르는 쪽은 null 이면 404 로 끝낸다 */
 export const movedTo = (target: string, current: string): string | null => (target === current ? null : target);
 
-/** 옛 uuid 주소 `/learn/<모드>/<과목 id>` 뒤에 오던 칸 */
-const OLD_TAILS: readonly string[] = ["print", "lesson", "unit"];
 
 /**
  * 옛 uuid 주소의 꼬리 → 넘길 곳의 종류. null = 옛 모양이 아니다(첫 칸이 uuid 가 아니거나, 둘째 칸이 보통 과목 칸 → 새 주소로 다룬다).
