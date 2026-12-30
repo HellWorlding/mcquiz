@@ -64,11 +64,11 @@ export const sameSegments = (a: readonly string[], b: readonly string[]): boolea
 
 /**
  * 레슨 주소 칸 `…/<단원 칸…>/lesson/<레슨 칸>` 을 나눈다. 단원 키워드 lesson 은 예약어라 lesson 칸이 경계다.
- * 모양이 아니면 null (단원 칸이 하나도 없거나 lesson 뒤가 한 칸이 아님)
+ * 단원 칸 없는 `lesson/<레슨 id>` 는 짧은 주소다(단원을 모르는 링크용 — 레슨 화면이 지금 주소로 넘긴다). 모양이 아니면 null
  */
 export function splitLessonSegments(rest: readonly string[]): { units: string[]; lesson: string } | null {
   const at = rest.length - 2;
-  if (at < 1 || rest[at] !== "lesson") return null;
+  if (at < 0 || rest[at] !== "lesson") return null;
   return { units: rest.slice(0, at), lesson: rest[at + 1] };
 }
 

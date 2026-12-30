@@ -46,6 +46,7 @@ export default async function PracticePage({ params, searchParams }: { params: P
       unitRoundScores={o.unitRoundScores}
       sessions={o.sessions}
       canHide={o.signedIn}
+      base={subjectHref("practice", loc.address)}
     />
   );
 }

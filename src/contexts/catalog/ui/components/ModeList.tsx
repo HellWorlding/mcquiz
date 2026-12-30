@@ -4,6 +4,7 @@ import { getT } from "@/shared/i18n/server";
 import type { MsgKey } from "@/shared/i18n/messages";
 import type { LearningMode, ModeCategory, ModeSubject } from "../../domain/category";
 import { categoryParam, type ModeStep } from "../../domain/mode-step";
+import { categoryHref, modeHref, subjectAddress, subjectHref } from "../../domain/address";
 
 type Step = Extract<ModeStep, { kind: "empty" | "categories" | "subjects" }>;
 type T = Awaited<ReturnType<typeof getT>>;
@@ -44,7 +45,7 @@ export async function ModeList({
 }) {
   const t = await getT();
   const back =
-    step.kind === "subjects" && !step.skippedCategories ? { href: `/learn/${mode}`, label: t("learn.back_categories") } : { href: "/", label: t("learn.back_home") };
+    step.kind === "subjects" && !step.skippedCategories ? { href: modeHref(mode), label: t("learn.back_categories") } : { href: "/", label: t("learn.back_home") };
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
@@ -87,7 +88,7 @@ export async function ModeList({
           <ul className="grid gap-3 sm:grid-cols-2">
             {step.category.subjects.map((s) => (
               <li key={s.id} className="relative min-w-0">
-                <SubjectCard mode={mode} subject={s} t={t} roomForHide={!!hideSlot} />
+                <SubjectCard mode={mode} category={step.category} subject={s} t={t} roomForHide={!!hideSlot} />
                 {hideSlot && <div className="absolute bottom-3 right-3">{hideSlot("subject", s.id, s.label)}</div>}
               </li>
             ))}
@@ -102,7 +103,7 @@ function CategoryCard({ mode, category, t, roomForHide }: { mode: LearningMode; 
   const names = category.subjects.map((s) => s.label);
   const preview = names.slice(0, PREVIEW).join(" · ") + (names.length > PREVIEW ? " …" : "");
   return (
-    <Link href={`/learn/${mode}?cat=${encodeURIComponent(categoryParam(category))}`} className={`card flex h-full flex-col gap-1 hover:border-accent ${roomForHide ? "pb-16" : ""}`}>
+    <Link href={categoryHref(mode, category)} className={`card flex h-full flex-col gap-1 hover:border-accent ${roomForHide ? "pb-16" : ""}`}>
       <span className="flex items-start justify-between gap-2">
         <span className="min-w-0 break-keep break-anywhere text-lg font-semibold">{categoryName(category, t)}</span>
         <span className="badge shrink-0 bg-accent-soft text-accent">{t("learn.subject_count", { n: names.length })}</span>
@@ -112,7 +113,7 @@ function CategoryCard({ mode, category, t, roomForHide }: { mode: LearningMode; 
   );
 }
 
-function SubjectCard({ mode, subject, t, roomForHide }: { mode: LearningMode; subject: ModeSubject; t: T; roomForHide: boolean }) {
+function SubjectCard({ mode, category, subject, t, roomForHide }: { mode: LearningMode; category: ModeCategory; subject: ModeSubject; t: T; roomForHide: boolean }) {
   const badge =
     subject.visibility === "personal"
       ? { text: t("learn.personal"), cls: "bg-accent-soft text-accent" }
@@ -121,7 +122,7 @@ function SubjectCard({ mode, subject, t, roomForHide }: { mode: LearningMode; su
         : null;
   return (
     <Link
-      href={`/learn/${mode}/${subject.id}`}
+      href={subjectHref(mode, subjectAddress({ ...subject, categoryId: category.id }, category.slug))}
       // 과목 화면 틀(loading)이 제목으로 쓴다 (2026-12-26 결정, app/_ui/ShellTitle)
       data-shell-title={subject.label}
       className={`card flex h-full flex-col gap-1 hover:border-accent ${roomForHide ? "pb-16" : ""}`}

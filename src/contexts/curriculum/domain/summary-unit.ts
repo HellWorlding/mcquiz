@@ -118,8 +118,4 @@ export function summaryUnitParam(v: string | string[] | undefined | null): strin
   return s && UUID.test(s) ? s.toLowerCase() : null;
 }
 
-/** 키워드 요약 목차(지도) 주소 */
-export const summaryMapPath = (subjectId: string) => `/learn/summary/${encodeURIComponent(subjectId)}`;
-
-/** 키워드 요약 강 화면 주소 (레슨 화면 /learn/roadmap/[id]/lesson/[lessonId] 와 같은 모양) */
-export const summaryUnitPath = (subjectId: string, unitId: string) => `${summaryMapPath(subjectId)}/unit/${encodeURIComponent(unitId)}`;
+// 목차·강 화면 주소는 키워드 주소다 (주소 2/4): catalog subjectHref + curriculum summaryUnitHref (domain/address.ts)

@@ -25,5 +25,5 @@ export default async function WorksheetPage({ params, searchParams }: { params: 
   const { unitIds, mode } = parseWorksheetParams(sp);
   const sheet = await loadWorksheet(id, unitIds);
   if (!sheet.ok) return <p role="alert" className="card text-bad">{t("print.load_failed")}</p>;
-  return <WorksheetSheet subjectName={subject.name} subjectId={id} unitsParam={unitIds.join(",")} mode={mode} sheet={sheet.data} printButton={<PrintButton />} />;
+  return <WorksheetSheet subjectName={subject.name} base={subjectHref("practice", loc.address)} unitsParam={unitIds.join(",")} mode={mode} sheet={sheet.data} printButton={<PrintButton />} />;
 }

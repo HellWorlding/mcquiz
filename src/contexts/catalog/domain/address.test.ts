@@ -53,7 +53,7 @@ describe("키워드 주소 풀기", () => {
   it("레슨 칸 나누기: …/<단원 칸…>/lesson/<레슨 칸>", () => {
     expect(splitLessonSegments(["ch06-rag", "lesson", "l01-architecture"])).toEqual({ units: ["ch06-rag"], lesson: "l01-architecture" });
     expect(splitLessonSegments(["ch06", "sub", "lesson", ID])).toEqual({ units: ["ch06", "sub"], lesson: ID });
-    expect(splitLessonSegments(["lesson", "l01"])).toBeNull();
+    expect(splitLessonSegments(["lesson", ID])).toEqual({ units: [], lesson: ID });
     expect(splitLessonSegments(["ch06", "l01"])).toBeNull();
     expect(splitLessonSegments(["ch06", "lesson", "l01", "x"])).toBeNull();
   });

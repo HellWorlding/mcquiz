@@ -681,4 +681,13 @@ describe("import_content · export_content · 안내", () => {
     expect(big.content[0].text).toContain("3MB");
     expect(parse(await tools.export_content.run(huge, { kind: "lesson", subject_id: SUBJECT, format: "md", offset: 0, limit: 1 })).returned).toBe(1);
   });
+
+  it("export_content: print_url 은 앱의 키워드 주소 (대분류·과목 키워드, 개인 과목은 etc)", async () => {
+    const exportContent = vi.fn(async () => ({ ok: true as const, data: { kind: "summary" as const, subjectId: SUBJECT, format: "md" as const, items: [] } }));
+    const subject = { id: SUBJECT, name: "과목", visibility: "public" as const, createdAt: "", examOnly: false, categoryId: "c1", slug: "intro" };
+    const c = ctx({ curriculum: fakeCurriculum({ exportContent }), catalog: { getSubject: async () => subject, listCategories: async () => [{ id: "c1", name: "갈래", sort: 1, createdAt: "", slug: "group" }] } });
+    expect(parse(await tools.export_content.run(c, { kind: "summary", subject_id: SUBJECT, format: "md", offset: 0 })).print_url).toBe("https://example.test/learn/summary/group/intro/print");
+    c.catalog.getSubject = async () => ({ ...subject, visibility: "personal", ownerId: "u1", categoryId: null, slug: "my-intro" });
+    expect(parse(await tools.export_content.run(c, { kind: "lesson", subject_id: SUBJECT, format: "md", offset: 0 })).print_url).toBe("https://example.test/learn/roadmap/etc/my-intro/print");
+  });
 });

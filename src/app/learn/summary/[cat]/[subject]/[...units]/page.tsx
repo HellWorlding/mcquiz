@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
+import { subjectHref, unitSegments } from "@/contexts/catalog";
 import { getSubject } from "@/contexts/catalog/ui/loaders";
+import { summaryUnitHref } from "@/contexts/curriculum";
 import { loadSummaryUnit } from "@/contexts/curriculum/ui/loaders";
 import { KeywordSummaryUnit } from "@/contexts/curriculum/ui/components/KeywordSummaryView";
 import { loadHiddenUnitIds } from "@/contexts/learning/ui/loaders";
@@ -28,5 +30,7 @@ export default async function SummaryUnitPage({ params, searchParams }: { params
   if (!subject) notFound();
   if (!page.ok) return failed;
   if (!page.data) notFound();
-  return <KeywordSummaryUnit subjectId={id} subjectName={subject.name} page={page.data} />;
+  const base = subjectHref("summary", loc.address);
+  const list = loc.units ?? [];
+  return <KeywordSummaryUnit base={base} unitHref={(u) => summaryUnitHref(base, unitSegments(list, u))} subjectName={subject.name} page={page.data} />;
 }

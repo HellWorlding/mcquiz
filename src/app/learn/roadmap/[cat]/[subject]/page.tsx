@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getAuthUser } from "@/contexts/access/server";
-import { subjectHref } from "@/contexts/catalog";
+import { subjectHref, unitSegments } from "@/contexts/catalog";
 import { getSubject, listUnits } from "@/contexts/catalog/ui/loaders";
-import { buildRoadmap, printHref } from "@/contexts/curriculum";
+import { buildRoadmap, lessonHref, printHref } from "@/contexts/curriculum";
 import { loadLessonMap } from "@/contexts/curriculum/ui/loaders";
 import { RoadmapMap } from "@/contexts/curriculum/ui/components/RoadmapMap";
 import { LessonImageUpload } from "@/contexts/curriculum/ui/components/LessonImageUpload";
@@ -41,14 +41,15 @@ export default async function RoadmapPage({ params, searchParams }: { params: Pr
     completed: new Set(completedIds),
     includeEmpty: map.canEdit,
   });
+  const base = subjectHref("roadmap", loc.address);
   return (
     <div className="flex flex-col gap-4">
       {stops.length > 0 && (
-        <Link href={printHref(subjectHref("roadmap", loc.address))} className="btn-secondary btn-sm self-end">
+        <Link href={printHref(base)} className="btn-secondary btn-sm self-end">
           {t("print.open")}
         </Link>
       )}
-      <RoadmapMap subjectId={id} subjectName={subject.name} stops={stops} completedIds={completedIds} options={options} trackId={trackId} />
+      <RoadmapMap base={base} lessonHref={(l, query) => lessonHref(base, unitSegments(units, l.unitId), l, query)} subjectName={subject.name} stops={stops} completedIds={completedIds} options={options} trackId={trackId} />
       {map.canEdit && <TrackAdmin subjectId={id} tracks={map.tracks.data} />}
       {map.canEdit && <LessonImageUpload subjectId={id} />}
     </div>

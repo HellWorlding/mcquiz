@@ -6,7 +6,7 @@ import { trackParam, type RoadmapTrackOption } from "../../domain/roadmap";
  * 로드맵 지도의 트랙 고르기: 주소의 ?track= 으로 바뀌는 링크 칩(선택은 기억하지 않는다). 잠금 없음 — 어느 트랙이든 고를 수 있다.
  * 트랙이 하나뿐이면 아무것도 그리지 않는다. 칩마다 그 트랙의 진행도(게시된 레슨 기준 수료/전체).
  */
-export async function TrackPicker({ subjectId, options, trackId }: { subjectId: string; options: RoadmapTrackOption[]; trackId: string | null }) {
+export async function TrackPicker({ base, options, trackId }: { /** 과목 로드맵 주소 */ base: string; options: RoadmapTrackOption[]; trackId: string | null }) {
   if (options.length <= 1) return null;
   const t = await getT();
   return (
@@ -16,7 +16,7 @@ export async function TrackPicker({ subjectId, options, trackId }: { subjectId: 
         return (
           <Link
             key={trackParam(o.trackId)}
-            href={`/learn/roadmap/${subjectId}?track=${trackParam(o.trackId)}`}
+            href={`${base}?track=${trackParam(o.trackId)}`}
             aria-current={active ? "page" : undefined}
             className={`flex min-w-24 max-w-48 shrink-0 flex-col rounded-xl border px-3 py-2 text-left ${active ? "border-accent bg-accent-soft" : "border-border bg-card hover:bg-accent-soft/40"}`}
           >

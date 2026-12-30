@@ -134,7 +134,7 @@ export function SetEditor({ set, questions, unitTree }: { set: QuestionSet; ques
             disabled={pending}
             onClick={() =>
               startTransition(async () => {
-                const r = await deleteSetAction(set.id, set.subjectId);
+                const r = await deleteSetAction(set.id);
                 if (!r.ok) {
                   setError(r.error);
                   return;

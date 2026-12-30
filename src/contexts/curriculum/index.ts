@@ -18,7 +18,7 @@ export { createTrack, renameTrack, moveTrack } from "./application/tracks";
 export { getSummaryView, getGuestSummaryView, getSummaryMap, getGuestSummaryMap, getSummaryUnit, getGuestSummaryUnit } from "./application/summaries";
 export type { SummaryMapPage, SummaryMapPageStop, SummaryUnitPage, SummaryMapInput, SummaryUnitInput } from "./application/summaries";
 export type { SummaryIndexRow, SummaryCountRow, SummaryCounts, SummaryMapStop } from "./domain/summary-unit";
-export { summaryMapStops, summaryNeighbors, unitsWithSummary, countSummaryBody, unitSummaryCounts, summaryUnitParam, summaryMapPath, summaryUnitPath } from "./domain/summary-unit";
+export { summaryMapStops, summaryNeighbors, unitsWithSummary, countSummaryBody, unitSummaryCounts, summaryUnitParam } from "./domain/summary-unit";
 export type { ContentDeps, ContentRepo, ContentResult, LessonImportInput, LessonImportOutcome, CheckQuestionInput } from "./application/ports";
 export type { ContentKind, ImportMode, ContentFormat, ImportContentInput, ContentImportReport, LessonImportReport, SummaryImportReport, ContentExport, ExportedItem } from "./application/content";
 export type { KeywordsImportInput, KeywordsImportReport } from "./application/keywords";

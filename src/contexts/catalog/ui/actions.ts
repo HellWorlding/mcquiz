@@ -17,9 +17,10 @@ import { commitImport, previewImport, type ImportPreview, type SaveSummary } fro
 export type { ImportPreview, SaveSummary };
 
 /** 과목 시작 화면(문제 풀기·모의고사)의 세트·묶음 목록을 다시 그리게 한다 */
-function revalidateSubjectStart(subjectId: string) {
-  revalidatePath(`/learn/practice/${subjectId}`);
-  revalidatePath(`/learn/exam/${subjectId}`);
+function revalidateSubjectStart() {
+  // 과목 화면 주소는 키워드 주소라 id 로 만들 수 없다 → 그 화면 라우트 전체를 비운다 (주소 2/4)
+  revalidatePath("/learn/practice/[cat]/[subject]", "page");
+  revalidatePath("/learn/exam/[cat]/[subject]", "page");
 }
 
 async function deps() {
@@ -150,10 +151,10 @@ export async function deleteQuestionAction(id: string): Promise<Result<void>> {
   return r;
 }
 
-export async function deleteSetAction(setId: string, subjectId: string): Promise<Result<void>> {
+export async function deleteSetAction(setId: string): Promise<Result<void>> {
   const r = await questions.deleteSet(await deps(), setId);
   revalidatePath("/admin/sets");
-  revalidateSubjectStart(subjectId);
+  revalidateSubjectStart();
   if (r.ok) revalidatePublicOverview();
   return r;
 }
@@ -162,7 +163,7 @@ export async function deleteSetAction(setId: string, subjectId: string): Promise
 
 export async function createCollectionAction(input: { subjectId: string; parentId: string | null; title: string; scope: "shared" | "private" }): Promise<Result<Collection>> {
   const r = await collections.createCollection(await deps(), input);
-  if (r.ok) revalidateSubjectStart(input.subjectId);
+  if (r.ok) revalidateSubjectStart();
   return r;
 }
 
@@ -210,7 +211,7 @@ export async function saveImportAction(input: { subjectId: string; title: string
   const r = await commitImport(await deps(), input);
   if (!r.ok) return r;
   const { subjectIds, ...summary } = r.data;
-  for (const sid of subjectIds) revalidateSubjectStart(sid);
+  if (subjectIds.length > 0) revalidateSubjectStart();
   revalidatePath("/admin");
   revalidatePublicOverview();
   return { ok: true, data: summary };

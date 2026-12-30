@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { subjectHref } from "@/contexts/catalog";
+import { subjectHref, unitSegments } from "@/contexts/catalog";
 import { getSubject, listUnits } from "@/contexts/catalog/ui/loaders";
-import { printHref } from "@/contexts/curriculum";
+import { printHref, summaryUnitHref } from "@/contexts/curriculum";
 import { loadSummaryMap } from "@/contexts/curriculum/ui/loaders";
 import { KeywordSummaryMap } from "@/contexts/curriculum/ui/components/KeywordSummaryView";
 import { loadHiddenUnitIds } from "@/contexts/learning/ui/loaders";
@@ -27,17 +27,18 @@ export default async function SummaryPage({ params, searchParams }: { params: Pr
   const units = listUnits(id);
   // 숨긴 단원 읽기도 요약·과목 읽기와 함께 보낸다
   const hidden = loadHiddenUnitIds(units);
-  const [subject, page] = await Promise.all([getSubject(id), loadSummaryMap(id, units, hidden)]);
+  const [subject, page, unitList] = await Promise.all([getSubject(id), loadSummaryMap(id, units, hidden), units.catch(() => [])]);
   if (!subject) notFound();
   if (!page.ok) return failed;
+  const base = subjectHref("summary", loc.address);
   return (
     <div className="flex flex-col gap-4">
       {page.data.printable && (
-        <Link href={printHref(subjectHref("summary", loc.address))} className="btn-secondary btn-sm self-end">
+        <Link href={printHref(base)} className="btn-secondary btn-sm self-end">
           {t("print.open")}
         </Link>
       )}
-      <KeywordSummaryMap subjectId={id} subjectName={subject.name} page={page.data} />
+      <KeywordSummaryMap unitHref={(u) => summaryUnitHref(base, unitSegments(unitList, u))} subjectName={subject.name} page={page.data} />
     </div>
   );
 }

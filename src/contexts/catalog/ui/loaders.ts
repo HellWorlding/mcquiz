@@ -16,6 +16,7 @@ import { makeApi } from "../application/api";
 import { modeOverview } from "../application/categories";
 import { makeAddressDeps, makeCatalogDeps } from "../infrastructure/make-deps";
 import { resolveOldCategory, resolveSubjectPath, type SubjectLocation } from "../application/address";
+import { subjectHref } from "../domain/address";
 import { cachedPublicOverviewRows } from "../infrastructure/public-overview";
 
 /**
@@ -176,4 +177,10 @@ export async function resolveAddress(input: { category: string; subject: string;
 /** 옛 대분류 키워드 → 대분류 id (읽을 수 없으면 null) */
 export async function resolveOldCategorySlug(segment: string): Promise<Result<string | null>> {
   return resolveOldCategory(await addressDeps(), segment);
+}
+
+/** 과목 id 만 아는 링크용: 그 모드의 과목 키워드 주소. 못 풀면(읽을 수 없음·DB 오류) 옛 id 주소 — 그 주소도 지금 주소로 넘어가거나 404 다 */
+export async function subjectHrefOf(mode: LearningMode, subjectId: string): Promise<string> {
+  const r = await resolveAddress({ category: "", subject: subjectId });
+  return r.ok && r.data ? subjectHref(mode, r.data.address) : `/learn/${mode}/${encodeURIComponent(subjectId)}`;
 }
