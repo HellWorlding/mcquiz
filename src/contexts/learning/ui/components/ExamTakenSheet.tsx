@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRef } from "react";
-import { useDialog } from "./use-dialog";
+import { useDialog } from "@/shared/ui/use-dialog";
 
 type Props = {
   open: boolean;

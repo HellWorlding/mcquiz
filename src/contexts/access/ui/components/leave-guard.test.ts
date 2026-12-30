@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keepsPage, leaveKind } from "./leave-guard";
+import { guardOff, keepsPage, leaveKind } from "./leave-guard";
 
 describe("leaveKind", () => {
   it.each([
@@ -23,5 +23,13 @@ describe("keepsPage", () => {
     expect(keepsPage({ ...base, ctrlKey: true })).toBe(true);
     expect(keepsPage({ ...base, shiftKey: true })).toBe(true);
     expect(keepsPage({ ...base, button: 1 })).toBe(true);
+  });
+});
+
+describe("guardOff", () => {
+  it('data-leave-guard="off" 일 때만 묻지 않는다 (결과 화면·끝난 응시)', () => {
+    expect(guardOff({ dataset: { leaveGuard: "off" } })).toBe(true);
+    expect(guardOff({ dataset: {} })).toBe(false);
+    expect(guardOff({ dataset: { leaveGuard: "" } })).toBe(false);
   });
 });

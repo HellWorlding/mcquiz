@@ -19,7 +19,7 @@ function lockScroll(): () => void {
 }
 
 /**
- * 응시 화면의 모달·시트 공통: 열릴 때 첫 포커스(없으면 상자 자체 — tabIndex=-1), Esc 닫기, Tab 순환(포커스 트랩),
+ * 모달·시트 공통(응시 화면·머리 줄 메뉴): 열릴 때 첫 포커스(없으면 상자 자체 — tabIndex=-1), Esc 닫기, Tab 순환(포커스 트랩),
  * 본문 스크롤 잠금, 닫힐 때 포커스 되돌리기.
  */
 export function useDialog(open: boolean, onClose: () => void, boxRef: RefObject<HTMLElement | null>, firstRef: RefObject<HTMLElement | null>) {

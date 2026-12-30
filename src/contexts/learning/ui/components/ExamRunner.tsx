@@ -315,6 +315,16 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
     void submit(true);
   }, [submit]);
 
+  /** 시간이 다 됐거나 이미 제출된 응시는 나가도 잃을 것이 없다 — 머리 줄의 나가기 확인(access leave-guard)을 끈다 */
+  useEffect(() => {
+    if (!(expired || taken)) return;
+    const html = document.documentElement;
+    html.dataset.leaveGuard = "off";
+    return () => {
+      delete html.dataset.leaveGuard;
+    };
+  }, [expired, taken]);
+
   const left = useExamCountdown(sitting.startedAt, sitting.durationSec, paper.serverNow, handleTimeout, taken);
 
   const answerList = useMemo(() => [...answers].map(([questionId, a]) => ({ questionId, selectedOrds: ordsOf(a), confused: a.confused })), [answers]);

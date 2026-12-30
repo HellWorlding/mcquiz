@@ -13,6 +13,11 @@ export function leaveKind(pathname: string | null): LeaveKind | null {
   return null;
 }
 
+/** 풀이 화면이 "지금은 묻지 마" 를 걸었는가: 문제 결과 화면·끝난 응시는 <html data-leave-guard="off"> 를 붙인다 (누르는 순간에 본다) */
+export function guardOff(root: { dataset: DOMStringMap }): boolean {
+  return root.dataset.leaveGuard === "off";
+}
+
 /** 확인 없이 지나가야 하는 클릭: 새 탭·창·다운로드처럼 지금 화면을 떠나지 않는 것 */
 export function keepsPage(e: Pick<MouseEvent, "button" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">): boolean {
   return e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey;

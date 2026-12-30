@@ -3,11 +3,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { useDialog } from "@/contexts/learning/ui";
+import { useDialog } from "@/shared/ui/use-dialog";
 import { setLangAction } from "@/shared/i18n/actions";
 import { useLang, useT } from "@/shared/i18n/client";
 import { signoutAction } from "../actions";
-import { keepsPage, leaveKind, type LeaveKind } from "./leave-guard";
+import { guardOff, keepsPage, leaveKind, type LeaveKind } from "./leave-guard";
 
 type Props = { signedIn: boolean; isAdmin: boolean };
 
@@ -57,7 +57,7 @@ export function NavBar({ signedIn, isAdmin }: Props) {
     if (!kind) return;
     const onClick = (e: MouseEvent) => {
       const a = e.target instanceof Element ? e.target.closest("a[data-leave-guard]") : null;
-      if (!(a instanceof HTMLAnchorElement) || keepsPage(e)) return;
+      if (!(a instanceof HTMLAnchorElement) || keepsPage(e) || guardOff(document.documentElement)) return;
       e.preventDefault();
       e.stopPropagation();
       setMenuOpen(false);

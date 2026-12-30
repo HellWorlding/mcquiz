@@ -604,6 +604,16 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     toTop();
   };
 
+  /** 결과 화면은 나가도 잃을 것이 없다 — 머리 줄의 나가기 확인(access leave-guard)을 끈다 */
+  useEffect(() => {
+    if (!(finished)) return;
+    const html = document.documentElement;
+    html.dataset.leaveGuard = "off";
+    return () => {
+      delete html.dataset.leaveGuard;
+    };
+  }, [finished]);
+
   if (questions.length === 0) {
     return (
       <div className={guestLocked ? "mt-6" : "card mt-6 text-center"}>
