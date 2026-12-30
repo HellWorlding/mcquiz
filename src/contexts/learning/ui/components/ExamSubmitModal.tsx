@@ -1,7 +1,7 @@
 "use client";
 import { useRef } from "react";
 import { useT } from "@/shared/i18n/client";
-import { useDialog } from "./use-dialog";
+import { useDialog } from "@/shared/ui/use-dialog";
 import { PendingAnnouncer, PendingLabel, usePendingDelay } from "./PendingFeedback";
 
 type Props = {

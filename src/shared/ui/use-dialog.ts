@@ -19,7 +19,7 @@ function lockScroll(): () => void {
 }
 
 /**
- * 응시 화면의 모달·시트 공통: 열릴 때 첫 포커스(없으면 상자 자체 — tabIndex=-1), Esc 닫기, Tab 순환(포커스 트랩),
+ * 모달·시트 공통(응시 화면·머리 줄 메뉴): 열릴 때 첫 포커스(없으면 상자 자체 — tabIndex=-1), Esc 닫기, Tab 순환(포커스 트랩),
  * 본문 스크롤 잠금, 닫힐 때 포커스 되돌리기.
  */
 export function useDialog(open: boolean, onClose: () => void, boxRef: RefObject<HTMLElement | null>, firstRef: RefObject<HTMLElement | null>) {
@@ -65,7 +65,10 @@ export function useDialog(open: boolean, onClose: () => void, boxRef: RefObject<
     return () => {
       document.removeEventListener("keydown", onKey);
       unlock();
-      if (back?.isConnected) back.focus();
+      // 포커스가 이 상자 안이거나 어디에도 없을 때만 되돌린다 — 그사이 다른 대화창(예: 이미 제출 시트)이 포커스를 가져갔으면 빼앗지 않는다
+      const now = document.activeElement;
+      const box = boxRef.current;
+      if (back?.isConnected && (!now || now === document.body || (box && box.contains(now)))) back.focus();
     };
   }, [open, boxRef, firstRef]);
 }

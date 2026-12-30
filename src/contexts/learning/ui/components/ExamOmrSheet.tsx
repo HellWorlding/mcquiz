@@ -2,7 +2,7 @@
 import { useRef } from "react";
 import { useT } from "@/shared/i18n/client";
 import { OmrPanel, type OmrRow } from "./OmrPanel";
-import { useDialog } from "./use-dialog";
+import { useDialog } from "@/shared/ui/use-dialog";
 
 type Props = {
   open: boolean;

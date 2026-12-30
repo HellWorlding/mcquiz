@@ -315,6 +315,17 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
     void submit(true);
   }, [submit]);
 
+  /** 응시 중에만 머리 줄이 나가기 전에 묻는다(<html data-leave-guard="exam">, access leave-guard 가 읽는다). 마감·이미 제출이면 뗀다 */
+  const active = !(expired || taken);
+  useEffect(() => {
+    if (!active) return;
+    const html = document.documentElement;
+    html.dataset.leaveGuard = "exam";
+    return () => {
+      delete html.dataset.leaveGuard;
+    };
+  }, [active]);
+
   const left = useExamCountdown(sitting.startedAt, sitting.durationSec, paper.serverNow, handleTimeout, taken);
 
   const answerList = useMemo(() => [...answers].map(([questionId, a]) => ({ questionId, selectedOrds: ordsOf(a), confused: a.confused })), [answers]);
