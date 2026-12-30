@@ -306,7 +306,8 @@ describe("기록 없는 문항 삭제 (delete_unrecorded_questions, UG32)", () =
       expect(ses.error).toBeNull();
       // 답 0개 세션: 빈 답·시간만 저장된 답 → 사용으로 보지 않는다 (주소 4/4: 화면을 열면 세션이 생긴다)
       const empty = await admin.schema("learning").from("quiz_sessions").insert([
-        { user_id: a.id, subject_id: aSub, question_ids: [inEmptySession] },
+        // 여러 행을 한 번에 넣을 때 빠진 칸은 기본값이 아니라 null 이 된다(PostgREST) → 모든 행에 answers 를 적는다
+        { user_id: a.id, subject_id: aSub, question_ids: [inEmptySession], answers: {} },
         { user_id: a.id, subject_id: aSub, question_ids: [inEmptySession], answers: { [inEmptySession]: { selectedOrds: [], isCorrect: null, confused: false, elapsedSec: 30 } } },
       ]);
       expect(empty.error).toBeNull();

@@ -175,10 +175,12 @@ describe("레슨 반입 (curriculum.import_lesson)", () => {
 
     // 답 0개 세션(열기만 함·시간만 저장)에만 든 문항은 사용으로 보지 않고 지운다 (주소 4/4)
     const [added] = await checksOf(id);
-    await admin.schema("learning").from("quiz_sessions").insert([
-      { user_id: member.id, subject_id: restricted, question_ids: [added.id] },
+    // 여러 행을 한 번에 넣을 때 빠진 칸은 기본값이 아니라 null 이 된다(PostgREST) → 모든 행에 answers 를 적고 오류를 확인한다
+    const emptySessions = await admin.schema("learning").from("quiz_sessions").insert([
+      { user_id: member.id, subject_id: restricted, question_ids: [added.id], answers: {} },
       { user_id: member.id, subject_id: restricted, question_ids: [added.id], answers: { [added.id]: { selectedOrds: [], confused: false, elapsedSec: 12 } } },
     ]);
+    expect(emptySessions.error).toBeNull();
     const third = await imp(boss.db, { unit: u, questions: [q("셋째 문항")] });
     expect(third.data).toMatchObject({ checks: { add: 1, detach: 0, delete: 1 } });
     expect((await admin.schema("catalog").from("questions").select("id").eq("id", added.id)).data).toEqual([]);
