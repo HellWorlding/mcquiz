@@ -163,15 +163,25 @@ describe("레슨 반입 (curriculum.import_lesson)", () => {
     expect(cs.data!.map((c) => c.text)).toEqual(["A", "B|C", "D", "E"]);
   });
 
-  it("퀴즈 진행 목록에만 들어 있는 문항도 재반입에서 지워지지 않고 떼기만 한다, 진도 자르기 함수는 로그인 사용자가 못 부른다", async () => {
+  it("답한 퀴즈 세션에만 들어 있는 문항도 재반입에서 지워지지 않고 떼기만 한다, 진도 자르기 함수는 로그인 사용자가 못 부른다", async () => {
     const u = await mkUnit(restricted, `세션 단원 ${tag}`);
     const first = await imp(boss.db, { unit: u, questions: [q("세션에만 있는 문항")] });
     const id = (first.data as { lesson_id: string }).lesson_id;
     const [only] = await checksOf(id);
-    await admin.schema("learning").from("quiz_sessions").insert({ user_id: member.id, subject_id: restricted, question_ids: [only.id] });
+    await admin.schema("learning").from("quiz_sessions").insert({ user_id: member.id, subject_id: restricted, question_ids: [only.id], answers: { [only.id]: { selectedOrds: [1] } } });
     const again = await imp(boss.db, { unit: u, questions: [q("다른 문항")] });
     expect(again.data).toMatchObject({ checks: { add: 1, detach: 1, delete: 0 } });
     expect((await admin.schema("catalog").from("questions").select("lesson_id").eq("id", only.id).single()).data?.lesson_id).toBeNull();
+
+    // 답 0개 세션(열기만 함·시간만 저장)에만 든 문항은 사용으로 보지 않고 지운다 (주소 4/4)
+    const [added] = await checksOf(id);
+    await admin.schema("learning").from("quiz_sessions").insert([
+      { user_id: member.id, subject_id: restricted, question_ids: [added.id] },
+      { user_id: member.id, subject_id: restricted, question_ids: [added.id], answers: { [added.id]: { selectedOrds: [], confused: false, elapsedSec: 12 } } },
+    ]);
+    const third = await imp(boss.db, { unit: u, questions: [q("셋째 문항")] });
+    expect(third.data).toMatchObject({ checks: { add: 1, detach: 0, delete: 1 } });
+    expect((await admin.schema("catalog").from("questions").select("id").eq("id", added.id)).data).toEqual([]);
     for (const who of [boss, member]) {
       expect((await who.db.schema("learning").rpc("trim_lesson_progress", { p_lesson: id, p_page_count: 1 })).error).not.toBeNull();
     }
