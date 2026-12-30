@@ -21,7 +21,7 @@ const M = {
   "feedback.offline": ["인터넷이 끊겼어요 · 연결을 확인해 주세요", "You're offline · Check your connection"],
   // 전체 화면 오류 (app/_ui/error-scene). 한국어 제목은 잘라 둔 큰 글꼴(display-glyphs.ts)에 든 글자만 쓴다 — 영어 제목은 대체 굵은 글꼴
   "errors.page_title": ["오류 · MCQuiz", "Error · MCQuiz"],
-  "errors.home": ["처음 화면으로", "Go to home"],
+  "errors.home": ["처음 화면으로", "Back to home"],
   "errors.retry": ["다시 시도", "Try again"],
   "errors.shortcuts": ["자주 가는 곳", "Popular pages"],
   "errors.shortcut.practice": ["문제 풀기", "Practice"],
@@ -41,7 +41,7 @@ const M = {
   "errors.403.title": ["관계자만 들어갈 수 있어요", "Staff only"],
   "errors.403.body": ["관리 화면은 관리자 계정으로만 열려요. 지금 계정에는 권한이 없어요.", "Admin pages open only for admin accounts. This account doesn't have access."],
   "errors.403.switch": ["다른 계정으로 로그인", "Log in with another account"],
-  "errors.403.account": ["로그인한 계정 · {account}", "Signed in as · {account}"],
+  "errors.403.account": ["로그인한 계정 · {account}", "Signed in as {account}"],
   "errors.500.title": ["그리다가 연필이 부러졌어요", "Our pencil snapped"],
   "errors.500.body": ["새 버전이 막 배포됐다면 새로고침으로 대부분 해결돼요. 풀던 퀴즈는 그대로 이어져요.", "If a new version just went live, refreshing usually fixes it. Your quiz picks up where you left off."],
   "errors.500.reload": ["새로고침", "Refresh"],
@@ -711,7 +711,7 @@ export type MsgKey = keyof typeof M;
 export function t(lang: Lang, key: MsgKey, vars?: Record<string, string | number>): string {
   const pair = M[key];
   let s: string = lang === "en" ? pair[1] : pair[0];
-  if (vars) for (const [k, v] of Object.entries(vars)) s = s.replace(new RegExp(`\\{${k}\\}`, "g"), String(v));
+  if (vars) for (const [k, v] of Object.entries(vars)) s = s.replace(new RegExp(`\\{${k}\\}`, "g"), () => String(v));
   return s;
 }
 
