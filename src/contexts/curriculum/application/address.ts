@@ -9,13 +9,13 @@ export type LessonAddressDeps = { lessonAddresses: LessonAddressRepo };
 export type LessonLocation = { lesson: LessonMeta; exact: boolean };
 
 /**
- * 단원 안의 레슨 칸 → 레슨: 지금 키워드·id, 없으면 그 단원의 옛 키워드. 못 찾으면 ok(null) (읽을 수 없는 레슨·초안도 같다 — 404).
+ * 단원 안의 레슨 칸 → 레슨: 지금 키워드·id, 없으면 그 단원의 옛 키워드. unitId 가 null 이면 id 칸만 받는다(옛 주소 `/lesson/<id>`). 못 찾으면 ok(null) (읽을 수 없는 레슨·초안도 같다 — 404).
  * 다른 과목의 레슨 id 를 막는 것은 화면이 과목을 비교해서 한다.
  */
-export async function resolveLessonSegment(deps: LessonAddressDeps, unitId: string, segment: string): Promise<Result<LessonLocation | null>> {
+export async function resolveLessonSegment(deps: LessonAddressDeps, unitId: string | null, segment: string): Promise<Result<LessonLocation | null>> {
   try {
     let lesson = await deps.lessonAddresses.lesson(unitId, segment);
-    if (!lesson) {
+    if (!lesson && unitId) {
       const old = await deps.lessonAddresses.oldSlug(unitId, segment);
       lesson = old ? await deps.lessonAddresses.lesson(null, old) : null;
     }

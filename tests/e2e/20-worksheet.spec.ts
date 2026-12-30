@@ -1,16 +1,19 @@
 import { expect, test } from "@playwright/test";
 import { USER_EMAIL } from "./env";
 import { promptOf, QUESTION_COUNT, seed } from "./seed";
-import { login } from "./helpers";
+import { login, subjectPath } from "./helpers";
 
 test.describe("20. 문제지 인쇄 화면", () => {
   test("과목 화면의 단추로 열리고, 모드를 바꾸면 정답 부분이 나타났다 사라진다", async ({ page }) => {
     const s = seed();
     await login(page, USER_EMAIL);
 
+    // 옛 주소(과목 id)로 와도 키워드 주소로 넘어가고, 인쇄 단추도 키워드 주소를 쓴다 (주소 2/4)
+    const practice = await subjectPath("practice", s.publicSubject.id);
     await page.goto(`/learn/practice/${s.publicSubject.id}`);
+    await expect(page).toHaveURL(new RegExp(`${practice}$`));
     await page.getByRole("link", { name: "문제지 인쇄" }).click();
-    await expect(page).toHaveURL(new RegExp(`/learn/practice/${s.publicSubject.id}/print\\?.*mode=questions`));
+    await expect(page).toHaveURL(new RegExp(`${practice}/print\\?.*mode=questions`));
     await expect(page.getByRole("heading", { name: s.publicSubject.name })).toBeVisible();
     await expect(page.getByText(promptOf(1))).toBeVisible();
     await expect(page.getByText(promptOf(QUESTION_COUNT))).toBeVisible();
