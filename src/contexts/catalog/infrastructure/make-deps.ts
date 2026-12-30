@@ -8,6 +8,8 @@ import { unitRepo } from "./supabase/unit.repo";
 import { questionRepo } from "./supabase/question.repo";
 import { setRepo } from "./supabase/set.repo";
 import { collectionRepo } from "./supabase/collection.repo";
+import { addressRepo } from "./supabase/address.repo";
+import type { AddressDeps } from "../application/address";
 import { openAiParser, type UnitExcerptProvider } from "./openai";
 import { extractText } from "./text-extract";
 import { remarkProbe } from "./markdown-probe";
@@ -47,4 +49,9 @@ export function makeCatalogDeps(db: Db, user: AuthUser | CurrentUser | null, ext
 
 export function makeCatalogApi(db: Db, user: AuthUser | CurrentUser | null, extra: CatalogExtra = {}): CatalogApi {
   return makeApi(makeCatalogDeps(db, user, extra));
+}
+
+/** 키워드 주소 해석 deps (주소 2/4). db 는 세션 클라이언트 — 로그인이면 RLS, 게스트(guest)면 공개 과목만 다루는 정의자 함수 */
+export function makeAddressDeps(db: Db, opts: { guest: boolean }): AddressDeps {
+  return { addresses: addressRepo(db, opts), units: unitRepo(db) };
 }

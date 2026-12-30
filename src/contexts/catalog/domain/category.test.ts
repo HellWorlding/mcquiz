@@ -46,7 +46,7 @@ describe("대분류 도메인", () => {
     expect(o.practice[0].subjects.map((s) => s.id)).toEqual(["s2", "s4"]);
     expect(o.practice[0].subjects[0].label).toBe("둘");
     expect(o.practice[3]).toMatchObject({ id: null, subjects: [{ id: "s0", label: "과목 s0" }] });
-    expect(o.exam).toEqual([{ id: "c1", name: "다 갈래", subjects: [expect.objectContaining({ id: "s2", contentCount: 3 })] }]);
+    expect(o.exam).toEqual([{ id: "c1", name: "다 갈래", slug: null, subjects: [expect.objectContaining({ id: "s2", contentCount: 3, slug: null })] }]);
   });
 
   it("행이 없는 모드는 내용 없음(준비 중), 같은 과목이 두 번 와도 한 번만", () => {

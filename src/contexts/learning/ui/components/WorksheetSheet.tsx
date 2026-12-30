@@ -24,19 +24,19 @@ function unitTitle(units: Unit[], id: string): string {
 }
 
 /**
- * 문제지 인쇄 화면 (/learn/practice/[id]/print). 문제 → (정답표 | 정답·해설) 은 새 쪽부터.
+ * 문제지 인쇄 화면 (/learn/practice/<대분류>/<과목>/print). 문제 → (정답표 | 정답·해설) 은 새 쪽부터.
  * 선지는 저장된 순서 그대로(섞지 않는다). 위의 줄은 화면에서만 보인다. 인쇄 단추는 page 가 슬롯으로 넣는다(다른 컨텍스트의 ui 를 직접 import 하지 않는다)
  */
-export async function WorksheetSheet({ subjectName, subjectId, unitsParam, mode, sheet, printButton }: { subjectName: string; subjectId: string; unitsParam: string; mode: WorksheetMode; sheet: Worksheet; printButton: ReactNode }) {
+export async function WorksheetSheet({ subjectName, base, unitsParam, mode, sheet, printButton }: { subjectName: string; /** 과목 화면 주소 (키워드 주소) */ base: string; unitsParam: string; mode: WorksheetMode; sheet: Worksheet; printButton: ReactNode }) {
   const t = await getT();
   const qs = sheet.questions;
   const flags = unitHeadingFlags(qs.map((q) => q.unitId));
-  const href = (m: WorksheetMode) => `/learn/practice/${subjectId}/print?${new URLSearchParams({ ...(unitsParam ? { units: unitsParam } : {}), mode: m }).toString()}`;
+  const href = (m: WorksheetMode) => `${base}/print?${new URLSearchParams({ ...(unitsParam ? { units: unitsParam } : {}), mode: m }).toString()}`;
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-2 print:hidden">
         <div className="flex items-center justify-between gap-2">
-          <Link href={`/learn/practice/${subjectId}`} className="text-sm text-accent">
+          <Link href={base} className="text-sm text-accent">
             {t("print.back")}
           </Link>
           {printButton}

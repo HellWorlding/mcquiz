@@ -1,5 +1,14 @@
-import { expect, type Page } from "@playwright/test";
-import { PASSWORD } from "./env";
+import { expect, request as apiRequest, type Page } from "@playwright/test";
+import { E2E_BASE_URL, PASSWORD } from "./env";
+import { serviceDb } from "./seed";
+
+/** 과목의 키워드 주소 (주소 2/4): /learn/<모드>/<대분류 키워드 | etc>/<과목 키워드>. 시드 과목은 키워드를 DB 트리거가 채운다 */
+export async function subjectPath(mode: string, subjectId: string): Promise<string> {
+  const { data, error } = await serviceDb().schema("catalog").from("subjects").select("slug, owner_id, categories(slug)").eq("id", subjectId).single();
+  if (error || !data?.slug) throw error ?? new Error("과목 키워드가 없음");
+  const cat = data.owner_id || !data.categories ? "etc" : data.categories.slug;
+  return `/learn/${mode}/${cat}/${data.slug}`;
+}
 
 /** 이메일+비밀번호 폼으로 로그인. 끝나면 홈(또는 next) 으로 간다 */
 export async function login(page: Page, email: string, next?: string) {
@@ -70,7 +79,7 @@ export async function openPracticeSubjectFromHome(page: Page, subjectName: strin
   await page.getByRole("navigation", { name: "학습 모드" }).getByRole("link", { name: /문제 풀기/ }).click();
   await page.waitForURL(/\/learn\/practice(\/|\?|$)/);
   const lists: string[] = [];
-  const atSubject = () => /^\/learn\/practice\/[^/]+$/.test(new URL(page.url()).pathname);
+  const atSubject = () => /^\/learn\/practice\/[^/]+\/[^/]+$/.test(new URL(page.url()).pathname);
   for (let step = 0; step < 2 && !atSubject(); step++) {
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     lists.push(await page.locator("main").innerText());
@@ -80,4 +89,26 @@ export async function openPracticeSubjectFromHome(page: Page, subjectName: strin
   }
   await expect(page.getByRole("heading", { name: subjectName })).toBeVisible();
   return lists;
+}
+
+/**
+ * 옛 주소 판정 길을 한 번 데운다 (주소 2/4): 개발 서버(next dev)는 처리기·화면을 처음 부를 때 컴파일하는데,
+ * proxy 의 판정 호출은 2초 제한이라 첫 컴파일이 늦으면 화면 안의 넘김(200 + meta refresh)으로 내려가 308·404 단언이 흔들린다.
+ * 판정 처리기, 옛 과목 주소(넘기는 쪽·없는 쪽), 키워드 주소, 404 경로를 차례로 부른다. 결과는 보지 않는다
+ */
+export async function warmAddressRoutes(subjectId: string): Promise<void> {
+  const ctx = await apiRequest.newContext({ baseURL: E2E_BASE_URL });
+  try {
+    const old = `/learn/practice/${subjectId}`;
+    const paths = [
+      `/api/learn/address?u=${encodeURIComponent(old)}`,
+      old,
+      "/learn/practice/00000000-0000-4000-8000-000000000000",
+      await subjectPath("practice", subjectId),
+      "/__address-not-found",
+    ];
+    for (const p of paths) await ctx.get(p, { maxRedirects: 0, timeout: 120_000 }).catch(() => undefined);
+  } finally {
+    await ctx.dispose();
+  }
 }

@@ -25,11 +25,14 @@ export type ModeOverviewRow = {
   examOnly: boolean;
   /** 그 모드의 내용 수 (practice 문항 수, exam 세트 수, roadmap 게시 레슨 수, summary 게시 요약 수) */
   contentCount: number;
+  /** 주소 키워드 (아직 안 채웠으면 null) */
+  categorySlug?: string | null;
+  subjectSlug?: string | null;
 };
 
-export type ModeSubject = { id: string; name: string; shortName: string | null; label: string; visibility: string; examOnly: boolean; contentCount: number };
+export type ModeSubject = { id: string; name: string; shortName: string | null; label: string; visibility: string; examOnly: boolean; contentCount: number; slug?: string | null };
 /** id 가 null 인 묶음은 대분류 없는 과목("기타")이며 항상 맨 뒤 */
-export type ModeCategory = { id: string | null; name: string | null; subjects: ModeSubject[] };
+export type ModeCategory = { id: string | null; name: string | null; subjects: ModeSubject[]; slug?: string | null };
 export type ModeOverview = Record<LearningMode, ModeCategory[]>;
 
 /** 화면에 쓰는 과목 이름: 짧은 이름이 있으면 그것, 없으면 과목 이름 */
@@ -64,7 +67,7 @@ export function groupModeOverview(rows: ModeOverviewRow[]): ModeOverview {
     if (!list) continue;
     let cat = list.find((c) => c.id === r.categoryId);
     if (!cat) {
-      cat = { id: r.categoryId, name: r.categoryName, subjects: [] };
+      cat = { id: r.categoryId, name: r.categoryName, subjects: [], slug: r.categorySlug ?? null };
       list.push(cat);
       if (r.categoryId) sortOf.set(r.categoryId, r.categorySort ?? 0);
     }
@@ -77,6 +80,7 @@ export function groupModeOverview(rows: ModeOverviewRow[]): ModeOverview {
       visibility: r.visibility,
       examOnly: r.examOnly,
       contentCount: r.contentCount,
+      slug: r.subjectSlug ?? null,
     });
   }
   for (const mode of LEARNING_MODES) {

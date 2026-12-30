@@ -179,7 +179,7 @@ describe("nextLessonOf", () => {
 
   it("단원 순서대로 다음 레슨을 준다", () => {
     const stops = build([lesson("b", "u2"), lesson("a", "u1")]);
-    expect(nextLessonOf(stops, "a")).toEqual({ lessonId: "b", title: "b" });
+    expect(nextLessonOf(stops, "a")).toEqual({ lessonId: "b", title: "b", unitId: "u2", slug: null });
   });
   it("마지막 레슨이면 null", () => {
     expect(nextLessonOf(build([lesson("a", "u1"), lesson("b", "u2")]), "b")).toBeNull();

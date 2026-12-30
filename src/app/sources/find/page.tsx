@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/contexts/access/server";
 import { locateSourceHref } from "@/contexts/knowledge/ui/loaders";
+import { subjectHrefOf } from "@/contexts/catalog/ui/loaders";
 import { getT } from "@/shared/i18n/server";
 
 export const metadata = { title: "원문 보기" };
@@ -21,7 +22,7 @@ export default async function FindSourcePage({ searchParams }: { searchParams: P
     <div className="card flex flex-col gap-2">
       <p className="text-muted">{t("source.not_found")}</p>
       {subject && (
-        <Link href={`/learn/practice/${subject}`} className="btn-secondary self-start">
+        <Link href={await subjectHrefOf("practice", subject)} className="btn-secondary self-start">
           {t("source.back")}
         </Link>
       )}

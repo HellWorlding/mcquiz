@@ -176,8 +176,8 @@ export function roadmapLayout(cells: RoadmapCell[]): RoadmapLayout {
   return { width: ROADMAP_WIDTH, height: rows === 0 ? 0 : ys[rows - 1] + BOTTOM + spill, rows, nodes, pathD };
 }
 
-/** 다음 레슨 한 편: 이동할 레슨 id 와 제목 */
-export type NextLesson = { lessonId: string; title: string };
+/** 다음 레슨 한 편: 이동할 레슨 id 와 제목, 주소를 만들 단원·키워드 */
+export type NextLesson = { lessonId: string; title: string; unitId: string; slug: string | null };
 
 /**
  * 지도(stops, 이미 트랙·순서가 정해진 것)에서 지금 레슨 다음의 게시된 레슨. 초안은 건너뛴다.
@@ -187,5 +187,5 @@ export function nextLessonOf(stops: RoadmapStop[], lessonId: string): NextLesson
   const at = stops.findIndex((s) => s.lesson.id === lessonId);
   if (at < 0) return null;
   const hit = stops.slice(at + 1).find((s) => s.lesson.status === "published");
-  return hit ? { lessonId: hit.lesson.id, title: hit.lesson.title } : null;
+  return hit ? { lessonId: hit.lesson.id, title: hit.lesson.title, unitId: hit.lesson.unitId, slug: hit.lesson.slug ?? null } : null;
 }

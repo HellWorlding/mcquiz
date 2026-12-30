@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/contexts/access/server";
 import { loadSourceReader } from "@/contexts/knowledge/ui/loaders";
 import { SourceReader } from "@/contexts/knowledge/ui/components/SourceReader";
+import { subjectHrefOf } from "@/contexts/catalog/ui/loaders";
 
 export const metadata = { title: "원문 보기" };
 
@@ -20,5 +21,6 @@ export default async function SourcePage({
   await requireUser(`/sources/${id}`);
   const data = await loadSourceReader(id, { chunk, page, q });
   if (!data) notFound();
-  return <SourceReader {...data} />;
+  const { subjectId, ...rest } = data;
+  return <SourceReader {...rest} backHref={await subjectHrefOf("practice", subjectId)} />;
 }

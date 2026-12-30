@@ -25,13 +25,13 @@ describe("모드 목록 단계 고르기", () => {
   });
 
   it("대분류도 과목도 하나면 과목 화면으로 바로", () => {
-    expect(resolveModeStep([cat(null, "s1")], undefined, HIDE)).toEqual({ kind: "subject", subjectId: "s1" });
+    expect(resolveModeStep([cat(null, "s1")], undefined, HIDE)).toMatchObject({ kind: "subject", subjectId: "s1" });
   });
 
   it("고른 대분류의 과목 카드, 과목이 하나면 과목 화면으로", () => {
     const list = [cat("a", "s1", "s2"), cat("b", "s3"), cat(null, "s4", "s5")];
     expect(resolveModeStep(list, "a", HIDE)).toEqual({ kind: "subjects", category: list[0], skippedCategories: false });
-    expect(resolveModeStep(list, "b", HIDE)).toEqual({ kind: "subject", subjectId: "s3" });
+    expect(resolveModeStep(list, "b", HIDE)).toMatchObject({ kind: "subject", subjectId: "s3" });
     // 숨기기 모드(noSkip): 과목이 하나 남아도 과목 카드 단계에 머문다
     expect(resolveModeStep(list, "b", { ...HIDE, noSkip: true })).toMatchObject({ kind: "subjects", category: { subjects: [{ id: "s3" }] } });
     expect(resolveModeStep(list, "none", HIDE)).toEqual({ kind: "subjects", category: list[2], skippedCategories: false });
@@ -52,10 +52,25 @@ describe("모드 목록 단계 고르기", () => {
     expect(visibleModeCategories(list, { showEmpty: false }).map((c) => [c.id, c.subjects.map((s) => s.id)])).toEqual([["a", ["s1"]]]);
     expect(visibleModeCategories(list, { showEmpty: true })).toEqual(list);
     // 숨긴 뒤 기준으로 건너뛴다: 일반 사용자는 대분류 하나·과목 하나라 과목 화면으로 바로
-    expect(resolveModeStep(list, undefined, HIDE)).toEqual({ kind: "subject", subjectId: "s1" });
+    expect(resolveModeStep(list, undefined, HIDE)).toMatchObject({ kind: "subject", subjectId: "s1" });
     expect(resolveModeStep(list, "b", HIDE)).toEqual({ kind: "missing" });
     expect(resolveModeStep(list, null, { showEmpty: true }).kind).toBe("categories");
-    expect(resolveModeStep(list, "b", { showEmpty: true })).toEqual({ kind: "subject", subjectId: "s3" });
+    expect(resolveModeStep(list, "b", { showEmpty: true })).toMatchObject({ kind: "subject", subjectId: "s3" });
+  });
+
+  it("대분류 칸: 키워드·etc·id·옛 ?cat= 값을 모두 받고, 하나 남은 과목은 그 주소로", () => {
+    const keyed: ModeCategory[] = [
+      { ...cat("c1", "s1", "s2"), slug: "cs" },
+      { id: null, name: null, subjects: [{ ...subj("s3"), slug: "physics" }] },
+      { ...cat("c2", "s4"), slug: null },
+    ];
+    expect(resolveModeStep(keyed, "cs", HIDE)).toMatchObject({ kind: "subjects", category: { id: "c1" } });
+    expect(resolveModeStep(keyed, "c1", HIDE)).toMatchObject({ kind: "subjects", category: { id: "c1" } });
+    expect(resolveModeStep(keyed, "etc", HIDE)).toEqual({ kind: "subject", subjectId: "s3", address: { category: "etc", subject: "physics" } });
+    expect(resolveModeStep(keyed, "none", HIDE)).toMatchObject({ kind: "subject", subjectId: "s3" });
+    // 키워드가 빈 대분류·과목은 id 칸
+    expect(resolveModeStep(keyed, "c2", HIDE)).toEqual({ kind: "subject", subjectId: "s4", address: { category: "c2", subject: "s4" } });
+    expect(resolveModeStep(keyed, "ai", HIDE)).toEqual({ kind: "missing" });
   });
 
   it("주소 값: 대분류 없음은 none", () => {

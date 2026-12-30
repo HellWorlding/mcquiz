@@ -14,7 +14,9 @@ import { resolveModeStep, type ModeStep } from "../domain/mode-step";
 import { hideInOverview, visibleOverview, type HiddenInOverview } from "../domain/visible-overview";
 import { makeApi } from "../application/api";
 import { modeOverview } from "../application/categories";
-import { makeCatalogDeps } from "../infrastructure/make-deps";
+import { makeAddressDeps, makeCatalogDeps } from "../infrastructure/make-deps";
+import { resolveOldCategory, resolveSubjectPath, type SubjectLocation } from "../application/address";
+import { subjectHref } from "../domain/address";
 import { cachedPublicOverviewRows } from "../infrastructure/public-overview";
 
 /**
@@ -159,4 +161,26 @@ export async function loadModeStep(mode: LearningMode, cat?: string | null, hidd
     const [overview, h] = await Promise.all([visibleModeOverview(), hidden]);
     return resolveModeStep((h ? hideInOverview(overview, h) : overview)[mode], cat, { showEmpty: true, noSkip: opts.noSkip });
   });
+}
+
+/** 주소 해석 deps: 요청당 한 번. 로그인 여부는 토큰에서만 읽는다(프로필 조회 없음) */
+const addressDeps = cache(async () => {
+  const [db, user] = await Promise.all([sessionDb(), getAuthUser()]);
+  return makeAddressDeps(db, { guest: !user });
+});
+
+/** 키워드 주소 `<대분류>/<과목>[/<단원>…]` → 과목·단원 (주소 2/4). 못 찾거나 읽을 수 없으면 ok(null) */
+export async function resolveAddress(input: { category: string; subject: string; units?: readonly string[] }): Promise<Result<SubjectLocation | null>> {
+  return resolveSubjectPath(await addressDeps(), input);
+}
+
+/** 옛 대분류 키워드 → 대분류 id (읽을 수 없으면 null) */
+export async function resolveOldCategorySlug(segment: string): Promise<Result<string | null>> {
+  return resolveOldCategory(await addressDeps(), segment);
+}
+
+/** 과목 id 만 아는 링크용: 그 모드의 과목 키워드 주소. 못 풀면(읽을 수 없음·DB 오류) 옛 id 주소 — 그 주소도 지금 주소로 넘어가거나 404 다. 던지지 않는다 */
+export async function subjectHrefOf(mode: LearningMode, subjectId: string): Promise<string> {
+  const r = await resolveAddress({ category: "", subject: subjectId }).catch(() => null);
+  return r?.ok && r.data ? subjectHref(mode, r.data.address) : `/learn/${mode}/${encodeURIComponent(subjectId)}`;
 }

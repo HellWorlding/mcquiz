@@ -25,6 +25,14 @@ export type LessonRepo = {
   listWithBody(subjectId: string): Promise<Lesson[]>;
 };
 
+/** 레슨 주소 칸 해석 (주소 2/4). 읽을 수 없는 레슨은 없는 것과 같이 null */
+export type LessonAddressRepo = {
+  /** 칸(uuid 면 레슨 id, 아니면 그 단원 안의 지금 키워드) → 레슨 메타 */
+  lesson(unitId: string | null, segment: string): Promise<LessonMeta | null>;
+  /** 그 단원에서 쓰던 옛 키워드 → 레슨 id (가장 최근 기록) */
+  oldSlug(unitId: string, slug: string): Promise<string | null>;
+};
+
 export type KeywordSummaryRepo = {
   /** 과목의 요약 행 전부 (본문 포함). 인쇄·반입·내보내기용 */
   list(subjectId: string): Promise<KeywordSummary[]>;

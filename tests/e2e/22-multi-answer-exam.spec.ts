@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { PREFIX, USER_EMAIL } from "./env";
 import { serviceDb } from "./seed";
-import { login, trackPosts } from "./helpers";
+import { login, subjectPath, trackPosts } from "./helpers";
 
 /**
  * 복수 정답 11/12: 모의고사에서 정답 수까지 토글로 고르고(다시 누르면 해제, 찬 뒤 다른 선지는 그대로), 응시 중에는 정답·정오가 보이지 않으며,
@@ -151,11 +151,11 @@ test.describe("22. 복수 정답 모의고사", () => {
 
     // 문제지 인쇄 정답표·정답 해설: 복수 정답은 번호를 이어서 (모의고사 전용 과목은 문제 풀기 화면이 없으므로 잠깐 일반 과목으로)
     expect((await serviceDb().schema("catalog").from("subjects").update({ exam_only: false }).eq("id", subjectId)).error).toBeNull();
-    await page.goto(`/learn/practice/${subjectId}/print?mode=answers`);
+    await page.goto(`${await subjectPath("practice", subjectId)}/print?mode=answers`);
     const key = page.getByTestId("worksheet-answers");
     await expect(key.getByText("1-①③⑤", { exact: true })).toBeVisible();
     await expect(key.getByText("2-②", { exact: true })).toBeVisible();
-    await page.goto(`/learn/practice/${subjectId}/print?mode=explanations`);
+    await page.goto(`${await subjectPath("practice", subjectId)}/print?mode=explanations`);
     await expect(page.getByTestId("worksheet-answers").getByText("1. 정답 ①③⑤", { exact: true })).toBeVisible();
   });
 });

@@ -16,9 +16,20 @@ const both: ContinueSubject = { id: "b", label: "라마바", inPractice: true, i
 describe("continueSubjects", () => {
   it("문제 풀기·모의고사에 보이는 과목을 모드 표시와 함께 모은다", () => {
     const m = continueSubjects(overview);
-    expect(m.get("a")).toEqual({ id: "a", label: "가나다", inPractice: true, inExam: false, inRoadmap: true });
-    expect(m.get("b")).toEqual(both);
-    expect(m.get("c")).toEqual({ id: "c", label: "사아자", inPractice: false, inExam: true, inRoadmap: false });
+    // 키워드가 빈 과목·대분류는 id 칸 (주소 2/4). 모드마다 대분류가 달라도 처음 본 대분류로 한 번 정한다
+    expect(m.get("a")).toEqual({ id: "a", label: "가나다", inPractice: true, inExam: false, inRoadmap: true, address: { category: "c1", subject: "a" } });
+    expect(m.get("b")).toEqual({ ...both, address: { category: "c1", subject: "b" } });
+    expect(m.get("c")).toEqual({ id: "c", label: "사아자", inPractice: false, inExam: true, inRoadmap: false, address: { category: "etc", subject: "c" } });
+  });
+});
+
+describe("continueLine 키워드 주소", () => {
+  it("과목 주소가 있으면 키워드 주소, 레슨은 <과목>/lesson/<레슨 id> (레슨 화면이 지금 주소로 넘긴다)", () => {
+    const address = { category: "cs", subject: "database-internals" };
+    const lastAt = "2026-12-10T10:00:00Z";
+    expect(continueLine({ subject: { ...both, address }, lastAt, sitting: null })?.href).toBe("/learn/practice/cs/database-internals");
+    const roadmap: ContinueSubject = { id: "r", label: "로드맵", inPractice: false, inExam: false, inRoadmap: true, address };
+    expect(continueLine({ subject: roadmap, lastAt, sitting: null, lesson: { lessonId: "L1", updatedAt: lastAt } })?.href).toBe("/learn/roadmap/cs/database-internals/lesson/L1");
   });
 });
 

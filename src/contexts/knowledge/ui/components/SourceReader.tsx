@@ -37,7 +37,7 @@ export function SourceReader({
   label,
   title,
   kind,
-  subjectId,
+  backHref,
   subjectName,
   unitTitle,
   pageRange,
@@ -48,7 +48,8 @@ export function SourceReader({
   label: string;
   title: string;
   kind: string;
-  subjectId: string;
+  /** 과목 화면(문제 풀기) 주소. page 가 키워드 주소로 만들어 준다 */
+  backHref: string;
   subjectName: string | null;
   unitTitle: string | null;
   pageRange: string | null;
@@ -74,7 +75,7 @@ export function SourceReader({
   return (
     <article className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Link href={`/learn/practice/${subjectId}`} className="btn-ghost btn-sm">
+        <Link href={backHref} className="btn-ghost btn-sm">
           {t("source.back")}
         </Link>
         <span className="text-muted">

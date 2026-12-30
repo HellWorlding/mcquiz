@@ -41,8 +41,8 @@ export function usesPublicOverviewCache(nodeEnv: string | undefined = process.en
 /** 공개 읽기 모델 행 (운영에서는 요청 간 캐시). 캐시 함수는 처음 부를 때 만든다 — 이 파일을 읽기만 하는 스크립트·테스트가 Next 캐시를 건드리지 않게 */
 export function cachedPublicOverviewRows(): Promise<ModeOverviewRow[]> {
   if (!usesPublicOverviewCache()) return categoryRepo(anonDb()).overview({ publicOnly: true });
-  // 키의 v1: 저장 값은 ModeOverviewRow 모양이고 Vercel 데이터 캐시는 배포를 넘어 남는다 → ModeOverviewRow 모양이 바뀌면 v2 로 올린다
-  cached ??= unstable_cache(async () => categoryRepo(anonDb()).overview({ publicOnly: true }), ["catalog-public-overview-v1"], {
+  // 키의 v2 (v1 → v2: 주소 키워드 칸): 저장 값은 ModeOverviewRow 모양이고 Vercel 데이터 캐시는 배포를 넘어 남는다 → ModeOverviewRow 모양이 바뀌면 v2 로 올린다
+  cached ??= unstable_cache(async () => categoryRepo(anonDb()).overview({ publicOnly: true }), ["catalog-public-overview-v2"], {
     tags: [PUBLIC_OVERVIEW_TAG],
     revalidate: REVALIDATE_SECONDS,
   });

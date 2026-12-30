@@ -25,6 +25,8 @@ type Props = {
   sessions: UnfinishedSession[];
   /** 로그인 사용자만 단원 "숨기기" (D-053) */
   canHide?: boolean;
+  /** 과목 화면 주소 (키워드 주소, 주소 2/4). 인쇄 화면은 그 아래 /print */
+  base: string;
 };
 
 const COUNTS = ["10", "20", "40", "all"] as const;
@@ -33,7 +35,7 @@ const COUNTS = ["10", "20", "40", "all"] as const;
  * 문제 풀기 시작 화면: 이어서 풀기, 단원 선택, 거름망. 묶음·세트 선택은 학습자에게 보이지 않는다(D-052).
  * 모의고사 입구는 여기 없다 (모의고사 모드의 ExamSetList). 모의고사 전용 과목은 페이지가 모의고사 화면으로 넘긴다.
  */
-export function PracticeStart({ subject, units, unitCounts, unitRounds, unitProgress, unitRoundScores, sessions, canHide = false }: Props) {
+export function PracticeStart({ subject, units, unitCounts, unitRounds, unitProgress, unitRoundScores, sessions, canHide = false, base }: Props) {
   const router = useRouter();
   const t = useT();
   const lang = useLang();
@@ -118,7 +120,7 @@ export function PracticeStart({ subject, units, unitCounts, unitRounds, unitProg
 
   // 상위가 선택된 하위는 빼고 보낸다 (서버가 하위를 다시 펼친다)
   const roots = allUnits.filter((u) => selected.has(u.id) && !(u.parentId && selected.has(u.parentId)));
-  const printHref = `/learn/practice/${subject.id}/print?${new URLSearchParams({ ...(roots.length ? { units: roots.map((u) => u.id).join(",") } : {}), mode: "questions" }).toString()}`;
+  const printHref = `${base}/print?${new URLSearchParams({ ...(roots.length ? { units: roots.map((u) => u.id).join(",") } : {}), mode: "questions" }).toString()}`;
 
   const start = () => {
     const p = new URLSearchParams({ subject: subject.id, count, order });
@@ -157,7 +159,7 @@ export function PracticeStart({ subject, units, unitCounts, unitRounds, unitProg
               <Link href={`/quiz?session=${s.id}`} className="btn-primary btn-sm">
                 {s.title} · {Math.min(s.position + 1, s.total)}/{s.total}
               </Link>
-              <span className="text-muted">{new Date(s.updatedAt).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+              <span className="text-muted">{new Date(s.updatedAt).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Seoul" })}</span>
               <button
                 className="btn-ghost btn-sm ml-auto text-bad"
                 disabled={sessionPending}

@@ -35,6 +35,8 @@ test.describe("18. 레슨 책 보기와 개념 확인", () => {
       await page.goto(`/learn/roadmap/${subject.id}`);
       await page.getByRole("link", { name: /지어낸 레슨/ }).first().click();
       await page.waitForURL(/\/lesson\//);
+      // 옛 id 주소로 들어와도 지도·레슨 링크는 키워드 주소다(단원·레슨 키워드는 DB 트리거가 채운다, 주소 2/4)
+      expect(new URL(page.url()).pathname).not.toContain(subject.id);
 
       // 읽기: 쪽 넘김. 원시 HTML 은 글자로, 그림은 자리 표시로
       await expect(page.getByText("지어낸 본문 하나입니다.")).toBeVisible();

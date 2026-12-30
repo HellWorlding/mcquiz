@@ -1,14 +1,18 @@
 import { exportContent, importContent, type ContentFormat, type ContentKind, type ImportMode } from "../application/content";
 import type { ContentDeps } from "../application/ports";
 import { CONTENT_DOC_MAX_BYTES } from "../domain/content-doc";
-import { printPathOfKind } from "../domain/lesson-print";
+import { printHref } from "../domain/address";
 
 /**
  * /api/v2/content/import · export 의 처리기 (순수 — deps 를 만드는 일은 content-route.ts).
  * 응답은 항상 JSON. 로그인 없음 401, 권한 없음 403, 문서·인자 오류 400, 본문이 너무 큼 413.
  * 권한은 세 겹이다: use case 의 canEdit → 반입 함수(auth.uid 로 편집 권한 재확인) → 표의 RLS.
  */
-export type ContentHandlerOptions = { getDeps: () => Promise<ContentDeps> };
+export type ContentHandlerOptions = {
+  getDeps: () => Promise<ContentDeps>;
+  /** 과목 화면 경로 (키워드 주소, catalog subjectAppPath — MCP export_content 와 같은 모양). 없으면 옛 id 경로 */
+  subjectPath?: (mode: "roadmap" | "summary", subjectId: string) => Promise<string>;
+};
 
 const json = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
@@ -54,7 +58,10 @@ export function makeContentHandlers(opts: ContentHandlerOptions) {
       format: (q.get("format") ?? "md") as ContentFormat,
     });
     // print_url: 브라우저에서 열어 "PDF 로 저장" 할 인쇄 화면 (앱 안 경로, 읽기 권한은 화면이 다시 확인)
-    return r.ok ? json(200, { ok: true, ...r.data, print_url: printPathOfKind(r.data.kind, r.data.subjectId) }) : fail(r);
+    if (!r.ok) return fail(r);
+    const mode = r.data.kind === "lesson" ? "roadmap" : "summary";
+    const subjectPath = await (opts.subjectPath ?? (async (m, id) => `/learn/${m}/${encodeURIComponent(id)}`))(mode, r.data.subjectId);
+    return json(200, { ok: true, ...r.data, print_url: printHref(subjectPath) });
   }
 
   return { importHandler, exportHandler };

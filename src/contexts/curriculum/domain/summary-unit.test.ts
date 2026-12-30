@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { KeywordSummary } from "./lesson";
 import type { SummaryUnitRef } from "./summary";
 import {
-  countSummaryBody, splitUnitRowPaths, summaryMapPath, summaryMapStops, summaryNeighbors, summaryUnitParam, summaryUnitPath, unitSummaryCounts, unitsWithSummary,
+  countSummaryBody, splitUnitRowPaths, summaryMapStops, summaryNeighbors, summaryUnitParam, unitSummaryCounts, unitsWithSummary,
   type SummaryCountRow, type SummaryIndexRow,
 } from "./summary-unit";
 
@@ -103,10 +103,6 @@ describe("summaryNeighbors: 강 화면의 이전·다음 강", () => {
 
 describe("주소", () => {
   const U = "AAAAAAAA-0000-4000-8000-00000000000A";
-  it("목차와 강 화면 주소 (레슨 화면과 같은 모양)", () => {
-    expect(summaryMapPath("s1")).toBe("/learn/summary/s1");
-    expect(summaryUnitPath("s1", "u2")).toBe("/learn/summary/s1/unit/u2");
-  });
   it("summaryUnitParam: uuid 모양만 소문자로, 배열이면 첫 값, 아니면 null", () => {
     expect(summaryUnitParam(U)).toBe(U.toLowerCase());
     expect(summaryUnitParam([U, "x"])).toBe(U.toLowerCase());

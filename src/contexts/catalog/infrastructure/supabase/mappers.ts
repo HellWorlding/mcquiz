@@ -74,7 +74,7 @@ export function check(res: { error: { message: string } | null }): void {
 
 export const toCategory = (r: Row<"catalog", "categories">): Category => ({ id: r.id, name: r.name, sort: r.sort, createdAt: r.created_at, slug: r.slug });
 
-type OverviewRow = { mode: string; category_id: string | null; category_name: string | null; category_sort: number | null; subject_id: string; subject_name: string; short_name: string | null; visibility: string; exam_only: boolean; content_count: number };
+type OverviewRow = { mode: string; category_id: string | null; category_name: string | null; category_sort: number | null; subject_id: string; subject_name: string; short_name: string | null; visibility: string; exam_only: boolean; content_count: number; category_slug?: string | null; subject_slug?: string | null };
 /** 생성된 타입은 함수 결과 열을 전부 non-null 로 적지만, 대분류 없는 과목은 category_* 와 short_name 이 null 이다 */
 export const toModeOverviewRow = (r: OverviewRow): ModeOverviewRow => ({
   mode: r.mode as ModeOverviewRow["mode"],
@@ -87,4 +87,6 @@ export const toModeOverviewRow = (r: OverviewRow): ModeOverviewRow => ({
   visibility: r.visibility,
   examOnly: r.exam_only,
   contentCount: r.content_count,
+  categorySlug: r.category_slug ?? null,
+  subjectSlug: r.subject_slug ?? null,
 });

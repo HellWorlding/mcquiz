@@ -20,7 +20,7 @@ export function ReportsAdmin({
         <li key={r.id} className={`card ${r.status === "done" ? "opacity-60" : ""}`}>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="badge bg-warn-soft text-warn">{KIND[r.kind] ?? r.kind}</span>
-            <span className="text-muted">{new Date(r.createdAt).toLocaleString("ko-KR")}</span>
+            <span className="text-muted">{new Date(r.createdAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}</span>
             <span className={`badge ${r.status === "done" ? "bg-ok-soft text-ok" : "bg-background text-muted"}`}>{r.status === "done" ? "처리됨" : "대기"}</span>
             <div className="ml-auto flex gap-1">
               {r.setId && (

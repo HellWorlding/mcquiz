@@ -1,20 +1,20 @@
 import type { Db, Row } from "@/shared/db/types";
 import type { Json } from "@/shared/db/database.types";
 import { ok } from "@/shared/result";
-import type { ContentRepo, ContentResult, LessonRepo, KeywordSummaryRepo, TrackRepo } from "../../application/ports";
+import type { ContentRepo, ContentResult, LessonAddressRepo, LessonRepo, KeywordSummaryRepo, TrackRepo } from "../../application/ports";
 import type { ContentStatus, LessonMeta, KeywordSummary, Track } from "../../domain/lesson";
 
 /** 메타 열만. 본문(body_md)은 목록·지도에서 읽지 않는다 */
-export const LESSON_META_COLUMNS = "id, subject_id, unit_id, track_id, title, status, version, updated_at";
+export const LESSON_META_COLUMNS = "id, subject_id, unit_id, track_id, title, status, version, updated_at, slug";
 
-type MetaRow = Pick<Row<"curriculum", "lessons">, "id" | "subject_id" | "unit_id" | "track_id" | "title" | "status" | "version" | "updated_at">;
+type MetaRow = Pick<Row<"curriculum", "lessons">, "id" | "subject_id" | "unit_id" | "track_id" | "title" | "status" | "version" | "updated_at"> & { slug?: string | null };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const status = (s: string): ContentStatus => (s === "published" ? "published" : "draft");
 
 export const toLessonMeta = (r: MetaRow): LessonMeta => ({
-  id: r.id, subjectId: r.subject_id, unitId: r.unit_id, trackId: r.track_id, title: r.title, status: status(r.status), version: r.version, updatedAt: r.updated_at,
+  id: r.id, subjectId: r.subject_id, unitId: r.unit_id, trackId: r.track_id, title: r.title, status: status(r.status), version: r.version, updatedAt: r.updated_at, slug: r.slug ?? null,
 });
 export const toTrack = (r: Row<"curriculum", "tracks">): Track => ({ id: r.id, subjectId: r.subject_id, name: r.name, level: r.level, sort: r.sort });
 export const toKeywordSummary = (r: Row<"curriculum", "summaries">): KeywordSummary => ({
@@ -89,6 +89,26 @@ export function lessonRepo(db: Db): LessonRepo {
     async listWithBody(subjectId) {
       const rows = await readAll("레슨 본문 목록 조회", (a, b) => t().select("*").eq("subject_id", subjectId).order("created_at").order("id").range(a, b));
       return rows.map((r) => ({ ...toLessonMeta(r), bodyMd: r.body_md, createdBy: r.created_by }));
+    },
+  };
+}
+
+/**
+ * 레슨 주소 칸 해석 (주소 2/4, 세션 클라이언트 — 읽을 수 없는 레슨·초안은 RLS 가 숨긴다).
+ * uuid 칸은 id 로(단원 무관: 옛 주소·키워드 빈 레슨), 아니면 그 단원 안의 지금 키워드로. 옛 키워드는 curriculum.resolve_old_lesson_slug
+ */
+export function lessonAddressRepo(db: Db): LessonAddressRepo {
+  const t = () => db.schema("curriculum").from("lessons");
+  return {
+    async lesson(unitId, segment) {
+      if (!UUID.test(segment) && !unitId) return null;
+      const q = t().select(LESSON_META_COLUMNS);
+      const [r] = must(await (UUID.test(segment) ? q.eq("id", segment) : q.eq("unit_id", unitId!).eq("slug", segment)).limit(1), "레슨 주소 조회") ?? [];
+      return r ? toLessonMeta(r) : null;
+    },
+    async oldSlug(unitId, slug) {
+      const res = await db.schema("curriculum").rpc("resolve_old_lesson_slug", { p_unit: unitId, p_slug: slug });
+      return must(res, "레슨 옛 주소 조회") ?? null;
     },
   };
 }

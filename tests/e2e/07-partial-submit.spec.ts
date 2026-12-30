@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { USER_EMAIL } from "./env";
 import { correctText, QUESTION_COUNT, seed } from "./seed";
-import { choice, expectQuestion, login, trackPosts } from "./helpers";
+import { choice, expectQuestion, login, subjectPath, trackPosts } from "./helpers";
 
 test.describe("7. 덜 풀고 제출 → 이어서 풀기", () => {
   test("원래 번호(단원.문항) · 단축키 q/w/x · 빼기가 저장을 덮음 · 미응답이 남으면 이어서 풀기 목록에 남고 첫 미응답부터 연다 · 헷갈림 유지", async ({ page }) => {
@@ -62,7 +62,7 @@ test.describe("7. 덜 풀고 제출 → 이어서 풀기", () => {
     await settle();
 
     // 시작 화면 "이어서 풀기" 목록에 남는다 (위치 = 첫 미응답 2번)
-    await page.goto(`/learn/practice/${s.publicSubject.id}`);
+    await page.goto(await subjectPath("practice", s.publicSubject.id));
     const link = page.locator(`a[href="/quiz?session=${sessionId}"]`);
     await expect(link).toBeVisible();
     await expect(link).toContainText(`2/${QUESTION_COUNT}`);

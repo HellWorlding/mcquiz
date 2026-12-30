@@ -3,7 +3,7 @@ import type { ContentStatus, KeywordSummary, TrackId } from "./lesson";
 import { orderUnits, readSummaryBody, readUnitPath, type SummarySection, type SummaryUnitRef } from "./summary";
 
 /**
- * 키워드 요약을 로드맵처럼 두 층으로 본다 (2026-12-26 결정 "로드맵처럼"): 목차 지도(/learn/summary/[id]) → 강 화면(/learn/summary/[id]/unit/[unitId]).
+ * 키워드 요약을 로드맵처럼 두 층으로 본다 (2026-12-26 결정 "로드맵처럼"): 목차 지도(/learn/summary/<대분류>/<과목>) → 강 화면(…/<과목>/<단원 칸…>).
  * 여기는 "목차에 어떤 단원이 어떤 순서로 놓이는지" 와 "강 화면의 이전·다음 강" 을 정하는 순수 함수만 둔다.
  */
 
@@ -118,8 +118,4 @@ export function summaryUnitParam(v: string | string[] | undefined | null): strin
   return s && UUID.test(s) ? s.toLowerCase() : null;
 }
 
-/** 키워드 요약 목차(지도) 주소 */
-export const summaryMapPath = (subjectId: string) => `/learn/summary/${encodeURIComponent(subjectId)}`;
-
-/** 키워드 요약 강 화면 주소 (레슨 화면 /learn/roadmap/[id]/lesson/[lessonId] 와 같은 모양) */
-export const summaryUnitPath = (subjectId: string, unitId: string) => `${summaryMapPath(subjectId)}/unit/${encodeURIComponent(unitId)}`;
+// 목차·강 화면 주소는 키워드 주소다 (주소 2/4): catalog subjectHref + curriculum summaryUnitHref (domain/address.ts)

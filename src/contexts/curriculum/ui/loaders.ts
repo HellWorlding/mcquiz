@@ -8,6 +8,9 @@ import { getGuestSummaryMap, getGuestSummaryUnit, getGuestSummaryView, getSummar
 import { lessonPageImages } from "../application/images";
 import { getLessonPrintView } from "../application/print";
 import { sessionDeps, sessionImageDeps } from "../infrastructure/session-deps";
+import { makeLessonAddressDeps } from "../infrastructure/make-deps";
+import { resolveLessonSegment } from "../application/address";
+import { sessionDb } from "@/shared/db/server";
 import { withoutHiddenLessons } from "./print-hidden";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -104,4 +107,9 @@ export async function loadNextLesson(subjectId: string, lessonId: string, units:
   const { stops } = buildRoadmap(map.lessons.data, unitList, map.tracks.data, { wanted });
   const next = nextLessonOf(stops, lessonId);
   return next ? { ...next, query: wanted === DEFAULT_TRACK_PARAM ? "" : `?track=${encodeURIComponent(wanted)}` } : null;
+}
+
+/** 레슨 칸 → 레슨 (주소 2/4, 세션 클라이언트 + RLS). unitId null 은 id 칸만(옛 주소) */
+export async function resolveLesson(unitId: string | null, segment: string) {
+  return resolveLessonSegment(makeLessonAddressDeps(await sessionDb()), unitId, segment);
 }

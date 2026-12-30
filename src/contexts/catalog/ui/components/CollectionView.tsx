@@ -9,7 +9,7 @@ import { useT } from "@/shared/i18n/client";
 import { Markdown, formatOf } from "@/shared/ui/Markdown";
 import { correctOrds } from "../../domain/answer";
 
-export function CollectionView({ collection, questions, canEdit }: { collection: Collection; questions: Question[]; canEdit: boolean }) {
+export function CollectionView({ collection, questions, canEdit, backHref }: { collection: Collection; questions: Question[]; canEdit: boolean; /** 과목 화면(문제 풀기) 주소 (키워드 주소) */ backHref: string }) {
   const router = useRouter();
   const t = useT();
   const [pending, startTransition] = useTransition();
@@ -28,7 +28,7 @@ export function CollectionView({ collection, questions, canEdit }: { collection:
     <section className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <Link href={`/learn/practice/${collection.subjectId}`} className="text-sm text-muted">
+          <Link href={backHref} className="text-sm text-muted">
             {t("collection.back")}
           </Link>
           <h1 className="text-2xl font-bold">

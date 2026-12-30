@@ -616,7 +616,7 @@ const M = {
   "learn.personal": ["내 과목", "Mine"],
   "learn.restricted": ["제한", "Restricted"],
   "learn.load_failed": ["목록을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.", "Couldn't load the list. Please try again shortly."],
-  // 키워드 요약 화면 (/learn/summary/[id])
+  // 키워드 요약 화면 (/learn/summary/<대분류>/<과목>)
   "summary.conclusion": ["결론", "Conclusion"],
   "summary.wrap_up": ["마무리", "Wrap-up"],
   "summary.star_only": ["★만 보기", "★ only"],

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { USER_EMAIL } from "./env";
 import { correctText, QUESTION_COUNT, seed, serviceDb, wrongText } from "./seed";
-import { choice, login, trackPosts } from "./helpers";
+import { choice, login, subjectPath, trackPosts } from "./helpers";
 
 const N = QUESTION_COUNT;
 /** 응시 화면 위치 표시 "n / N" (머리 줄 가운데. "저장 중…" 은 제목 줄에 따로 뜬다) */
@@ -198,7 +198,7 @@ test.describe.serial("14. 모의고사 — 한 응시를 시작부터 결과까�
     await page.waitForURL(new RegExp(`/exam/${sittingId}/result$`));
 
     await withExamOnly([s.publicSubject.id], async () => {
-      await page.goto(`/learn/exam/${s.publicSubject.id}`);
+      await page.goto(await subjectPath("exam", s.publicSubject.id));
       const history = page.locator(".card").filter({ has: page.getByRole("heading", { name: "지난 모의고사", exact: true }) });
       await expect(history.locator("li")).toHaveCount(1);
       await expect(history.locator("li")).toContainText(`6 / ${N}`);
@@ -385,12 +385,12 @@ test.describe("14. 모의고사 — 독립 케이스", () => {
     const s = seed();
     await login(page, USER_EMAIL);
     await withExamOnly([s.markdown.subjectId, s.publicSubject.id], async () => {
-      await page.goto(`/learn/exam/${s.markdown.subjectId}`);
+      await page.goto(await subjectPath("exam", s.markdown.subjectId));
       await expect(page.getByRole("heading").first()).toBeVisible();
       await expect(page.getByText("지난 모의고사", { exact: true })).toHaveCount(0);
 
       const guest = await browser.newPage();
-      await guest.goto(`/learn/exam/${s.publicSubject.id}`);
+      await guest.goto(await subjectPath("exam", s.publicSubject.id));
       await expect(guest.getByText(s.publicSubject.name).first()).toBeVisible();
       await expect(guest.getByText("지난 모의고사", { exact: true })).toHaveCount(0);
       await guest.close();

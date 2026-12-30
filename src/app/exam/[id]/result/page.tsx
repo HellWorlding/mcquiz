@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { requireUser } from "@/contexts/access/server";
 import { flattenTree } from "@/contexts/catalog";
-import { getUnitTree } from "@/contexts/catalog/ui/loaders";
+import { getUnitTree, subjectHrefOf } from "@/contexts/catalog/ui/loaders";
 import { EXAM_NOT_SUBMITTED } from "@/contexts/learning";
 import { loadExamResult } from "@/contexts/learning/ui/loaders";
 import { ExamResult } from "@/contexts/learning/ui/components/ExamResult";
@@ -23,6 +23,8 @@ export default async function ExamResultPage({ params }: { params: Promise<{ id:
       </section>
     );
   }
-  const units = flattenTree(await getUnitTree(r.data.sitting.subjectId)).map((u) => ({ id: u.id, parent_id: u.parentId, no: u.no, title: u.title }));
-  return <ExamResult view={r.data} units={units} />;
+  // 목록 링크(키워드 주소)는 단원 트리와 함께 읽는다 — 기다리는 시간이 늘지 않는다
+  const [tree, listHref] = await Promise.all([getUnitTree(r.data.sitting.subjectId), subjectHrefOf("exam", r.data.sitting.subjectId)]);
+  const units = flattenTree(tree).map((u) => ({ id: u.id, parent_id: u.parentId, no: u.no, title: u.title }));
+  return <ExamResult view={r.data} units={units} listHref={listHref} />;
 }

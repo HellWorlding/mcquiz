@@ -4,7 +4,8 @@ import { curriculumApi, type CurriculumApi } from "../application/api";
 import type { ContentDeps, CurriculumDeps, ImageDeps } from "../application/ports";
 import type { SummaryUnitRef } from "../domain/summary";
 import { imageRepo } from "./supabase/images.repo";
-import { contentRepo, lessonRepo, summaryRepo, trackRepo } from "./supabase/curriculum.repo";
+import { contentRepo, lessonAddressRepo, lessonRepo, summaryRepo, trackRepo } from "./supabase/curriculum.repo";
+import type { LessonAddressDeps } from "../application/address";
 
 /** 세션(RLS) 클라이언트로 만든다. 게시 거름·과목 권한은 RLS 가 한다 */
 export function makeCurriculumDeps(db: Db, user: AuthUser | CurrentUser | null): CurriculumDeps {
@@ -24,4 +25,9 @@ export function makeContentDeps(db: Db, user: AuthUser | CurrentUser | null, par
 /** 레슨 그림 deps: 읽기 deps + 비공개 버킷 포트. db 는 세션 클라이언트(storage 정책이 권한을 정한다) */
 export function makeImageDeps(db: Db, user: AuthUser | CurrentUser | null): ImageDeps {
   return { ...makeCurriculumDeps(db, user), images: imageRepo(db) };
+}
+
+/** 레슨 주소 칸 해석 deps (주소 2/4). db 는 세션 클라이언트(RLS) */
+export function makeLessonAddressDeps(db: Db): LessonAddressDeps {
+  return { lessonAddresses: lessonAddressRepo(db) };
 }

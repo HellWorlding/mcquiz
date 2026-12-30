@@ -10,9 +10,10 @@ import { MAX_CHOICES, MIN_CHOICES } from "../../domain/question";
 import { QuestionBadges, SourceQuote } from "@/shared/ui/QuestionMeta";
 import { previewMetaOf } from "./meta";
 
-type Props = { subjects: Subject[]; currentSubjectId: string; unitTree: TreeNode<Unit>[] };
+/** practiceHref: 고른 과목의 문제 풀기 화면 (키워드 주소, page 가 만든다) */
+type Props = { subjects: Subject[]; currentSubjectId: string; unitTree: TreeNode<Unit>[]; practiceHref: string };
 
-export function UploadWizard({ subjects, currentSubjectId, unitTree }: Props) {
+export function UploadWizard({ subjects, currentSubjectId, unitTree, practiceHref }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -83,7 +84,7 @@ export function UploadWizard({ subjects, currentSubjectId, unitTree }: Props) {
               세트 보기
             </Link>
           )}
-          <Link href={`/learn/practice/${currentSubjectId}`} className="btn-secondary">
+          <Link href={practiceHref} className="btn-secondary">
             풀러 가기
           </Link>
           <button

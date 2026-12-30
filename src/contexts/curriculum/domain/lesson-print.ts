@@ -16,11 +16,7 @@ export type PrintLesson = {
 
 export type PrintMode = "roadmap" | "summary";
 
-/** 인쇄 화면 주소. roadmap = 과목의 게시 레슨 전체, summary = 키워드 요약 */
-export const printPath = (mode: PrintMode, subjectId: string): string => `/learn/${mode}/${subjectId}/print`;
-
-/** 내보내기 종류(lesson | summary)에 맞는 인쇄 화면 주소 */
-export const printPathOfKind = (kind: "lesson" | "summary", subjectId: string): string => printPath(kind === "lesson" ? "roadmap" : "summary", subjectId);
+// 인쇄 화면 주소는 키워드 주소다 (주소 2/4): catalog subjectHref + curriculum printHref (domain/address.ts)
 
 /** 단원 순서 → 트랙 순서 → 만든 순서(입력 순서)로 정렬해 인쇄용 레슨으로 바꾼다. 학습자에게는 게시된 것만(editor 가 아니면 초안을 뺀다) */
 export function buildPrintLessons(lessons: Lesson[], units: SummaryUnitRef[], tracks: Track[], opts: { editor: boolean }): PrintLesson[] {

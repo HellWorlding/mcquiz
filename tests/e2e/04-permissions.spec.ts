@@ -1,9 +1,15 @@
 import { expect, test } from "@playwright/test";
 import { ADMIN_EMAIL, E2E_BASE_URL, USER_EMAIL } from "./env";
 import { seed, serviceDb } from "./seed";
-import { login, openPracticeSubjectFromHome } from "./helpers";
+import { login, openPracticeSubjectFromHome, subjectPath, warmAddressRoutes } from "./helpers";
 
 test.describe("4. 권한", () => {
+  // 개발 서버의 첫 컴파일이 proxy 판정 제한(2초)을 넘지 않게 옛 주소 길을 먼저 데운다
+  test.beforeAll(async () => {
+    test.setTimeout(180_000);
+    await warmAddressRoutes(seed().publicSubject.id);
+  });
+
   test("일반 사용자: /admin 은 403 화면, 제한 과목은 보이지 않음", async ({ page }) => {
     const s = seed();
     await login(page, USER_EMAIL);
@@ -21,11 +27,22 @@ test.describe("4. 권한", () => {
     await expect(page.getByRole("heading", { name: "404" })).toBeVisible();
     await expect(page.getByText(s.restrictedSubject.name)).toHaveCount(0);
     await expect(page.getByRole("button", { name: "시작", exact: true })).toHaveCount(0);
-    // 새 주소(문제 풀기·모의고사)도 같다
-    for (const mode of ["practice", "exam"]) {
-      await page.goto(`/learn/${mode}/${s.restrictedSubject.id}`);
-      await expect(page.getByRole("heading", { name: "404" })).toBeVisible();
-      await expect(page.getByText(s.restrictedSubject.name)).toHaveCount(0);
+    // 옛 id 주소는 proxy 가 판정한다: 권한이 없으면 넘기지 않고(308·location 없음) 진짜 404 — 없는 id 와 같다
+    for (const path of [`/learn/practice/${s.restrictedSubject.id}`, `/learn/practice/${s.restrictedSubject.id}/print`, `/subjects/${s.restrictedSubject.id}`, "/learn/practice/00000000-0000-4000-8000-000000000000"]) {
+      const res = await page.request.get(path, { maxRedirects: 0 });
+      expect(res.status(), path).toBe(404);
+      expect(res.headers()["location"], path).toBeUndefined();
+      expect(await res.text()).not.toContain(s.restrictedSubject.name);
+    }
+    // 새 주소(문제 풀기·모의고사)도 같다: 옛 id 주소, 키워드 주소(없는 주소와 같은 404, 지금 주소로 넘기지도 않는다)
+    const keyword = (await subjectPath("practice", s.restrictedSubject.id)).split("/").slice(3).join("/");
+    for (const mode of ["practice", "exam", "roadmap", "summary"]) {
+      for (const path of [`/learn/${mode}/${s.restrictedSubject.id}`, `/learn/${mode}/${keyword}`, `/learn/${mode}/etc/no-such-subject`]) {
+        await page.goto(path);
+        await expect(page.getByRole("heading", { name: "404" })).toBeVisible();
+        await expect(page.getByText(s.restrictedSubject.name)).toHaveCount(0);
+        expect(new URL(page.url()).pathname).toBe(path);
+      }
     }
   });
 
@@ -33,17 +50,21 @@ test.describe("4. 권한", () => {
     const s = seed();
     const cat = serviceDb().schema("catalog");
     const name = `__e2e_제한대분류_${Date.now().toString(36)}`;
-    const { data: c, error } = await cat.from("categories").insert({ name }).select("id").single();
+    const { data: c, error } = await cat.from("categories").insert({ name }).select("id, slug").single();
     if (error) throw new Error(error.message);
     try {
       const up = await cat.from("subjects").update({ category_id: c.id }).eq("id", s.restrictedSubject.id);
       if (up.error) throw new Error(up.error.message);
       const check = async (p: typeof page) => {
-        await p.goto(`${E2E_BASE_URL}/learn/practice?cat=${c.id}`); // 새 컨텍스트는 baseURL 을 물려받지 않을 수 있어 전체 주소
-        await expect(p.getByRole("heading", { name: "404" })).toBeVisible();
-        const body = await p.locator("body").innerText();
-        expect(body).not.toContain(name);
-        expect(body).not.toContain(s.restrictedSubject.name);
+        // 옛 ?cat=<id>, 대분류 키워드 주소, 그 대분류 아래 과목 키워드 주소 모두 404 (주소 2/4)
+        const subjectKeyword = (await subjectPath("practice", s.restrictedSubject.id)).split("/").pop();
+        for (const path of [`/learn/practice?cat=${c.id}`, `/learn/practice/${c.slug}`, `/learn/practice/${c.slug}/${subjectKeyword}`]) {
+          await p.goto(`${E2E_BASE_URL}${path}`); // 새 컨텍스트는 baseURL 을 물려받지 않을 수 있어 전체 주소
+          await expect(p.getByRole("heading", { name: "404" })).toBeVisible();
+          const body = await p.locator("body").innerText();
+          expect(body).not.toContain(name);
+          expect(body).not.toContain(s.restrictedSubject.name);
+        }
       };
       await login(page, USER_EMAIL);
       await check(page);

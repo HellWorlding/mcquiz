@@ -23,7 +23,7 @@ async function Toolbar({ backHref }: { backHref: string }) {
 }
 
 /**
- * 레슨 인쇄 (/learn/roadmap/[id]/print): 과목의 레슨 전체를 단원 순서로 이어 붙이고, 레슨마다 새 종이에서 시작한다.
+ * 레슨 인쇄 (/learn/roadmap/<대분류>/<과목>/print): 과목의 레슨 전체를 단원 순서로 이어 붙이고, 레슨마다 새 종이에서 시작한다.
  * 본문은 조각 15 와 같은 렌더 계약 — replaceImages 를 거치고, 그림은 서명 URL 맵에 있는 주소만 그린다(원시 HTML·외부·data: 그림은 글자 자리 표시)
  */
 export async function LessonPrintSheet({ subjectName, view, backHref }: { subjectName: string; view: LessonPrintView; backHref: string }) {
@@ -60,7 +60,7 @@ export async function LessonPrintSheet({ subjectName, view, backHref }: { subjec
   );
 }
 
-/** 키워드 요약 인쇄 (/learn/summary/[id]/print): 결론 → 단원별 키워드(★)와 원문 → 마무리. 원문은 접지 않고 펼쳐서 낸다. 본문은 마크다운이 아니라 글자 그대로 */
+/** 키워드 요약 인쇄 (/learn/summary/<대분류>/<과목>/print): 결론 → 단원별 키워드(★)와 원문 → 마무리. 원문은 접지 않고 펼쳐서 낸다. 본문은 마크다운이 아니라 글자 그대로 */
 export async function SummaryPrintSheet({ subjectName, view, backHref }: { subjectName: string; view: SummaryView; backHref: string }) {
   const t = await getT();
   const empty = !view.conclusion && !view.wrapUp && view.sections.length === 0;

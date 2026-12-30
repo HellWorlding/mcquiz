@@ -1,10 +1,10 @@
 import { z } from "zod";
 import type { Result } from "@/shared/result";
 import type { CurrentUser } from "@/contexts/access";
-import { parseQuestionDoc, subjectSlugPath, unitPathOf, unitSlugPathOf, type CatalogApi, type Category, type Question, type Subject, type Unit } from "@/contexts/catalog";
+import { parseQuestionDoc, subjectAppPath, subjectSlugPath, unitPathOf, unitSlugPathOf, type CatalogApi, type Category, type Question, type Subject, type Unit } from "@/contexts/catalog";
 import { buildSavedExport, exportQuestionJson, questionDocWriter, recordFromStat, LEARNING_FILTERS, type ExportQuestion, type ExportRow, type ExportUnit, type LearningApi, type QuestionStat } from "@/contexts/learning";
 import type { KnowledgeApi } from "@/contexts/knowledge";
-import { LESSON_FORMAT, SUMMARY_FORMAT, printPathOfKind, type ContentExport, type ContentImportReport, type ContentKind, type ContentResult, type ImportContentInput, type KeywordsImportInput, type KeywordsImportReport } from "@/contexts/curriculum";
+import { LESSON_FORMAT, SUMMARY_FORMAT, printHref, type ContentExport, type ContentImportReport, type ContentKind, type ContentResult, type ImportContentInput, type KeywordsImportInput, type KeywordsImportReport } from "@/contexts/curriculum";
 import { byteLength, contentGuide, CONTENT_CALL_MAX_BYTES, CONTENT_IMPORT_MAX_DOCS } from "./content-guide";
 import { importSources, importUnits, type Doc, type KindArgs, type KindOutcome } from "./content-kinds";
 
@@ -91,10 +91,7 @@ export const SERVER_VERSION_LINE = `server_version: ${SERVER_VERSION} — 도구
  */
 export const withServerVersion = (r: ToolResult): ToolResult => ({ ...r, content: [...r.content, { type: "text", text: SERVER_VERSION_LINE }] });
 
-/**
- * 앱 주소를 만드는 한 곳. 지금은 기존 주소(uuid) 그대로다.
- * TODO(주소 조각 2): 새 주소 경로(대분류/과목/단원 키워드)가 운영에 나오면 앱의 주소 함수로 바꾼다 — 그 전에는 새 주소를 내보내지 않는다.
- */
+/** 앱 주소를 만드는 한 곳. 과목 화면 경로는 catalog 의 subjectAppPath(HTTP 내보내기와 같은 함수)로 만든다 (주소 2/4) */
 const appUrl = (ctx: ToolContext, path: string): string => `https://${ctx.appHost}${path}`;
 
 const SUBJECT_MISSING = "과목을 찾을 수 없거나 볼 권한이 없습니다.";
@@ -570,7 +567,7 @@ const exportContentTool = defineTool({
       kind,
       subject_id,
       format,
-      print_url: appUrl(ctx, printPathOfKind(kind, subject_id)),
+      print_url: appUrl(ctx, printHref(await subjectAppPath(ctx.catalog, kind === "lesson" ? "roadmap" : "summary", subject_id))),
       total_items: all.length,
       offset,
       returned: items.length,

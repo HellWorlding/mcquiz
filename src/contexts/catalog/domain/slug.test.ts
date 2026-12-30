@@ -10,6 +10,10 @@ describe("주소 키워드 (Slug)", () => {
     expect(isSlug("a".repeat(60))).toBe(true);
     expect(isSlug("a".repeat(61))).toBe(false);
     for (const bad of ["", "Upper", "a--b", "-a", "a-", "a_b", "한글", "a b"]) expect(isSlug(bad)).toBe(false);
+    // uuid 모양은 주소에서 id 로 읽으므로 키워드가 될 수 없다 (한 칸 모자라거나 넘치면 키워드)
+    expect(isSlug("0f8fad5b-d9cb-469f-a165-70867728950e")).toBe(false);
+    expect(isSlug("0f8fad5b-d9cb-469f-a165-70867728950")).toBe(true);
+    expect(isSlug("0f8fad5b-d9cb-469f-a165-70867728950e-2")).toBe(true);
   });
 
   it("낱말: 영어 소문자만, & · : 와 문장부호는 버리고 따옴표는 붙인다", () => {
@@ -61,9 +65,14 @@ describe("주소 키워드 (Slug)", () => {
     expect(uniqueSlug("my-notes", (s) => s === "my-notes")).toBe("my-notes-2");
   });
 
-  it("예약어: 대분류 etc, 단원 lesson (다른 종류에서는 쓸 수 있다)", () => {
+  it("예약어: 대분류 etc·none, 단원 lesson·print (다른 종류에서는 쓸 수 있다)", () => {
     expect(isReservedSlug("category", "etc")).toBe(true);
+    expect(isReservedSlug("category", "none")).toBe(true);
+    expect(isReservedSlug("subject", "none")).toBe(false);
     expect(isReservedSlug("unit", "lesson")).toBe(true);
+    expect(isReservedSlug("unit", "print")).toBe(true);
+    expect(isReservedSlug("subject", "print")).toBe(false);
+    expect(uniqueSlug(slugBase("unit", { name: "Print", id: ID }), (s) => isReservedSlug("unit", s))).toBe("print-2");
     expect(isReservedSlug("unit", "etc")).toBe(false);
     expect(isReservedSlug("lesson", "lesson")).toBe(false);
     expect(uniqueSlug(slugBase("unit", { name: "Lesson", id: ID }), (s) => isReservedSlug("unit", s))).toBe("lesson-2");
@@ -129,9 +138,12 @@ describe("주소 키워드 (Slug)", () => {
         { kind: "subject", id: "s1", slug: "my-alpha" },
         { kind: "category", id: "c1", slug: "etc" },
         { kind: "unit", id: "u2", slug: "lesson" },
+        { kind: "unit", id: "u2", slug: "print" },
+        { kind: "category", id: "c1", slug: "0f8fad5b-d9cb-469f-a165-70867728950e" },
       ]);
-      expect(r.errors).toHaveLength(7);
-      expect(r.errors.filter((e) => e.includes("예약어"))).toHaveLength(2);
+      expect(r.errors).toHaveLength(9);
+      expect(r.errors.filter((e) => e.includes("예약어"))).toHaveLength(3);
+      expect(r.errors.filter((e) => e.includes("형식"))).toHaveLength(2);
       expect(r.errors.join("\n")).toMatch(/예약어/);
       expect(r.errors.join("\n")).toMatch(/개인 과목 전용/);
       expect(r.errors.join("\n")).toMatch(/겹침/);
