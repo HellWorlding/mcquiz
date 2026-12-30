@@ -604,15 +604,15 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     toTop();
   };
 
-  /** 결과 화면은 나가도 잃을 것이 없다 — 머리 줄의 나가기 확인(access leave-guard)을 끈다 */
+  /** 푸는 동안만 머리 줄이 나가기 전에 묻는다(<html data-leave-guard="quiz">, access leave-guard 가 읽는다). 결과·잠김·빈 화면은 묻지 않는다 */
   useEffect(() => {
-    if (!(finished)) return;
+    if (!solving) return;
     const html = document.documentElement;
-    html.dataset.leaveGuard = "off";
+    html.dataset.leaveGuard = "quiz";
     return () => {
       delete html.dataset.leaveGuard;
     };
-  }, [finished]);
+  }, [solving]);
 
   if (questions.length === 0) {
     return (

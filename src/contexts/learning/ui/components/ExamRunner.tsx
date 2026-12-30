@@ -315,15 +315,16 @@ export function ExamRunner({ paper }: { paper: ExamPaperView }) {
     void submit(true);
   }, [submit]);
 
-  /** 시간이 다 됐거나 이미 제출된 응시는 나가도 잃을 것이 없다 — 머리 줄의 나가기 확인(access leave-guard)을 끈다 */
+  /** 응시 중에만 머리 줄이 나가기 전에 묻는다(<html data-leave-guard="exam">, access leave-guard 가 읽는다). 마감·이미 제출이면 뗀다 */
+  const active = !(expired || taken);
   useEffect(() => {
-    if (!(expired || taken)) return;
+    if (!active) return;
     const html = document.documentElement;
-    html.dataset.leaveGuard = "off";
+    html.dataset.leaveGuard = "exam";
     return () => {
       delete html.dataset.leaveGuard;
     };
-  }, [expired, taken]);
+  }, [active]);
 
   const left = useExamCountdown(sitting.startedAt, sitting.durationSec, paper.serverNow, handleTimeout, taken);
 

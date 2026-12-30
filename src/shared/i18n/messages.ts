@@ -13,15 +13,15 @@ const M = {
   "nav.logout": ["로그아웃", "Log out"],
   "nav.login": ["로그인", "Log in"],
   "nav.signup": ["가입", "Sign up"],
-  // 폰 머리 줄 메뉴 시트·풀던 화면 나가기 확인 (2026-12-30 결정). 본문은 실제로 저장되는 것만 말한다
+  // 폰 머리 줄 메뉴 시트·풀던 화면 나가기 확인 (2026-12-30 결정). 저장 실패가 있을 수 있으므로 "저장돼요" 라고 약속하지 않는다
   "nav.menu": ["메뉴", "Menu"],
   "nav.menu_close": ["닫기", "Close"],
   "nav.language": ["언어", "Language"],
   "nav.leave.home_title": ["홈 화면으로 가시겠습니까?", "Go to the home screen?"],
   "nav.leave.title": ["이 화면을 나가시겠습니까?", "Leave this screen?"],
-  "nav.leave.quiz": ["고른 답은 고를 때마다 저장돼요. 나가도 푼 기록은 남아요.", "Each answer is saved as you pick it. What you have solved stays saved if you leave."],
+  "nav.leave.quiz": ["이미 저장된 답은 기록에 남아요.", "Answers already saved stay in your history."],
   "nav.leave.quiz_guest": ["로그인하지 않은 풀이는 기록이 남지 않아요.", "You are not logged in, so this quiz is not saved."],
-  "nav.leave.exam": ["고른 답은 저장돼요. 나가 있어도 시험 시간은 계속 흐르고, 시간이 다 되면 그때까지 고른 답으로 제출돼요.", "Your answers are saved. The clock keeps running while you are away, and when time runs out the exam is submitted with the answers you picked."],
+  "nav.leave.exam": ["나가 있어도 시험 시간은 계속 흐르고, 시간이 다 되면 그때까지 저장된 답으로 제출돼요.", "The clock keeps running while you are away, and when time runs out the exam is submitted with the answers saved so far."],
   "nav.leave.go_home": ["홈으로", "Go home"],
   "nav.leave.go": ["나가기", "Leave"],
   "nav.leave.stay": ["계속 풀기", "Keep going"],

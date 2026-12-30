@@ -98,6 +98,20 @@ async function checkPhoneNav(page: Page) {
   await expectNoPageOverflow(page);
 }
 
+/** 풀이 컴포넌트가 붙인 나가기 확인 표시 (<html data-leave-guard>) */
+const leaveGuard = (page: Page) => page.evaluate(() => document.documentElement.dataset.leaveGuard);
+
+/** 폰 [메뉴] 열기. hydration 전 누름은 아무 일도 없으므로 시트가 보일 때까지 다시 누른다 */
+async function openMenu(page: Page) {
+  const menu = page.locator("header").getByRole("button", { name: "메뉴", exact: true });
+  const sheet = page.getByRole("dialog", { name: "메뉴" });
+  await expect(async () => {
+    await menu.click();
+    await expect(sheet).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+  return { menu, sheet };
+}
+
 /** 풀이 화면 머리 줄: 첫 문항 → 마지막 문항("결과 보기") 까지 한 줄·넘침 없음 */
 async function checkQuizHeader(page: Page) {
   const s = seed();
@@ -138,10 +152,7 @@ test.describe("13. 390px 줄바꿈·넘침 (T-048)", () => {
   test("폰 [메뉴] 는 모든 항목을 담은 시트를 열고, Esc 로 닫으면 메뉴 버튼으로 돌아온다", async ({ page }) => {
     await login(page, USER_EMAIL);
     await page.goto("/");
-    const menu = page.locator("header").getByRole("button", { name: "메뉴", exact: true });
-    await menu.click();
-    const sheet = page.getByRole("dialog", { name: "메뉴" });
-    await expect(sheet).toBeVisible();
+    const { menu, sheet } = await openMenu(page);
     for (const name of ["과목", "저장함", "메모", "게시판", "계정"]) await expect(sheet.getByRole("link", { name, exact: true })).toBeVisible();
     await expect(sheet.getByRole("button", { name: "로그아웃", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
@@ -149,20 +160,58 @@ test.describe("13. 390px 줄바꿈·넘침 (T-048)", () => {
     await expect(menu).toBeFocused();
   });
 
+  test("시트를 연 채 이동(뒤로·로그아웃)하면 시트가 닫힌다", async ({ page }) => {
+    await login(page, USER_EMAIL);
+    await page.goto("/");
+    let { sheet } = await openMenu(page);
+    await sheet.getByRole("link", { name: "저장함", exact: true }).click();
+    await expect(page).toHaveURL(/\/saved$/);
+    await expect(sheet).toBeHidden();
+    ({ sheet } = await openMenu(page));
+    await page.goBack();
+    await expect(page).toHaveURL((u) => u.pathname === "/");
+    await expect(sheet).toBeHidden();
+    ({ sheet } = await openMenu(page));
+    await sheet.getByRole("button", { name: "로그아웃", exact: true }).click();
+    await expect(page).toHaveURL(/\/login/);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // 스크롤 잠금도 풀린다
+    await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe("");
+  });
+
   test("풀던 중 MCQuiz 를 누르면 홈으로 갈지 먼저 묻는다", async ({ page }) => {
     const s = seed();
     await login(page, USER_EMAIL);
     await page.goto(`/quiz?subject=${s.markdown.subjectId}&count=all&order=seq`);
     await expect(page.getByText("1 / 2", { exact: false }).first()).toBeVisible();
-    await page.locator("header").getByRole("link", { name: "MCQuiz", exact: true }).click();
+    // 풀이 화면이 붙은(=hydration 끝난) 뒤에 누른다
+    await expect.poll(() => leaveGuard(page)).toBe("quiz");
+    const logo = page.locator("header").getByRole("link", { name: "MCQuiz", exact: true });
+    await logo.click();
     const ask = page.getByRole("alertdialog", { name: "홈 화면으로 가시겠습니까?" });
     await expect(ask).toBeVisible();
+    await expect(ask.getByRole("button", { name: "계속 풀기", exact: true })).toBeFocused();
+    await expect(ask).toContainText("이미 저장된 답은 기록에 남아요.");
     await ask.getByRole("button", { name: "계속 풀기", exact: true }).click();
     await expect(ask).toBeHidden();
     await expect(page).toHaveURL(/\/quiz/);
-    await page.locator("header").getByRole("link", { name: "MCQuiz", exact: true }).click();
+    await logo.click();
     await ask.getByRole("link", { name: "홈으로", exact: true }).click();
     await expect(page).toHaveURL((u) => u.pathname === "/");
+  });
+
+  test("퀴즈를 끝낸 결과 화면에서는 MCQuiz 가 묻지 않고 홈으로 간다", async ({ page }) => {
+    const s = seed();
+    await login(page, USER_EMAIL);
+    await page.goto(`/quiz?subject=${s.markdown.subjectId}&count=all&order=seq`);
+    await expect.poll(() => leaveGuard(page)).toBe("quiz");
+    const bar = topBar(page);
+    await bar.getByRole("button", { name: "건너뛰기", exact: true }).click();
+    await bar.getByRole("button", { name: "결과 보기", exact: true }).click();
+    await expect.poll(() => leaveGuard(page)).toBeUndefined();
+    await page.locator("header").getByRole("link", { name: "MCQuiz", exact: true }).click();
+    await expect(page).toHaveURL((u) => u.pathname === "/");
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
   });
 
   test("풀이 머리 줄 요소가 한 줄이고 넘치지 않는다", async ({ page }) => {

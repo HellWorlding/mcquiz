@@ -7,12 +7,13 @@ import { useDialog } from "@/shared/ui/use-dialog";
 import { setLangAction } from "@/shared/i18n/actions";
 import { useLang, useT } from "@/shared/i18n/client";
 import { signoutAction } from "../actions";
-import { guardOff, keepsPage, leaveKind, type LeaveKind } from "./leave-guard";
+import { keepsPage, parseLeaveGuard, type LeaveKind } from "./leave-guard";
 
 type Props = { signedIn: boolean; isAdmin: boolean };
 
-/** 이 표시가 붙은 링크는 풀던 화면(leaveKind)에서 누르면 먼저 확인을 받는다 */
-const GUARD = { "data-leave-guard": "" };
+/** 이 표시가 붙은 링크는 풀이 중(<html data-leave-guard>)에 누르면 먼저 확인을 받는다 */
+const GUARD = { "data-confirm-leave": "" };
+const readGuard = () => parseLeaveGuard(document.documentElement.dataset.leaveGuard);
 
 const ICON = {
   saved: "M6 4h12v16l-6-4-6 4z",
@@ -40,32 +41,53 @@ const ROW = "flex min-h-12 w-full items-center justify-between gap-3 rounded-xl 
 /**
  * 머리 줄 (2026-12-30 결정). 넓은 화면(md 이상)은 예전 그대로 한 줄 메뉴.
  * 폰은 MCQuiz · 저장함 · 메모 · 계정 · 언어 · [메뉴] 만 두고, [메뉴] 는 모든 항목을 담은 아래 시트를 연다.
- * MCQuiz 는 언제나 첫 화면(/). 풀던 화면(문제 풀기·모의고사 응시)에서 메뉴 링크를 누르면 먼저 묻는다.
+ * MCQuiz 는 언제나 첫 화면(/). 풀이 중(QuizRunner·ExamRunner 가 <html data-leave-guard> 를 붙인 동안)에 메뉴 링크를 누르면 먼저 묻는다.
  * 확인은 window 캡처 단계에서 가로챈다 — 위쪽 진행 막대(document 캡처)가 이동으로 세기 전에.
+ * 루트 레이아웃에 있어 이동해도 상태가 남으므로, 주소가 바뀌거나 풀이 표시가 떨어지면 시트·확인을 닫는다(닫히면 useDialog 가 스크롤 잠금을 푼다).
  */
 export function NavBar({ signedIn, isAdmin }: Props) {
   const tr = useT();
   const lang = useLang();
   const other = lang === "ko" ? "en" : "ko";
   const pathname = usePathname();
-  const kind = leaveKind(pathname);
   const [menuOpen, setMenuOpen] = useState(false);
   const [leave, setLeave] = useState<{ kind: LeaveKind; href: string } | null>(null);
-  const menuBtn = useRef<HTMLButtonElement>(null);
+  // 이동(시트의 로그아웃 → /login, 뒤로·앞으로, 응시 마감 → 결과)하면 둘 다 닫는다 — 렌더 중 상태 맞추기
+  const [seenPath, setSeenPath] = useState(pathname);
+  if (seenPath !== pathname) {
+    setSeenPath(pathname);
+    setMenuOpen(false);
+    setLeave(null);
+  }
 
   useEffect(() => {
-    if (!kind) return;
     const onClick = (e: MouseEvent) => {
-      const a = e.target instanceof Element ? e.target.closest("a[data-leave-guard]") : null;
-      if (!(a instanceof HTMLAnchorElement) || keepsPage(e) || guardOff(document.documentElement)) return;
+      const a = e.target instanceof Element ? e.target.closest("a[data-confirm-leave]") : null;
+      const kind = readGuard();
+      if (!(a instanceof HTMLAnchorElement) || !kind || keepsPage(e)) return;
       e.preventDefault();
       e.stopPropagation();
       setMenuOpen(false);
       setLeave({ kind, href: a.getAttribute("href") ?? "/" });
     };
+    // 풀이 표시가 떨어지면(마감·이미 제출 시트·결과 화면) 열린 확인·시트를 닫는다 — 응시 시트와 포커스 트랩이 겹치지 않게
+    const watch = new MutationObserver(() => {
+      if (readGuard()) return;
+      setLeave(null);
+      setMenuOpen(false);
+    });
+    watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-leave-guard"] });
+    // 가로로 돌려 md 이상이 되면 [메뉴] 버튼이 사라지므로 시트도 닫는다
+    const wide = window.matchMedia("(min-width: 768px)");
+    const onWide = () => wide.matches && setMenuOpen(false);
     window.addEventListener("click", onClick, true);
-    return () => window.removeEventListener("click", onClick, true);
-  }, [kind]);
+    wide.addEventListener("change", onWide);
+    return () => {
+      window.removeEventListener("click", onClick, true);
+      wide.removeEventListener("change", onWide);
+      watch.disconnect();
+    };
+  }, []);
 
   const current = (href: string) => (pathname === href ? ("page" as const) : undefined);
   const langForm = (children: ReactNode, className: string) => (
@@ -90,7 +112,7 @@ export function NavBar({ signedIn, isAdmin }: Props) {
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-card/90 backdrop-blur">
       <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-1.5 md:py-3">
-        <Link href="/" {...GUARD} className="shrink-0 whitespace-nowrap text-lg font-bold tracking-tight">
+        <Link href="/" {...GUARD} className="inline-flex h-11 shrink-0 items-center whitespace-nowrap text-lg font-bold tracking-tight">
           MCQuiz
         </Link>
         <nav className="hidden min-w-0 items-center gap-1 overflow-x-auto text-sm [scrollbar-width:none] md:flex">
@@ -146,7 +168,7 @@ export function NavBar({ signedIn, isAdmin }: Props) {
             </>,
             TAB,
           )}
-          <button ref={menuBtn} type="button" className={TAB} aria-haspopup="dialog" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>
+          <button type="button" className={TAB} aria-haspopup="dialog" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>
             <Icon d={ICON.menu} />
             <span className={TAB_LABEL}>{tr("nav.menu")}</span>
           </button>
@@ -219,7 +241,12 @@ function Sheet({ open, onClose, labelledBy, describedBy, role, firstRef, childre
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center sm:p-4"
       onClick={(e) => e.target === e.currentTarget && onClose()}
-      onKeyDown={(e) => e.key !== "Escape" && e.key !== "Tab" && e.stopPropagation()}
+      onKeyDown={(e) => {
+        // Tab 은 useDialog(document) 의 트랩으로. Esc 는 여기서 닫고, 나머지와 함께 밖(풀이 단축키·채팅 창 Esc)으로 내보내지 않는다
+        if (e.key === "Tab") return;
+        e.stopPropagation();
+        if (e.key === "Escape") onClose();
+      }}
     >
       <div
         ref={boxRef}

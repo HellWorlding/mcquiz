@@ -1,17 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { guardOff, keepsPage, leaveKind } from "./leave-guard";
+import { keepsPage, parseLeaveGuard } from "./leave-guard";
 
-describe("leaveKind", () => {
+describe("parseLeaveGuard", () => {
   it.each([
-    ["/quiz", "quiz"],
-    ["/quiz/", "quiz"],
-    ["/exam/abc-123", "exam"],
-  ] as const)("%s → %s", (path, kind) => {
-    expect(leaveKind(path)).toBe(kind);
+    ["quiz", "quiz"],
+    ["exam", "exam"],
+  ] as const)('data-leave-guard="%s" → %s 문구로 묻는다', (value, kind) => {
+    expect(parseLeaveGuard(value)).toBe(kind);
   });
 
-  it.each(["/", "/saved", "/exam/start", "/exam/abc/result", "/learn/exam/abc", "/learn/roadmap/s/lesson/l", "/quizzes", null])("%s 는 묻지 않는다", (path) => {
-    expect(leaveKind(path)).toBeNull();
+  it.each([undefined, null, "", "off", "QUIZ", "quiz ", "lesson"])("%j 이면 묻지 않는다 (풀이 중이 아님)", (value) => {
+    expect(parseLeaveGuard(value)).toBeNull();
   });
 });
 
@@ -23,13 +22,5 @@ describe("keepsPage", () => {
     expect(keepsPage({ ...base, ctrlKey: true })).toBe(true);
     expect(keepsPage({ ...base, shiftKey: true })).toBe(true);
     expect(keepsPage({ ...base, button: 1 })).toBe(true);
-  });
-});
-
-describe("guardOff", () => {
-  it('data-leave-guard="off" 일 때만 묻지 않는다 (결과 화면·끝난 응시)', () => {
-    expect(guardOff({ dataset: { leaveGuard: "off" } })).toBe(true);
-    expect(guardOff({ dataset: {} })).toBe(false);
-    expect(guardOff({ dataset: { leaveGuard: "" } })).toBe(false);
   });
 });
