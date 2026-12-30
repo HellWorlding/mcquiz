@@ -5,7 +5,7 @@ import { login } from "./helpers";
 
 /**
  * 13. 좁은 폰(390px, 머리 줄은 360px 도) 에서 짧은 라벨이 꺾이지 않는지 (T-048 UI 점검 후속).
- * - 상단 메뉴 각 항목, 풀이 머리 줄(← · n/N·타이머 · → 또는 결과 보기) 의 글자는 한 줄
+ * - 상단 메뉴(폰 위 줄) 각 항목, 풀이 머리 줄(← · n/N·타이머 · → 또는 결과 보기) 의 글자는 한 줄
  * - 머리 줄의 두 버튼·가운데 정보는 글자가 상자 밖으로 넘치지 않고(scrollWidth ≤ clientWidth), 버튼 폭은 44px 이상 (T-078)
  * - 아래 다음(건너뛰기) 버튼으로 넘기면 화면 맨 위로 (T-078)
  * - 마크다운 표의 긴 칸이 단어 하나씩 세로로 쌓이지 않는다 (셀 높이 120px 이하)
@@ -76,6 +76,28 @@ async function expectBarFits(bar: Locator, opts: { longTimer?: boolean } = {}) {
   }
 }
 
+/**
+ * 폰 위 줄 (2026-12-30): MCQuiz · 저장함 · 메모 · 계정 · 언어 · [메뉴]. 칸은 아이콘 위·글자 아래라 글자(span)가 한 줄인지 본다.
+ * 줄 자체가 넘치지 않고(scrollWidth ≤ clientWidth), 누르는 칸은 44×44 이상
+ */
+async function checkPhoneNav(page: Page) {
+  const bar = page.locator("header nav").filter({ visible: true });
+  await expect(bar).toHaveCount(1);
+  const items = bar.locator(":scope > a, :scope > form > button, :scope > button");
+  await expect(items).toHaveCount(5);
+  for (let i = 0; i < 5; i++) {
+    const item = items.nth(i);
+    await expectOneLine(item.locator("span"));
+    const b = await item.boundingBox();
+    expect(b && Math.min(b.width, b.height), `누르는 칸 44px: ${await item.textContent()}`).toBeGreaterThanOrEqual(44);
+  }
+  for (const row of [bar, page.locator("header > div")]) {
+    const o = await row.evaluate((n) => ({ sw: n.scrollWidth, cw: n.clientWidth }));
+    expect(o.sw, "머리 줄 넘침").toBeLessThanOrEqual(o.cw);
+  }
+  await expectNoPageOverflow(page);
+}
+
 /** 풀이 화면 머리 줄: 첫 문항 → 마지막 문항("결과 보기") 까지 한 줄·넘침 없음 */
 async function checkQuizHeader(page: Page) {
   const s = seed();
@@ -110,11 +132,37 @@ test.describe("13. 390px 줄바꿈·넘침 (T-048)", () => {
   test("상단 메뉴 항목이 한 줄이고 페이지가 가로로 넘치지 않는다", async ({ page }) => {
     await login(page, USER_EMAIL);
     await page.goto("/");
-    const items = page.locator("header nav").locator("a, button");
-    const n = await items.count();
-    expect(n).toBeGreaterThanOrEqual(5);
-    for (let i = 0; i < n; i++) await expectOneLine(items.nth(i));
-    await expectNoPageOverflow(page);
+    await checkPhoneNav(page);
+  });
+
+  test("폰 [메뉴] 는 모든 항목을 담은 시트를 열고, Esc 로 닫으면 메뉴 버튼으로 돌아온다", async ({ page }) => {
+    await login(page, USER_EMAIL);
+    await page.goto("/");
+    const menu = page.locator("header").getByRole("button", { name: "메뉴", exact: true });
+    await menu.click();
+    const sheet = page.getByRole("dialog", { name: "메뉴" });
+    await expect(sheet).toBeVisible();
+    for (const name of ["과목", "저장함", "메모", "게시판", "계정"]) await expect(sheet.getByRole("link", { name, exact: true })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "로그아웃", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(menu).toBeFocused();
+  });
+
+  test("풀던 중 MCQuiz 를 누르면 홈으로 갈지 먼저 묻는다", async ({ page }) => {
+    const s = seed();
+    await login(page, USER_EMAIL);
+    await page.goto(`/quiz?subject=${s.markdown.subjectId}&count=all&order=seq`);
+    await expect(page.getByText("1 / 2", { exact: false }).first()).toBeVisible();
+    await page.locator("header").getByRole("link", { name: "MCQuiz", exact: true }).click();
+    const ask = page.getByRole("alertdialog", { name: "홈 화면으로 가시겠습니까?" });
+    await expect(ask).toBeVisible();
+    await ask.getByRole("button", { name: "계속 풀기", exact: true }).click();
+    await expect(ask).toBeHidden();
+    await expect(page).toHaveURL(/\/quiz/);
+    await page.locator("header").getByRole("link", { name: "MCQuiz", exact: true }).click();
+    await ask.getByRole("link", { name: "홈으로", exact: true }).click();
+    await expect(page).toHaveURL((u) => u.pathname === "/");
   });
 
   test("풀이 머리 줄 요소가 한 줄이고 넘치지 않는다", async ({ page }) => {
@@ -152,5 +200,11 @@ test.describe("13. 360px 머리 줄 (T-078)", () => {
 
   test("풀이 머리 줄 요소가 한 줄이고 넘치지 않는다 (가장 긴 타이머·결과 보기 포함)", async ({ page }) => {
     await checkQuizHeader(page);
+  });
+
+  test("폰 위 줄(저장함·메모·계정·언어·메뉴)이 잘리지 않고 칸마다 44px 이상", async ({ page }) => {
+    await login(page, USER_EMAIL);
+    await page.goto("/");
+    await checkPhoneNav(page);
   });
 });
