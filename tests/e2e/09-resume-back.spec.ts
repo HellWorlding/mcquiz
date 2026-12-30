@@ -30,7 +30,7 @@ test.describe("9. 뒤로가기·새로고침에서 풀이 이어가기 (D-021)",
     await settle();
     await expectAt(page, 3, QUESTION_COUNT, 2);
     // 첫 저장 뒤 주소가 세션으로 바뀐다 → 뒤로가기·새로고침·다른 기기에서 서버 기록으로 이어진다
-    await expect(page).toHaveURL(/\/quiz\?session=/);
+    await expect(page).toHaveURL(/\/quiz\/[0-9a-f-]{36}$/);
     const quizUrl = page.url();
     // 선지 순서 (복원 뒤에도 같아야 번호가 맞는다)
     const choiceOrder = () => page.getByRole("button", { name: /선지 3/ }).allTextContents();

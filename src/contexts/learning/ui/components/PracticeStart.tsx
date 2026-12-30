@@ -12,6 +12,7 @@ import { unitRoundInfo } from "../../domain/unit-round-info";
 import { StartHeader } from "./StartHeader";
 import { UnitRow } from "./UnitRow";
 import { CHECK_PARAM } from "../check-question";
+import { quizSessionHref } from "../quiz-address";
 
 type UnitProgress = UnitProgressRow[];
 
@@ -156,7 +157,7 @@ export function PracticeStart({ subject, units, unitCounts, unitRounds, unitProg
           <div className="font-semibold">{t("start.resume")}</div>
           {sessions.map((s) => (
             <div key={s.id} className="flex items-center gap-2 text-sm">
-              <Link href={`/quiz?session=${s.id}`} className="btn-primary btn-sm">
+              <Link href={quizSessionHref(s.id)} className="btn-primary btn-sm">
                 {s.title} · {Math.min(s.position + 1, s.total)}/{s.total}
               </Link>
               <span className="text-muted">{new Date(s.updatedAt).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Seoul" })}</span>

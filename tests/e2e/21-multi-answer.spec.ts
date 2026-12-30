@@ -77,8 +77,8 @@ test.describe("21. 복수 정답 문항 풀이", () => {
     await expect(page.getByText("2 / 2", { exact: false })).toBeVisible();
     await pick(page, 2, 1).click();
     await expect(page.getByText("오답", { exact: true })).toHaveCount(0);
-    // 세션이 생긴 뒤(주소 /quiz?session=…) 새로고침: 세션 키 스냅샷에서 같은 자리·고르는 중 선지
-    await page.waitForURL(/\/quiz\?session=/);
+    // 세션이 생긴 뒤(주소 /quiz/<세션>) 새로고침: 세션 키 스냅샷에서 같은 자리·고르는 중 선지
+    await page.waitForURL(/\/quiz\/[0-9a-f-]{36}$/);
     await page.reload();
     await expect(page.getByText("2 / 2", { exact: false })).toBeVisible();
     await expect(page.getByText("1/2 고름 · 다시 누르면 해제", { exact: true })).toBeVisible();

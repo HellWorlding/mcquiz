@@ -17,6 +17,7 @@ import { NoteBox } from "./NoteBox";
 import { useT } from "@/shared/i18n/client";
 import { ReportButton } from "./ReportModal";
 import { SlowToast, useSlowRequests } from "./PendingFeedback";
+import { quizSessionHref, sessionIdOfAddress } from "../quiz-address";
 
 const pts = (q: QuestionWithChoices) => (q.points && q.points > 0 ? q.points : 1);
 
@@ -134,7 +135,8 @@ const subscribeNone = () => () => {};
 export function QuizRunner(props: Props) {
   const hydrated = useSyncExternalStore(subscribeNone, () => true, () => false);
   const search = useSearchParams();
-  const urlSession = search?.get("session") ?? null;
+  // 세션 주소 /quiz/<uuid> (주소 4/4) 또는 옛 /quiz?session=<id>
+  const urlSession = sessionIdOfAddress(usePathname(), search);
   return <QuizRunnerInner key={hydrated ? "client" : "server"} {...props} hydrated={hydrated} urlSession={urlSession} />;
 }
 
@@ -315,7 +317,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
           const store = tabStore();
           if (store) removeSnapshot(store, snapshotKey({ sessionId: null, quizKey }, qs.map((x) => x.id)));
           try {
-            window.history.replaceState(window.history.state, "", `/quiz?session=${r.data}`);
+            window.history.replaceState(window.history.state, "", quizSessionHref(r.data));
           } catch {
             // 주소 교체 실패는 무시
           }
@@ -352,7 +354,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       const { pathname: path, search: qs, hash } = window.location;
       const sp = new URLSearchParams(qs);
       if (path !== "/quiz" || sp.has("session")) return;
-      if (restoredSession) window.history.replaceState(window.history.state, "", `/quiz?session=${restoredSession}`);
+      if (restoredSession) window.history.replaceState(window.history.state, "", quizSessionHref(restoredSession));
       else if (!sp.has("seed")) window.history.replaceState(null, "", `${path}${qs ? `${qs}&` : "?"}seed=${seed}${hash}`);
     } catch {
       // 주소 교체 실패는 무시
@@ -643,7 +645,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     );
   }
 
-  /** 결과 화면 → 안 푼 문항부터 이어서 풀기 (같은 진행 상태, 주소는 이미 /quiz?session=…) */
+  /** 결과 화면 → 안 푼 문항부터 이어서 풀기 (같은 진행 상태, 주소는 이미 /quiz/<세션>) */
   const resumeUnanswered = () => {
     const first = firstUnansweredIndex(
       questions.map((x) => x.id),

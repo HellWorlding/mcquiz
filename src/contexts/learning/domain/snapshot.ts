@@ -39,7 +39,7 @@ export function listHashOf(ids: readonly string[]): string {
   return `${ids.length}-${hashString(ids.join(",")).toString(36)}`;
 }
 
-/** 스냅샷 키. 세션이 있으면 세션 기준 (주소가 ?subject= → ?session= 으로 바뀌어도 같은 키) */
+/** 스냅샷 키. 세션이 있으면 세션 기준 (주소가 ?subject= → /quiz/<세션> 으로 바뀌어도 같은 키) */
 export function snapshotKey(base: { sessionId: string | null; quizKey: string }, ids: readonly string[]): string {
   const head = base.sessionId ? `s-${base.sessionId}` : `k-${base.quizKey}`;
   return `${SNAPSHOT_PREFIX}${head}.${listHashOf(ids)}`;

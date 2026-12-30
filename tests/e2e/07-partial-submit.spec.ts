@@ -53,8 +53,8 @@ test.describe("7. 덜 풀고 제출 → 이어서 풀기", () => {
     const resume = page.getByRole("button", { name: `안 푼 ${QUESTION_COUNT - 2}문항 이어서 풀기`, exact: true });
     await expect(resume).toBeVisible();
     await settle();
-    await expect(page).toHaveURL(/\/quiz\?session=/);
-    const sessionId = new URL(page.url()).searchParams.get("session");
+    await expect(page).toHaveURL(/\/quiz\/[0-9a-f-]{36}$/);
+    const sessionId = new URL(page.url()).pathname.split("/")[2];
     expect(sessionId).toBeTruthy();
     // 결과 화면 버튼 → 같은 퀴즈를 첫 미응답(2번)부터
     await resume.click();
@@ -63,13 +63,25 @@ test.describe("7. 덜 풀고 제출 → 이어서 풀기", () => {
 
     // 시작 화면 "이어서 풀기" 목록에 남는다 (위치 = 첫 미응답 2번)
     await page.goto(await subjectPath("practice", s.publicSubject.id));
-    const link = page.locator(`a[href="/quiz?session=${sessionId}"]`);
+    const link = page.locator(`a[href="/quiz/${sessionId}"]`);
     await expect(link).toBeVisible();
     await expect(link).toContainText(`2/${QUESTION_COUNT}`);
 
     // 목록에서 열면 첫 미응답 문항(2번)부터
     await link.click();
-    await page.waitForURL(/\/quiz\?session=/);
+    await page.waitForURL(/\/quiz\/[0-9a-f-]{36}$/);
+    await expectQuestion(page, 2, QUESTION_COUNT);
+
+    // 옛 이어 풀기 주소(?session=)는 진짜 308 로 세션 주소에 (다른 쿼리 유지), 열면 같은 자리
+    const old = await page.request.get(`/quiz?session=${sessionId}&x=1`, { maxRedirects: 0 });
+    expect(old.status()).toBe(308);
+    const loc = new URL(old.headers()["location"] ?? "", page.url());
+    expect(`${loc.pathname}${loc.search}`).toBe(`/quiz/${sessionId}?x=1`);
+    await page.goto(`/quiz?session=${sessionId}`);
+    await expect(page).toHaveURL(new RegExp(`/quiz/${sessionId}$`));
+    await expectQuestion(page, 2, QUESTION_COUNT);
+    // 세션 주소에서 새로고침해도 같은 자리
+    await page.reload();
     await expectQuestion(page, 2, QUESTION_COUNT);
 
     // 새 퀴즈를 열어도 6번은 헷갈림을 켠 채로 시작한다 (다시 끄기 전까지 유지)

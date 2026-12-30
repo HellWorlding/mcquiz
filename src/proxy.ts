@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { authCookieName, isPrefetchRequest, prefetchSessionState, userFromClaims } from "@/contexts/access";
+import { oldQuizSessionTarget } from "@/contexts/learning/ui/quiz-address";
 import { ADDRESS_DECISION_HEADER, ADDRESS_DECISION_PATH, MISSING_PATH, isDocumentRequest, leaveToPage, oldFormOf, selfOrigin, type OldAddressDecision } from "@/app/learn/_address/old-form";
 
 const PROTECTED_PREFIXES = ["/subjects", "/learn", "/quiz", "/exam", "/saved", "/weak", "/admin", "/collections", "/account", "/chat", "/notes", "/board", "/sources", "/oauth", "/authoring"];
@@ -86,6 +87,10 @@ export async function proxy(request: NextRequest) {
     url.search = "";
     return redirectKeepingCookies(url, response);
   }
+  // 옛 이어 풀기 주소 /quiz?session=<id> → 308 /quiz/<id> (주소 4/4, 다른 쿼리 유지). 글자 바꾸기라 묻지 않는다.
+  // 문서 요청만 — 화면 이동 중의 RSC 요청은 /quiz 화면이 ?session= 을 그대로 읽는다
+  const quizTarget = isDocumentRequest(request.method, request.headers) ? oldQuizSessionTarget(pathname, request.nextUrl.searchParams) : null;
+  if (quizTarget) return redirectKeepingCookies(new URL(quizTarget, request.url), response, 308);
   // 옛 주소(주소 2/4): 글자 검사로 옛 모양인 문서 요청만 판정 처리기에 묻고 진짜 308 / 앱의 404(상태 404) 를 준다.
   // 보통 요청은 이 검사(접두어 비교) 말고 하는 일이 없다. 판정이 실패하면 화면 안의 넘김(meta refresh)이 대신한다
   // 로드맵 게스트는 화면이 로그인으로 보낸다(묻지 않는다). 세션이 흔들렸거나 앱 자신의 호스트가 아니면 묻지 않고 화면에 맡긴다

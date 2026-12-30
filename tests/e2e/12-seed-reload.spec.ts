@@ -32,7 +32,7 @@ async function reloadKeepsSet(page: Page, subjectId: string, total: number) {
   await page.reload();
   // 같은 seed 주소 그대로이거나(seed 를 다시 붙이지 않는다), 떠나며 진행을 저장해 세션이 생겼으면 그 세션 주소
   await expect
-    .poll(() => page.url() === url || /\/quiz\?session=/.test(page.url()))
+    .poll(() => page.url() === url || /\/quiz\/[0-9a-f-]{36}$/.test(page.url()))
     .toBe(true);
   await expect(at(page, 2, total)).toBeVisible();
   expect(await currentQuestionNo(page)).toBe(second);
