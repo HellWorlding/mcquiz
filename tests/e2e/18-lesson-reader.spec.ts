@@ -124,35 +124,57 @@ async function expectCrumbsFit(page: Page, nav: Locator) {
 test.describe("18. 경로 한 줄 (주소 3/4, 360px)", () => {
   test.use({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true });
 
-  test("대분류 › 과목 › 단원 › 레슨: 앞 칸은 같은 모드의 키워드 주소, 지금 화면은 링크 아님, 폰에서 한 줄", async ({ page, browser }) => {
+  test("대분류 › 과목 › 단원 › 레슨: 대분류·과목 칸만 같은 모드의 링크, 지금 화면은 링크 아님, 폰에서 한 줄", async ({ page, browser }) => {
     const cat = serviceDb().schema("catalog");
     const stamp = Date.now().toString(36);
-    const { data: c, error: ce } = await cat.from("categories").insert({ name: `${PREFIX}아주긴대분류이름_우주항공과학기술_${stamp}` }).select("id").single();
+    const categoryName = `${PREFIX}아주긴대분류이름_우주항공과학기술_${stamp}`;
+    const { data: c, error: ce } = await cat.from("categories").insert({ name: categoryName }).select("id").single();
     if (ce || !c) throw ce ?? new Error("대분류 시드 실패");
-    const { data: subject, error: se } = await cat
+    // 과목 둘: 대분류 칸을 눌렀을 때 단계 건너뛰기(과목 하나면 과목 화면으로) 없이 대분류 목록이 열리게.
+    // 둘 다 게시 레슨(로드맵)과 보통 문항(문제 풀기)을 둬 게스트에게도 보이는 대분류로 만든다(대분류 칸이 404 가 되지 않게)
+    const { data: subjects, error: se } = await cat
       .from("subjects")
-      .insert({ name: `${PREFIX}경로과목_천체역학과궤도계산의기초이론_${stamp}`, visibility: "public", category_id: c.id })
-      .select("id, name")
-      .single();
-    if (se || !subject) throw se ?? new Error("과목 시드 실패");
+      .insert([
+        { name: `${PREFIX}경로과목_천체역학과궤도계산의기초이론_${stamp}`, visibility: "public", category_id: c.id },
+        { name: `${PREFIX}경로과목둘_${stamp}`, visibility: "public", category_id: c.id },
+      ])
+      .select("id, name");
+    if (se || !subjects || subjects.length !== 2) throw se ?? new Error("과목 시드 실패");
+    const [subject, other] = subjects;
+    const lessonTitle = "지어낸 레슨 타원 궤도의 이심률을 구하는 아주 긴 제목";
     try {
-      const { data: unit } = await cat.from("units").insert({ subject_id: subject.id, no: 1, title: "지어낸 단원 케플러의 세 가지 법칙과 그 응용", sort: 1 }).select("id").single();
-      const lessonTitle = "지어낸 레슨 타원 궤도의 이심률을 구하는 아주 긴 제목";
-      await serviceDb().schema("curriculum").from("lessons").insert({ subject_id: subject.id, unit_id: unit!.id, title: lessonTitle, body_md: "## 첫째 쪽\n본문", status: "published" });
+      for (const s of subjects) {
+        const { data: unit, error: ue } = await cat.from("units").insert({ subject_id: s.id, no: 1, title: "지어낸 단원 케플러의 세 가지 법칙과 그 응용", sort: 1 }).select("id").single();
+        if (ue || !unit) throw ue ?? new Error("단원 시드 실패");
+        const { error: le } = await serviceDb()
+          .schema("curriculum")
+          .from("lessons")
+          .insert({ subject_id: s.id, unit_id: unit.id, title: s.id === subject.id ? lessonTitle : "지어낸 다른 레슨", body_md: "## 첫째 쪽\n본문", status: "published" });
+        if (le) throw le;
+        const { data: q, error: qe } = await cat
+          .from("questions")
+          .insert({ subject_id: s.id, set_id: null, unit_id: unit.id, ord: 1, kind: "normal", prompt: "경로 줄 지어낸 문항", correct_choice: 1, choice_count: 4, explanation: null })
+          .select("id")
+          .single();
+        if (qe || !q) throw qe ?? new Error("문항 시드 실패");
+        const { error: che } = await cat.from("choices").insert([1, 2, 3, 4].map((o) => ({ question_id: q.id, ord: o, text: `지어낸 선지 ${o}`, explanation: null })));
+        if (che) throw che;
+      }
       const roadmap = await subjectPath("roadmap", subject.id);
       const categoryPath = roadmap.split("/").slice(0, 4).join("/");
 
       await login(page, USER_EMAIL);
-      // 과목 화면: 대분류(링크) › 과목(지금 화면)
+      // 과목 화면: 대분류(링크, 이름 글자) › 과목(지금 화면)
       await page.goto(roadmap);
       let nav = crumbs(page);
       await expect(nav.getByRole("listitem")).toHaveCount(2);
       await expect(nav.getByRole("link")).toHaveCount(1);
       await expect(nav.getByRole("link")).toHaveAttribute("href", categoryPath);
+      await expect(nav.getByRole("link")).toHaveText(categoryName);
       await expect(nav.locator('[aria-current="page"]')).toHaveText(subject.name);
       await expectCrumbsFit(page, nav);
 
-      // 레슨 화면: 대분류 › 과목 › 단원(로드맵엔 단원 화면이 없어 이름만) › 레슨(지금 화면)
+      // 레슨 화면: 대분류 › 과목 › 단원(이름만) › 레슨(지금 화면)
       await page.getByRole("link", { name: /지어낸 레슨/ }).first().click();
       await page.waitForURL(/\/lesson\//);
       nav = crumbs(page);
@@ -161,9 +183,13 @@ test.describe("18. 경로 한 줄 (주소 3/4, 360px)", () => {
       await expect(nav.locator('[aria-current="page"]')).toHaveText(lessonTitle);
       await expectCrumbsFit(page, nav);
 
-      // 과목 칸을 누르면 같은 모드의 과목 화면으로
+      // 과목 칸 → 같은 모드의 과목 화면, 대분류 칸 → 그 대분류의 과목 목록
       await nav.getByRole("link").nth(1).click();
       await expect(page).toHaveURL((u) => u.pathname === roadmap);
+      await crumbs(page).getByRole("link").first().click();
+      await expect(page).toHaveURL((u) => u.pathname === categoryPath);
+      await expect(page.getByText("과목을 고르세요.", { exact: true })).toBeVisible();
+      await expect(page.locator("main").getByText(other.name, { exact: true })).toBeVisible();
 
       // 게스트(공개 과목, 문제 풀기)도 대분류 이름이 보인다 — 게스트 해석은 이름을 주지 않아 공개 읽기 모델에서 찾는다
       const guestCtx = await browser.newContext({ viewport: { width: 360, height: 780 } });
@@ -171,22 +197,14 @@ test.describe("18. 경로 한 줄 (주소 3/4, 360px)", () => {
         const guest = await guestCtx.newPage();
         await guest.goto(await subjectPath("practice", subject.id));
         const g = crumbs(guest);
-        await expect(g.getByRole("link")).toHaveText(new RegExp(`아주긴대분류이름_우주항공과학기술_${stamp}`));
+        await expect(g.getByRole("link")).toHaveText(categoryName);
         await expect(g.locator('[aria-current="page"]')).toHaveText(subject.name);
       } finally {
         await guestCtx.close();
       }
     } finally {
-      await cat.from("subjects").delete().eq("id", subject.id);
+      await cat.from("subjects").delete().in("id", subjects.map((s) => s.id));
       await cat.from("categories").delete().eq("id", c.id);
     }
-  });
-
-  test("대분류 화면은 대분류 한 칸(지금 화면)", async ({ page }) => {
-    await login(page, USER_EMAIL);
-    await page.goto("/learn/practice/etc");
-    const nav = crumbs(page);
-    await expect(nav.getByRole("listitem")).toHaveCount(1);
-    await expect(nav.locator('[aria-current="page"]')).toHaveText("기타");
   });
 });

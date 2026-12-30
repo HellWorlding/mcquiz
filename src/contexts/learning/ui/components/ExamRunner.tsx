@@ -70,8 +70,7 @@ export function useExamCountdown(startedAt: string, durationSec: number, serverN
  * 고르면 즉시 저장(ME7), 실패하면 한 번 다시 시도하고 그래도 실패면 그 문항에 표시를 남긴다.
  * T8 확장 지점: requestSubmit(제출 확인 모달), handleTimeout(시간 0), goTo/choose/toggleConfused(단축키·모바일 시트).
  */
-/** listHref: 과목의 모의고사 목록 (키워드 주소 — 서버 화면이 만들어 넘긴다) */
-export function ExamRunner({ paper, listHref }: { paper: ExamPaperView; listHref: string }) {
+export function ExamRunner({ paper }: { paper: ExamPaperView }) {
   const t = useT();
   const router = useRouter();
   const { sitting, questions } = paper;
@@ -507,7 +506,7 @@ export function ExamRunner({ paper, listHref }: { paper: ExamPaperView; listHref
         onCancel={() => setConfirmOpen(false)}
       />
       <SlowToast show={slow && !taken && !navigating} />
-      <ExamTakenSheet open={taken} resultHref={resultHref} listHref={listHref} onLeave={() => router.replace(listHref)} />
+      <ExamTakenSheet open={taken} resultHref={resultHref} listHref={`/learn/exam/${sitting.subjectId}`} onLeave={() => router.replace(`/learn/exam/${sitting.subjectId}`)} />
     </div>
   );
 }
