@@ -14,20 +14,65 @@ import { importSources, importUnits, type Doc, type KindArgs, type KindOutcome }
  * 인증·DB·시간 제한은 infrastructure(register.ts, mcp-auth.ts)가 맡고, 여기는 ToolContext 만 받는다 (가짜 Api 로 단위 테스트).
  */
 
-/** 도구 집합(이름)이나 응답 모양이 바뀌면 반드시 올린다 (M8 — tools.test.ts 의 스냅숏이 이름 목록과 함께 고정한다) */
-export const SERVER_VERSION = "2.10.0";
+/**
+ * 판 두 개 (Q-37). 클라이언트(Claude·ChatGPT 커넥터)는 도구 목록(이름·설명·입력 스키마·annotations)과 서버 안내(SERVER_INSTRUCTIONS)를 캐시하고,
+ * 사용자가 새로고침하기 전엔 옛것을 쓴다. 그래서 설명·안내는 짧고 안정적으로 두고, 바뀔 수 있는 규칙은 SERVER_RULES 로 매 응답에 내려준다.
+ *
+ * TOOL_SURFACE — 클라이언트가 캐시하는 것이 바뀔 때만 올린다 = 새로고침이 필요한 변화:
+ *   도구 추가·삭제·이름, 입력 스키마(매개변수·타입·기본값·zod 설명), annotations, 도구 title·description, SERVER_INSTRUCTIONS.
+ *   올리면 M8 스냅숏(tools.test.ts)도 함께 고친다.
+ * SERVER_VERSION — 서버가 돌려주는 것·하는 일이 바뀔 때마다 올린다: 응답 모양, 동작, SERVER_RULES 의 문장·한도. TOOL_SURFACE 를 올릴 때도 올린다.
+ *   (규칙만 바뀌면 SERVER_VERSION 만 올린다 — 사용자는 새로고침하지 않아도 된다)
+ */
+export const TOOL_SURFACE = "2.11.0";
+export const SERVER_VERSION = "2.11.0";
 
 /**
  * 모든 도구 설명 끝에 붙는 판 표시. 클라이언트는 도구 설명을 캐시하므로, 낡은 클라이언트는 옛 판을 보여 준다 →
- * 응답에 붙는 server_version(withServerVersion)과 비교해 도구 목록이 낡았는지 알 수 있다.
+ * 응답 끝 줄의 tool_surface(withServerVersion)와 비교해 도구 목록이 낡았는지 알 수 있다.
  */
-export const TOOL_VERSION_TAG = `(도구 판 ${SERVER_VERSION})`;
+export const TOOL_VERSION_TAG = `(도구 판 ${TOOL_SURFACE})`;
 
 /** MCP import_questions 한 번에 받는 문항 수 상한 (D-020). 넘으면 저장하지 않고 나눠 보내라고 안내한다 */
 export const IMPORT_BATCH_LIMIT = 100;
+/** create_subject 제한: 최근 1시간에 만들어진 과목 수 (AI 가 폭주해 과목을 양산하지 못하게 — D-019) */
+export const SUBJECT_CREATE_LIMIT_PER_HOUR = 5;
 
+/**
+ * 지금 규칙 (Q-37). 바뀔 수 있는 정책(기본값·한도·권한·순서·링크 규칙)은 여기에만 쓴다 — 도구 설명·zod 설명·SERVER_INSTRUCTIONS 에 다시 쓰지 않는다
+ * (tools.test.ts 가 표지 문구로 지킨다). list_subjects·get_authoring_guide 응답의 rules 로 내려가므로 항상 최신이다. 한 줄에 규칙 하나.
+ * 문장을 고치면 SERVER_VERSION 만 올린다.
+ */
+export const SERVER_RULES: readonly string[] = [
+  "이 rules 는 응답마다 최신이며, 서버 안내(instructions)나 도구 설명과 다르면 rules 가 우선한다.",
+  "list_questions·search_questions·get_learning_summary 는 개념 확인 문항(레슨 안 확인용)을 기본으로 포함하며, include_check=false 로 뺀다.",
+  "list_subjects 의 path(\"<대분류 키워드>/<과목 키워드>\", 대분류 없으면 etc)와 list_units 의 slug_path 는 키워드 경로이며 주소가 아니다(키워드가 비면 null). path 로 URL 을 만들지 말고, 링크는 응답의 app_link·print_url 칸에 있는 것만 쓴다.",
+  "새 문항·레슨·요약을 만들기 전에 get_authoring_guide 를 한 번 읽는다.",
+  "import_questions 는 관리자만 쓴다.",
+  "import_questions 는 항상 check 를 먼저 한다: mode=check 로 검사(형식 검사·중복 확인만, 아무것도 바꾸지 않음)한 뒤 mode=commit 으로 넣는다.",
+  `import_questions 는 한 번에 ${IMPORT_BATCH_LIMIT}문항까지다. 더 많으면 나눠서 check→commit 을 반복한다(넘으면 check·commit 모두 아무것도 하지 않고 오류).`,
+  "문항 마크다운 문서(import_questions 의 markdown)는 list_questions·get_question 의 format=markdown 응답과 같은 형식이라, 고쳐서 그대로 다시 넣을 수 있다.",
+  "import_questions: 없는 소단원은 만들어진다. 같은 단원·같은 질문문이면 덮어쓰며, 보내지 않은 선택 항목(JSON 에 키가 없는 hint·topic·tags·trap_types·source_quote·source_page·points·difficulty, 문서 메타에 없는 항목)은 기존 값을 그대로 두고 null 을 보내면 지운다.",
+  "create_subject 는 관리자만 쓴다. 같은 이름의 과목이 이미 있으면 만들지 않고 그 과목을 돌려준다.",
+  `create_subject 는 1시간에 ${SUBJECT_CREATE_LIMIT_PER_HOUR}개까지 만든다.`,
+  "과목 이름 규칙: 영어 과정은 영어 표기.",
+  "grant_member 는 관리자만 쓴다. 추가할 사용자는 그 이메일로 먼저 가입돼 있어야 한다.",
+  "import_content 의 lesson·summary·keywords 와 export_content 는 관리자이거나 자기 개인 과목의 주인만 쓴다(권한은 DB 가 판정하며, 다른 사람 과목은 존재 여부와 상관없이 같은 거부 문구).",
+  "import_content 의 unit·source 는 관리자만 쓴다.",
+  `import_content 지원 kind: ${["lesson", "summary", "unit", "source", "keywords"].join(", ")}. 모르는 kind 는 아무것도 하지 않고 지원 목록과 함께 거부한다. kind 마다 문서 형식·동작은 get_authoring_guide 끝에 있다.`,
+  "import_content 는 먼저 mode=check 로 검사한다. mode=commit 도 먼저 전부 검사해 하나라도 틀리면 아무것도 저장하지 않는다.",
+  `import_content 는 한 번에 문서 ${CONTENT_IMPORT_MAX_DOCS}편, 본문 합계 3MB, 레슨·요약은 한 편 200KB 까지.`,
+  "import_content 의 lesson·summary commit 은 문서마다 따로 저장한다. 일부만 실패하면 실패한 문서만 다시 보낸다(이미 저장된 문서를 다시 보내면 version 이 오르고 학습자 진도가 잘릴 수 있다).",
+  "원자료(kind=source)는 한 번에 10편 이하를 권한다. 시간 제한을 넘으면 남은 문서는 건너뛰고 failed 로 알린다.",
+  "import_content 의 embed 는 기본 false 이다. true 면 원자료 본문이 외부 OpenAI 로 나가고 비용이 들며, 시간 제한 안에서 하고 남은 조각 수를 remaining_chunks 로 알린다.",
+  "export_content 는 lesson·summary 만 꺼낸다(단원은 list_units, 자료는 list_sources·get_source).",
+  "export_content 는 한 번에 본문 합계 3MB 까지다. 넘으면 거부하니 limit·offset 으로 나눠 받는다.",
+  "도구 목록이 낡았으면(도구 설명 끝 \"(도구 판 …)\" 이 응답 끝 tool_surface 와 다르거나 없음, 또는 list_subjects 의 tool_names 가 보이는 도구와 다름) 먼저 커넥터 설정에서 도구 목록 새로고침(Claude: Refresh tools list, ChatGPT: 커넥터의 Refresh) 뒤 새 대화를 열고, 그래도 옛 목록이면 커넥터를 제거하고 다시 추가한다.",
+];
+
+/** 서버 안내: 짧고 안정적으로 (바뀌면 TOOL_SURFACE 를 올려야 하므로). 숫자 한도·기본값·권한은 SERVER_RULES 에 */
 export const SERVER_INSTRUCTIONS =
-  `mcquiz 는 객관식 퀴즈 앱입니다. 먼저 list_subjects 로 과목 id 를 얻고, list_units / list_questions / get_learning_summary 로 문항과 학습 기록을 읽으세요. 자료가 올라온 과목은 list_sources / search_sources(하이브리드 검색) / get_source 로 원자료 조각을 읽고 근거로 삼으세요. 새 과목이 필요하면 create_subject(관리자, 1시간 5개) 로 만들고 제한 과목은 grant_member 로 사용자를 추가하세요. 새 문항을 만들 때는 get_authoring_guide 를 읽고 import_questions(mode=check) 로 검사한 뒤 commit 하세요. 문항은 JSON(questions) 또는 노션·옵시디언에서 쓴 그대로의 문항 마크다운 문서(markdown + subject_id)로 보낼 수 있고, list_questions·get_question 의 format=markdown 응답이 같은 문서 형식입니다. import_questions 는 한 번에 ${IMPORT_BATCH_LIMIT}문항까지이니 더 많으면 나눠서 check→commit 을 반복하세요. 모든 도구 응답 끝에는 server_version 이, 도구 설명 끝에는 "(도구 판 …)" 이 붙습니다. 응답의 server_version 이 그 도구 설명의 도구 판과 다르거나 도구 판이 없거나, list_subjects 응답의 tool_count·tool_names 가 지금 보이는 도구 목록과 다르면 도구 목록이 낡은 것이니, 사용자에게 다음을 알리세요: 먼저 커넥터 설정에서 도구 목록 새로고침(Claude: Refresh tools list, ChatGPT: 커넥터의 Refresh)을 하고 새 대화를 연다. 그래도 옛 목록이면 그때 커넥터를 제거하고 다시 추가한다. 레슨·키워드 요약은 get_authoring_guide 의 형식을 읽고 import_content(mode=check 먼저) 로 넣고 export_content 로 꺼냅니다 (관리자 또는 자기 개인 과목 주인만 쓸 수 있습니다). 단원(kind=unit)·원자료(kind=source)도 import_content 로 넣습니다(관리자만, check 먼저). 개념 확인 문항도 기본으로 문항 목록·검색·학습 요약에 포함되며 include_check=false 로 뺍니다. list_subjects 의 path("<대분류>/<과목>", 대분류 없으면 etc)는 과목의 키워드 경로, list_units 의 slug_path 는 단원의 키워드 경로이며(아직 채우지 않았으면 null) 주소가 아닙니다. path 로 URL 을 만들지 말고, 링크는 응답의 app_link·print_url 칸에 있는 것만 쓰세요. 응답 형식은 v2 (저장함 내보내기 mcquiz-saved-export v2 와 같은 문항 모양) 입니다.`;
+  "mcquiz 는 객관식 퀴즈 앱입니다. 먼저 list_subjects 로 과목 id 를 얻으세요. 문항·학습 기록은 list_units / list_questions / get_question / get_learning_summary 로, 원자료는 list_sources / search_sources / get_source 로 읽고, 문항·레슨·요약을 넣을 때는 get_authoring_guide 를 읽은 뒤 import_questions / import_content 로 검사하고 저장합니다. 지금 규칙(기본값·한도·권한·순서)은 list_subjects 와 get_authoring_guide 응답의 rules 에 있고, 이 안내와 도구 설명보다 우선합니다. 도구 설명 끝의 \"(도구 판 …)\" 이 응답 끝 줄의 tool_surface 와 다르거나 없으면 도구 목록이 낡은 것이니, 사용자에게 커넥터의 도구 목록 새로고침 뒤 새 대화를 열라고 알리세요.";
 
 /** 도구가 받는 것: 토큰 사용자와 세 컨텍스트의 공개 API. appHost 는 app_link 를 만들 때 쓴다 */
 /** Access 공개 API 중 도구가 쓰는 부분 */
@@ -82,8 +127,9 @@ export const fail = (msg: string): ToolResult => ({ content: [{ type: "text", te
 
 /**
  * 응답 끝 판 한 줄. 스스로 설명한다 — 낡은 클라이언트는 새 지시문·설명을 캐시하지 않았으므로(2.9.0 이하는 도구 판도 없다) 이 줄만 보고도 판단하게.
+ * 도구 판은 server_version 이 아니라 tool_surface 와 비교한다 (규칙·동작만 바뀐 판에서는 둘이 다르다).
  */
-export const SERVER_VERSION_LINE = `server_version: ${SERVER_VERSION} — 도구 설명 끝의 "(도구 판 …)" 이 이 값과 다르거나 없으면 도구 목록이 낡은 것입니다. 사용자에게 커넥터의 도구 목록 새로고침(Claude: Refresh tools list / ChatGPT: 커넥터 Refresh) 뒤 새 대화를 열라고 알려 주세요.`;
+export const SERVER_VERSION_LINE = `server_version: ${SERVER_VERSION} · tool_surface: ${TOOL_SURFACE} — 도구 설명 끝의 "(도구 판 …)" 이 tool_surface 와 다르거나 없으면 도구 목록이 낡은 것입니다. 사용자에게 커넥터의 도구 목록 새로고침(Claude: Refresh tools list / ChatGPT: 커넥터 Refresh) 뒤 새 대화를 열라고 알려 주세요. 규칙은 list_subjects 응답의 rules 가 최신이며 도구 설명보다 우선합니다.`;
 
 /**
  * 도구 처리기가 돌려준 응답(인증 실패·시간 초과 포함) 끝에 판 한 줄을 따로 덧붙인다 (register.ts 가 감싼다). 첫 content(JSON 객체·배열·문서)는
@@ -137,7 +183,7 @@ const listSubjects = defineTool({
   annotations: READ_ONLY,
   title: "과목 목록",
   description:
-    "내가 볼 수 있는 과목과 문항 수(subjects). 다른 도구의 subject_id 는 여기서 얻는다. 과목마다 주소 키워드 slug, 대분류 category({name, slug} 또는 null), path(과목의 키워드 경로 \"<대분류 키워드>/<과목 키워드>\", 대분류 없으면 etc, 키워드가 비면 null — 주소가 아니니 URL 을 만들지 않는다). 서버 정보(server_version, tool_count, tool_names)도 함께 돌려준다 — server_version 이 이 설명 끝의 도구 판과 다르거나 도구 판이 없거나 지금 보이는 도구 수와 tool_count 가 다르면 도구 목록이 낡은 것이다 — 먼저 커넥터 설정에서 도구 목록 새로고침(Claude: Refresh tools list, ChatGPT: 커넥터의 Refresh)을 하고 새 대화를 연다. 그래도 옛 목록이면 그때 커넥터를 제거하고 다시 추가한다. (응답 형식 v2)",
+    "내가 볼 수 있는 과목과 문항 수(subjects). 다른 도구의 subject_id 는 여기서 얻는다. 과목마다 주소 키워드 slug, 대분류 category({name, slug} 또는 null), path(과목의 키워드 경로). 서버 정보(server_version, tool_surface, tool_count, tool_names)와 지금 규칙(rules)도 함께 돌려준다 — 처음 한 번 부르고 rules 를 따른다. (응답 형식 v2)",
   inputSchema: z.object({}),
   async run(ctx) {
     // 문항 수는 과목 수와 상관없이 조회 한 번 (과목마다 RPC 를 부르면 58개가 한꺼번에 나갔다, 2026-12-26 성능 점검)
@@ -150,7 +196,7 @@ const listSubjects = defineTool({
         return { id: s.id, name: s.name, visibility: s.visibility, question_count: counts.get(s.id) ?? 0, slug: s.slug ?? null, category: c ? { name: c.name, slug: c.slug ?? null } : null, path: pathOfSubject(s, cats) };
       })
       .sort((a, b) => a.name.localeCompare(b.name, "ko"));
-    return json({ ...serverInfo(), subjects: rows });
+    return json({ ...serverInfo(), rules: SERVER_RULES, subjects: rows });
   },
 });
 
@@ -190,7 +236,7 @@ const listQuestions = defineTool({
   annotations: READ_ONLY,
   title: "문항 목록",
   description:
-    "문항 원문(질문·선지·정답·해설·근거)과 내 기록(my_record). filter: all | unsolved(안 푼 것) | wrong(틀림) | repeat(2회 이상 틀림) | confused(헷갈림) | saved(직접 저장) | weak(틀림·헷갈림·저장 중 하나). unit_id 를 주면 그 단원과 하위 단원만. 많이 틀린 순. 개념 확인 문항(레슨 안 확인용)도 기본으로 들어가고 include_check=false 면 뺀다. format=markdown 은 문항 마크다운 문서(고쳐서 import_questions 의 markdown 으로 그대로 다시 넣을 수 있다) + 끝에 '## 풀이 기록' 절. (응답 형식 v2: 저장함 내보내기와 같은 문항 모양)",
+    "문항 원문(질문·선지·정답·해설·근거)과 내 기록(my_record). filter: all | unsolved(안 푼 것) | wrong(틀림) | repeat(2회 이상 틀림) | confused(헷갈림) | saved(직접 저장) | weak(틀림·헷갈림·저장 중 하나). unit_id 를 주면 그 단원과 하위 단원만. 많이 틀린 순. include_check 는 개념 확인 문항(레슨 안 확인용) 포함 여부. format=markdown 은 문항 마크다운 문서 + 끝에 '## 풀이 기록' 절. (응답 형식 v2: 저장함 내보내기와 같은 문항 모양)",
   inputSchema: z.object({
     subject_id: z.string().uuid(),
     unit_id: z.string().uuid().optional(),
@@ -198,7 +244,7 @@ const listQuestions = defineTool({
     limit: z.number().int().min(1).max(200).default(50),
     offset: z.number().int().min(0).default(0),
     format: z.enum(["json", "markdown"]).default("json"),
-    include_check: z.boolean().default(true).describe("개념 확인 문항도 포함 (기본 true, false 면 뺌)"),
+    include_check: z.boolean().default(true).describe("개념 확인 문항 포함 여부"),
   }),
   async run(ctx, { subject_id, unit_id, filter, limit, offset, format, include_check }) {
     // 조회 오류(allRows 가 던진다)를 예외로 올리지 않고 도구 오류로 돌려준다
@@ -248,7 +294,7 @@ const searchQuestions = defineTool({
   name: "search_questions",
   annotations: READ_ONLY,
   title: "문항 검색",
-  description: "질문문·해설에서 글자 검색. 새 문항을 내기 전 중복 확인용. 개념 확인 문항도 기본으로 포함하고 include_check=false 면 뺀다. (응답 형식 v2)",
+  description: "질문문·해설에서 글자 검색. 새 문항을 내기 전 중복 확인용. include_check 는 개념 확인 문항 포함 여부. (응답 형식 v2)",
   inputSchema: z.object({ subject_id: z.string().uuid(), query: z.string().min(2).max(200), limit: z.number().int().min(1).max(50).default(20), include_check: z.boolean().default(true) }),
   async run(ctx, { subject_id, query, limit, include_check }) {
     const [hits, units] = await Promise.all([ctx.catalog.searchQuestions(subject_id, query, limit, include_check), ctx.catalog.listUnits(subject_id)]);
@@ -260,7 +306,7 @@ const getLearningSummary = defineTool({
   name: "get_learning_summary",
   annotations: READ_ONLY,
   title: "학습 기록 분석 자료",
-  description: "출제·분석용 Markdown. 단원별 오답 표와 약한 문항(틀림·헷갈림·저장)을 많이 틀린 순으로 담는다. 앱의 '저장함 내보내기'와 같은 내용. 개념 확인 문항도 기본으로 범위·약한 문항에 포함하고 include_check=false 면 뺀다. (응답 형식 v2)",
+  description: "출제·분석용 Markdown. 단원별 오답 표와 약한 문항(틀림·헷갈림·저장)을 많이 틀린 순으로 담는다. 앱의 '저장함 내보내기'와 같은 내용. include_check 는 개념 확인 문항 포함 여부. (응답 형식 v2)",
   inputSchema: z.object({ subject_id: z.string().uuid(), unit_id: z.string().uuid().optional(), top: z.number().int().min(1).max(300).default(60), include_check: z.boolean().default(true) }),
   async run(ctx, { subject_id, unit_id, top, include_check }) {
     const r = await ctx.learning.learningSummary(subject_id, unit_id ?? null, top, include_check);
@@ -272,10 +318,12 @@ const getAuthoringGuide = defineTool({
   name: "get_authoring_guide",
   annotations: READ_ONLY,
   title: "출제 형식 안내",
-  description: "새 문항을 만들 때 지켜야 할 형식(JSON, 또는 노션·옵시디언에서 쓴 그대로 보내는 문항 마크다운 문서)과 규칙, 그리고 과목의 기존 단원 경로 목록. 끝에 레슨(mcquiz-lesson v1)·키워드 요약(mcquiz-summary v1) 문서 형식도 있다. 출제·반입 전에 한 번 읽는다. (반입 형식 v2)",
+  description: "새 문항을 만들 때 지켜야 할 형식(JSON, 또는 노션·옵시디언에서 쓴 그대로 보내는 문항 마크다운 문서)과 규칙, 그리고 과목의 기존 단원 경로 목록. 끝에 레슨(mcquiz-lesson v1)·키워드 요약(mcquiz-summary v1)·단원·원자료 문서 형식도 있다. 다음 content 에 지금 규칙(rules)을 JSON 으로 함께 돌려준다. (반입 형식 v2)",
   inputSchema: z.object({ subject_id: z.string().uuid().optional() }),
   async run(ctx, { subject_id }) {
-    return text((await ctx.catalog.authoringGuide(subject_id)) + contentGuide({ lesson: LESSON_FORMAT, summary: SUMMARY_FORMAT }));
+    const guide = text((await ctx.catalog.authoringGuide(subject_id)) + contentGuide({ lesson: LESSON_FORMAT, summary: SUMMARY_FORMAT }));
+    // 안내 글은 그대로 두고 지금 규칙을 따로 붙인다 (Q-37: 응답은 캐시되지 않는다)
+    return { content: [...guide.content, ...json({ rules: SERVER_RULES }).content] };
   },
 });
 
@@ -292,7 +340,7 @@ const importQuestions = defineTool({
   annotations: WRITE({ destructive: true, idempotent: false }),
   title: "문항 넣기",
   description:
-    `문항을 과목에 넣는다 (관리자만). 둘 중 하나로 보낸다: questions = 문항 JSON 배열(v1) 또는 { format: \"mcquiz-questions\", version: 2, questions: [...] } (v2) — 각 문항의 subject 와 unit_path 로 과목·단원이 정해진다. 또는 markdown = 문항 마크다운 문서(노션·옵시디언에서 쓴 그대로, get_authoring_guide 참고) + subject_id(list_subjects 로 id 를 먼저 얻는다) — 단원은 문서의 '## 단원 > 소단원' 줄로 정해진다. 둘 다 보내면 오류. mode=check 는 형식 검사·중복 확인 결과만 돌려주고 아무것도 바꾸지 않는다(문서 오류는 problems 에 '#문항번호: N번째 줄: …'). mode=commit 은 실제로 넣는다. 항상 check 를 먼저 하라. 한 번에 ${IMPORT_BATCH_LIMIT}문항까지 — 더 많으면 나눠서 여러 번 check→commit 한다 (넘으면 check·commit 모두 아무것도 하지 않고 오류). 없는 소단원은 만들어진다. 같은 단원·같은 질문문이면 덮어쓰는데, 보내지 않은 선택 항목(JSON 에 키가 없는 hint·topic·tags·trap_types·source_quote·source_page·points·difficulty, 문서의 메타에 없는 항목)은 기존 값을 그대로 둔다 (null 을 보내면 지운다).`,
+    `문항을 과목에 넣는다. 둘 중 하나로 보낸다: questions = 문항 JSON 배열(v1) 또는 { format: \"mcquiz-questions\", version: 2, questions: [...] } (v2) — 각 문항의 subject 와 unit_path 로 과목·단원이 정해진다. 또는 markdown = 문항 마크다운 문서(노션·옵시디언에서 쓴 그대로, get_authoring_guide 참고) + subject_id(list_subjects 로 id 를 먼저 얻는다) — 단원은 문서의 '## 단원 > 소단원' 줄로 정해진다. 둘 다 보내면 오류. mode=check 는 형식 검사·중복 확인 결과만 돌려주고(문서 오류는 problems 에 '#문항번호: N번째 줄: …'), mode=commit 은 실제로 넣는다. 한도·순서·덮어쓰기 규칙은 rules 참고.`,
   inputSchema: z.object({
     questions: importInput.optional(),
     markdown: z.string().min(1).max(2_000_000).optional().describe("문항 마크다운 문서 (questions 대신). subject_id 가 필요하다"),
@@ -406,17 +454,13 @@ const getSource = defineTool({
   },
 });
 
-/** 이름으로 찾는 도구 (테스트·문서용) */
-/** create_subject 제한: 최근 1시간에 만들어진 과목 수 (AI 가 폭주해 과목을 양산하지 못하게 — D-019) */
-export const SUBJECT_CREATE_LIMIT_PER_HOUR = 5;
-
 const createSubjectTool = defineTool({
   name: "create_subject",
   annotations: WRITE({ destructive: false, idempotent: true }),
   title: "과목 만들기",
-  description: `새 과목을 만든다 (관리자만). 같은 이름이 이미 있으면 그 과목을 돌려준다. 1시간에 ${SUBJECT_CREATE_LIMIT_PER_HOUR}개까지. visibility: public(로그인 사용자 모두) / restricted(멤버만 — grant_member 로 추가). (응답 형식 v2)`,
+  description: `새 과목을 만든다(created: true), 또는 같은 이름의 기존 과목을 돌려준다(created: false). visibility: public(로그인 사용자 모두) / restricted(멤버만 — grant_member 로 추가). 권한·한도·이름 규칙은 rules 참고. (응답 형식 v2)`,
   inputSchema: z.object({
-    name: z.string().min(1).max(80).describe("과목 이름 (docs/glossary 의 과목 이름 규칙: 영어 과정은 영어 표기)"),
+    name: z.string().min(1).max(80).describe("과목 이름"),
     visibility: z.enum(["public", "restricted"]).default("restricted"),
   }),
   async run(ctx, { name, visibility }) {
@@ -442,7 +486,7 @@ const grantMemberTool = defineTool({
   name: "grant_member",
   annotations: WRITE({ destructive: false, idempotent: true }),
   title: "과목 멤버 추가",
-  description: "제한(restricted) 과목을 볼 수 있는 사용자를 이메일로 추가한다 (관리자만). 그 이메일로 먼저 가입돼 있어야 한다. (응답 형식 v2)",
+  description: "제한(restricted) 과목을 볼 수 있는 사용자를 이메일로 추가하고 subject_id·user_id·email 을 돌려준다. 권한은 rules 참고. (응답 형식 v2)",
   inputSchema: z.object({ subject_id: z.string().uuid(), email: z.string().email() }),
   async run(ctx, { subject_id, email }) {
     if (!ctx.user.isAdmin) return fail("멤버 추가는 관리자 계정만 할 수 있습니다.");
@@ -524,13 +568,13 @@ const importContentTool = defineTool({
   name: "import_content",
   annotations: WRITE({ destructive: true, idempotent: false }),
   title: "레슨·요약·단원·원자료 넣기",
-  description: `학습 내용을 종류(kind)별로 넣는다. 지원 kind: ${kindList(IMPORT_KIND_NAMES)}. 모르는 kind 는 아무것도 하지 않고 목록과 함께 거부한다. lesson(레슨)·summary(키워드 요약) 형식은 get_authoring_guide 끝에 있고, 관리자이거나 자기 개인 과목의 주인만 쓸 수 있다(권한은 DB 가 판정하며 다른 사람 과목은 존재 여부와 상관없이 같은 거부 문구). unit(단원 만들기)·source(원자료 등록)는 관리자만 쓴다. keywords 는 lesson·summary 와 같은 권한이다. documents = 문서 목록(각각 마크다운 문자열 또는 JSON 객체, 최대 ${CONTENT_IMPORT_MAX_DOCS}편, 합계 3MB, 레슨·요약은 한 편 200KB). 문서에 subject_id 가 없으면 subject_id 인자를 쓴다(unit·source 는 인자 필수). mode=check 는 검사만 하고 아무것도 바꾸지 않는다. mode=commit 은 먼저 전부 검사해 하나라도 틀리면 아무것도 저장하지 않고, 통과하면 저장한다. 항상 check 를 먼저 하라. lesson·summary 는 단원을 새로 만들지 않고 문서마다 따로(각자 한 트랜잭션) 저장하며, 일부만 실패하면 실패한 문서만 다시 보내라(이미 저장된 문서를 다시 보내면 version 이 오르고 학습자 진도가 잘릴 수 있다). 같은 단원·트랙의 레슨을 다시 넣으면 갱신된다(version 증가). 요약은 과목·트랙당 한 편을 덮어쓴다. 그림은 지원하지 않는다. kind=keywords: 단원 키워드만 고친다. 문서 한 편 = 단원 하나 이상 (요약 units 항목 모양 { unit_path, keywords: [{term, desc, star, level, source}], wrap_up } 또는 '## 단원 경로' 로 시작하는 요약 마크다운; ★★ 는 level 2). 단원마다 자기 요약 행(단원별 행)에 저장하므로 과목 요약이 커도 단원 행마다 200KB 안에 든다. 보낸 단원의 키워드 목록은 통째로 교체되고(보내지 않은 키워드는 사라진다) wrap_up 은 보냈을 때만 바뀐다(JSON 에서 null 이면, 마크다운에서는 빈 '### 마무리' 면 지움). 알 수 없는 키와 기존 행의 status 는 그대로이고, 없는 단원 행은 문서의 status(기본 published)로 만든다. 과목 요약(kind=summary 로 넣은 전체 요약)의 결론·마무리·다른 단원은 건드리지 않으며, 같은 단원이 그 안에 이미 있으면 화면에 두 번 보이므로 거부한다(반대로 단원별 행이 있는 과목에 kind=summary 를 넣는 것도 거부). 한 호출의 단원은 한 번에 모두 저장되거나 모두 안 되며, 같은 단원이 두 번 나오거나 키워드가 빈 단원이 있으면 거부한다. check 는 단원별 create/replace 와 전후 키워드 수(before/after)를 알려 준다. commit 이 읽은 행을 저장 직전에 다시 확인해 그 사이 바뀌었으면 "다시 check 하세요" 로 막지만, 확인과 저장 사이의 아주 짧은 틈과 check~commit 사이의 변경은 막지 못한다(commit 직전에 다시 check). kind=unit: 문서 = { unit_path: "04 컴파일 > 01 컴파일러" 또는 배열 } 또는 그 경로 문자열. 경로의 없는 단원만 위에서부터 만들고 있으면 그대로 둔다(다시 보내도 결과가 같다). 순서는 보낸 순서(번호가 있으면 번호). kind=source: 문서 = 마크다운 원자료, 머리말에 title(필수)·unit_path(선택, 기존 단원과 맞아야 함)·url(선택). 같은 과목·같은 제목은 기존 자료를 교체한다(check 응답의 action 이 create/replace). 본문에 목차처럼 보이는 줄이 있어도 단원은 만들어지지 않는다. 원자료는 한 번에 10편 이하를 권한다(시간 제한을 넘으면 남은 문서는 건너뛰고 failed 로 알린다). embed=true 일 때만 본문을 임베딩한다(본문이 외부 OpenAI 로 나가고 비용이 든다, 기본 false). 시간 제한 안에서 하고 남은 조각 수를 응답(remaining_chunks)에 적는다. (응답 형식 v2)`,
+  description: "학습 내용(레슨·키워드 요약·단원·원자료 등)을 종류(kind)별로 넣는다. documents = 문서 목록(각각 마크다운 문자열 또는 JSON 객체). 문서에 subject_id 가 없으면 subject_id 인자를 쓴다. mode=check 는 검사만 하고 아무것도 바꾸지 않으며 문서별 결과(report)를, mode=commit 은 저장하고 saved·failed·results 를 돌려준다. 지원 kind·권한·한도·순서는 rules, kind 마다 문서 형식과 동작은 get_authoring_guide 끝에 있다. (응답 형식 v2)",
   inputSchema: z.object({
-    kind: z.string().min(1).max(60).describe(`종류. 지원: ${kindList(IMPORT_KIND_NAMES)}`),
+    kind: z.string().min(1).max(60).describe("종류 (예: lesson, summary). 지원 목록은 rules"),
     documents: z.array(z.union([z.string().min(1), z.record(z.string(), z.unknown())])).min(1).max(CONTENT_IMPORT_MAX_DOCS),
     subject_id: z.string().uuid().optional().describe("문서에 subject_id 가 없을 때 쓸 과목 id (list_subjects). kind=unit·source 는 필수"),
     mode: z.enum(["check", "commit"]).default("check"),
-    embed: z.boolean().optional().describe("kind=source 에서만: true 면 등록 뒤 임베딩(본문이 OpenAI 로 나가고 비용이 듦). 기본 false"),
+    embed: z.boolean().optional().describe("kind=source 에서만: true 면 등록 뒤 본문을 임베딩한다"),
   }),
   async run(ctx, { kind, documents, subject_id, mode, embed }) {
     if (!isOwn(IMPORT_KINDS, kind)) return unknownKind(kind, IMPORT_KIND_NAMES);
@@ -544,9 +588,9 @@ const exportContentTool = defineTool({
   name: "export_content",
   annotations: READ_ONLY,
   title: "레슨·요약 꺼내기",
-  description: `과목의 레슨(kind=lesson) 또는 키워드 요약(kind=summary)을 본문만 꺼낸다 (초안 포함, 그림·풀이 기록 없음). 지원 kind: ${kindList([...CURRICULUM_KINDS])}. unit·source 는 꺼내지 않고 list_units·get_source 를 쓰라고 안내하며, 모르는 kind 는 목록과 함께 거부한다. 관리자이거나 자기 개인 과목의 주인만 쓸 수 있고, 그 밖에는 과목이 있든 없든 같은 거부 문구가 나온다. format=md 면 items[].content 가 문서 문자열, json 이면 문서 객체이며 import_content 의 documents 로 그대로 다시 넣을 수 있다. 응답의 print_url 은 브라우저에서 열어 "PDF 로 저장" 하는 인쇄 화면 주소다. 한 번에 본문 합계 3MB 까지 — 넘으면 거부하니 limit·offset 으로 나눠 받는다. (응답 형식 v2)`,
+  description: `과목의 레슨(kind=lesson) 또는 키워드 요약(kind=summary)을 본문만 꺼낸다 (초안 포함, 그림·풀이 기록 없음). format=md 면 items[].content 가 문서 문자열, json 이면 문서 객체이며 import_content 의 documents 로 그대로 다시 넣을 수 있다. 응답의 print_url 은 브라우저에서 열어 "PDF 로 저장" 하는 인쇄 화면 주소, next_offset 은 다음 쪽 offset(없으면 null). 권한·한도는 rules 참고. (응답 형식 v2)`,
   inputSchema: z.object({
-    kind: z.string().min(1).max(60).describe(`종류. 지원: ${kindList([...CURRICULUM_KINDS])}`),
+    kind: z.string().min(1).max(60).describe("종류: lesson 또는 summary"),
     subject_id: z.string().uuid(),
     format: z.enum(["md", "json"]).default("md"),
     offset: z.number().int().min(0).default(0),
@@ -601,6 +645,6 @@ export const TOOL_NAMES = Object.keys(tools) as ToolName[];
 export const TOOL_LIST: AnyToolDef[] = Object.values(tools);
 
 /** 서버 정보 (M7): 도구 수·이름은 등록하는 목록(TOOL_LIST) 그대로에서 만든다 */
-export function serverInfo(): { server_version: string; tool_count: number; tool_names: string[] } {
-  return { server_version: SERVER_VERSION, tool_count: TOOL_LIST.length, tool_names: TOOL_LIST.map((t) => t.name) };
+export function serverInfo(): { server_version: string; tool_surface: string; tool_count: number; tool_names: string[] } {
+  return { server_version: SERVER_VERSION, tool_surface: TOOL_SURFACE, tool_count: TOOL_LIST.length, tool_names: TOOL_LIST.map((t) => t.name) };
 }
