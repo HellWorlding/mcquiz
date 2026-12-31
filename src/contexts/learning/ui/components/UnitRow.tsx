@@ -32,29 +32,13 @@ const pctOf = (c: number, n: number) => (n ? Math.round((c / n) * 100) : 0);
 /** 회독 표시를 그릴 것이 있는가 (한 번도 안 풀었으면 없음) */
 const hasRound = (info: RoundInfo | undefined): info is RoundInfo => !!info && (info.rounds > 0 || info.progressed > 0 || !!info.partial);
 
-/** 폰: 끝난 회독마다 "1회독 ✓ 17/20 85%" 칩. 진행 중 회독은 아래 줄(RoundNext). 일부만 담은 세션은 "일부 3/10" */
-function RoundBadge({ info }: { info: RoundInfo | undefined }) {
+/** 일부만 담은 세션의 진행 칩 "일부 3/10" (기록 진행이 0 일 때만) */
+function PartialChip({ info, className }: { info: RoundInfo; className: string }) {
   const t = useT();
-  if (!hasRound(info)) return null;
-  const showPartial = info.progressed === 0 && !!info.partial;
-  if (!info.perRound.length && !showPartial) return null;
-  // PC 는 끝난 회독을 막대(RoundBars)로 보이므로, 일부 진행 칩이 없으면 이 칸을 통째로 숨긴다 (빈 칸 간격 방지)
+  if (info.progressed > 0 || !info.partial) return null;
   return (
-    <span className={`flex flex-wrap justify-end gap-1 ${showPartial ? "" : "md:hidden"}`}>
-      {info.perRound.map((r) => {
-        const pct = pctOf(r.correct, r.n);
-        const tone = accTone(pct);
-        return (
-          <span key={r.round} className={`badge md:hidden ${tone.chip}`} title={t("start.round_acc_title")}>
-            {t("start.round_done_mark", { k: r.round, c: r.correct, n: r.n, pct })}
-          </span>
-        );
-      })}
-      {showPartial && info.partial && (
-        <span className="badge bg-accent-soft text-accent" title={t("start.round_part_title")}>
-          {t("start.round_part", { p: info.partial.answered, n: info.partial.covered })}
-        </span>
-      )}
+    <span className={`badge bg-accent-soft text-accent ${className}`} title={t("start.round_part_title")}>
+      {t("start.round_part", { p: info.partial.answered, n: info.partial.covered })}
     </span>
   );
 }
@@ -101,20 +85,37 @@ function RoundBars({ info }: { info: RoundInfo | undefined }) {
   );
 }
 
-/** 진행 중 회독 줄: "2회독 중 6/18 · 남은 12문항" + 남은 문항 풀기 (PC 는 막대가 진행을 보이므로 "남은 N문항" 만) */
-function RoundNext({ info, subjectId, unitId, indent }: { info: RoundInfo | undefined; subjectId: string; unitId: string; indent: number }) {
+/**
+ * 회독 둘째 줄. 폰: 끝난 회독 칩 "1회독 ✓ 17/20 85%" + "2회독 중 6/18 · 남은 12문항" + 남은 문항 풀기 (제목 줄을 좁히지 않게 따로).
+ * PC: 끝난·진행 회독은 첫 줄 막대(RoundBars)가 보이므로 "남은 N문항" + 버튼만. 회독 기록이 없으면 줄이 없다
+ */
+function RoundLine({ info, subjectId, unitId, indent }: { info: RoundInfo | undefined; subjectId: string; unitId: string; indent: number }) {
   const t = useT();
-  if (!info || info.progressed === 0 || info.remaining === 0) return null;
+  if (!hasRound(info)) return null;
+  const next = info.progressed > 0 && info.remaining > 0;
   const k = info.rounds + 1;
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pb-1 text-sm tabular-nums" style={{ paddingLeft: indent }}>
-      <span className="min-w-0 text-accent">
-        <span className="md:hidden">{t("start.round_in", { k, p: info.progressed, n: info.total })} · </span>
-        {t("start.round_left", { n: info.remaining })}
-      </span>
-      <Link href={remainingRoundHref(subjectId, unitId, info.rounds)} prefetch={false} className="btn-secondary btn-sm min-h-11" title={t("start.round_left_go_title", { k })}>
-        {t("start.round_left_go")}
-      </Link>
+    <div className={`flex flex-wrap items-center gap-x-2 gap-y-1 pb-1 text-sm tabular-nums ${next ? "" : "md:hidden"}`} style={{ paddingLeft: indent }}>
+      {info.perRound.map((r) => {
+        const pct = pctOf(r.correct, r.n);
+        return (
+          <span key={r.round} className={`badge md:hidden ${accTone(pct).chip}`} title={t("start.round_acc_title")}>
+            {t("start.round_done_mark", { k: r.round, c: r.correct, n: r.n, pct })}
+          </span>
+        );
+      })}
+      <PartialChip info={info} className="md:hidden" />
+      {next && (
+        <>
+          <span className="min-w-0 text-accent">
+            <span className="md:hidden">{t("start.round_in", { k, p: info.progressed, n: info.total })} · </span>
+            {t("start.round_left", { n: info.remaining })}
+          </span>
+          <Link href={remainingRoundHref(subjectId, unitId, info.rounds)} prefetch={false} className="btn-secondary btn-sm min-h-11" title={t("start.round_left_go_title", { k })}>
+            {t("start.round_left_go")}
+          </Link>
+        </>
+      )}
     </div>
   );
 }
@@ -154,12 +155,12 @@ export function UnitRow({
         ) : (
           <span className="w-6" />
         )}
-        <label className="flex flex-1 cursor-pointer items-center gap-3">
+        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
           <input type="checkbox" className="size-5 accent-accent" checked={isOn} onChange={() => onToggle(node)} />
-          <span className={isOn ? "font-semibold" : ""}>{unitLabel(node.no, node.title)}</span>
+          <span className={`min-w-0 flex-1 break-words ${isOn ? "font-semibold" : ""}`}>{unitLabel(node.no, node.title)}</span>
           <PriorityBadge p={node.priority} />
           <span className="ml-auto flex items-center gap-2 text-sm tabular-nums text-muted">
-            <RoundBadge info={info} />
+            {info && <PartialChip info={info} className="hidden md:inline-flex" />}
             <RoundBars info={info} />
             {total.get(node.id) ?? 0}
           </span>
@@ -167,7 +168,7 @@ export function UnitRow({
         {canHide && <HideButton kind="unit" targetId={node.id} name={unitLabel(node.no, node.title)} />}
       </div>
       {/* 펼치기 칸(w-6) + 간격(gap-2) 만큼 들여 체크박스 줄에 맞춘다 */}
-      <RoundNext info={info} subjectId={node.subjectId} unitId={node.id} indent={node.depth * 16 + 32} />
+      <RoundLine info={info} subjectId={node.subjectId} unitId={node.id} indent={node.depth * 16 + 32} />
       {hasKids && open && (
         <ul>
           {node.children.map((c) => (
