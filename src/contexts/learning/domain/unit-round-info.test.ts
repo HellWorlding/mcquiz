@@ -14,7 +14,8 @@ describe("단원 회독 상태 (시작 화면 배지)", () => {
     const info = unitRoundInfo([node("u")], { u: { 2: { n: 3, correct: 0 }, 3: { n: 1, correct: 0 } } }, [], { u: { 1: { n: 4, correct: 3 }, 2: { n: 4, correct: 4 }, 3: { n: 1, correct: 1 } } }).get("u");
     expect(info).toEqual({
       rounds: 2,
-      progressed: 0,
+      progressed: 1,
+      remaining: 3,
       total: 4,
       perRound: [
         { round: 1, correct: 3, n: 4 },
@@ -30,13 +31,34 @@ describe("단원 회독 상태 (시작 화면 배지)", () => {
     expect(info?.perRound).toEqual([]);
   });
 
-  it("단원 전체를 담은 세션만 다음 바퀴 진행으로, 일부만 담은 세션은 partial 로", () => {
-    const counts = { u: { 1: { n: 4, correct: 0 } } };
-    const whole = unitRoundInfo([node("u")], counts, [{ sessionId: "s1", unitId: "u", covered: 4, answered: 2 }], {}).get("u");
-    expect(whole).toMatchObject({ progressed: 2, partial: null });
+  it("18문항 중 17문항만 채점 기록 → 0회독, 1회독 중 17/18 · 남은 1 (세션을 끝냈어도)", () => {
+    const info = unitRoundInfo([node("u")], { u: { 0: { n: 1, correct: 0 }, 1: { n: 17, correct: 0 } } }, [], { u: { 1: { n: 17, correct: 15 } } }).get("u");
+    expect(info).toMatchObject({ rounds: 0, progressed: 17, remaining: 1, total: 18, perRound: [], partial: null });
+  });
+
+  it("1회독을 마치고 2회독 6문항 → 2회독 중 6/18 · 남은 12 (여러 단원을 묶어 풀었든 틀린 것만 다시 풀었든)", () => {
+    const info = unitRoundInfo([node("u")], { u: { 1: { n: 12, correct: 0 }, 2: { n: 5, correct: 0 }, 3: { n: 1, correct: 0 } } }, [], {}).get("u");
+    expect(info).toMatchObject({ rounds: 1, progressed: 6, remaining: 12, total: 18 });
+  });
+
+  it("모든 문항이 같은 횟수면 다음 회독 진행은 0", () => {
+    expect(unitRoundInfo([node("u")], { u: { 2: { n: 4, correct: 0 } } }, [], {}).get("u")).toMatchObject({ rounds: 2, progressed: 0, remaining: 4 });
+  });
+
+  it("기록이 하나도 없는 단원(모두 0회)은 진행 0 — 화면에 아무것도 없다", () => {
+    expect(unitRoundInfo([node("u")], { u: { 0: { n: 5, correct: 0 } } }, [], {}).get("u")).toMatchObject({ rounds: 0, progressed: 0, remaining: 5, partial: null });
+  });
+
+  it("열린 세션 진행이 기록보다 커도 기록을 따른다 (세션에만 있는 답 = 빠진 문항이 남아 보이게)", () => {
+    const counts = { u: { 0: { n: 1, correct: 0 }, 1: { n: 3, correct: 0 } } };
+    const info = unitRoundInfo([node("u")], counts, [{ sessionId: "s1", unitId: "u", covered: 4, answered: 4 }], {}).get("u");
+    expect(info).toMatchObject({ rounds: 0, progressed: 3, remaining: 1, partial: null });
+  });
+
+  it("단원 일부만 담은 열린 세션은 partial 로 (가장 많이 푼 것)", () => {
     const part = unitRoundInfo(
       [node("u")],
-      counts,
+      { u: { 1: { n: 4, correct: 0 } } },
       [
         { sessionId: "s2", unitId: "u", covered: 2, answered: 1 },
         { sessionId: "s3", unitId: "u", covered: 3, answered: 2 },
@@ -46,18 +68,15 @@ describe("단원 회독 상태 (시작 화면 배지)", () => {
     expect(part).toMatchObject({ progressed: 0, partial: { answered: 2, covered: 3 } });
   });
 
-  it("상위 단원은 하위 단원의 문항·세션 진행을 합친다", () => {
+  it("상위 단원은 하위 단원의 풀이 기록을 합친다", () => {
     const tree = [node("p", [node("a", [], 1), node("b", [], 1)])];
     const m = unitRoundInfo(
       tree,
-      { a: { 1: { n: 2, correct: 0 } }, b: { 1: { n: 3, correct: 0 } } },
-      [
-        { sessionId: "s", unitId: "a", covered: 2, answered: 2 },
-        { sessionId: "s", unitId: "b", covered: 3, answered: 1 },
-      ],
+      { a: { 2: { n: 2, correct: 0 } }, b: { 1: { n: 2, correct: 0 }, 2: { n: 1, correct: 0 } } },
+      [],
       { a: { 1: { n: 2, correct: 1 } }, b: { 1: { n: 3, correct: 3 } } },
     );
-    expect(m.get("p")).toEqual({ rounds: 1, progressed: 3, total: 5, perRound: [{ round: 1, correct: 4, n: 5 }], partial: null });
-    expect(m.get("a")).toMatchObject({ rounds: 1, total: 2, progressed: 2 });
+    expect(m.get("p")).toEqual({ rounds: 1, progressed: 3, remaining: 2, total: 5, perRound: [{ round: 1, correct: 4, n: 5 }], partial: null });
+    expect(m.get("a")).toMatchObject({ rounds: 2, total: 2, progressed: 0 });
   });
 });

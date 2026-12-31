@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isBadQuizSessionPath, isSessionId, oldQuizSessionTarget, quizSessionHref, sessionIdOfAddress } from "./quiz-address";
+import { parseQuizParams } from "../domain/quiz";
+import { isBadQuizSessionPath, isSessionId, oldQuizSessionTarget, quizSessionHref, remainingRoundHref, sessionIdOfAddress } from "./quiz-address";
 
 const ID = "0b4f2a3c-1d2e-4f50-8a6b-7c8d9e0f1a2b";
 
@@ -44,5 +45,21 @@ describe("풀이 세션 주소", () => {
     expect(isBadQuizSessionPath(`/quiz/${ID}`)).toBe(false);
     expect(isBadQuizSessionPath("/quiz")).toBe(false);
     expect(isBadQuizSessionPath("/quizzes/x")).toBe(false);
+  });
+});
+
+describe("남은 문항 풀기 주소", () => {
+  it("단원 + under=rounds+1 + 전부·순서대로, 문항 id·개념 확인 없음", () => {
+    const href = remainingRoundHref("S", "U", 1);
+    const [path, qs] = href.split("?");
+    expect(path).toBe("/quiz");
+    const q = Object.fromEntries(new URLSearchParams(qs));
+    expect(q).toEqual({ subject: "S", units: "U", count: "all", order: "seq", under: "2" });
+    const parsed = parseQuizParams(q, 1);
+    expect(parsed).toMatchObject({ scope: { kind: "units", subjectId: "S", unitIds: ["U"] }, filter: "all", under: 2, count: "all" });
+  });
+
+  it("첫 회독 미완(0회독)이면 under=1 = 한 번도 안 푼 문항", () => {
+    expect(remainingRoundHref("S", "U", 0)).toContain("under=1");
   });
 });

@@ -120,6 +120,13 @@ describe("assembleQuiz (옛 resolveQuiz)", () => {
     const r = await resolveQuizIds(deps, { scope: { kind: "subject", subjectId: "S" }, filter: "all", order: { kind: "seq", offset: 0 }, count: 10, difficulty: "hard", under: 2 });
     expect(r).toEqual({ ok: true, data: { ids: ["q5"], total: 1 } });
   });
+  it("남은 문항 풀기(단원 + under=rounds+1): 그 단원에서 풀이 수가 rounds 이하인 문항만", async () => {
+    // 모두 1번 이상 → 1회독. q1·q3 은 2회독도 풀었다 → 남은 것은 q2·q4·q5·q6
+    const stats = [stat("q1", { attemptCount: 2 }), stat("q2", { attemptCount: 1 }), stat("q3", { attemptCount: 2 }), stat("q4", { attemptCount: 1 }), stat("q5", { attemptCount: 1 }), stat("q6", { attemptCount: 1 })];
+    const { deps } = fakeDeps(user, { questions: qs, stats });
+    const r = await resolveQuizIds(deps, { scope: { kind: "units", subjectId: "S", unitIds: ["unitA"] }, filter: "all", order: { kind: "seq", offset: 0 }, count: "all", under: 2 });
+    expect(r).toEqual({ ok: true, data: { ids: ["q2", "q4", "q5", "q6"], total: 4 } });
+  });
   it("L5 약점 섞어 풀기 (D-007 옛 동작): 저장함 + 안 푼 문항으로 채움, count 를 넘지 않음", async () => {
     const stats = [stat("q1", { attemptCount: 1, wrongCount: 1, wrongAfter: true }), stat("q3", { saved: true })];
     const { deps } = fakeDeps(user, { questions: qs, stats });
