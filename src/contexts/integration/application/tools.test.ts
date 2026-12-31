@@ -5,7 +5,9 @@ import type { LearningApi, QuestionStat } from "@/contexts/learning";
 import type { KnowledgeApi, SearchHit } from "@/contexts/knowledge";
 import { parseQuestionDoc } from "@/contexts/catalog";
 import { z } from "zod";
-import { fail, IMPORT_BATCH_LIMIT, json, SERVER_INSTRUCTIONS, SERVER_RULES, SERVER_VERSION, SERVER_VERSION_LINE, serverInfo, text, tools, TOOL_LIST, TOOL_NAMES, TOOL_SURFACE, TOOL_VERSION_TAG, withServerVersion, type ToolContext } from "./tools";
+import { CONTENT_DOC_MAX_BYTES } from "@/contexts/curriculum";
+import { CONTENT_CALL_MAX_BYTES, CONTENT_IMPORT_MAX_DOCS } from "./content-guide";
+import { fail, IMPORT_BATCH_LIMIT, json, SERVER_INSTRUCTIONS, SERVER_RULES, SERVER_VERSION, SERVER_VERSION_LINE, serverInfo, SUBJECT_CREATE_LIMIT_PER_HOUR, text, tools, TOOL_LIST, TOOL_NAMES, TOOL_SURFACE, TOOL_VERSION_TAG, withServerVersion, type ToolContext } from "./tools";
 
 /**
  * MCP 도구는 규칙 없이 세 컨텍스트 공개 API 를 부르고 JSON 으로 바꾼다.
@@ -119,7 +121,7 @@ describe("도구 목록", () => {
     expect(SERVER_INSTRUCTIONS.length).toBeLessThan(800);
   });
   it("응답 끝 줄은 스스로 설명한다 (낡은 클라이언트는 새 지시문·도구 판을 캐시하지 않았다): 한 줄, 판·다르거나 없으면·새로고침·rules 안내", () => {
-    expect(SERVER_VERSION_LINE.startsWith(`server_version: ${SERVER_VERSION} · tool_surface: ${TOOL_SURFACE} — `)).toBe(true);
+    expect(SERVER_VERSION_LINE.startsWith(`tool_surface: ${TOOL_SURFACE} · server_version: ${SERVER_VERSION} — `)).toBe(true);
     expect(SERVER_VERSION_LINE).not.toContain("\n");
     for (const w of ["다르거나 없으면", "도구 목록이 낡은 것", "Refresh tools list", "ChatGPT", "새 대화", "list_subjects", "rules", "우선"]) expect(SERVER_VERSION_LINE).toContain(w);
   });
@@ -131,13 +133,29 @@ describe("도구 목록", () => {
     expect(tools.list_subjects.description).toContain("rules");
   });
   it("Q-37 바뀌는 규칙은 rules 에만: 정책 표지가 도구 설명·매개변수 설명·서버 안내에 없고 SERVER_RULES 에는 있다", () => {
-    // 표지 = rules 로 옮긴 실제 문장의 조각. 설명에 다시 쓰면 캐시된 낡은 설명이 rules 와 어긋난다
-    const markers = ["include_check=", "1시간", "문항까지", "관리자만", "개인 과목의 주인", "check 로 검사", "check 를 먼저", "3MB", "10편", "주소가 아니", "제거하고 다시 추가", "영어 표기", "기본 false"];
-    const surfaces = [SERVER_INSTRUCTIONS, ...TOOL_LIST.map((t) => `${t.name}: ${t.description} ${JSON.stringify(z.toJSONSchema(t.inputSchema))}`)];
-    for (const m of markers) {
-      for (const s of surfaces) expect(s, `"${m}" 가 고정 설명에 있다`).not.toContain(m);
-      expect(SERVER_RULES.some((r) => r.includes(m)), `"${m}" 가 rules 에 없다`).toBe(true);
+    // 표지 = rules 로 옮긴 실제 문장의 조각과 한도 상수. 설명에 다시 쓰면 캐시된 낡은 설명이 rules 와 어긋난다
+    const markers = [
+      "include_check", "관리자", "개인 과목의 주인", "1시간", "check 로 검사", "check 를 먼저", "주소가 아니", "제거하고 다시 추가", "영어 표기", "기본 false", "10편",
+      `${IMPORT_BATCH_LIMIT}문항`, `${SUBJECT_CREATE_LIMIT_PER_HOUR}개`, `${CONTENT_IMPORT_MAX_DOCS}편`, `${CONTENT_CALL_MAX_BYTES / 1024 / 1024}MB`, `${CONTENT_DOC_MAX_BYTES / 1024}KB`,
+    ];
+    // 숫자 + 단위(한도처럼 읽히는 것)도 설명에 두지 않는다. 입력 스키마(zod max)에 묶여 함께 바뀌는 것만 예외로 둔다
+    const quantity = /\d+\s*(문항|개|편|KB|MB|조각|시간)/;
+    const allowed: Record<string, string[]> = { get_source: ["최대 40조각"] };
+    // 매개변수는 이름(include_check 등)이 아니라 설명(description)만 본다
+    const descriptionsOf = (node: unknown): string[] =>
+      Array.isArray(node) ? node.flatMap(descriptionsOf) : node && typeof node === "object" ? Object.entries(node).flatMap(([k, v]) => (k === "description" && typeof v === "string" ? [v] : descriptionsOf(v))) : [];
+    const surfaces: [string, string][] = [
+      ["instructions", SERVER_INSTRUCTIONS],
+      ...TOOL_LIST.map((t): [string, string] => [t.name, [t.title, t.description, ...descriptionsOf(z.toJSONSchema(t.inputSchema))].join(" ")]),
+    ];
+    for (const [name, raw] of surfaces) {
+      const s = (allowed[name] ?? []).reduce((acc, a) => acc.replace(a, ""), raw);
+      for (const m of markers) expect(s, `"${m}" 가 ${name} 의 고정 설명에 있다`).not.toContain(m);
+      expect(quantity.exec(s)?.[0] ?? null, `${name} 설명에 한도처럼 읽히는 숫자`).toBeNull();
     }
+    for (const m of markers) expect(SERVER_RULES.some((r) => r.includes(m)), `"${m}" 가 rules 에 없다`).toBe(true);
+    // 예외는 실제로 쓰이고 있어야 한다 (죽은 예외 방지)
+    for (const [name, list] of Object.entries(allowed)) for (const a of list) expect(tools[name as keyof typeof tools].description).toContain(a);
   });
   it("SERVER_RULES: 한 줄에 규칙 하나 (빈 줄·줄바꿈 없음, 중복 없음), 지원 kind 목록과 한도 상수가 들어 있다", () => {
     expect(SERVER_RULES.length).toBeGreaterThan(10);
@@ -148,7 +166,7 @@ describe("도구 목록", () => {
     }
     expect(new Set(SERVER_RULES).size).toBe(SERVER_RULES.length);
     const all = SERVER_RULES.join(" ");
-    for (const w of [`${IMPORT_BATCH_LIMIT}문항까지`, "lesson, summary, unit, source, keywords", "app_link", "print_url", "include_check=false"]) expect(all).toContain(w);
+    for (const w of [`${IMPORT_BATCH_LIMIT}문항까지`, "lesson, summary, unit, source, keywords", "app_link", "print_url", "include_check=false", "export_content 는 모르는 kind"]) expect(all).toContain(w);
   });
   it("rules 의 import_content 지원 kind 목록은 실제 처리표와 같다 (모르는 kind 거부 문구의 목록)", async () => {
     const r = await tools.import_content.run(ctx(), { kind: "nope", documents: ["x"], mode: "check" });

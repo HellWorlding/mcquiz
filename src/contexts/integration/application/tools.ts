@@ -4,7 +4,7 @@ import type { CurrentUser } from "@/contexts/access";
 import { parseQuestionDoc, subjectAppPath, subjectSlugPath, unitPathOf, unitSlugPathOf, type CatalogApi, type Category, type Question, type Subject, type Unit } from "@/contexts/catalog";
 import { buildSavedExport, exportQuestionJson, questionDocWriter, recordFromStat, LEARNING_FILTERS, type ExportQuestion, type ExportRow, type ExportUnit, type LearningApi, type QuestionStat } from "@/contexts/learning";
 import type { KnowledgeApi } from "@/contexts/knowledge";
-import { LESSON_FORMAT, SUMMARY_FORMAT, printHref, type ContentExport, type ContentImportReport, type ContentKind, type ContentResult, type ImportContentInput, type KeywordsImportInput, type KeywordsImportReport } from "@/contexts/curriculum";
+import { CONTENT_DOC_MAX_BYTES, LESSON_FORMAT, SUMMARY_FORMAT, printHref, type ContentExport, type ContentImportReport, type ContentKind, type ContentResult, type ImportContentInput, type KeywordsImportInput, type KeywordsImportReport } from "@/contexts/curriculum";
 import { byteLength, contentGuide, CONTENT_CALL_MAX_BYTES, CONTENT_IMPORT_MAX_DOCS } from "./content-guide";
 import { importSources, importUnits, type Doc, type KindArgs, type KindOutcome } from "./content-kinds";
 
@@ -20,6 +20,7 @@ import { importSources, importUnits, type Doc, type KindArgs, type KindOutcome }
  *
  * TOOL_SURFACE — 클라이언트가 캐시하는 것이 바뀔 때만 올린다 = 새로고침이 필요한 변화:
  *   도구 추가·삭제·이름, 입력 스키마(매개변수·타입·기본값·zod 설명), annotations, 도구 title·description, SERVER_INSTRUCTIONS.
+ *   설명에 응답 칸 이름을 적어 둔 도구는 그 칸이 바뀌면 설명도 바뀌므로 TOOL_SURFACE 도 올린다.
  *   올리면 M8 스냅숏(tools.test.ts)도 함께 고친다.
  * SERVER_VERSION — 서버가 돌려주는 것·하는 일이 바뀔 때마다 올린다: 응답 모양, 동작, SERVER_RULES 의 문장·한도. TOOL_SURFACE 를 올릴 때도 올린다.
  *   (규칙만 바뀌면 SERVER_VERSION 만 올린다 — 사용자는 새로고침하지 않아도 된다)
@@ -61,12 +62,13 @@ export const SERVER_RULES: readonly string[] = [
   "import_content 의 unit·source 는 관리자만 쓴다.",
   `import_content 지원 kind: ${["lesson", "summary", "unit", "source", "keywords"].join(", ")}. 모르는 kind 는 아무것도 하지 않고 지원 목록과 함께 거부한다. kind 마다 문서 형식·동작은 get_authoring_guide 끝에 있다.`,
   "import_content 는 먼저 mode=check 로 검사한다. mode=commit 도 먼저 전부 검사해 하나라도 틀리면 아무것도 저장하지 않는다.",
-  `import_content 는 한 번에 문서 ${CONTENT_IMPORT_MAX_DOCS}편, 본문 합계 3MB, 레슨·요약은 한 편 200KB 까지.`,
+  `import_content 는 한 번에 문서 ${CONTENT_IMPORT_MAX_DOCS}편, 본문 합계 ${CONTENT_CALL_MAX_BYTES / 1024 / 1024}MB, 레슨·요약은 한 편 ${CONTENT_DOC_MAX_BYTES / 1024}KB 까지.`,
   "import_content 의 lesson·summary commit 은 문서마다 따로 저장한다. 일부만 실패하면 실패한 문서만 다시 보낸다(이미 저장된 문서를 다시 보내면 version 이 오르고 학습자 진도가 잘릴 수 있다).",
   "원자료(kind=source)는 한 번에 10편 이하를 권한다. 시간 제한을 넘으면 남은 문서는 건너뛰고 failed 로 알린다.",
   "import_content 의 embed 는 기본 false 이다. true 면 원자료 본문이 외부 OpenAI 로 나가고 비용이 들며, 시간 제한 안에서 하고 남은 조각 수를 remaining_chunks 로 알린다.",
   "export_content 는 lesson·summary 만 꺼낸다(단원은 list_units, 자료는 list_sources·get_source).",
-  "export_content 는 한 번에 본문 합계 3MB 까지다. 넘으면 거부하니 limit·offset 으로 나눠 받는다.",
+  "export_content 는 모르는 kind 를 아무것도 하지 않고 지원 목록과 함께 거부한다.",
+  `export_content 는 한 번에 본문 합계 ${CONTENT_CALL_MAX_BYTES / 1024 / 1024}MB 까지다. 넘으면 거부하니 limit·offset 으로 나눠 받는다.`,
   "도구 목록이 낡았으면(도구 설명 끝 \"(도구 판 …)\" 이 응답 끝 tool_surface 와 다르거나 없음, 또는 list_subjects 의 tool_names 가 보이는 도구와 다름) 먼저 커넥터 설정에서 도구 목록 새로고침(Claude: Refresh tools list, ChatGPT: 커넥터의 Refresh) 뒤 새 대화를 열고, 그래도 옛 목록이면 커넥터를 제거하고 다시 추가한다.",
 ];
 
@@ -127,9 +129,10 @@ export const fail = (msg: string): ToolResult => ({ content: [{ type: "text", te
 
 /**
  * 응답 끝 판 한 줄. 스스로 설명한다 — 낡은 클라이언트는 새 지시문·설명을 캐시하지 않았으므로(2.9.0 이하는 도구 판도 없다) 이 줄만 보고도 판단하게.
- * 도구 판은 server_version 이 아니라 tool_surface 와 비교한다 (규칙·동작만 바뀐 판에서는 둘이 다르다).
+ * 도구 판은 server_version 이 아니라 tool_surface 와 비교한다 (규칙·동작만 바뀐 판에서는 둘이 다르다). tool_surface 를 맨 앞에 두어,
+ * "server_version 과 도구 판을 비교하라" 는 옛(2.10.0) 안내를 캐시한 클라이언트도 먼저 tool_surface 를 읽게 한다.
  */
-export const SERVER_VERSION_LINE = `server_version: ${SERVER_VERSION} · tool_surface: ${TOOL_SURFACE} — 도구 설명 끝의 "(도구 판 …)" 이 tool_surface 와 다르거나 없으면 도구 목록이 낡은 것입니다. 사용자에게 커넥터의 도구 목록 새로고침(Claude: Refresh tools list / ChatGPT: 커넥터 Refresh) 뒤 새 대화를 열라고 알려 주세요. 규칙은 list_subjects 응답의 rules 가 최신이며 도구 설명보다 우선합니다.`;
+export const SERVER_VERSION_LINE = `tool_surface: ${TOOL_SURFACE} · server_version: ${SERVER_VERSION} — 도구 설명 끝의 "(도구 판 …)" 이 tool_surface 와 다르거나 없으면 도구 목록이 낡은 것입니다. 사용자에게 커넥터의 도구 목록 새로고침(Claude: Refresh tools list / ChatGPT: 커넥터 Refresh) 뒤 새 대화를 열라고 알려 주세요. 규칙은 list_subjects 응답의 rules 가 최신이며 도구 설명보다 우선합니다.`;
 
 /**
  * 도구 처리기가 돌려준 응답(인증 실패·시간 초과 포함) 끝에 판 한 줄을 따로 덧붙인다 (register.ts 가 감싼다). 첫 content(JSON 객체·배열·문서)는
@@ -236,7 +239,7 @@ const listQuestions = defineTool({
   annotations: READ_ONLY,
   title: "문항 목록",
   description:
-    "문항 원문(질문·선지·정답·해설·근거)과 내 기록(my_record). filter: all | unsolved(안 푼 것) | wrong(틀림) | repeat(2회 이상 틀림) | confused(헷갈림) | saved(직접 저장) | weak(틀림·헷갈림·저장 중 하나). unit_id 를 주면 그 단원과 하위 단원만. 많이 틀린 순. include_check 는 개념 확인 문항(레슨 안 확인용) 포함 여부. format=markdown 은 문항 마크다운 문서 + 끝에 '## 풀이 기록' 절. (응답 형식 v2: 저장함 내보내기와 같은 문항 모양)",
+    "문항 원문(질문·선지·정답·해설·근거)과 내 기록(my_record). filter: all | unsolved(안 푼 것) | wrong(틀림) | repeat(2회 이상 틀림) | confused(헷갈림) | saved(직접 저장) | weak(틀림·헷갈림·저장 중 하나). unit_id 를 주면 그 단원과 하위 단원만. 많이 틀린 순. format=markdown 은 문항 마크다운 문서 + 끝에 '## 풀이 기록' 절. (응답 형식 v2: 저장함 내보내기와 같은 문항 모양)",
   inputSchema: z.object({
     subject_id: z.string().uuid(),
     unit_id: z.string().uuid().optional(),
@@ -294,8 +297,8 @@ const searchQuestions = defineTool({
   name: "search_questions",
   annotations: READ_ONLY,
   title: "문항 검색",
-  description: "질문문·해설에서 글자 검색. 새 문항을 내기 전 중복 확인용. include_check 는 개념 확인 문항 포함 여부. (응답 형식 v2)",
-  inputSchema: z.object({ subject_id: z.string().uuid(), query: z.string().min(2).max(200), limit: z.number().int().min(1).max(50).default(20), include_check: z.boolean().default(true) }),
+  description: "질문문·해설에서 글자 검색. 새 문항을 내기 전 중복 확인용. (응답 형식 v2)",
+  inputSchema: z.object({ subject_id: z.string().uuid(), query: z.string().min(2).max(200), limit: z.number().int().min(1).max(50).default(20), include_check: z.boolean().default(true).describe("개념 확인 문항 포함 여부") }),
   async run(ctx, { subject_id, query, limit, include_check }) {
     const [hits, units] = await Promise.all([ctx.catalog.searchQuestions(subject_id, query, limit, include_check), ctx.catalog.listUnits(subject_id)]);
     return json(hits.map((q) => ({ id: q.id, unit_path: unitPathOf(units, q.unitId), no: q.ord, prompt: q.prompt, topic: q.topic })));
@@ -306,8 +309,8 @@ const getLearningSummary = defineTool({
   name: "get_learning_summary",
   annotations: READ_ONLY,
   title: "학습 기록 분석 자료",
-  description: "출제·분석용 Markdown. 단원별 오답 표와 약한 문항(틀림·헷갈림·저장)을 많이 틀린 순으로 담는다. 앱의 '저장함 내보내기'와 같은 내용. include_check 는 개념 확인 문항 포함 여부. (응답 형식 v2)",
-  inputSchema: z.object({ subject_id: z.string().uuid(), unit_id: z.string().uuid().optional(), top: z.number().int().min(1).max(300).default(60), include_check: z.boolean().default(true) }),
+  description: "출제·분석용 Markdown. 단원별 오답 표와 약한 문항(틀림·헷갈림·저장)을 많이 틀린 순으로 담는다. 앱의 '저장함 내보내기'와 같은 내용. (응답 형식 v2)",
+  inputSchema: z.object({ subject_id: z.string().uuid(), unit_id: z.string().uuid().optional(), top: z.number().int().min(1).max(300).default(60), include_check: z.boolean().default(true).describe("개념 확인 문항 포함 여부") }),
   async run(ctx, { subject_id, unit_id, top, include_check }) {
     const r = await ctx.learning.learningSummary(subject_id, unit_id ?? null, top, include_check);
     return r.ok ? text(r.data) : fail(r.error);
@@ -568,7 +571,7 @@ const importContentTool = defineTool({
   name: "import_content",
   annotations: WRITE({ destructive: true, idempotent: false }),
   title: "레슨·요약·단원·원자료 넣기",
-  description: "학습 내용(레슨·키워드 요약·단원·원자료 등)을 종류(kind)별로 넣는다. documents = 문서 목록(각각 마크다운 문자열 또는 JSON 객체). 문서에 subject_id 가 없으면 subject_id 인자를 쓴다. mode=check 는 검사만 하고 아무것도 바꾸지 않으며 문서별 결과(report)를, mode=commit 은 저장하고 saved·failed·results 를 돌려준다. 지원 kind·권한·한도·순서는 rules, kind 마다 문서 형식과 동작은 get_authoring_guide 끝에 있다. (응답 형식 v2)",
+  description: "학습 내용(레슨·키워드 요약·단원·원자료 등)을 종류(kind)별로 넣는다. documents = 문서 목록(각각 마크다운 문자열 또는 JSON 객체). 문서에 subject_id 가 없으면 subject_id 인자를 쓴다. mode=check 는 검사만 하고 아무것도 바꾸지 않으며, mode=commit 은 저장한다. 응답 모양은 kind 마다 다르다. 지원 kind·권한·한도·순서는 rules, kind 마다 문서 형식·동작·응답은 get_authoring_guide 끝에 있다. (응답 형식 v2)",
   inputSchema: z.object({
     kind: z.string().min(1).max(60).describe("종류 (예: lesson, summary). 지원 목록은 rules"),
     documents: z.array(z.union([z.string().min(1), z.record(z.string(), z.unknown())])).min(1).max(CONTENT_IMPORT_MAX_DOCS),

@@ -30,7 +30,7 @@ let loggedRegistration = false;
  * MCP 서버에 도구 15개(TOOL_LIST)를 등록한다. v1 의 11개 + create_subject, grant_member, import_content, export_content (종류 kind 는 tools.ts 의 표로 늘린다 — 이름·개수는 그대로). 응답 형식은 v2.
  * 모든 조회는 사용자 토큰 클라이언트로 하므로 RLS 가 그대로 적용된다 (볼 수 없는 과목은 애초에 안 나온다).
  * 프로세스(서버 인스턴스)마다 처음 한 번 `[mcp] tools registered: 15` 을 남긴다 — 런타임 로그에서 배포된 도구 수를 확인하려고 (F7).
- * 도구 처리기가 돌려준 응답(시간 초과·인증 실패 포함) 끝에 server_version 한 줄을 붙인다 — 도구 설명의 도구 판과 비교해 낡은 도구 목록을 알아챈다.
+ * 도구 처리기가 돌려준 응답(시간 초과·인증 실패 포함) 끝에 판 한 줄(tool_surface · server_version)을 붙인다 — 도구 설명의 도구 판을 tool_surface 와 비교해 낡은 도구 목록을 알아챈다.
  * SDK 가 직접 만드는 프로토콜 오류(입력 검사 실패, 없는 도구 이름)는 처리기를 거치지 않아 이 줄이 붙지 않는다.
  */
 export function registerTools(server: McpServer, makeContext: ToolContextFactory = toolContextFromAuth): void {
