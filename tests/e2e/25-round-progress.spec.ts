@@ -43,8 +43,16 @@ test.describe("25. 단원 줄 회독 진행·남은 문항 풀기", () => {
       const path = await subjectPath("practice", subject.id);
       await page.goto(path);
       await expect(page.getByText(`1회독 중 ${SOLVED}/${N} · 남은 ${N - SOLVED}문항`, { exact: true })).toBeVisible();
-      const go = page.getByRole("link", { name: "남은 문항 풀기", exact: true });
+      // 접근 이름에 단원 이름이 든다 ("<단원> 남은 문항 풀기")
+      const go = page.getByRole("link", { name: new RegExp(`${UNIT} 남은 문항 풀기$`) });
       await expect(go).toBeVisible();
+      // 누르기 전: 주소에 문항 id 가 없고, 화면을 연 것만으로 풀이 세션이 생기지 않는다
+      const href = (await go.getAttribute("href")) ?? "";
+      expect(href).not.toContain("ids=");
+      for (const id of ids) expect(href).not.toContain(id);
+      const sessions = await serviceDb().schema("learning").from("quiz_sessions").select("id", { count: "exact", head: true }).eq("user_id", s.users.user.id).eq("subject_id", subject.id);
+      expect(sessions.error).toBeNull();
+      expect(sessions.count).toBe(0);
       expect((await go.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 

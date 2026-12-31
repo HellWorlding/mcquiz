@@ -37,22 +37,21 @@ function PartialChip({ info, className }: { info: RoundInfo; className: string }
   const t = useT();
   if (info.progressed > 0 || !info.partial) return null;
   return (
-    <span className={`badge bg-accent-soft text-accent ${className}`} title={t("start.round_part_title")}>
+    <span className={`badge bg-accent-soft text-accent ${className}`} title={t("start.round_part_title2")}>
       {t("start.round_part", { p: info.partial.answered, n: info.partial.covered })}
     </span>
   );
 }
 
-/** 가는 막대 하나: "1회독 ▬▬▬ 18/18" */
-function Bar({ label, p, n, fill, title, extra }: { label: string; p: number; n: number; fill: string; title: string; extra?: ReactNode }) {
+/** 가는 막대 하나: "1회독 ▬▬▬ 15/18 83%". width = 막대 채움(%), text = 막대 뒤 글자 */
+function Bar({ label, width, text, fill, title }: { label: string; width: number; text: ReactNode; fill: string; title: string }) {
   return (
     <span className="flex items-center gap-1 whitespace-nowrap" title={title}>
       {label}
       <span aria-hidden className="h-1.5 w-12 overflow-hidden rounded-full bg-border">
-        <span className={`block h-full rounded-full ${fill}`} style={{ width: `${pctOf(p, n)}%` }} />
+        <span className={`block h-full rounded-full ${fill}`} style={{ width: `${width}%` }} />
       </span>
-      {p}/{n}
-      {extra}
+      {text}
     </span>
   );
 }
@@ -67,19 +66,23 @@ function RoundBars({ info }: { info: RoundInfo | undefined }) {
         const pct = pctOf(r.correct, r.n);
         const tone = accTone(pct);
         return (
+          // 끝난 회독: 막대는 가득, 글자는 폰 칩과 같은 정답 수 "{c}/{n} {pct}%"
           <Bar
             key={r.round}
             label={t("start.round_bar", { k: r.round })}
-            p={r.n}
-            n={r.n}
+            width={100}
+            text={
+              <>
+                {r.correct}/{r.n} <span className={tone.text}>{pct}%</span>
+              </>
+            }
             fill={tone.fill}
             title={t("start.round_done_mark", { k: r.round, c: r.correct, n: r.n, pct })}
-            extra={<span className={tone.text}>{pct}%</span>}
           />
         );
       })}
       {info.progressed > 0 && (
-        <Bar label={t("start.round_bar", { k: info.rounds + 1 })} p={info.progressed} n={info.total} fill="bg-accent" title={t("start.round_in", { k: info.rounds + 1, p: info.progressed, n: info.total })} />
+        <Bar label={t("start.round_bar", { k: info.rounds + 1 })} width={pctOf(info.progressed, info.total)} text={`${info.progressed}/${info.total}`} fill="bg-accent" title={t("start.round_in", { k: info.rounds + 1, p: info.progressed, n: info.total })} />
       )}
     </span>
   );
@@ -89,7 +92,7 @@ function RoundBars({ info }: { info: RoundInfo | undefined }) {
  * 회독 둘째 줄. 폰: 끝난 회독 칩 "1회독 ✓ 17/20 85%" + "2회독 중 6/18 · 남은 12문항" + 남은 문항 풀기 (제목 줄을 좁히지 않게 따로).
  * PC: 끝난·진행 회독은 첫 줄 막대(RoundBars)가 보이므로 "남은 N문항" + 버튼만. 회독 기록이 없으면 줄이 없다
  */
-function RoundLine({ info, subjectId, unitId, indent }: { info: RoundInfo | undefined; subjectId: string; unitId: string; indent: number }) {
+function RoundLine({ info, subjectId, unitId, unitName, indent }: { info: RoundInfo | undefined; subjectId: string; unitId: string; unitName: string; indent: number }) {
   const t = useT();
   if (!hasRound(info)) return null;
   const next = info.progressed > 0 && info.remaining > 0;
@@ -111,7 +114,13 @@ function RoundLine({ info, subjectId, unitId, indent }: { info: RoundInfo | unde
             <span className="md:hidden">{t("start.round_in", { k, p: info.progressed, n: info.total })} · </span>
             {t("start.round_left", { n: info.remaining })}
           </span>
-          <Link href={remainingRoundHref(subjectId, unitId, info.rounds)} prefetch={false} className="btn-secondary btn-sm min-h-11" title={t("start.round_left_go_title", { k })}>
+          <Link
+            href={remainingRoundHref(subjectId, unitId, info.rounds)}
+            prefetch={false}
+            className="btn-secondary btn-sm min-h-11"
+            title={t("start.round_left_go_title", { k })}
+            aria-label={t("start.round_left_go_aria", { unit: unitName })}
+          >
             {t("start.round_left_go")}
           </Link>
         </>
@@ -168,7 +177,7 @@ export function UnitRow({
         {canHide && <HideButton kind="unit" targetId={node.id} name={unitLabel(node.no, node.title)} />}
       </div>
       {/* 펼치기 칸(w-6) + 간격(gap-2) 만큼 들여 체크박스 줄에 맞춘다 */}
-      <RoundLine info={info} subjectId={node.subjectId} unitId={node.id} indent={node.depth * 16 + 32} />
+      <RoundLine info={info} subjectId={node.subjectId} unitId={node.id} unitName={unitLabel(node.no, node.title)} indent={node.depth * 16 + 32} />
       {hasKids && open && (
         <ul>
           {node.children.map((c) => (
