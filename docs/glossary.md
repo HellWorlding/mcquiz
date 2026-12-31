@@ -141,8 +141,9 @@
 | 동의 | OAuthConsent | 커넥터 허용 화면 | /oauth/consent |
 | 반입 형식 | ImportFormat | JSON 문항 형식 또는 문항 마크다운 문서(QuestionDoc). MCP `import_questions` 는 `questions`(JSON) 또는 `markdown` + `subject_id`, 1회 100문항 | parse-json, question-doc, get_authoring_guide |
 | 내보내기 형식 | SavedExportFormat | JSON, 또는 마크다운(QuestionDoc + `## 풀이 기록` 절) | export.ts |
-| 서버 버전 | ServerVersion | MCP 서버 버전. 모든 도구 응답 끝 줄(`server_version: …`)과 `list_subjects` 의 `server_version`·`tool_count` 로 알린다. 입력 모양이나 도구 메타데이터가 바뀌면 도구 목록 새로고침(안 되면 커넥터 재추가) | SERVER_VERSION (2.10.0), SERVER_VERSION_LINE |
-| 도구 판 | Tool version tag | 모든 도구 설명 끝에 붙는 `(도구 판 2.10.0)`. 클라이언트가 설명을 캐시하므로, 응답의 서버 버전과 다르거나 없으면 도구 목록이 낡은 것이다 | TOOL_VERSION_TAG |
+| 서버 버전 | ServerVersion | MCP 서버 버전. 응답·동작·지금 규칙이 바뀔 때마다 올린다. 모든 도구 응답 끝 줄(`tool_surface: … · server_version: …`)과 `list_subjects` 의 `server_version` 으로 알린다 | SERVER_VERSION (2.11.0), SERVER_VERSION_LINE |
+| 도구 판 | ToolSurface (`tool_surface`) | 클라이언트가 캐시하는 것(도구 이름·입력 스키마·annotations·도구 설명·서버 안내)의 판. 이것이 바뀔 때만 올리며, 그때만 도구 목록 새로고침(안 되면 커넥터 재추가)이 필요하다. 모든 도구 설명 끝에 `(도구 판 2.11.0)` 으로 붙고, 응답 끝 줄·`list_subjects` 의 `tool_surface` 와 다르거나 없으면 도구 목록이 낡은 것이다 | TOOL_SURFACE, TOOL_VERSION_TAG |
+| 지금 규칙 | ServerRules (`rules`) | 바뀔 수 있는 MCP 정책(기본값·한도·권한·순서·링크 규칙) 목록, 한 줄에 하나. 도구 설명·서버 안내에는 쓰지 않고 `list_subjects`·`get_authoring_guide` 응답에 실어 항상 최신이며, 설명과 다르면 이것이 우선한다 (Q-37) | SERVER_RULES |
 | 도구 힌트 | ToolHints | 도구 성격 표시. MCP ToolAnnotations 의 `readOnlyHint`·`destructiveHint`·`idempotentHint`·`openWorldHint`. 클라이언트가 읽기·쓰기를 가르는 데 쓰고, 권한 판단에는 쓰지 않는다(RLS) | ToolHints, READ_ONLY, WRITE |
 
 ## 6b. Authoring (출제) — 사용자 생성 (D-039, 2026-12-09)

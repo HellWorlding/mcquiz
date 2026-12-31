@@ -4,7 +4,10 @@ import type { CatalogApi, Question, Unit } from "@/contexts/catalog";
 import type { LearningApi, QuestionStat } from "@/contexts/learning";
 import type { KnowledgeApi, SearchHit } from "@/contexts/knowledge";
 import { parseQuestionDoc } from "@/contexts/catalog";
-import { fail, IMPORT_BATCH_LIMIT, json, SERVER_INSTRUCTIONS, SERVER_VERSION, SERVER_VERSION_LINE, serverInfo, text, tools, TOOL_LIST, TOOL_NAMES, TOOL_VERSION_TAG, withServerVersion, type ToolContext } from "./tools";
+import { z } from "zod";
+import { CONTENT_DOC_MAX_BYTES } from "@/contexts/curriculum";
+import { CONTENT_CALL_MAX_BYTES, CONTENT_IMPORT_MAX_DOCS } from "./content-guide";
+import { fail, IMPORT_BATCH_LIMIT, json, SERVER_INSTRUCTIONS, SERVER_RULES, SERVER_VERSION, SERVER_VERSION_LINE, serverInfo, SUBJECT_CREATE_LIMIT_PER_HOUR, text, tools, TOOL_LIST, TOOL_NAMES, TOOL_SURFACE, TOOL_VERSION_TAG, withServerVersion, type ToolContext } from "./tools";
 
 /**
  * MCP 도구는 규칙 없이 세 컨텍스트 공개 API 를 부르고 JSON 으로 바꾼다.
@@ -93,9 +96,10 @@ describe("도구 목록", () => {
     expect(TOOL_LIST.map((t) => t.name)).toEqual(TOOL_NAMES);
     for (const t of TOOL_LIST) expect(t.description).toContain("v2");
   });
-  it("M8 도구 집합 스냅숏: 이름 목록이 바뀌면 이 테스트가 깨진다 → SERVER_VERSION 을 올리고 여기 둘 다 고친다", () => {
-    expect({ version: SERVER_VERSION, names: TOOL_NAMES.join(",") }).toEqual({
-      version: "2.10.0",
+  it("M8 도구 집합 스냅숏: 이름 목록이 바뀌면 이 테스트가 깨진다 → TOOL_SURFACE·SERVER_VERSION 을 올리고 여기 함께 고친다", () => {
+    expect({ version: SERVER_VERSION, surface: TOOL_SURFACE, names: TOOL_NAMES.join(",") }).toEqual({
+      version: "2.11.0",
+      surface: "2.11.0",
       names: "list_subjects,list_units,list_questions,get_question,search_questions,get_learning_summary,get_authoring_guide,import_questions,create_subject,grant_member,list_sources,search_sources,get_source,import_content,export_content",
     });
   });
@@ -108,29 +112,70 @@ describe("도구 목록", () => {
     // search_sources 만 외부(임베딩 제공자)와 닿는다
     expect(TOOL_LIST.filter((t) => t.annotations.openWorldHint).map((t) => t.name)).toEqual(["search_sources"]);
   });
-  it("M7 서버 정보는 등록 목록(TOOL_LIST)에서 만든다", () => {
-    expect(serverInfo()).toEqual({ server_version: SERVER_VERSION, tool_count: TOOL_LIST.length, tool_names: TOOL_LIST.map((t) => t.name) });
+  it("M7 서버 정보는 등록 목록(TOOL_LIST)에서 만든다 (+ 도구 판 tool_surface)", () => {
+    expect(serverInfo()).toEqual({ server_version: SERVER_VERSION, tool_surface: TOOL_SURFACE, tool_count: TOOL_LIST.length, tool_names: TOOL_LIST.map((t) => t.name) });
     expect(serverInfo().tool_count).toBe(15);
-    expect(SERVER_INSTRUCTIONS).toContain("tool_count");
-    expect(SERVER_INSTRUCTIONS).toContain("도구 목록 새로고침");
-    expect(SERVER_INSTRUCTIONS.indexOf("새로고침")).toBeLessThan(SERVER_INSTRUCTIONS.indexOf("제거하고 다시 추가"));
-    expect(SERVER_INSTRUCTIONS).toContain(`${IMPORT_BATCH_LIMIT}문항`);
-    expect(SERVER_INSTRUCTIONS).toContain("server_version");
-    expect(SERVER_INSTRUCTIONS).toContain("도구 판과 다르거나 도구 판이 없거나");
-    // path 는 주소가 아니다: 링크는 app_link·print_url 만
-    expect(SERVER_INSTRUCTIONS).toContain("path 로 URL 을 만들지 말고");
-    expect(SERVER_INSTRUCTIONS).not.toContain("앱 주소용");
   });
-  it("응답 끝 줄은 스스로 설명한다 (낡은 클라이언트는 새 지시문·도구 판을 캐시하지 않았다): 한 줄, 판·다르거나 없으면·새로고침 안내", () => {
-    expect(SERVER_VERSION_LINE.startsWith(`server_version: ${SERVER_VERSION} — `)).toBe(true);
+  it("서버 안내(instructions)는 짧고 안정적: list_subjects 로 시작, 규칙은 응답의 rules 가 우선, 낡은 목록은 도구 판 vs tool_surface", () => {
+    for (const w of ["list_subjects", "get_authoring_guide", "rules", "우선", "도구 판", "tool_surface", "새로고침"]) expect(SERVER_INSTRUCTIONS).toContain(w);
+    expect(SERVER_INSTRUCTIONS.length).toBeLessThan(800);
+  });
+  it("응답 끝 줄은 스스로 설명한다 (낡은 클라이언트는 새 지시문·도구 판을 캐시하지 않았다): 한 줄, 판·다르거나 없으면·새로고침·rules 안내", () => {
+    expect(SERVER_VERSION_LINE.startsWith(`tool_surface: ${TOOL_SURFACE} · server_version: ${SERVER_VERSION} — `)).toBe(true);
     expect(SERVER_VERSION_LINE).not.toContain("\n");
-    for (const w of ["다르거나 없으면", "도구 목록이 낡은 것", "Refresh tools list", "ChatGPT", "새 대화"]) expect(SERVER_VERSION_LINE).toContain(w);
+    for (const w of ["다르거나 없으면", "도구 목록이 낡은 것", "Refresh tools list", "ChatGPT", "새 대화", "list_subjects", "rules", "우선"]) expect(SERVER_VERSION_LINE).toContain(w);
   });
-  it("낡은 도구 목록 알림: 모든 도구 설명 끝에 도구 판, list_subjects 설명도 server_version 비교를 안내한다", () => {
-    expect(TOOL_VERSION_TAG).toBe("(도구 판 2.10.0)");
+  it("낡은 도구 목록 알림: 모든 도구 설명 끝에 도구 판(TOOL_SURFACE), list_subjects 설명은 tool_surface·rules 를 돌려준다고 적는다", () => {
+    expect(TOOL_VERSION_TAG).toBe("(도구 판 2.11.0)");
+    expect(TOOL_VERSION_TAG).toBe(`(도구 판 ${TOOL_SURFACE})`);
     for (const t of TOOL_LIST) expect(t.description.endsWith(` ${TOOL_VERSION_TAG}`)).toBe(true);
-    expect(tools.list_subjects.description).toContain("server_version 이 이 설명 끝의 도구 판과 다르거나");
-    expect(tools.list_subjects.description.indexOf("새로고침")).toBeLessThan(tools.list_subjects.description.indexOf("제거하고 다시 추가"));
+    expect(tools.list_subjects.description).toContain("tool_surface");
+    expect(tools.list_subjects.description).toContain("rules");
+  });
+  it("Q-37 바뀌는 규칙은 rules 에만: 정책 표지가 도구 설명·매개변수 설명·서버 안내에 없고 SERVER_RULES 에는 있다", () => {
+    // 표지 = rules 로 옮긴 실제 문장의 조각과 한도 상수. 설명에 다시 쓰면 캐시된 낡은 설명이 rules 와 어긋난다
+    const markers = [
+      "include_check", "관리자", "개인 과목의 주인", "1시간", "check 로 검사", "check 를 먼저", "주소가 아니", "제거하고 다시 추가", "영어 표기", "기본 false", "10편",
+      `${IMPORT_BATCH_LIMIT}문항`, `${SUBJECT_CREATE_LIMIT_PER_HOUR}개`, `${CONTENT_IMPORT_MAX_DOCS}편`, `${CONTENT_CALL_MAX_BYTES / 1024 / 1024}MB`, `${CONTENT_DOC_MAX_BYTES / 1024}KB`,
+    ];
+    // 숫자 + 단위(한도처럼 읽히는 것)도 설명에 두지 않는다. 입력 스키마(zod max)에 묶여 함께 바뀌는 것만 예외로 둔다
+    const quantity = /\d+\s*(문항|개|편|KB|MB|조각|시간)/;
+    const allowed: Record<string, string[]> = { get_source: ["최대 40조각"] };
+    // 매개변수는 이름(include_check 등)이 아니라 설명(description)만 본다
+    const descriptionsOf = (node: unknown): string[] =>
+      Array.isArray(node) ? node.flatMap(descriptionsOf) : node && typeof node === "object" ? Object.entries(node).flatMap(([k, v]) => (k === "description" && typeof v === "string" ? [v] : descriptionsOf(v))) : [];
+    const surfaces: [string, string][] = [
+      ["instructions", SERVER_INSTRUCTIONS],
+      ...TOOL_LIST.map((t): [string, string] => [t.name, [t.title, t.description, ...descriptionsOf(z.toJSONSchema(t.inputSchema))].join(" ")]),
+    ];
+    for (const [name, raw] of surfaces) {
+      const s = (allowed[name] ?? []).reduce((acc, a) => acc.replace(a, ""), raw);
+      for (const m of markers) expect(s, `"${m}" 가 ${name} 의 고정 설명에 있다`).not.toContain(m);
+      expect(quantity.exec(s)?.[0] ?? null, `${name} 설명에 한도처럼 읽히는 숫자`).toBeNull();
+    }
+    for (const m of markers) expect(SERVER_RULES.some((r) => r.includes(m)), `"${m}" 가 rules 에 없다`).toBe(true);
+    // 예외는 실제로 쓰이고 있어야 한다 (죽은 예외 방지)
+    for (const [name, list] of Object.entries(allowed)) for (const a of list) expect(tools[name as keyof typeof tools].description).toContain(a);
+    // 예외 숫자는 스키마의 상한과 같아야 한다 (설명만 남고 zod max 가 바뀌는 것 방지)
+    const sourceCount = (z.toJSONSchema(tools.get_source.inputSchema) as unknown as { properties: { count: { maximum: number } } }).properties.count.maximum;
+    expect(allowed.get_source).toEqual([`최대 ${sourceCount}조각`]);
+  });
+  it("SERVER_RULES: 한 줄에 규칙 하나 (빈 줄·줄바꿈 없음, 중복 없음), 지원 kind 목록과 한도 상수가 들어 있다", () => {
+    expect(SERVER_RULES.length).toBeGreaterThan(10);
+    for (const r of SERVER_RULES) {
+      expect(r.trim()).toBe(r);
+      expect(r).not.toBe("");
+      expect(r).not.toContain("\n");
+    }
+    expect(new Set(SERVER_RULES).size).toBe(SERVER_RULES.length);
+    const all = SERVER_RULES.join(" ");
+    for (const w of [`${IMPORT_BATCH_LIMIT}문항까지`, "lesson, summary, unit, source, keywords", "app_link", "print_url", "include_check=false", "export_content 는 모르는 kind"]) expect(all).toContain(w);
+  });
+  it("rules 의 import_content 지원 kind 목록은 실제 처리표와 같다 (모르는 kind 거부 문구의 목록)", async () => {
+    const r = await tools.import_content.run(ctx(), { kind: "nope", documents: ["x"], mode: "check" });
+    const listed = /지원하는 kind: ([^.]+)\./.exec(r.content[0].text)?.[1];
+    expect(listed).toBe("lesson, summary, unit, source, keywords");
+    expect(SERVER_RULES.some((x) => x.includes(`지원 kind: ${listed}.`))).toBe(true);
   });
   it("모든 응답(JSON 객체·배열·문서·오류) 끝에 server_version 한 줄을 따로 붙이고 첫 content 는 글자 그대로 둔다", () => {
     for (const r of [json({ a: 1 }), json([1, 2]), text("# 문서"), fail("오류")]) {
@@ -430,7 +475,8 @@ describe("import_questions", () => {
       expect(r.content[0].text).toContain("101문항은 한 번에 100개까지. 나눠 보내세요");
     }
     expect(importQuestions).toHaveBeenCalledTimes(2);
-    expect(tools.import_questions.description).toContain(`${IMPORT_BATCH_LIMIT}문항까지`);
+    // 상한 안내는 도구 설명이 아니라 rules 에 (Q-37)
+    expect(SERVER_RULES.some((r) => r.includes(`${IMPORT_BATCH_LIMIT}문항까지`))).toBe(true);
   });
 
   const doc = (n: number) => Array.from({ length: n }, (_, i) => `## Learning > 1강 - 기초\n### ${i + 1}.\n문제 ${i}\n- [x] a\n- [ ] b\n- [ ] c\n- [ ] d\n`).join("\n");
@@ -477,7 +523,7 @@ describe("import_questions", () => {
 });
 
 describe("list_subjects / get_source", () => {
-  it("list_subjects: 서버 정보(server_version·tool_count·tool_names) + 과목별 문항 수를 조회 한 번으로 question_count 에, 이름순", async () => {
+  it("list_subjects: 서버 정보(server_version·tool_surface·tool_count·tool_names) + 지금 규칙(rules) + 과목별 문항 수를 조회 한 번으로 question_count 에, 이름순", async () => {
     // 문항이 없는 과목(s2)은 키가 없다 → 0
     const questionCountsBySubject = vi.fn(async () => new Map([["s1", 5], ["s9", 7]]));
     const questionCountsByUnit = vi.fn(async () => new Map<string, number>());
@@ -497,8 +543,10 @@ describe("list_subjects / get_source", () => {
     // 응답 글자(필드 순서 포함): 예전 네 칸 뒤에 주소 키워드 칸이 붙는다 (s1 은 대분류 없음 → etc, s2 는 키워드 없음 → null)
     const expected = {
       server_version: SERVER_VERSION,
+      tool_surface: TOOL_SURFACE,
       tool_count: 15,
       tool_names: TOOL_NAMES,
+      rules: SERVER_RULES,
       subjects: [
         { id: "s1", name: "가", visibility: "public", question_count: 5, slug: "alpha", category: null, path: "etc/alpha" },
         { id: "s2", name: "나", visibility: "restricted", question_count: 0, slug: null, category: null, path: null },
@@ -636,6 +684,14 @@ describe("import_content · export_content · 안내", () => {
     expect(t).toContain("# 문항 안내");
     expect(t).toContain("mcquiz-lesson v1");
     expect(t).toContain("mcquiz-summary v1");
+  });
+
+  it("get_authoring_guide: 안내 글(첫 content)은 그대로 두고 다음 content 에 지금 규칙 { rules } 를 JSON 으로 붙인다", async () => {
+    const c = ctx({ catalog: { authoringGuide: async () => "# 문항 안내" } });
+    const r = await tools.get_authoring_guide.run(c, {});
+    expect(r.content).toHaveLength(2);
+    expect(r.content[0].text.startsWith("# 문항 안내")).toBe(true);
+    expect(JSON.parse(r.content[1].text)).toEqual({ rules: SERVER_RULES });
   });
 
   it("import_content: check 는 문서마다 한 번, 응답은 snake_case, 관리자 여부로 막지 않는다(DB 가 판정)", async () => {

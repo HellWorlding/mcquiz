@@ -7,6 +7,12 @@
 - **관리자** — 문항 반입·과목 관리·MCP 커넥터를 쓰는 사람
 - **운영** — 배포·CI·DB 마이그레이션을 맡는 사람
 
+## 다음 배포 — MCP 도구 설명은 고정하고 바뀌는 규칙은 응답으로 (Q-37)
+
+### Changed
+- **관리자** MCP 서버 2.11.0(도구 판 2.11.0). 도구 설명·서버 안내를 짧게 고정하고, 한도·기본값·권한·순서 같은 바뀔 수 있는 규칙은 `list_subjects`·`get_authoring_guide` 응답의 `rules` 로 내려준다(설명과 다르면 `rules` 가 우선). 앞으로 규칙만 바뀌는 배포는 도구 목록 새로고침이 필요 없다. 이번 배포 뒤에는 Claude·ChatGPT 커넥터에서 한 번 새로고침한다.
+- **관리자** 응답 끝 줄이 `tool_surface: … · server_version: … — …` 로 바뀌었다. 도구 설명 끝의 도구 판은 `tool_surface` 와 비교한다. `list_subjects` 응답에 `tool_surface`·`rules` 칸이 붙고, `get_authoring_guide` 는 안내 글 다음 content 에 `{ "rules": [...] }` 를 붙인다.
+
 ## 다음 배포 — 모의고사는 전용 과목만, 문제 풀기는 단원만, 문제지 인쇄 (D-052)
 
 ### Added

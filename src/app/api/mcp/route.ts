@@ -15,7 +15,7 @@ const handler = createMcpHandler((server) => registerTools(server), {
   serverInfo: { name: "mcquiz", version: SERVER_VERSION },
   // subscriptions/listen 은 오래 열어 두는 스트림이라 서버리스에서 함수가 시간 제한까지 매달린다. 구독은 받지 않는다.
   // 그래서 SDK 가 기본으로 알리는 tools.listChanged(true)의 알림은 보낼 통로가 없다(새 배포는 새 인스턴스라 바뀜을 알 일도 없다).
-  // 낡은 도구 목록은 응답의 server_version 과 설명 끝의 도구 판으로 알린다 (tools.ts)
+  // 낡은 도구 목록은 응답 끝 줄의 tool_surface 와 설명 끝의 도구 판으로 알리고, 바뀌는 규칙은 응답의 rules 로 내려준다 (tools.ts, Q-37)
   maxSubscriptions: 0,
   // 어떤 메서드·도구가 얼마나 걸렸는지 로그로 남긴다 (Vercel 런타임 로그에서 본다)
   onEvent: (e) => {

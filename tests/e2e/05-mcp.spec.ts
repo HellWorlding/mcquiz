@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import { SERVER_VERSION, TOOL_NAMES } from "@/contexts/integration";
+import { SERVER_RULES, SERVER_VERSION, SERVER_VERSION_LINE, TOOL_NAMES, TOOL_SURFACE } from "@/contexts/integration";
 import { USER_EMAIL } from "./env";
 import { accessToken, EVIDENCE_WORD, seed, serviceDb } from "./seed";
 
@@ -54,8 +54,8 @@ test.describe("5. MCP 2.0", () => {
     const list = await rpc(request, token, "tools/list", {}, session);
     const tools = (list.body.result?.tools ?? []) as { name: string; description?: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }[];
     expect(tools.map((t) => t.name)).toEqual(TOOL_NAMES);
-    // 낡은 도구 목록 알림: 모든 설명 끝에 도구 판
-    expect(tools.filter((t) => !t.description?.endsWith(`(도구 판 ${SERVER_VERSION})`)).map((t) => t.name)).toEqual([]);
+    // 낡은 도구 목록 알림: 모든 설명 끝에 도구 판 (= tool_surface, 규칙만 바뀐 판에서는 server_version 과 다르다)
+    expect(tools.filter((t) => !t.description?.endsWith(`(도구 판 ${TOOL_SURFACE})`)).map((t) => t.name)).toEqual([]);
     // T-050: 프로토콜 응답에 힌트가 실린다 — 읽기 11개만 readOnlyHint, import_questions·import_content 만 destructiveHint
     expect(tools.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name)).toEqual(TOOL_NAMES.filter((n) => !["import_questions", "create_subject", "grant_member", "import_content"].includes(n)));
     expect(tools.filter((t) => t.annotations?.destructiveHint === true).map((t) => t.name)).toEqual(["import_questions", "import_content"]);
@@ -63,10 +63,10 @@ test.describe("5. MCP 2.0", () => {
 
     const called = await rpc(request, token, "tools/call", { name: "list_subjects", arguments: {} }, session);
     // 모든 응답 끝에 스스로 설명하는 판 한 줄이 따로 붙는다 (첫 content 는 JSON 그대로)
-    expect((called.body.result?.content as { text: string }[]).at(-1)?.text).toContain(`server_version: ${SERVER_VERSION} — `);
-    const subjects = toolJson(called.body) as { server_version: string; tool_count: number; tool_names: string[]; subjects: { id: string }[] };
-    // M7: 서버 정보의 도구 수·이름 = 실제 tools/list
-    expect(subjects).toMatchObject({ server_version: SERVER_VERSION, tool_count: tools.length, tool_names: tools.map((t) => t.name) });
+    expect((called.body.result?.content as { text: string }[]).at(-1)?.text).toBe(SERVER_VERSION_LINE);
+    const subjects = toolJson(called.body) as { server_version: string; tool_surface: string; tool_count: number; tool_names: string[]; rules: string[]; subjects: { id: string }[] };
+    // M7: 서버 정보의 도구 수·이름 = 실제 tools/list, 지금 규칙(rules)도 함께 (Q-37)
+    expect(subjects).toMatchObject({ server_version: SERVER_VERSION, tool_surface: TOOL_SURFACE, tool_count: tools.length, tool_names: tools.map((t) => t.name), rules: [...SERVER_RULES] });
     const text = JSON.stringify(subjects.subjects);
     expect(text).toContain(s.publicSubject.id);
     expect(text).not.toContain(s.restrictedSubject.id);
