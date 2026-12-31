@@ -1,6 +1,6 @@
 import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { getAuthUser } from "@/contexts/access/server";
-import { splitLessonSegments, subjectHref, unitSegments } from "@/contexts/catalog";
+import { splitLessonSegments, subjectHref, subjectLabel, unitSegments } from "@/contexts/catalog";
 import { getSubject, listLessonCheckIds, listUnits } from "@/contexts/catalog/ui/loaders";
 import { lessonHref, lessonPageCount, lessonPages } from "@/contexts/curriculum";
 import { loadLesson, loadNextLesson, resolveLesson } from "@/contexts/curriculum/ui/loaders";
@@ -11,7 +11,8 @@ import { recordLessonPageAction } from "@/contexts/learning/ui/actions";
 import { loadCheckQuestions, loadLessonProgress } from "@/contexts/learning/ui/loaders";
 import { LessonCheck } from "@/contexts/learning/ui/components/LessonCheck";
 import { getT } from "@/shared/i18n/server";
-import { firstParam, locate, queryOf, redirectOldAddress, requestPath, type SearchParams } from "../../../../_address/locate";
+import { crumbCategoryName, firstParam, locate, queryOf, redirectOldAddress, requestPath, type SearchParams } from "../../../../_address/locate";
+import { SubjectCrumbs } from "../../../../_address/Crumbs";
 import { movedTo, withUnits } from "../../../../_address/decide";
 
 export const metadata = { title: "레슨" };
@@ -52,12 +53,13 @@ export default async function LessonPage({ params, searchParams }: { params: Pro
     permanentRedirect(to);
   }
 
-  const [subject, loaded, progress, checks, nextLesson] = await Promise.all([
+  const [subject, loaded, progress, checks, nextLesson, catName] = await Promise.all([
     getSubject(id),
     loadLesson(lessonId),
     loadLessonProgress(id).catch(() => []),
     listLessonCheckIds(lessonId).then(loadCheckQuestions).catch(() => null),
     loadNextLesson(id, lessonId, Promise.resolve(units)).catch(() => null),
+    crumbCategoryName(loc),
   ]);
   if (!subject) notFound();
   if (!loaded.lesson.ok) return failed;
@@ -73,22 +75,25 @@ export default async function LessonPage({ params, searchParams }: { params: Pro
   const mine = progress.find((p) => p.lessonId === lesson.id) ?? null;
 
   return (
-    <LessonReader
-      lessonId={lesson.id}
-      subjectId={id}
-      subjectName={subject.name}
-      title={lesson.title}
-      pages={pages}
-      pageCount={pageCount}
-      startPage={resumePage(mine, pageCount)}
-      initialDone={isCompleted(mine)}
-      isDraft={lesson.status === "draft"}
-      backHref={`${base}${query}`}
-      next={next}
-      checkCount={checks.length}
-      checkPanel={<LessonCheck lessonId={lesson.id} questions={checks} initialProgress={mine} backHref={`${base}${query}`} next={next} />}
-      recordPage={recordLessonPageAction}
-      loadImages={lessonPageImagesAction}
-    />
+    <>
+      <SubjectCrumbs mode="roadmap" address={loc.address} categoryName={catName} subjectName={subjectLabel(subject)} units={units} unitId={lesson.unitId} lessonTitle={lesson.title} />
+      <LessonReader
+        lessonId={lesson.id}
+        subjectId={id}
+        subjectName={subject.name}
+        title={lesson.title}
+        pages={pages}
+        pageCount={pageCount}
+        startPage={resumePage(mine, pageCount)}
+        initialDone={isCompleted(mine)}
+        isDraft={lesson.status === "draft"}
+        backHref={`${base}${query}`}
+        next={next}
+        checkCount={checks.length}
+        checkPanel={<LessonCheck lessonId={lesson.id} questions={checks} initialProgress={mine} backHref={`${base}${query}`} next={next} />}
+        recordPage={recordLessonPageAction}
+        loadImages={lessonPageImagesAction}
+      />
+    </>
   );
 }

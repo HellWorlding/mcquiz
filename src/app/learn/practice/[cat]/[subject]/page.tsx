@@ -1,11 +1,12 @@
 import { notFound, redirect } from "next/navigation";
 import { getSubjectByRls, getUnitTreeByRls } from "@/contexts/catalog/ui/loaders";
 import { expandHiddenUnits, pruneTree } from "@/contexts/learning";
-import { flattenTree, subjectHref } from "@/contexts/catalog";
+import { flattenTree, subjectHref, subjectLabel } from "@/contexts/catalog";
 import { loadPracticeOverview } from "@/contexts/learning/ui/loaders";
 import { PracticeStart } from "@/contexts/learning/ui/components/PracticeStart";
 import { getT } from "@/shared/i18n/server";
-import { locate, queryOf, redirectOldAddress, type SearchParams } from "../../../_address/locate";
+import { crumbCategoryName, locate, queryOf, redirectOldAddress, type SearchParams } from "../../../_address/locate";
+import { SubjectCrumbs } from "../../../_address/Crumbs";
 
 /** 기다리지 않을 수도 있는 약속: 먼저 끝난 실패가 처리되지 않은 거부로 남지 않게 한다(기다리는 쪽은 원래 오류를 그대로 받는다) */
 const started = <T,>(p: Promise<T>): Promise<T> => {
@@ -31,22 +32,26 @@ export default async function PracticePage({ params, searchParams }: { params: P
   const subject = started(getSubjectByRls(id));
   const tree = started(getUnitTreeByRls(id));
   const overview = started(loadPracticeOverview(id));
+  const categoryName = crumbCategoryName(loc);
   const s = await subject;
   if (!s) notFound();
-  const [allUnits, o] = await Promise.all([tree, overview]);
+  const [allUnits, o, catName] = await Promise.all([tree, overview, categoryName]);
   // 내가 숨긴 단원(하위 포함)은 단원 고르기에서 뺀다 (D-053)
   const units = pruneTree(allUnits, expandHiddenUnits(flattenTree(allUnits), o.hiddenUnitIds));
   return (
-    <PracticeStart
-      subject={s}
-      units={units}
-      unitCounts={o.unitCounts}
-      unitRounds={o.unitRounds}
-      unitProgress={o.unitProgress}
-      unitRoundScores={o.unitRoundScores}
-      sessions={o.sessions}
-      canHide={o.signedIn}
-      base={subjectHref("practice", loc.address)}
-    />
+    <>
+      <SubjectCrumbs mode="practice" address={loc.address} categoryName={catName} subjectName={subjectLabel(s)} />
+      <PracticeStart
+        subject={s}
+        units={units}
+        unitCounts={o.unitCounts}
+        unitRounds={o.unitRounds}
+        unitProgress={o.unitProgress}
+        unitRoundScores={o.unitRoundScores}
+        sessions={o.sessions}
+        canHide={o.signedIn}
+        base={subjectHref("practice", loc.address)}
+      />
+    </>
   );
 }

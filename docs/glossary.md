@@ -55,6 +55,7 @@
 | 대분류 | Category | 과목을 묶는 갈래. 권한 칸이 없고, 읽을 수 있는 과목이 든 대분류만 보인다 | catalog.categories, subjects.category_id | D-049. 배정은 관리자 화면·CLI 로만(시드에 넣지 않는다). 대분류 없는 과목은 화면에서 "기타" |
 | 주소 키워드 | Slug | 대분류 > 과목 > 단원 > 레슨 주소에 쓰는 영어 키워드. 대분류·과목은 전체, 단원은 같은 부모, 레슨은 같은 단원 안에서 고유. 바꾸면 옛 값은 옛 키워드 기록으로 넘긴다 | categories·subjects·units.slug, curriculum.lessons.slug, catalog.slug_history, slugBase | 새 항목은 DB 트리거가 기본값을 만든다. 지금 있는 것은 CLI `slugs apply` 로 넣는다(값은 저장소에 두지 않는다) |
 | 키워드 주소 | Address | 학습 화면 주소 `/learn/<모드>/<대분류 키워드 \| etc>/<과목 키워드>[/<단원 키워드>…][/lesson/<레슨 키워드>]`. 칸(segment)마다 키워드, 키워드가 빈 항목은 id. 개인 과목·대분류 없는 과목은 etc. 옛 id 주소·옛 키워드는 지금 주소로 308 | SubjectAddress, subjectHref, unitSegments, resolveSubjectPath, lessonHref, catalog.guest_subject_address | 풀이 세션(/quiz)은 uuid 그대로 |
+| 경로 한 줄 | Breadcrumb (`crumbs.*`) | 학습 화면(과목·단원·레슨) 위의 `대분류 › 과목 › 단원 › …` 한 줄. 대분류·과목 칸은 같은 모드의 키워드 주소 링크, 단원 칸은 이름만, 마지막 칸은 지금 화면(링크 아님) | buildCrumbs, Crumbs, SubjectCrumbs, loadCategoryName | 주소 3/4. 대분류 화면에는 없다. 폰에서 넘치면 앞 칸이 말줄임 |
 | 중분류 | = 과목 Subject | 대분류 아래의 과목. 새 이름을 만들지 않는다 | subjects | 화면에는 짧은 이름을 쓴다 |
 | 소분류 | = 단원 Unit | 과목 아래의 단원 트리 그대로 | units | |
 | 짧은 이름 | ShortName | 화면(카드·이어서 줄)에 쓰는 과목의 짧은 이름. 없으면 과목 이름 | subjects.short_name, subjectLabel | 40자까지 |

@@ -588,6 +588,8 @@ const M = {
   "learn.pick_category": ["대분류를 고르세요.", "Choose a category."],
   "learn.pick_subject": ["과목을 고르세요.", "Choose a subject."],
   "learn.other": ["기타", "Other"],
+  // 학습 화면 위 경로 표시 한 줄 (주소 3/4)
+  "crumbs.label": ["경로", "Breadcrumb"],
   "learn.subject_count": ["과목 {n}개", "{n} subjects"],
   "learn.count.roadmap": ["레슨 {n}편", "{n} lessons"],
   "learn.count.summary": ["요약 {n}개", "{n} summaries"],

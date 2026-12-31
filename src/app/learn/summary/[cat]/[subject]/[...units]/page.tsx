@@ -1,12 +1,13 @@
 import { notFound } from "next/navigation";
-import { subjectHref, unitSegments } from "@/contexts/catalog";
+import { subjectHref, subjectLabel, unitSegments } from "@/contexts/catalog";
 import { getSubject } from "@/contexts/catalog/ui/loaders";
 import { summaryUnitHref } from "@/contexts/curriculum";
 import { loadSummaryUnit } from "@/contexts/curriculum/ui/loaders";
 import { KeywordSummaryUnit } from "@/contexts/curriculum/ui/components/KeywordSummaryView";
 import { loadHiddenUnitIds } from "@/contexts/learning/ui/loaders";
 import { getT } from "@/shared/i18n/server";
-import { locate, queryOf, redirectOldAddress, type SearchParams } from "../../../../_address/locate";
+import { crumbCategoryName, locate, queryOf, redirectOldAddress, type SearchParams } from "../../../../_address/locate";
+import { SubjectCrumbs } from "../../../../_address/Crumbs";
 
 /**
  * 키워드 요약 강 화면 (/learn/summary/<대분류>/<과목>/<단원 칸…>, 레슨 화면과 같은 모양):
@@ -26,11 +27,16 @@ export default async function SummaryUnitPage({ params, searchParams }: { params
   const units = Promise.resolve(loc.units ?? []);
   // 숨긴 단원 읽기도 요약·과목 읽기와 함께 보낸다
   const hidden = loadHiddenUnitIds(units);
-  const [subject, page] = await Promise.all([getSubject(id), loadSummaryUnit(id, loc.unitId, units, hidden)]);
+  const [subject, page, catName] = await Promise.all([getSubject(id), loadSummaryUnit(id, loc.unitId, units, hidden), crumbCategoryName(loc)]);
   if (!subject) notFound();
   if (!page.ok) return failed;
   if (!page.data) notFound();
   const base = subjectHref("summary", loc.address);
   const list = loc.units ?? [];
-  return <KeywordSummaryUnit base={base} unitHref={(u) => summaryUnitHref(base, unitSegments(list, u))} subjectName={subject.name} page={page.data} />;
+  return (
+    <>
+      <SubjectCrumbs mode="summary" address={loc.address} categoryName={catName} subjectName={subjectLabel(subject)} units={list} unitId={loc.unitId} />
+      <KeywordSummaryUnit base={base} unitHref={(u) => summaryUnitHref(base, unitSegments(list, u))} subjectName={subject.name} page={page.data} />
+    </>
+  );
 }
