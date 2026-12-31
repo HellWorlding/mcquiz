@@ -73,4 +73,43 @@ test.describe("26. 답 기록이 실패해도 다시 보낸다 (2026-12-29 사�
       if (sid) await serviceDb().schema("learning").from("quiz_sessions").delete().eq("id", sid);
     }
   });
+
+  test("이어 풀기로 되살린 답에서 헷갈림: 채점 기록을 겹쳐 남기지 않고 예전처럼 헷갈림만 기록한다", async ({ page }) => {
+    const s = seed();
+    const settle = trackPosts(page);
+    await login(page, USER_EMAIL);
+    const userId = await userIdOf(USER_EMAIL);
+    const q1 = s.questions[0].id;
+    const before = await attemptIds(userId, q1);
+
+    await page.goto(`/quiz?subject=${s.publicSubject.id}&count=all&order=seq`);
+    await expectQuestion(page, 1, QUESTION_COUNT);
+    await settle();
+    try {
+      await choice(page, new RegExp(`${wrongText(1)}$`)).click();
+      await expect(page.getByText("오답", { exact: true })).toBeVisible();
+      await settle();
+      // 탭 스냅샷을 지우고 새로고침 → 서버 세션에서 답을 되살린다 (attemptId 없음, 이 화면이 보낸 기록 아님)
+      await page.evaluate(() => sessionStorage.clear());
+      await page.reload();
+      await expectQuestion(page, 1, QUESTION_COUNT);
+      await expect(page.getByText("오답", { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "헷갈림 체크", exact: true }).click();
+      await expect(page.getByRole("button", { name: "✓ 헷갈림", exact: true })).toBeVisible();
+      await settle();
+
+      const added = [...(await attemptIds(userId, q1))].filter((id) => !before.has(id));
+      expect(added).toHaveLength(2);
+      const rows = await attempts().select("is_correct, confused, attempt_choices(ord)").in("id", added);
+      expect(rows.error).toBeNull();
+      const graded = (rows.data ?? []).filter((r) => r.attempt_choices.length > 0);
+      expect(graded).toEqual([{ is_correct: false, confused: false, attempt_choices: [{ ord: 2 }] }]);
+      expect((rows.data ?? []).filter((r) => r.attempt_choices.length === 0)).toEqual([{ is_correct: null, confused: true, attempt_choices: [] }]);
+    } finally {
+      const mine = [...(await attemptIds(userId, q1))].filter((id) => !before.has(id));
+      if (mine.length > 0) await attempts().delete().in("id", mine);
+      const sid = new URL(page.url()).pathname.match(/^\/quiz\/([0-9a-f-]{36})$/)?.[1];
+      if (sid) await serviceDb().schema("learning").from("quiz_sessions").delete().eq("id", sid);
+    }
+  });
 });

@@ -1,5 +1,6 @@
 "use server";
 import type { Result } from "@/shared/result";
+import { BAD_INPUT_MESSAGE } from "./action-errors";
 import type { Collection } from "@/contexts/catalog";
 import { sessionCatalogApi, sessionLearningDeps } from "../infrastructure/session-deps";
 import { deleteSession, recordAttempt, saveProgress, startSession, toggleConfused, type RecordAttemptInput, type SaveProgressInput, type StartSessionInput } from "../application/quiz";
@@ -72,7 +73,7 @@ export async function saveNoteAction(questionId: string, content: string): Promi
 // ---- 모의고사. 응답에 정답·해설을 싣지 않는다 (ME1). 입력은 클라이언트 값이라 모양부터 본다 ----
 
 const str = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 100;
-const BAD_INPUT = { ok: false, error: "입력이 올바르지 않습니다." } as const;
+const BAD_INPUT = { ok: false, error: BAD_INPUT_MESSAGE } as const;
 
 /** 응시 시작. 과목은 서버가 세트에서 구한다 (클라이언트가 보낸 과목을 믿지 않는다) */
 export async function startExamAction(input: { setId: string; durationSec: number }): Promise<Result<{ sittingId: string }>> {

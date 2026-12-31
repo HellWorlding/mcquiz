@@ -6,7 +6,8 @@ import type { QuizChoice as Choice, QuizQuestion as QuestionWithChoices, ResumeS
 import { hashString, shuffled } from "../../domain/shuffle";
 import { firstUnansweredIndex, isAnswered, unansweredCount, visibleMarks } from "../../domain/runner";
 import { acceptAddressSnapshot, listHashOf, snapshotKey, type QuizSnapshot } from "../../domain/snapshot";
-import { afterFailedSend, confusedSync, dropUnsent, isFinalRecordError, setUnsentConfused, type UnsentAttempt } from "../../domain/unsent-attempts";
+import type { UnsentAttempt } from "../../domain/unsent-attempts";
+import { createAttemptSender } from "../attempt-sender";
 import { readSnapshot, removeSnapshot, tabStore, writeSnapshot } from "../snapshot-store";
 import { choiceMark, cleanPicks, correctOrdsOf, gradeQuiz, pendingPicksOf, pickChoice, pickTarget, shortcutIndex } from "../choice-pick";
 import { dismissQuestionsAction, recordAttemptAction, saveProgressAction, saveQuestionAction, setConfusedAction, startSessionAction, undismissQuestionsAction } from "../actions";
@@ -122,9 +123,6 @@ type Answer = {
   /** 응답을 아직 받지 못한 자기 기록의 키 (보내는 중이거나 보내지 못한 줄에 있다) */
   recordKey?: string;
 };
-
-/** 답 기록 요청의 결과: 서버 기록 id, 또는 실패해 줄에 남은 기록 키 */
-type SendResult = { attemptId: string | null } | { unsentKey: string };
 
 /** 기록 키 (화면이 요청마다 만든다) */
 function newRecordKey(): string {
@@ -305,68 +303,36 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
   /** 답 기록 요청(recordAttempt·헷갈림). 화면은 먼저 채점해 보이므로 버튼은 그대로 두고, 한 요청이 10초 넘게 안 끝나면 아래 "응답이 늦어요" (2026-12-29 시안) */
   const { slow, track } = useSlowRequests();
 
-  // 보내지 못한 풀이 기록 (답 기록 요청이 실패한 것, 2026-12-29 사건). 다음 기록·저장·온라인 복귀·화면 다시 보이기·새로고침 뒤에 다시 보낸다.
-  // ref 는 비동기 흐름이 곧바로 읽는 값, state 는 탭 스냅샷에 적는 값
-  const unsentRef = useRef<UnsentAttempt[]>(restored?.unsent ?? []);
+  // 보내지 못한 풀이 기록 (답 기록 요청이 실패한 것, 2026-12-29 사건). 보내는 흐름은 attempt-sender, 화면은 줄(스냅샷)과 안내만 받는다.
+  // recordNotice 는 기록 다시 보내기의 안내, syncError 는 그 밖의 저장 실패 — 다시 보내기가 성공해도 syncError 는 그대로 둔다
   const [unsent, setUnsent] = useState<UnsentAttempt[]>(() => restored?.unsent ?? []);
-  const changeUnsent = useCallback((f: (l: UnsentAttempt[]) => UnsentAttempt[]) => {
-    unsentRef.current = f(unsentRef.current);
-    setUnsent(unsentRef.current);
-  }, []);
-  /** 다시 보내다 횟수를 넘겨 버린 기록이 있었는지 — 그러면 안내(새로고침 권유)를 내리지 않는다 */
-  const gaveUpRef = useRef(false);
-  /** 보내는 중인 기록 (키 → 결과). 같은 기록을 동시에 두 번 보내지 않는다 */
-  const sendingRef = useRef(new Map<string, Promise<SendResult>>());
-  /**
-   * 기록 하나를 보낸다. 성공하면 줄에서 지우고 답에 attemptId 를 채운다. 입력·대상 오류(ok:false)는 버리고 안내 없음,
-   * 예외(네트워크·서버 액션 못 찾음)와 그 밖의 ok:false 는 줄에 남기고 안내 — 기록당 MAX_SEND_TRIES 번 넘으면 버리고 안내는 유지
-   */
-  const sendAttempt = useCallback(
-    (rec: UnsentAttempt): Promise<SendResult> => {
-      const running = sendingRef.current.get(rec.key);
-      if (running) return running;
-      const run = async (): Promise<SendResult> => {
-        let r: Awaited<ReturnType<typeof recordAttemptAction>> | null;
-        try {
-          r = await track(recordAttemptAction({ questionId: rec.questionId, selectedOrds: rec.selectedOrds, confused: rec.confused, elapsedSec: rec.elapsedSec }));
-        } catch {
-          r = null;
-        }
-        const wasQueued = unsentRef.current.some((x) => x.key === rec.key);
-        // 다시 보낸 기록까지 모두 끝났으면(횟수를 넘겨 버린 것 없이) 안내를 내린다
-        const settleNotice = () => {
-          if (wasQueued && unsentRef.current.length === 0 && !gaveUpRef.current) setSyncError(false);
-        };
-        if (!r?.ok) {
-          const after = afterFailedSend(unsentRef.current, rec, r && isFinalRecordError(r.error) ? "final" : "retry");
-          changeUnsent(() => after.list);
-          if (after.gaveUp) gaveUpRef.current = true;
-          if (after.notice) setSyncError(true);
-          else settleNotice();
-          return { unsentKey: rec.key };
-        }
-        const id = r.data;
-        if (wasQueued) changeUnsent((l) => dropUnsent(l, rec.key));
-        setAnswers((s) => {
-          const cur = s[rec.questionId];
-          if (cur?.recordKey !== rec.key) return s;
-          return { ...s, [rec.questionId]: { selectedOrds: cur.selectedOrds, isCorrect: cur.isCorrect, confused: cur.confused, attemptId: id ?? cur.attemptId } };
-        });
-        settleNotice();
-        return { attemptId: id };
-      };
-      const p = run();
-      sendingRef.current.set(rec.key, p);
-      void p.finally(() => sendingRef.current.delete(rec.key));
-      return p;
-    },
-    [track, changeUnsent],
+  const [recordNotice, setRecordNotice] = useState(false);
+  const [sender] = useState(() =>
+    createAttemptSender(
+      {
+        record: recordAttemptAction,
+        setConfused: setConfusedAction,
+        isGuest,
+        isOnline: () => navigator.onLine !== false,
+        isHidden: () => document.visibilityState === "hidden",
+        newKey: newRecordKey,
+        onChange: (x) => {
+          setUnsent(x.unsent);
+          setRecordNotice(x.notice);
+        },
+        onRecorded: (rec, id) =>
+          setAnswers((s) => {
+            const cur = s[rec.questionId];
+            if (cur?.recordKey !== rec.key) return s;
+            return { ...s, [rec.questionId]: { selectedOrds: cur.selectedOrds, isCorrect: cur.isCorrect, confused: cur.confused, attemptId: id ?? cur.attemptId } };
+          }),
+        onLinked: (qid, key) => setAnswers((s) => (s[qid] ? { ...s, [qid]: { ...s[qid], recordKey: key } } : s)),
+        onOtherError: () => setSyncError(true),
+        track,
+      },
+      restored?.unsent ?? [],
+    ),
   );
-  /** 줄에 남은 기록을 다시 보낸다. 보내는 중인 것은 건너뛰고, 화면이 숨겨지는 중에는 보내지 않는다(닫히며 끊기면 서버 반영 여부를 모른다) */
-  const flushUnsent = useCallback(() => {
-    if (isGuest || document.visibilityState === "hidden") return;
-    for (const rec of unsentRef.current) if (!sendingRef.current.has(rec.key)) void sendAttempt(rec);
-  }, [isGuest, sendAttempt]);
 
   /** 새로 생긴 세션을 이 화면의 세션으로 삼는다: 주소를 /quiz/<세션> 으로 (라우터 이동 없이, D-021) */
   const adoptSession = useCallback(
@@ -390,7 +356,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
   const persist = useCallback(
     (qs: QuestionWithChoices[], pos: number, ans: Record<string, Answer>, finished: boolean) => {
       if (isGuest) return;
-      flushUnsent();
+      sender.flush();
       const compact: Record<string, SessionAnswer> = {};
       const times = elapsedRef.current;
       for (const [qid, a] of Object.entries(ans)) compact[qid] = { selectedOrds: a.selectedOrds, isCorrect: a.isCorrect, confused: a.confused, elapsedSec: times[qid] ?? 0 };
@@ -417,7 +383,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       };
       saving.current = (saving.current ?? Promise.resolve()).then(run, run);
     },
-    [isGuest, subjectId, title, adoptSession, flushUnsent],
+    [isGuest, subjectId, title, adoptSession, sender],
   );
   const [showHint, setShowHint] = useState(false);
   const [showAll, setShowAll] = useState(false);
@@ -483,17 +449,15 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
   // 보내지 못한 기록 다시 보내기: 화면이 열릴 때(새로고침 뒤 스냅샷의 줄), 온라인 복귀, 화면이 다시 보일 때
   useEffect(() => {
     if (!hydrated || isGuest) return;
-    flushUnsent();
-    const onVisible = () => {
-      if (document.visibilityState === "visible") flushUnsent();
-    };
-    window.addEventListener("online", flushUnsent);
-    document.addEventListener("visibilitychange", onVisible);
+    sender.flush();
+    const flush = () => sender.flush();
+    window.addEventListener("online", flush);
+    document.addEventListener("visibilitychange", flush);
     return () => {
-      window.removeEventListener("online", flushUnsent);
-      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", flush);
+      document.removeEventListener("visibilitychange", flush);
     };
-  }, [hydrated, isGuest, flushUnsent]);
+  }, [hydrated, isGuest, sender]);
 
   const q = questions[idx];
   const order = useMemo(() => (q ? shuffleChoices(q, salt) : []), [q, salt]);
@@ -617,9 +581,9 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       const nextAnswers = { ...answers, [q.id]: { selectedOrds, isCorrect, confused, attemptId: prev?.attemptId ?? null, recordKey: key } };
       setAnswers(nextAnswers);
       persist(questions, idx, nextAnswers, false);
-      await sendAttempt({ key, questionId: q.id, selectedOrds, confused, elapsedSec: elapsed[q.id] ?? 0, tries: 0 });
+      await sender.send({ key, questionId: q.id, selectedOrds, confused, elapsedSec: elapsed[q.id] ?? 0 });
     },
-    [hydrated, q, answered, picking, target, answers, isGuest, persist, questions, idx, elapsed, markTrial, sendAttempt],
+    [hydrated, q, answered, picking, target, answers, isGuest, persist, questions, idx, elapsed, markTrial, sender],
   );
 
   const toggleConfused = async () => {
@@ -634,34 +598,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     if (isGuest) return;
     if (next) autoUndismiss(q.id);
     persist(questions, idx, nextAnswers, false);
-    const qid = q.id;
-    // 답 기록이 아직 응답 전이면 그 결과를 기다린 뒤 고른다 — 같은 문항에 채점 기록이 둘 생기지 않게
-    let now: { selectedOrds: number[]; attemptId: string | null; recordKey?: string } = cur ?? { selectedOrds: [], attemptId: null };
-    const running = now.recordKey ? sendingRef.current.get(now.recordKey) : undefined;
-    if (running) {
-      const res = await running;
-      now = "unsentKey" in res ? { ...now, recordKey: res.unsentKey } : { selectedOrds: now.selectedOrds, attemptId: res.attemptId ?? now.attemptId };
-    }
-    const plan = confusedSync(now, unsentRef.current);
-    if (plan.kind === "queued") {
-      // 보내지 못한 기록은 헷갈림만 바꿔 두고 다시 보낸다 (다시 보낼 때 함께 간다)
-      changeUnsent((l) => setUnsentConfused(l, plan.key, next));
-      flushUnsent();
-      return;
-    }
-    if (plan.kind === "set") {
-      try {
-        await track(setConfusedAction(plan.attemptId, next));
-      } catch {
-        setSyncError(true);
-      }
-      return;
-    }
-    // 서버 기록이 없다: 고른 답이 있으면 그 선지로 채점 기록을 남긴다(헷갈림이 고른 선지를 지우지 않게), 없으면 헷갈림만
-    const key = newRecordKey();
-    setAnswers((s) => (s[qid] ? { ...s, [qid]: { ...s[qid], recordKey: key } } : s));
-    const answeredNow = plan.selectedOrds.length > 0;
-    await sendAttempt({ key, questionId: qid, selectedOrds: plan.selectedOrds, confused: next, elapsedSec: answeredNow ? (elapsedRef.current[qid] ?? 0) : null, tries: 0 });
+    await sender.syncConfused(q.id, cur, next, elapsedRef.current[q.id] ?? 0);
   };
 
   const goNext = () => {
@@ -993,7 +930,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-border">
         <div className="h-full bg-accent transition-all" style={{ width: `${((idx + (answered ? 1 : 0)) / questions.length) * 100}%` }} />
       </div>
-      {syncError && (
+      {(syncError || recordNotice) && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn">
           <span className="flex-1">{t("quiz.sync_error")}</span>
           <button type="button" className="btn-secondary btn-sm" onClick={() => window.location.reload()}>
