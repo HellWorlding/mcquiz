@@ -10,6 +10,8 @@ export type UnitRoundInfo = {
   remaining: number;
   total: number;
   perRound: { round: number; correct: number; n: number }[];
+  /** 진행 중 회독(rounds+1)의 정답: 그 회독 풀이(문항별 rounds+1 번째 풀이)의 정답 수 / 푼 수. 푼 수 0 이면 n 0 */
+  nextScore: { correct: number; n: number };
   /** 단원 일부만 담은, 끝내지 않은 세션의 진행 (가장 많이 푼 것) */
   partial: { answered: number; covered: number } | null;
 };
@@ -73,7 +75,9 @@ export function unitRoundInfo<T extends { id: string }>(
       }
       // 완료된 회독 1..rounds 각각의 정답 수 (i번째 풀이 기준)
       const perRound = Array.from({ length: rounds }, (_, i) => ({ round: i + 1, correct: scores[i + 1]?.correct ?? 0, n: total }));
-      m.set(n.id, { rounds, progressed, remaining, total, perRound, partial });
+      const next = scores[rounds + 1];
+      const nextScore = { correct: next?.correct ?? 0, n: next?.n ?? 0 };
+      m.set(n.id, { rounds, progressed, remaining, total, perRound, nextScore, partial });
     }
     return { hist, scores, bySession };
   };

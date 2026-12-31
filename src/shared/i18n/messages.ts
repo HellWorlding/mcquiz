@@ -142,6 +142,8 @@ const M = {
   "start.round_part": ["일부 {p}/{n} 풀이 중", "Partial: {p}/{n}"],
   "start.round_part_title2": ["단원 일부만 담은 풀이의 진행입니다.", "Progress of a session covering only part of this unit."],
   "start.round_done_mark": ["{k}회독 ✓ {c}/{n} {pct}%", "Round {k} ✓ {c}/{n} {pct}%"],
+  "start.round_acc": ["정답 {c}/{n} {pct}%", "Correct {c}/{n} {pct}%"],
+  "start.round_acc_pct": ["정답 {pct}%", "Correct {pct}%"],
   "start.round_left": ["남은 {n}문항", "{n} left"],
   "start.round_left_go": ["남은 문항 풀기", "Solve remaining"],
   "start.round_left_go_aria": ["{unit} 남은 문항 풀기", "Solve remaining in {unit}"],

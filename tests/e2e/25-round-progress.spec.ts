@@ -42,7 +42,8 @@ test.describe("25. 단원 줄 회독 진행·남은 문항 풀기", () => {
       await login(page, USER_EMAIL);
       const path = await subjectPath("practice", subject.id);
       await page.goto(path);
-      await expect(page.getByText(`1회독 중 ${SOLVED}/${N} · 남은 ${N - SOLVED}문항`, { exact: true })).toBeVisible();
+      // 시드 풀이는 모두 정답 → 진행 중 1회독의 정답 3/3 100%
+      await expect(page.getByText(`1회독 중 ${SOLVED}/${N} · 정답 ${SOLVED}/${SOLVED} 100% · 남은 ${N - SOLVED}문항`, { exact: true })).toBeVisible();
       // 접근 이름에 단원 이름이 든다 ("<단원> 남은 문항 풀기")
       const go = page.getByRole("link", { name: new RegExp(`${UNIT} 남은 문항 풀기$`) });
       await expect(go).toBeVisible();
@@ -59,6 +60,7 @@ test.describe("25. 단원 줄 회독 진행·남은 문항 풀기", () => {
       // PC 폭: 회독 막대(제목 "1회독 중 3/5") 가 보인다
       await page.setViewportSize({ width: 1280, height: 800 });
       await expect(page.getByTitle(`1회독 중 ${SOLVED}/${N}`, { exact: true })).toBeVisible();
+      await expect(page.getByTitle(`1회독 중 ${SOLVED}/${N}`, { exact: true })).toContainText(`${SOLVED}/${N} · 정답 100%`);
       // PC 는 진행 숫자를 막대가 보이므로 줄에는 "남은 2문항" 만 보인다 (앞부분은 md:hidden 이라 글자는 DOM 에 남는다)
       await expect(page.getByText(new RegExp(`남은 ${N - SOLVED}문항$`))).toBeVisible();
 

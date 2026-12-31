@@ -56,6 +56,20 @@ function Bar({ label, width, text, fill, title }: { label: string; width: number
   );
 }
 
+/** 진행 중 회독의 정답률 " · 정답 2/2 100%"(폰) / " · 정답 100%"(PC 막대 옆). 그 회독에서 푼 것이 없으면 없음 */
+function NextAcc({ info, short = false }: { info: RoundInfo; short?: boolean }) {
+  const t = useT();
+  const { correct: c, n } = info.nextScore;
+  if (n === 0) return null;
+  const pct = pctOf(c, n);
+  return (
+    <>
+      {" · "}
+      <span className={accTone(pct).text}>{short ? t("start.round_acc_pct", { pct }) : t("start.round_acc", { c, n, pct })}</span>
+    </>
+  );
+}
+
 /** PC(md 이상): 끝난 회독과 진행 중 회독을 회독별 가는 막대로 나란히 */
 function RoundBars({ info }: { info: RoundInfo | undefined }) {
   const t = useT();
@@ -82,7 +96,17 @@ function RoundBars({ info }: { info: RoundInfo | undefined }) {
         );
       })}
       {info.progressed > 0 && (
-        <Bar label={t("start.round_bar", { k: info.rounds + 1 })} width={pctOf(info.progressed, info.total)} text={`${info.progressed}/${info.total}`} fill="bg-accent" title={t("start.round_in", { k: info.rounds + 1, p: info.progressed, n: info.total })} />
+        <Bar
+          label={t("start.round_bar", { k: info.rounds + 1 })}
+          width={pctOf(info.progressed, info.total)}
+          text={
+            <>
+              {info.progressed}/{info.total}
+              <NextAcc info={info} short />
+            </>
+          }
+          fill="bg-accent"
+          title={t("start.round_in", { k: info.rounds + 1, p: info.progressed, n: info.total })} />
       )}
     </span>
   );
@@ -111,7 +135,10 @@ function RoundLine({ info, subjectId, unitId, unitName, indent }: { info: RoundI
       {next && (
         <>
           <span className="min-w-0 text-accent">
-            <span className="md:hidden">{t("start.round_in", { k, p: info.progressed, n: info.total })} · </span>
+            <span className="md:hidden">
+              {t("start.round_in", { k, p: info.progressed, n: info.total })}
+              <NextAcc info={info} /> ·{" "}
+            </span>
             {t("start.round_left", { n: info.remaining })}
           </span>
           <Link

@@ -21,6 +21,7 @@ describe("단원 회독 상태 (시작 화면 배지)", () => {
         { round: 1, correct: 3, n: 4 },
         { round: 2, correct: 4, n: 4 },
       ],
+      nextScore: { correct: 1, n: 1 },
       partial: null,
     });
   });
@@ -39,6 +40,26 @@ describe("단원 회독 상태 (시작 화면 배지)", () => {
   it("1회독을 마치고 2회독 6문항 → 2회독 중 6/18 · 남은 12 (여러 단원을 묶어 풀었든 틀린 것만 다시 풀었든)", () => {
     const info = unitRoundInfo([node("u")], { u: { 1: { n: 12, correct: 0 }, 2: { n: 5, correct: 0 }, 3: { n: 1, correct: 0 } } }, [], {}).get("u");
     expect(info).toMatchObject({ rounds: 1, progressed: 6, remaining: 12, total: 18 });
+  });
+
+  it("진행 중 회독의 정답은 (rounds+1) 번째 풀이 집계: 2회독 6문항 중 4개 정답, 하위 단원도 합친다", () => {
+    const tree = [node("p", [node("a", [], 1), node("b", [], 1)])];
+    const m = unitRoundInfo(
+      tree,
+      { a: { 1: { n: 6, correct: 0 }, 2: { n: 4, correct: 0 } }, b: { 1: { n: 6, correct: 0 }, 2: { n: 2, correct: 0 } } },
+      [],
+      { a: { 1: { n: 10, correct: 7 }, 2: { n: 4, correct: 3 } }, b: { 1: { n: 8, correct: 8 }, 2: { n: 2, correct: 1 } } },
+    );
+    expect(m.get("p")).toMatchObject({ rounds: 1, progressed: 6, remaining: 12, nextScore: { correct: 4, n: 6 } });
+    expect(m.get("a")).toMatchObject({ nextScore: { correct: 3, n: 4 } });
+  });
+
+  it("진행 중 회독을 아직 안 풀었으면 정답 집계는 0/0", () => {
+    const info = unitRoundInfo([node("u")], { u: { 0: { n: 1, correct: 0 }, 1: { n: 17, correct: 0 } } }, [], { u: { 1: { n: 17, correct: 15 } } }).get("u");
+    // 0회독: 진행 중인 1회독의 정답 = 1번째 풀이 집계 15/17
+    expect(info?.nextScore).toEqual({ correct: 15, n: 17 });
+    const done = unitRoundInfo([node("u")], { u: { 1: { n: 4, correct: 0 } } }, [], { u: { 1: { n: 4, correct: 4 } } }).get("u");
+    expect(done?.nextScore).toEqual({ correct: 0, n: 0 });
   });
 
   it("모든 문항이 같은 횟수면 다음 회독 진행은 0", () => {
@@ -76,7 +97,7 @@ describe("단원 회독 상태 (시작 화면 배지)", () => {
       [],
       { a: { 1: { n: 2, correct: 1 } }, b: { 1: { n: 3, correct: 3 } } },
     );
-    expect(m.get("p")).toEqual({ rounds: 1, progressed: 3, remaining: 2, total: 5, perRound: [{ round: 1, correct: 4, n: 5 }], partial: null });
+    expect(m.get("p")).toEqual({ rounds: 1, progressed: 3, remaining: 2, total: 5, perRound: [{ round: 1, correct: 4, n: 5 }], nextScore: { correct: 0, n: 0 }, partial: null });
     expect(m.get("a")).toMatchObject({ rounds: 2, total: 2, progressed: 0 });
   });
 });
