@@ -112,4 +112,53 @@ test.describe("26. 답 기록이 실패해도 다시 보낸다 (2026-12-29 사�
       if (sid) await serviceDb().schema("learning").from("quiz_sessions").delete().eq("id", sid);
     }
   });
+
+  test("답 기록 응답 전에 새로고침(탭 스냅샷 유지) 뒤 헷갈림: 고른 선지로 채점 기록을 또 남기지 않는다", async ({ page }) => {
+    const s = seed();
+    const settle = trackPosts(page);
+    await login(page, USER_EMAIL);
+    const userId = await userIdOf(USER_EMAIL);
+    const q1 = s.questions[0].id;
+    const before = await attemptIds(userId, q1);
+
+    await page.goto(`/quiz?subject=${s.publicSubject.id}&count=all&order=seq`);
+    await expectQuestion(page, 1, QUESTION_COUNT);
+    await settle();
+    // 첫 답 기록 요청을 붙잡아 두고(응답 전) 새로고침한다. 붙잡힌 요청은 서버에 갈 수도, 안 갈 수도 있다
+    let held = false;
+    await page.route(/\/quiz(\/|\?|$)/, async (route) => {
+      const req = route.request();
+      const body = req.method() === "POST" ? (req.postData() ?? "") : "";
+      if (!held && req.headers()["next-action"] && body.includes('"questionId":')) {
+        held = true;
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+      await route.continue().catch(() => undefined);
+    });
+    try {
+      await choice(page, new RegExp(`${wrongText(1)}$`)).click();
+      await expect(page.getByText("오답", { exact: true })).toBeVisible();
+      await expect.poll(() => held).toBe(true);
+      await page.reload();
+      await expectQuestion(page, 1, QUESTION_COUNT);
+      await expect(page.getByText("오답", { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "헷갈림 체크", exact: true }).click();
+      await expect(page.getByRole("button", { name: "✓ 헷갈림", exact: true })).toBeVisible();
+      await page.waitForTimeout(3500);
+      await settle();
+
+      const added = [...(await attemptIds(userId, q1))].filter((id) => !before.has(id));
+      const rows = await attempts().select("is_correct, confused, attempt_choices(ord)").in("id", added);
+      expect(rows.error).toBeNull();
+      // 채점 기록은 붙잡힌 요청이 들어갔을 때만 하나, 헷갈림은 선지 없는 기록 하나
+      expect((rows.data ?? []).filter((r) => r.attempt_choices.length > 0).length).toBeLessThanOrEqual(1);
+      expect((rows.data ?? []).filter((r) => r.attempt_choices.length === 0)).toEqual([{ is_correct: null, confused: true, attempt_choices: [] }]);
+    } finally {
+      await page.unroute(/\/quiz(\/|\?|$)/);
+      const mine = [...(await attemptIds(userId, q1))].filter((id) => !before.has(id));
+      if (mine.length > 0) await attempts().delete().in("id", mine);
+      const sid = new URL(page.url()).pathname.match(/^\/quiz\/([0-9a-f-]{36})$/)?.[1];
+      if (sid) await serviceDb().schema("learning").from("quiz_sessions").delete().eq("id", sid);
+    }
+  });
 });

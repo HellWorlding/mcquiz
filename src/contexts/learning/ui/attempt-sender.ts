@@ -24,6 +24,8 @@ export type AttemptSenderDeps = {
   onChange: (s: { unsent: UnsentAttempt[]; notice: boolean }) => void;
   /** 기록이 들어갔다 (답이 그 키를 가리키면 attemptId 를 채운다) */
   onRecorded: (rec: UnsentAttempt, attemptId: string | null) => void;
+  /** 입력·대상 오류로 영구히 버린 기록 (답이 그 키를 가리키면 키를 지운다 → 그 뒤 헷갈림은 선지 없는 기록) */
+  onDropped: (rec: UnsentAttempt) => void;
   /** 헷갈림이 새 기록을 만든다 — 답이 그 키를 가리키게 */
   onLinked: (questionId: string, key: string) => void;
   onOtherError: () => void;
@@ -37,6 +39,9 @@ export function createAttemptSender(deps: AttemptSenderDeps, initial: readonly U
   let notice = false;
   const tries = new Map<string, number>();
   const sending = new Map<string, Promise<SendResult>>();
+  /** 이 화면에서 끝난 기록: 들어간 키 → attemptId, 영구히 버린 키. 답 state 가 다시 그려지기 전의 클릭도 이것으로 판단한다 */
+  const sentIds = new Map<string, string | null>();
+  const dropped = new Set<string>();
   const track = deps.track ?? (<T>(p: Promise<T>) => p);
   const emit = (list: UnsentAttempt[], n: boolean) => {
     unsent = list;
@@ -61,12 +66,15 @@ export function createAttemptSender(deps: AttemptSenderDeps, initial: readonly U
         r = null;
       }
       if (r?.ok) {
+        sentIds.set(rec.key, r.data);
         if (queued(rec.key)) emit(dropUnsent(unsent, rec.key), notice);
         deps.onRecorded(rec, r.data);
         return { attemptId: r.data };
       }
       if (r && isFinalRecordError(r.error)) {
+        dropped.add(rec.key);
         if (queued(rec.key)) emit(dropUnsent(unsent, rec.key), notice);
+        deps.onDropped(rec);
         return { unsentKey: rec.key };
       }
       // 줄에 이미 있으면 그 값(그사이 바뀐 헷갈림)을 둔다
@@ -91,10 +99,17 @@ export function createAttemptSender(deps: AttemptSenderDeps, initial: readonly U
   async function syncConfused(questionId: string, answer: AnswerRef | undefined, next: boolean, elapsedSec: number): Promise<void> {
     if (deps.isGuest) return;
     let now: AnswerRef = answer ?? { selectedOrds: [], attemptId: null };
+    // 끝난 기록이면 그 결과로: 들어갔으면 그 attemptId, 영구히 버렸으면 키 없이(선지 없는 기록)
+    const settle = () => {
+      const k = now.recordKey;
+      if (k && sentIds.has(k)) now = { selectedOrds: now.selectedOrds, attemptId: sentIds.get(k) ?? now.attemptId };
+      else if (k && dropped.has(k)) now = { selectedOrds: now.selectedOrds, attemptId: now.attemptId };
+    };
+    settle();
     const running = now.recordKey ? sending.get(now.recordKey) : undefined;
     if (running) {
-      const res = await running;
-      now = "unsentKey" in res ? { ...now, recordKey: res.unsentKey } : { selectedOrds: now.selectedOrds, attemptId: res.attemptId ?? now.attemptId };
+      await running;
+      settle();
     }
     const plan = confusedSync(now, unsent);
     if (plan.kind === "queued") {

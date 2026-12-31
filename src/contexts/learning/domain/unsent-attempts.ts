@@ -66,6 +66,23 @@ export function confusedSync(answer: { selectedOrds: readonly number[]; attemptI
   return { kind: "record", selectedOrds: key ? [...(answer?.selectedOrds ?? [])] : [] };
 }
 
+/**
+ * 스냅샷에서 되살린 답의 기록 키 정리: 보내지 못한 줄에 없는 키는 지운다. 응답 전에 새로고침한 기록은 서버에 들어갔는지 모르므로
+ * 그 답은 이어 풀기로 되살린 답처럼 다룬다 — 헷갈림이 고른 선지로 채점 기록을 또 남기지 않게(선지 없는 헷갈림 기록)
+ */
+export function pruneRecordKeys<A extends { recordKey?: string }>(answers: Record<string, A>, unsent: readonly UnsentAttempt[]): Record<string, A> {
+  const keys = new Set(unsent.map((x) => x.key));
+  const out: Record<string, A> = {};
+  for (const [qid, a] of Object.entries(answers)) {
+    if (a.recordKey && !keys.has(a.recordKey)) {
+      const rest = { ...a };
+      delete rest.recordKey;
+      out[qid] = rest;
+    } else out[qid] = a;
+  }
+  return out;
+}
+
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 const isOrd = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x);
 

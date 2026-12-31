@@ -6,7 +6,7 @@ import type { QuizChoice as Choice, QuizQuestion as QuestionWithChoices, ResumeS
 import { hashString, shuffled } from "../../domain/shuffle";
 import { firstUnansweredIndex, isAnswered, unansweredCount, visibleMarks } from "../../domain/runner";
 import { acceptAddressSnapshot, listHashOf, snapshotKey, type QuizSnapshot } from "../../domain/snapshot";
-import type { UnsentAttempt } from "../../domain/unsent-attempts";
+import { pruneRecordKeys, type UnsentAttempt } from "../../domain/unsent-attempts";
 import { createAttemptSender } from "../attempt-sender";
 import { readSnapshot, removeSnapshot, tabStore, writeSnapshot } from "../snapshot-store";
 import { choiceMark, cleanPicks, correctOrdsOf, gradeQuiz, pendingPicksOf, pickChoice, pickTarget, shortcutIndex } from "../choice-pick";
@@ -188,7 +188,8 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
   const [questions, setQuestions] = useState(initial);
   const [idx, setIdx] = useState(restored?.idx ?? resume?.position ?? 0);
   const [answers, setAnswers] = useState<Record<string, Answer>>(() => {
-    if (restored) return restored.answers;
+    // 응답 전에 새로고침한 기록(줄에 없는 키)은 서버에 들어갔는지 모른다 → 키를 지워 되살린 답처럼 다룬다 (이중 채점 방지)
+    if (restored) return pruneRecordKeys(restored.answers, restored.unsent ?? []);
     const out: Record<string, Answer> = {};
     for (const [qid, a] of Object.entries(resume?.answers ?? {})) out[qid] = { ...a, attemptId: null };
     // 헷갈림은 다시 끄기 전까지 유지: 지난 풀이에서 켜 둔 문항은 켠 채로 시작한다 (답을 고르면 새 풀이에 이어진다)
@@ -325,6 +326,12 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
             const cur = s[rec.questionId];
             if (cur?.recordKey !== rec.key) return s;
             return { ...s, [rec.questionId]: { selectedOrds: cur.selectedOrds, isCorrect: cur.isCorrect, confused: cur.confused, attemptId: id ?? cur.attemptId } };
+          }),
+        onDropped: (rec) =>
+          setAnswers((s) => {
+            const cur = s[rec.questionId];
+            if (cur?.recordKey !== rec.key) return s;
+            return { ...s, [rec.questionId]: { selectedOrds: cur.selectedOrds, isCorrect: cur.isCorrect, confused: cur.confused, attemptId: cur.attemptId } };
           }),
         onLinked: (qid, key) => setAnswers((s) => (s[qid] ? { ...s, [qid]: { ...s[qid], recordKey: key } } : s)),
         onOtherError: () => setSyncError(true),

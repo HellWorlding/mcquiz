@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { confusedSync, dropUnsent, isFinalRecordError, parseUnsent, queueUnsent, setUnsentConfused, type UnsentAttempt } from "./unsent-attempts";
+import { confusedSync, dropUnsent, isFinalRecordError, parseUnsent, pruneRecordKeys, queueUnsent, setUnsentConfused, type UnsentAttempt } from "./unsent-attempts";
 
 const rec = (key: string, over: Partial<UnsentAttempt> = {}): UnsentAttempt => ({ key, questionId: "q1", selectedOrds: [3], confused: false, elapsedSec: 12, ...over });
 
@@ -51,6 +51,14 @@ describe("헷갈림 동기화 방법 (2026-12-29 사건: 답 기록이 실패한
   it("서버 기록이 있으면 그 기록의 헷갈림만 바꾼다", () => {
     expect(confusedSync({ selectedOrds: [3], attemptId: "a1" }, [])).toEqual({ kind: "set", attemptId: "a1" });
     expect(confusedSync({ selectedOrds: [3], attemptId: "a1", recordKey: "gone" }, [rec("k1")])).toEqual({ kind: "set", attemptId: "a1" });
+  });
+
+  it("응답 전에 새로고침해 줄에 없는 기록 키는 복원 때 지운다 → 헷갈림은 선지 없는 기록 (이중 채점 방지)", () => {
+    const restored = { q1: { selectedOrds: [3], attemptId: null, recordKey: "inflight" }, q2: { selectedOrds: [1], attemptId: null, recordKey: "k1" } };
+    const answers = pruneRecordKeys(restored, [rec("k1", { questionId: "q2" })]);
+    expect(answers).toEqual({ q1: { selectedOrds: [3], attemptId: null }, q2: restored.q2 });
+    expect(confusedSync(answers.q1, [rec("k1", { questionId: "q2" })])).toEqual({ kind: "record", selectedOrds: [] });
+    expect(confusedSync(answers.q2, [rec("k1", { questionId: "q2" })])).toEqual({ kind: "queued", key: "k1" });
   });
 
   it("답도 기록도 없으면 헷갈림만 누른 기록 (예전 동작)", () => {

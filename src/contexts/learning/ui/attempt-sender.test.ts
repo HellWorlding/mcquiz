@@ -22,6 +22,7 @@ function setup(over: Partial<AttemptSenderDeps> = {}, initial: UnsentAttempt[] =
       state.notices.push(x.notice);
     },
     onRecorded: vi.fn(),
+    onDropped: vi.fn(),
     onLinked: vi.fn(),
     onOtherError: vi.fn(),
     ...over,
@@ -129,6 +130,23 @@ describe("답 기록 보내기 (2026-12-29 사건)", () => {
     await tick();
     expect(sender.notice).toBe(false);
     expect(deps.onOtherError).toHaveBeenCalledTimes(1);
+  });
+
+  it("들어간 기록은 답이 다시 그려지기 전(키만 가진 답)에 헷갈림을 눌러도 그 기록에 붙인다", async () => {
+    const { deps, sender } = setup();
+    await sender.send(rec("k1"));
+    await sender.syncConfused("q1", { selectedOrds: [3], attemptId: null, recordKey: "k1" }, true, 12);
+    expect(deps.record).toHaveBeenCalledTimes(1);
+    expect(deps.setConfused).toHaveBeenCalledWith("a1", true);
+  });
+
+  it("영구 오류로 버린 기록: 답의 키를 지우게 알리고, 그 뒤 헷갈림은 선지 없는 기록", async () => {
+    const record = vi.fn<AttemptSenderDeps["record"]>().mockResolvedValueOnce(err("invalid_choice")).mockResolvedValue(ok("a2"));
+    const { deps, sender } = setup({ record });
+    await sender.send(rec("k1"));
+    expect(deps.onDropped).toHaveBeenCalledWith(rec("k1"));
+    await sender.syncConfused("q1", { selectedOrds: [3], attemptId: null, recordKey: "k1" }, true, 12);
+    expect(record).toHaveBeenLastCalledWith({ questionId: "q1", selectedOrds: [], confused: true, elapsedSec: null });
   });
 
   it("게스트는 보내지도 다시 보내지도 않는다", async () => {
