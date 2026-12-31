@@ -157,7 +157,7 @@ describe("도구 목록", () => {
     // 예외는 실제로 쓰이고 있어야 한다 (죽은 예외 방지)
     for (const [name, list] of Object.entries(allowed)) for (const a of list) expect(tools[name as keyof typeof tools].description).toContain(a);
     // 예외 숫자는 스키마의 상한과 같아야 한다 (설명만 남고 zod max 가 바뀌는 것 방지)
-    const sourceCount = (z.toJSONSchema(tools.get_source.inputSchema) as { properties: { count: { maximum: number } } }).properties.count.maximum;
+    const sourceCount = (z.toJSONSchema(tools.get_source.inputSchema) as unknown as { properties: { count: { maximum: number } } }).properties.count.maximum;
     expect(allowed.get_source).toEqual([`최대 ${sourceCount}조각`]);
   });
   it("SERVER_RULES: 한 줄에 규칙 하나 (빈 줄·줄바꿈 없음, 중복 없음), 지원 kind 목록과 한도 상수가 들어 있다", () => {
