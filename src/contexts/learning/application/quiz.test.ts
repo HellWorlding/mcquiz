@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fakeDeps, makeQuestion, stat, user } from "./fakes.test-util";
-import { assembleQuiz, confusedCarryIds, examOnlyBlock, deleteSession, listUnfinishedSessions, recordAttempt, resolveQuizIds, saveProgress, scopeTitle, toggleConfused } from "./quiz";
+import { assembleQuiz, confusedCarryIds, examOnlyBlock, deleteSession, listUnfinishedSessions, recordAttempt, resolveQuizIds, saveProgress, scopeTitle, startSession, toggleConfused } from "./quiz";
 
 const qs = ["q1", "q2", "q3", "q4", "q5", "q6"].map((id) => makeQuestion(id, { difficulty: id === "q2" || id === "q5" ? "hard" : "medium" }));
 
@@ -190,6 +190,36 @@ describe("풀이 기록·진행 상태", () => {
     expect(st.attempts).toHaveLength(0);
     // makeQuestion 은 correct_choice 로 정답 표시를 채운다
     expect(makeQuestion("q9", { correct_choice: 2 }).choices.map((c) => c.is_correct)).toEqual([false, true, false, false]);
+  });
+  it("startSession: 화면을 열 때 답이 빈, 끝내지 않은 세션을 만들고 id 를 준다. 게스트는 만들지 않는다", async () => {
+    const { deps, st } = fakeDeps(user);
+    const r = await startSession(deps, { subjectId: "S", title: "단원", questionIds: ["q1", "q2"], position: 0 });
+    expect(r).toEqual({ ok: true, data: "ses1" });
+    expect(st.sessions[0]).toMatchObject({ id: "ses1", userId: user.id, subjectId: "S", title: "단원", questionIds: ["q1", "q2"], position: 0, answers: {}, finished: false });
+    // 이어서 첫 답 저장은 같은 세션을 갱신한다 (새로 만들지 않는다)
+    await saveProgress(deps, { sessionId: "ses1", subjectId: "S", title: "단원", questionIds: ["q1", "q2"], position: 1, answers: { q1: { selectedOrds: [1], isCorrect: true, confused: false } }, finished: false });
+    expect(st.sessions).toHaveLength(1);
+    expect(st.sessions[0].position).toBe(1);
+    const guest = fakeDeps(null);
+    expect(await startSession(guest.deps, { subjectId: "S", title: "t", questionIds: ["q1"], position: 0 })).toEqual({ ok: true, data: null });
+    expect(guest.st.sessions).toHaveLength(0);
+  });
+  it("startSession: 문항이 없으면 만들지 않고 err, 위치는 목록 안으로", async () => {
+    const { deps, st } = fakeDeps(user);
+    expect((await startSession(deps, { subjectId: "S", title: "t", questionIds: [], position: 0 })).ok).toBe(false);
+    expect(st.sessions).toHaveLength(0);
+    await startSession(deps, { subjectId: null, title: "t", questionIds: ["q1", "q2"], position: 9 });
+    await startSession(deps, { subjectId: null, title: "t", questionIds: ["q1", "q2"], position: -3 });
+    await startSession(deps, { subjectId: null, title: "t", questionIds: ["q1", "q2"], position: 0.5 });
+    expect(st.sessions.map((x) => x.position)).toEqual([1, 0, 0]);
+  });
+  it("startSession: 문항 1000개·제목 200자를 넘으면 만들지 않는다", async () => {
+    const { deps, st } = fakeDeps(user);
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `q${i}`);
+    expect((await startSession(deps, { subjectId: "S", title: "t", questionIds: ids(1001), position: 0 })).ok).toBe(false);
+    expect((await startSession(deps, { subjectId: "S", title: "가".repeat(201), questionIds: ids(1), position: 0 })).ok).toBe(false);
+    expect(st.sessions).toHaveLength(0);
+    expect((await startSession(deps, { subjectId: "S", title: "가".repeat(200), questionIds: ids(1000), position: 0 })).ok).toBe(true);
   });
   it("saveProgress: 새 세션은 id 를 만들고, 있으면 갱신. L7 finished 는 목록에서 빠진다", async () => {
     const { deps, st } = fakeDeps(user);

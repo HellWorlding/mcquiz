@@ -13,12 +13,17 @@ const overscrollY = (page: Page) =>
  * 답을 하나도 고르지 않고(주소가 아직 ?subject=… 일 때) 2번으로 넘긴 뒤 새로고침해도 같은 세트·같은 자리 (D-026).
  * 무작위 순서라 seed 가 주소에 없으면 다시 로드할 때 다른 문항이 뽑힌다.
  */
-async function reloadKeepsSet(page: Page, subjectId: string, total: number) {
+async function reloadKeepsSet(page: Page, subjectId: string, total: number, loggedIn: boolean) {
   await page.goto(`/quiz?subject=${subjectId}&count=all&order=random`);
   await expect(at(page, 1, total)).toBeVisible();
-  // hydration 뒤 주소에 seed 가 붙는다 (라우터 이동 없이)
-  await expect(page).toHaveURL(/[?&]seed=\d+/);
-  expect(page.url()).toMatch(/order=random/);
+  if (loggedIn) {
+    // 로그인은 화면이 열리자마자 세션 주소가 된다 (주소 4/4) — 새로고침은 세션으로 같은 세트를 연다
+    await expect(page).toHaveURL(/\/quiz\/[0-9a-f-]{36}$/);
+  } else {
+    // 게스트는 hydration 뒤 주소에 seed 가 붙는다 (라우터 이동 없이)
+    await expect(page).toHaveURL(/[?&]seed=\d+/);
+    expect(page.url()).toMatch(/order=random/);
+  }
   const url = page.url();
   const first = await currentQuestionNo(page);
   await page
@@ -32,7 +37,7 @@ async function reloadKeepsSet(page: Page, subjectId: string, total: number) {
   await page.reload();
   // 같은 seed 주소 그대로이거나(seed 를 다시 붙이지 않는다), 떠나며 진행을 저장해 세션이 생겼으면 그 세션 주소
   await expect
-    .poll(() => page.url() === url || /\/quiz\?session=/.test(page.url()))
+    .poll(() => page.url() === url || /\/quiz\/[0-9a-f-]{36}$/.test(page.url()))
     .toBe(true);
   await expect(at(page, 2, total)).toBeVisible();
   expect(await currentQuestionNo(page)).toBe(second);
@@ -52,7 +57,7 @@ test.describe("12. 첫 답 전 새로고침에도 같은 세트 (D-026)", () => 
       if (/hydrat/i.test(m.text())) hydrationErrors.push(m.text());
     });
     await login(page, USER_EMAIL);
-    await reloadKeepsSet(page, s.publicSubject.id, QUESTION_COUNT);
+    await reloadKeepsSet(page, s.publicSubject.id, QUESTION_COUNT, true);
     expect(hydrationErrors).toEqual([]);
 
     // 다른 페이지에서는 당겨서 새로고침이 그대로 (클래스가 떨어진다)
@@ -71,6 +76,6 @@ test.describe("12. 첫 답 전 새로고침에도 같은 세트 (D-026)", () => 
     page,
   }) => {
     const s = seed();
-    await reloadKeepsSet(page, s.publicSubject.id, 5);
+    await reloadKeepsSet(page, s.publicSubject.id, 5, false);
   });
 });

@@ -2,7 +2,7 @@
 import type { Result } from "@/shared/result";
 import type { Collection } from "@/contexts/catalog";
 import { sessionCatalogApi, sessionLearningDeps } from "../infrastructure/session-deps";
-import { deleteSession, recordAttempt, saveProgress, toggleConfused, type RecordAttemptInput, type SaveProgressInput } from "../application/quiz";
+import { deleteSession, recordAttempt, saveProgress, startSession, toggleConfused, type RecordAttemptInput, type SaveProgressInput, type StartSessionInput } from "../application/quiz";
 import { dismiss, markSaved, undismiss } from "../application/saved-box";
 import { saveNote } from "../application/notes";
 import { exportSavedBox, type SavedExportResult } from "../application/export";
@@ -25,6 +25,13 @@ export async function setConfusedAction(attemptId: string, confused: boolean): P
 /** 퀴즈 진행 상태 저장. sessionId 가 없으면 새로 만들고 id 를 돌려준다 */
 export async function saveProgressAction(input: SaveProgressInput): Promise<Result<string | null>> {
   return saveProgress(await sessionLearningDeps(), input);
+}
+
+/** 풀이 화면이 열릴 때 세션을 만든다 (주소 4/4: 주소가 곧바로 /quiz/<세션>). 게스트는 null. 마운트 효과만 부른다(POST) */
+export async function startSessionAction(input: StartSessionInput): Promise<Result<string | null>> {
+  const ids = input?.questionIds;
+  if (!Array.isArray(ids) || !ids.every(str) || typeof input.title !== "string" || typeof input.position !== "number" || !(input.subjectId === null || str(input.subjectId))) return BAD_INPUT;
+  return startSession(await sessionLearningDeps(), { subjectId: input.subjectId, title: input.title, questionIds: ids, position: input.position });
 }
 
 export async function deleteSessionAction(sessionId: string): Promise<Result<void>> {
