@@ -29,3 +29,12 @@ export function oldQuizSessionTarget(pathname: string, search: URLSearchParams):
 
 /** `/quiz/<…>` 인데 세션 주소 모양(uuid)이 아니다 → proxy 가 앱의 404 로 다시 쓴다(상태 404) */
 export const isBadQuizSessionPath = (pathname: string): boolean => pathname.startsWith("/quiz/") && sessionIdOfAddress(pathname, null) === null;
+
+/**
+ * 단원의 "남은 문항 풀기" 주소: 그 단원(하위 포함)에서 풀이 수가 rounds 이하인 문항만 (under = rounds+1).
+ * 문항 id 는 주소에 넣지 않는다 — 서버가 내 풀이 기록으로 거른다. 개념 확인 문항은 회독 집계에 없으므로 넣지 않는다.
+ */
+export function remainingRoundHref(subjectId: string, unitId: string, rounds: number): string {
+  const p = new URLSearchParams({ subject: subjectId, units: unitId, count: "all", order: "seq", under: String(rounds + 1) });
+  return `/quiz?${p.toString()}`;
+}
