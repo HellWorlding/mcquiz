@@ -15,7 +15,35 @@ export type UnsentAttempt = {
   confused: boolean;
   /** 이 문항에 쓴 시간(초). 헷갈림만 누른 기록은 null (예전처럼 시간 없이) */
   elapsedSec: number | null;
+  /** 지금까지 실패한 보내기 횟수 (예외·일시 오류만 센다) */
+  tries: number;
 };
+
+/** 한 기록을 다시 보내는 최대 횟수. 넘으면 버리고 안내(새로고침 권유)는 남긴다 */
+export const MAX_SEND_TRIES = 5;
+
+/**
+ * 다시 보내도 같은 결과인 답 기록 오류 (입력·대상 오류). 줄에서 버리고 안내도 남기지 않는다.
+ * use case 의 BAD_SELECTION, 서버 액션의 BAD_INPUT, record_attempt 의 raise, 잘못된 uuid
+ */
+const FINAL_RECORD_ERRORS = ["고른 선지가 올바르지 않습니다.", "입력이 올바르지 않습니다.", "invalid_choice", "question_not_found"];
+export function isFinalRecordError(error: string): boolean {
+  return FINAL_RECORD_ERRORS.includes(error) || error.startsWith("invalid input syntax");
+}
+
+/** 보내기 실패의 종류: final = 입력·대상 오류(ok:false), retry = 예외(네트워크·서버 액션 못 찾음)와 그 밖의 ok:false */
+export type SendFailure = "final" | "retry";
+
+/**
+ * 실패한 보내기 뒤의 줄과 안내. final 은 버리고 안내 없음. retry 는 횟수를 하나 올려 줄에 두고 안내,
+ * MAX_SEND_TRIES 에 닿으면 버리되 안내는 남긴다(gaveUp)
+ */
+export function afterFailedSend(list: readonly UnsentAttempt[], rec: UnsentAttempt, failure: SendFailure): { list: UnsentAttempt[]; notice: boolean; gaveUp: boolean } {
+  if (failure === "final") return { list: dropUnsent(list, rec.key), notice: false, gaveUp: false };
+  const tries = (list.find((x) => x.key === rec.key)?.tries ?? rec.tries) + 1;
+  if (tries >= MAX_SEND_TRIES) return { list: dropUnsent(list, rec.key), notice: true, gaveUp: true };
+  return { list: queueUnsent(list, { ...rec, tries }), notice: true, gaveUp: false };
+}
 
 /** 줄에 넣는다. 같은 키가 있으면 그 자리를 바꾼다 */
 export function queueUnsent(list: readonly UnsentAttempt[], item: UnsentAttempt): UnsentAttempt[] {
@@ -63,7 +91,8 @@ export function parseUnsent(raw: unknown): UnsentAttempt[] {
     if (!isObj(x) || typeof x.key !== "string" || !x.key || typeof x.questionId !== "string" || !x.questionId || !Array.isArray(x.selectedOrds)) continue;
     if (out.some((y) => y.key === x.key)) continue;
     const elapsed = typeof x.elapsedSec === "number" && Number.isFinite(x.elapsedSec) && x.elapsedSec >= 0 ? x.elapsedSec : null;
-    out.push({ key: x.key, questionId: x.questionId, selectedOrds: x.selectedOrds.filter(isOrd), confused: x.confused === true, elapsedSec: elapsed });
+    const tries = isOrd(x.tries) && x.tries > 0 ? x.tries : 0;
+    out.push({ key: x.key, questionId: x.questionId, selectedOrds: x.selectedOrds.filter(isOrd), confused: x.confused === true, elapsedSec: elapsed, tries });
   }
   return out;
 }

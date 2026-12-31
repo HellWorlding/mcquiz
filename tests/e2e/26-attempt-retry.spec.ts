@@ -17,7 +17,7 @@ async function attemptIds(userId: string, questionId: string): Promise<Set<strin
   return new Set((r.data ?? []).map((x) => x.id));
 }
 
-test.describe("25. 답 기록이 실패해도 다시 보낸다 (2026-12-29 사건)", () => {
+test.describe("26. 답 기록이 실패해도 다시 보낸다 (2026-12-29 사건)", () => {
   test("첫 답 기록 요청이 끊긴 뒤 헷갈림 → 다음: 그 문항의 채점 기록은 하나이고 고른 선지·헷갈림이 들어 있다", async ({ page }) => {
     const s = seed();
     const settle = trackPosts(page);

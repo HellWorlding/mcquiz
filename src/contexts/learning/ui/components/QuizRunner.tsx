@@ -6,7 +6,7 @@ import type { QuizChoice as Choice, QuizQuestion as QuestionWithChoices, ResumeS
 import { hashString, shuffled } from "../../domain/shuffle";
 import { firstUnansweredIndex, isAnswered, unansweredCount, visibleMarks } from "../../domain/runner";
 import { acceptAddressSnapshot, listHashOf, snapshotKey, type QuizSnapshot } from "../../domain/snapshot";
-import { confusedSync, dropUnsent, queueUnsent, setUnsentConfused, type UnsentAttempt } from "../../domain/unsent-attempts";
+import { afterFailedSend, confusedSync, dropUnsent, isFinalRecordError, setUnsentConfused, type UnsentAttempt } from "../../domain/unsent-attempts";
 import { readSnapshot, removeSnapshot, tabStore, writeSnapshot } from "../snapshot-store";
 import { choiceMark, cleanPicks, correctOrdsOf, gradeQuiz, pendingPicksOf, pickChoice, pickTarget, shortcutIndex } from "../choice-pick";
 import { dismissQuestionsAction, recordAttemptAction, saveProgressAction, saveQuestionAction, setConfusedAction, startSessionAction, undismissQuestionsAction } from "../actions";
@@ -313,9 +313,14 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     unsentRef.current = f(unsentRef.current);
     setUnsent(unsentRef.current);
   }, []);
+  /** 다시 보내다 횟수를 넘겨 버린 기록이 있었는지 — 그러면 안내(새로고침 권유)를 내리지 않는다 */
+  const gaveUpRef = useRef(false);
   /** 보내는 중인 기록 (키 → 결과). 같은 기록을 동시에 두 번 보내지 않는다 */
   const sendingRef = useRef(new Map<string, Promise<SendResult>>());
-  /** 기록 하나를 보낸다. 성공하면 줄에서 지우고 답에 attemptId 를 채운다. 실패(ok:false·예외)하면 줄에 남기고 안내를 띄운다 */
+  /**
+   * 기록 하나를 보낸다. 성공하면 줄에서 지우고 답에 attemptId 를 채운다. 입력·대상 오류(ok:false)는 버리고 안내 없음,
+   * 예외(네트워크·서버 액션 못 찾음)와 그 밖의 ok:false 는 줄에 남기고 안내 — 기록당 MAX_SEND_TRIES 번 넘으면 버리고 안내는 유지
+   */
   const sendAttempt = useCallback(
     (rec: UnsentAttempt): Promise<SendResult> => {
       const running = sendingRef.current.get(rec.key);
@@ -327,21 +332,27 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
         } catch {
           r = null;
         }
+        const wasQueued = unsentRef.current.some((x) => x.key === rec.key);
+        // 다시 보낸 기록까지 모두 끝났으면(횟수를 넘겨 버린 것 없이) 안내를 내린다
+        const settleNotice = () => {
+          if (wasQueued && unsentRef.current.length === 0 && !gaveUpRef.current) setSyncError(false);
+        };
         if (!r?.ok) {
-          changeUnsent((l) => queueUnsent(l, rec));
-          setSyncError(true);
+          const after = afterFailedSend(unsentRef.current, rec, r && isFinalRecordError(r.error) ? "final" : "retry");
+          changeUnsent(() => after.list);
+          if (after.gaveUp) gaveUpRef.current = true;
+          if (after.notice) setSyncError(true);
+          else settleNotice();
           return { unsentKey: rec.key };
         }
         const id = r.data;
-        const wasQueued = unsentRef.current.some((x) => x.key === rec.key);
         if (wasQueued) changeUnsent((l) => dropUnsent(l, rec.key));
         setAnswers((s) => {
           const cur = s[rec.questionId];
           if (cur?.recordKey !== rec.key) return s;
           return { ...s, [rec.questionId]: { selectedOrds: cur.selectedOrds, isCorrect: cur.isCorrect, confused: cur.confused, attemptId: id ?? cur.attemptId } };
         });
-        // 다시 보낸 기록까지 모두 들어갔으면 안내를 내린다
-        if (wasQueued && unsentRef.current.length === 0) setSyncError(false);
+        settleNotice();
         return { attemptId: id };
       };
       const p = run();
@@ -606,7 +617,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       const nextAnswers = { ...answers, [q.id]: { selectedOrds, isCorrect, confused, attemptId: prev?.attemptId ?? null, recordKey: key } };
       setAnswers(nextAnswers);
       persist(questions, idx, nextAnswers, false);
-      await sendAttempt({ key, questionId: q.id, selectedOrds, confused, elapsedSec: elapsed[q.id] ?? 0 });
+      await sendAttempt({ key, questionId: q.id, selectedOrds, confused, elapsedSec: elapsed[q.id] ?? 0, tries: 0 });
     },
     [hydrated, q, answered, picking, target, answers, isGuest, persist, questions, idx, elapsed, markTrial, sendAttempt],
   );
@@ -650,7 +661,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
     const key = newRecordKey();
     setAnswers((s) => (s[qid] ? { ...s, [qid]: { ...s[qid], recordKey: key } } : s));
     const answeredNow = plan.selectedOrds.length > 0;
-    await sendAttempt({ key, questionId: qid, selectedOrds: plan.selectedOrds, confused: next, elapsedSec: answeredNow ? (elapsedRef.current[qid] ?? 0) : null });
+    await sendAttempt({ key, questionId: qid, selectedOrds: plan.selectedOrds, confused: next, elapsedSec: answeredNow ? (elapsedRef.current[qid] ?? 0) : null, tries: 0 });
   };
 
   const goNext = () => {

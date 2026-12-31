@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeDeps, makeQuestion, stat, user } from "./fakes.test-util";
-import { assembleQuiz, confusedCarryIds, examOnlyBlock, deleteSession, listUnfinishedSessions, recordAttempt, resolveQuizIds, saveProgress, scopeTitle, startSession, toggleConfused } from "./quiz";
+import { isFinalRecordError } from "../domain/unsent-attempts";
+import { assembleQuiz, confusedCarryIds, examOnlyBlock, deleteSession, listUnfinishedSessions, recordAttempt, BAD_SELECTION, resolveQuizIds, saveProgress, scopeTitle, startSession, toggleConfused } from "./quiz";
 
 const qs = ["q1", "q2", "q3", "q4", "q5", "q6"].map((id) => makeQuestion(id, { difficulty: id === "q2" || id === "q5" ? "hard" : "medium" }));
 
@@ -180,6 +181,8 @@ describe("풀이 기록·진행 상태", () => {
     const { deps, st } = fakeDeps(user, { questions: [makeQuestion("q1")] });
     for (const selectedOrds of [[0], [1.5], [11], "1" as never, Array.from({ length: 11 }, (_, i) => i + 1)]) expect((await recordAttempt(deps, { questionId: "q1", selectedOrds, confused: false })).ok).toBe(false);
     expect(await recordAttempt(deps, { questionId: "q1", selectedOrds: [5], confused: false })).toEqual({ ok: false, error: "invalid_choice" });
+    // 화면은 이 오류들을 다시 보내지 않는다 (보내지 못한 기록 줄에서 버림)
+    expect(isFinalRecordError(BAD_SELECTION) && isFinalRecordError("invalid_choice")).toBe(true);
     expect(st.attempts).toHaveLength(0);
   });
   it("가짜 문항 선지에 is_correct 가 빠지면 조용히 미채점(null)으로 저장되지 않고 err", async () => {

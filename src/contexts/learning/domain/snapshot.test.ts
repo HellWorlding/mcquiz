@@ -34,7 +34,7 @@ describe("D-021 풀이 스냅샷", () => {
   });
 
   it("보내지 못한 풀이 기록과 답의 기록 키도 복원한다 (새로고침 뒤 다시 보내기)", () => {
-    const unsent = [{ key: "k1", questionId: "q2", selectedOrds: [3], confused: true, elapsedSec: 30 }];
+    const unsent = [{ key: "k1", questionId: "q2", selectedOrds: [3], confused: true, elapsedSec: 30, tries: 2 }];
     const withUnsent = snap({ unsent, answers: { q2: { selectedOrds: [3], isCorrect: false, confused: true, attemptId: null, recordKey: "k1" } } });
     expect(parseSnapshot(JSON.stringify(withUnsent), listHashOf(ids), ids.length)).toEqual(withUnsent);
     // 옛 스냅샷(줄 없음)은 그대로
