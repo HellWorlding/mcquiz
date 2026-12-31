@@ -258,7 +258,8 @@ describe("문제 풀기 화면 읽기 모델 practice_overview", () => {
             title: `가상 퀴즈 많이 ${i + 1}`,
             question_ids: [q.p1, q.p3],
             position: 0,
-            answers: i % 2 ? { [q.p1]: { selectedOrds: [2] } } : {},
+            // 이어서 풀기는 답한 세션만 센다(learning.session_has_answer) → 모두 답을 넣는다 (새 모양·옛 모양 번갈아)
+            answers: i % 2 ? { [q.p1]: { selectedOrds: [2] } } : { [q.p3]: { selectedOrd: 1 } },
             finished: false,
             updated_at: minutesAgo(100 - i),
           })),

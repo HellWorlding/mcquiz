@@ -294,20 +294,28 @@ describe("기록 없는 문항 삭제 (delete_unrecorded_questions, UG32)", () =
     }
   });
 
-  it("(g2) 본인 시험지·퀴즈 세션에 든 문항은 지우지 않는다", async () => {
+  it("(g2) 본인 시험지·답한 퀴즈 세션에 든 문항은 지우지 않고, 답 0개 세션(열기만 함)에만 든 문항은 지운다", async () => {
     const { base, a, aSub } = await setup("g2");
     try {
-      const mine = (await add(a, aSub, [1, 2, 3].map((n) => item(n)))).data as { inserted: string[] };
-      const [free, inSitting, inSession] = mine.inserted;
+      const mine = (await add(a, aSub, [1, 2, 3, 4].map((n) => item(n)))).data as { inserted: string[] };
+      const [free, inSitting, inSession, inEmptySession] = mine.inserted;
       const sit = await admin.schema("learning").from("exam_sittings").insert({ user_id: a.id, subject_id: aSub, title: "t", paper_kind: "fixed", question_ids: [inSitting], duration_sec: 300, total: 1 });
       expect(sit.error).toBeNull();
-      const ses = await admin.schema("learning").from("quiz_sessions").insert({ user_id: a.id, subject_id: aSub, question_ids: [inSession] });
+      // 답한 세션: 담은 문항 중 하나(inSession)에 답했다 → 그 세션의 문항은 사용함
+      const ses = await admin.schema("learning").from("quiz_sessions").insert({ user_id: a.id, subject_id: aSub, question_ids: [inSession], answers: { [inSession]: { selectedOrds: [2] } } });
       expect(ses.error).toBeNull();
+      // 답 0개 세션: 빈 답·시간만 저장된 답 → 사용으로 보지 않는다 (주소 4/4: 화면을 열면 세션이 생긴다)
+      const empty = await admin.schema("learning").from("quiz_sessions").insert([
+        // 여러 행을 한 번에 넣을 때 빠진 칸은 기본값이 아니라 null 이 된다(PostgREST) → 모든 행에 answers 를 적는다
+        { user_id: a.id, subject_id: aSub, question_ids: [inEmptySession], answers: {} },
+        { user_id: a.id, subject_id: aSub, question_ids: [inEmptySession], answers: { [inEmptySession]: { selectedOrds: [], isCorrect: null, confused: false, elapsedSec: 30 } } },
+      ]);
+      expect(empty.error).toBeNull();
       const del = await a.db.schema("catalog").rpc("delete_unrecorded_questions", { p_question_ids: mine.inserted });
-      expect(del.data).toBe(1);
+      expect(del.data).toBe(2);
       const left = await admin.schema("catalog").from("questions").select("id").in("id", mine.inserted);
       expect(new Set(left.data?.map((q) => q.id))).toEqual(new Set([inSitting, inSession]));
-      expect(left.data?.some((q) => q.id === free)).toBe(false);
+      expect(left.data?.some((q) => q.id === free || q.id === inEmptySession)).toBe(false);
     } finally {
       await base.cleanup();
     }
