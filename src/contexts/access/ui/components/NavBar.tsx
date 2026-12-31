@@ -24,17 +24,17 @@ const ICON = {
   login: "M14 4h5v16h-5M10 8l4 4-4 4M14 12H3",
 };
 
-function Icon({ d, className = "h-5 w-5" }: { d: string; className?: string }) {
+function Icon({ d, className = "h-5 w-5", stroke = 1.8 }: { d: string; className?: string; stroke?: number }) {
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <svg aria-hidden="true" viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round">
       <path d={d} />
     </svg>
   );
 }
 
 /** 폰 위 줄 칸: 아이콘 위·짧은 글자 아래, 누르는 자리 44px 이상 */
-const TAB = "inline-flex h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-accent transition hover:bg-accent-soft/40 active:scale-[0.98]";
-const TAB_LABEL = "whitespace-nowrap text-[11px] font-semibold leading-snug";
+const TAB = "inline-flex h-11 min-w-11 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-accent-ink transition hover:bg-accent-soft/40 active:scale-90 motion-reduce:active:scale-100";
+const TAB_LABEL = "whitespace-nowrap text-[11px] font-bold leading-snug";
 /** 메뉴 시트 한 줄 */
 const ROW = "flex min-h-12 w-full items-center justify-between gap-3 rounded-xl px-3 text-left text-base font-semibold hover:bg-accent-soft/40 aria-[current=page]:bg-accent-soft/40 aria-[current=page]:text-accent";
 
@@ -110,7 +110,7 @@ export function NavBar({ signedIn, isAdmin }: Props) {
     : [{ href: "/", label: tr("nav.subjects") }];
 
   return (
-    <header className="sticky top-0 z-20 border-b border-border bg-card/90 backdrop-blur">
+    <header className="sticky top-0 z-20 border-b border-border/70 bg-card/90 supports-[backdrop-filter]:bg-card/60 dark:bg-card/85 dark:supports-[backdrop-filter]:bg-card/85 shadow-[inset_0_1px_0_rgb(255_255_255/0.5)] dark:shadow-none backdrop-blur-xl backdrop-saturate-150">
       <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-1.5 md:py-3">
         <Link href="/" {...GUARD} className="inline-flex h-11 md:h-auto shrink-0 items-center whitespace-nowrap text-lg font-bold tracking-tight">
           MCQuiz
@@ -151,25 +151,25 @@ export function NavBar({ signedIn, isAdmin }: Props) {
           {signedIn ? (
             (["saved", "notes", "account"] as const).map((k) => (
               <Link key={k} href={`/${k}`} {...GUARD} aria-current={current(`/${k}`)} className={TAB}>
-                <Icon d={ICON[k]} />
+                <Icon d={ICON[k]} stroke={2.4} />
                 <span className={TAB_LABEL}>{tr(`nav.${k}`)}</span>
               </Link>
             ))
           ) : (
             <Link href="/login" {...GUARD} className={TAB}>
-              <Icon d={ICON.login} />
+              <Icon d={ICON.login} stroke={2.4} />
               <span className={TAB_LABEL}>{tr("nav.login")}</span>
             </Link>
           )}
           {langForm(
             <>
-              <Icon d={ICON.lang} />
+              <Icon d={ICON.lang} stroke={2.4} />
               <span className={TAB_LABEL}>{tr("lang.toggle")}</span>
             </>,
             TAB,
           )}
           <button type="button" className={TAB} aria-haspopup="dialog" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>
-            <Icon d={ICON.menu} />
+            <Icon d={ICON.menu} stroke={2.4} />
             <span className={TAB_LABEL}>{tr("nav.menu")}</span>
           </button>
         </nav>
