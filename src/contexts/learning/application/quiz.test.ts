@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fakeDeps, makeQuestion, stat, user } from "./fakes.test-util";
-import { isFinalRecordError } from "../domain/unsent-attempts";
+import { isFinalRecordError, OTHER_USER_ATTEMPT } from "../domain/unsent-attempts";
 import { assembleQuiz, confusedCarryIds, examOnlyBlock, deleteSession, listUnfinishedSessions, recordAttempt, BAD_SELECTION, resolveQuizIds, saveProgress, scopeTitle, startSession, toggleConfused } from "./quiz";
 
 const qs = ["q1", "q2", "q3", "q4", "q5", "q6"].map((id) => makeQuestion(id, { difficulty: id === "q2" || id === "q5" ? "hard" : "medium" }));
@@ -158,6 +158,13 @@ describe("풀이 기록·진행 상태", () => {
     expect(await saveProgress(deps, { sessionId: null, subjectId: "S", title: "t", questionIds: ["q1"], position: 0, answers: {}, finished: false })).toEqual({ ok: true, data: null });
     expect(st.attempts).toHaveLength(0);
     expect(st.sessions).toHaveLength(0);
+  });
+  it("다시 보낸 기록의 사용자가 지금 세션 사용자와 다르면 기록하지 않는다 (다른 탭에서 계정 바꿈)", async () => {
+    const { deps, st } = fakeDeps(user, { questions: [makeQuestion("q1")] });
+    expect(await recordAttempt(deps, { questionId: "q1", selectedOrds: [1], confused: false, expectedUserId: "someone-else" })).toEqual({ ok: false, error: OTHER_USER_ATTEMPT });
+    expect(st.attempts).toHaveLength(0);
+    expect((await recordAttempt(deps, { questionId: "q1", selectedOrds: [1], confused: false, expectedUserId: user.id })).ok).toBe(true);
+    expect(isFinalRecordError(OTHER_USER_ATTEMPT)).toBe(true);
   });
   it("L1 풀이는 추가 전용, elapsedSec 은 0..3600; confused 토글만 바뀐다", async () => {
     const { deps, st } = fakeDeps(user, { questions: [makeQuestion("q1")] });

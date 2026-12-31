@@ -52,6 +52,8 @@ type Props = {
   /** 퀴즈 주소 키 (모든 사용자). 탭 스냅샷 키에 쓴다. 없으면 guestQuizKey */
   quizKey?: string;
   isAdmin?: boolean;
+  /** 로그인 사용자 id (게스트 null). 보내지 못한 기록에 적어 다시 보낼 때 서버가 지금 세션 사용자와 대조한다 */
+  userId?: string | null;
   backHref: string;
   /** 선지 셔플 seed. 서버에서 만들어 넘겨야 hydration 이 어긋나지 않는다 */
   seed: number;
@@ -159,7 +161,7 @@ export function QuizRunner(props: Props) {
   return <QuizRunnerInner key={hydrated ? "client" : "server"} {...props} hydrated={hydrated} urlSession={urlSession} />;
 }
 
-function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestLimit = null, guestLocked = false, error = null, guestQuizKey = "", quizKey: quizKeyProp, isAdmin = false, backHref, seed, resume, notes = {}, savedIds: initialSaved = [], unitLabels = {}, confusedIds = [], questionNumbers = {}, VariantButton, hydrated, urlSession }: Props & { hydrated: boolean; urlSession: string | null }) {
+function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestLimit = null, guestLocked = false, error = null, guestQuizKey = "", quizKey: quizKeyProp, isAdmin = false, userId = null, backHref, seed, resume, notes = {}, savedIds: initialSaved = [], unitLabels = {}, confusedIds = [], questionNumbers = {}, VariantButton, hydrated, urlSession }: Props & { hydrated: boolean; urlSession: string | null }) {
   const t = useT();
   const quizKey = quizKeyProp ?? guestQuizKey;
   // 탭 스냅샷: 서버 세션(resume)보다 우선한다 (이 탭에서 가장 최근 상태). 문항 목록이 다르면 키가 달라 쓰지 않는다
@@ -314,6 +316,7 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
         record: recordAttemptAction,
         setConfused: setConfusedAction,
         isGuest,
+        userId,
         isOnline: () => navigator.onLine !== false,
         isHidden: () => document.visibilityState === "hidden",
         newKey: newRecordKey,
@@ -588,9 +591,9 @@ function QuizRunnerInner({ questions: initial, title, subjectId, isGuest, guestL
       const nextAnswers = { ...answers, [q.id]: { selectedOrds, isCorrect, confused, attemptId: prev?.attemptId ?? null, recordKey: key } };
       setAnswers(nextAnswers);
       persist(questions, idx, nextAnswers, false);
-      await sender.send({ key, questionId: q.id, selectedOrds, confused, elapsedSec: elapsed[q.id] ?? 0 });
+      await sender.send({ key, userId: userId ?? "", questionId: q.id, selectedOrds, confused, elapsedSec: elapsed[q.id] ?? 0 });
     },
-    [hydrated, q, answered, picking, target, answers, isGuest, persist, questions, idx, elapsed, markTrial, sender],
+    [hydrated, q, answered, picking, target, answers, isGuest, persist, questions, idx, elapsed, markTrial, sender, userId],
   );
 
   const toggleConfused = async () => {

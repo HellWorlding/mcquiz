@@ -15,8 +15,9 @@ import { saveExamAnswer, startExamForSet, submitExam, type SaveExamAnswerInput, 
 /** 답을 고르면 풀이 + 고른 선지를 기록한다(채점은 서버). 게스트는 저장하지 않고 null. 클라이언트 값이라 모양부터 본다 */
 export async function recordAttemptAction(input: RecordAttemptInput): Promise<Result<string | null>> {
   const elapsedOk = input?.elapsedSec === undefined || input.elapsedSec === null || typeof input.elapsedSec === "number";
-  if (!str(input?.questionId) || !Array.isArray(input.selectedOrds) || typeof input.confused !== "boolean" || !elapsedOk) return BAD_INPUT;
-  return recordAttempt(await sessionLearningDeps(), { questionId: input.questionId, selectedOrds: input.selectedOrds, confused: input.confused, elapsedSec: input.elapsedSec });
+  const expectedOk = input?.expectedUserId === undefined || str(input.expectedUserId);
+  if (!str(input?.questionId) || !Array.isArray(input.selectedOrds) || typeof input.confused !== "boolean" || !elapsedOk || !expectedOk) return BAD_INPUT;
+  return recordAttempt(await sessionLearningDeps(), { questionId: input.questionId, selectedOrds: input.selectedOrds, confused: input.confused, elapsedSec: input.elapsedSec, expectedUserId: input.expectedUserId });
 }
 
 export async function setConfusedAction(attemptId: string, confused: boolean): Promise<Result<void>> {

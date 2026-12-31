@@ -10,6 +10,8 @@
 export type UnsentAttempt = {
   /** 화면이 만든 기록 키 (요청마다 하나) */
   key: string;
+  /** 기록을 만든 사용자. 다시 보낼 때 서버가 지금 세션 사용자와 대조한다 (다른 탭에서 계정을 바꾸면 버린다) */
+  userId: string;
   questionId: string;
   /** 고른 선지(원래 ord). 빈 목록 = 헷갈림만 누른 풀이 */
   selectedOrds: number[];
@@ -25,7 +27,9 @@ export const MAX_SEND_TRIES = 5;
  * 다시 보내도 같은 결과인 답 기록 오류 (입력·대상 오류). 줄에서 영구히 버리고 안내도 남기지 않는다.
  * use case 의 BAD_SELECTION, 서버 액션의 BAD_INPUT(ui/action-errors.ts, 대조 테스트), record_attempt 의 raise, 잘못된 uuid
  */
-const FINAL_RECORD_ERRORS = ["고른 선지가 올바르지 않습니다.", "입력이 올바르지 않습니다.", "invalid_choice", "question_not_found"];
+/** 기록을 만든 사용자와 지금 세션 사용자가 다르다 (learning.recordAttempt 의 expectedUserId) */
+export const OTHER_USER_ATTEMPT = "다른 계정에서 만든 풀이 기록입니다.";
+const FINAL_RECORD_ERRORS = ["고른 선지가 올바르지 않습니다.", "입력이 올바르지 않습니다.", "invalid_choice", "question_not_found", OTHER_USER_ATTEMPT];
 export function isFinalRecordError(error: string): boolean {
   return FINAL_RECORD_ERRORS.includes(error) || error.startsWith("invalid input syntax");
 }
@@ -91,10 +95,11 @@ export function parseUnsent(raw: unknown): UnsentAttempt[] {
   if (!Array.isArray(raw)) return [];
   const out: UnsentAttempt[] = [];
   for (const x of raw) {
-    if (!isObj(x) || typeof x.key !== "string" || !x.key || typeof x.questionId !== "string" || !x.questionId || !Array.isArray(x.selectedOrds)) continue;
+    // 사용자 id 가 없는 옛 줄은 누구의 기록인지 모르므로 버린다
+    if (!isObj(x) || typeof x.key !== "string" || !x.key || typeof x.userId !== "string" || !x.userId || typeof x.questionId !== "string" || !x.questionId || !Array.isArray(x.selectedOrds)) continue;
     if (out.some((y) => y.key === x.key)) continue;
     const elapsed = typeof x.elapsedSec === "number" && Number.isFinite(x.elapsedSec) && x.elapsedSec >= 0 ? x.elapsedSec : null;
-    out.push({ key: x.key, questionId: x.questionId, selectedOrds: x.selectedOrds.filter(isOrd), confused: x.confused === true, elapsedSec: elapsed });
+    out.push({ key: x.key, userId: x.userId, questionId: x.questionId, selectedOrds: x.selectedOrds.filter(isOrd), confused: x.confused === true, elapsedSec: elapsed });
   }
   return out;
 }

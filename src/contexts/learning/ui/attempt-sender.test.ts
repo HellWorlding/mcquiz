@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { err, ok, type Result } from "@/shared/result";
-import { MAX_SEND_TRIES, isFinalRecordError, type UnsentAttempt } from "../domain/unsent-attempts";
+import { MAX_SEND_TRIES, OTHER_USER_ATTEMPT, isFinalRecordError, type UnsentAttempt } from "../domain/unsent-attempts";
 import { BAD_INPUT_MESSAGE } from "./action-errors";
 import { createAttemptSender, type AttemptSenderDeps } from "./attempt-sender";
 
-const rec = (key: string, over: Partial<UnsentAttempt> = {}): UnsentAttempt => ({ key, questionId: "q1", selectedOrds: [3], confused: false, elapsedSec: 12, ...over });
+const rec = (key: string, over: Partial<UnsentAttempt> = {}): UnsentAttempt => ({ key, userId: "u1", questionId: "q1", selectedOrds: [3], confused: false, elapsedSec: 12, ...over });
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 function setup(over: Partial<AttemptSenderDeps> = {}, initial: UnsentAttempt[] = []) {
@@ -14,6 +14,7 @@ function setup(over: Partial<AttemptSenderDeps> = {}, initial: UnsentAttempt[] =
     record: vi.fn(async (): Promise<Result<string | null>> => ok("a1")),
     setConfused: vi.fn(async (): Promise<Result<void>> => ok(undefined)),
     isGuest: false,
+    userId: "u1",
     isOnline: () => state.online,
     isHidden: () => false,
     newKey: () => `new${++n}`,
@@ -54,7 +55,7 @@ describe("답 기록 보내기 (2026-12-29 사건)", () => {
     await sender.syncConfused("q1", { selectedOrds: [3], attemptId: null, recordKey: "k1" }, true, 12);
     await tick();
     expect(record).toHaveBeenCalledTimes(2);
-    expect(record).toHaveBeenLastCalledWith({ questionId: "q1", selectedOrds: [3], confused: true, elapsedSec: 12 });
+    expect(record).toHaveBeenLastCalledWith({ questionId: "q1", selectedOrds: [3], confused: true, elapsedSec: 12, expectedUserId: "u1" });
     expect(state.unsent).toEqual([]);
     expect(sender.notice).toBe(false);
   });
@@ -115,7 +116,7 @@ describe("답 기록 보내기 (2026-12-29 사건)", () => {
     const { deps, sender } = setup();
     await sender.syncConfused("q1", { selectedOrds: [3], attemptId: null }, true, 40);
     expect(deps.onLinked).toHaveBeenCalledWith("q1", "new1");
-    expect(deps.record).toHaveBeenCalledWith({ questionId: "q1", selectedOrds: [], confused: true, elapsedSec: null });
+    expect(deps.record).toHaveBeenCalledWith({ questionId: "q1", selectedOrds: [], confused: true, elapsedSec: null, expectedUserId: "u1" });
   });
 
   it("다른 sync 오류와 안내를 섞지 않는다: 헷갈림 바꾸기 실패는 onOtherError, 기록 다시 보내기는 자기 안내만", async () => {
@@ -146,7 +147,18 @@ describe("답 기록 보내기 (2026-12-29 사건)", () => {
     await sender.send(rec("k1"));
     expect(deps.onDropped).toHaveBeenCalledWith(rec("k1"));
     await sender.syncConfused("q1", { selectedOrds: [3], attemptId: null, recordKey: "k1" }, true, 12);
-    expect(record).toHaveBeenLastCalledWith({ questionId: "q1", selectedOrds: [], confused: true, elapsedSec: null });
+    expect(record).toHaveBeenLastCalledWith({ questionId: "q1", selectedOrds: [], confused: true, elapsedSec: null, expectedUserId: "u1" });
+  });
+
+  it("다른 계정에서 만든 기록(서버가 OTHER_USER_ATTEMPT)은 줄에서 버리고 안내 없음", async () => {
+    const record = vi.fn(async () => err(OTHER_USER_ATTEMPT));
+    const { deps, state, sender } = setup({ record }, [rec("k1", { userId: "uA" })]);
+    sender.flush();
+    await tick();
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ expectedUserId: "uA" }));
+    expect(state.unsent).toEqual([]);
+    expect(sender.notice).toBe(false);
+    expect(deps.onDropped).toHaveBeenCalledWith(rec("k1", { userId: "uA" }));
   });
 
   it("게스트는 보내지도 다시 보내지도 않는다", async () => {

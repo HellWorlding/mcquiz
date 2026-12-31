@@ -13,9 +13,11 @@ import { confusedSync, dropUnsent, isFinalRecordError, MAX_SEND_TRIES, queueUnse
 export type SendResult = { attemptId: string | null } | { unsentKey: string };
 
 export type AttemptSenderDeps = {
-  record: (input: { questionId: string; selectedOrds: number[]; confused: boolean; elapsedSec: number | null }) => Promise<Result<string | null>>;
+  record: (input: { questionId: string; selectedOrds: number[]; confused: boolean; elapsedSec: number | null; expectedUserId: string }) => Promise<Result<string | null>>;
   setConfused: (attemptId: string, confused: boolean) => Promise<Result<void>>;
   isGuest: boolean;
+  /** 지금 화면의 사용자 (새 기록에 적는다). 게스트는 null */
+  userId: string | null;
   isOnline: () => boolean;
   /** 화면이 숨겨지는 중이면 줄을 보내지 않는다(닫히며 끊기면 서버 반영 여부를 모른다) */
   isHidden: () => boolean;
@@ -51,7 +53,7 @@ export function createAttemptSender(deps: AttemptSenderDeps, initial: readonly U
   const queued = (key: string) => unsent.some((x) => x.key === key);
 
   function send(rec: UnsentAttempt): Promise<SendResult> {
-    if (deps.isGuest) return Promise.resolve({ attemptId: null });
+    if (deps.isGuest || !rec.userId) return Promise.resolve({ attemptId: null });
     const running = sending.get(rec.key);
     if (running) return running;
     if (!deps.isOnline()) {
@@ -61,7 +63,7 @@ export function createAttemptSender(deps: AttemptSenderDeps, initial: readonly U
     const run = async (): Promise<SendResult> => {
       let r: Result<string | null> | null;
       try {
-        r = await track(deps.record({ questionId: rec.questionId, selectedOrds: rec.selectedOrds, confused: rec.confused, elapsedSec: rec.elapsedSec }));
+        r = await track(deps.record({ questionId: rec.questionId, selectedOrds: rec.selectedOrds, confused: rec.confused, elapsedSec: rec.elapsedSec, expectedUserId: rec.userId }));
       } catch {
         r = null;
       }
@@ -127,7 +129,7 @@ export function createAttemptSender(deps: AttemptSenderDeps, initial: readonly U
     }
     const key = deps.newKey();
     deps.onLinked(questionId, key);
-    await send({ key, questionId, selectedOrds: plan.selectedOrds, confused: next, elapsedSec: plan.selectedOrds.length > 0 ? elapsedSec : null });
+    await send({ key, userId: deps.userId ?? "", questionId, selectedOrds: plan.selectedOrds, confused: next, elapsedSec: plan.selectedOrds.length > 0 ? elapsedSec : null });
   }
 
   return { send, flush, syncConfused, get unsent() { return unsent; }, get notice() { return notice; } };
