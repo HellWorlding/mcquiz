@@ -76,6 +76,7 @@
 | 범위 | QuizScope | 무엇을 풀지: set / units / collection / subject / ids | QuestionScope | Learning 소유 |
 | 필터 | LearningFilter | 풀이 기록 기준 선택: wrong / repeat / confused / saved / weak / unsolved | QuizParams.mode, MCP filter | 범위(무엇)와 필터(기록 기준)를 분리 |
 | 진행 중인 퀴즈 | QuizSession | 이어서 풀기 위한 진행 상태 | quiz_sessions, UI "이어서 풀기" | UI 에 "세션"이라는 말은 쓰지 않는다 |
+| 보내지 못한 풀이 기록 | UnsentAttempt | 답 기록 요청이 실패해 화면에 남은 풀이. 진행 스냅샷(unsent)에 함께 적고 다음 기록·저장·온라인 복귀·화면 다시 보이기 때 다시 보낸다. 실패한 기록만 새로고침 뒤 다시 보낸다(응답 전 기록은 남기지 않는다). 입력·대상 오류는 버리고, 그 밖은 화면당 5회까지. 요청마다 화면이 만든 기록 키(key)로 같은 기록을 동시에 두 번 보내지 않는다. 다시 보낸 기록의 시각(created_at)은 처음 고른 시각이 아니라 보낸 시각이다 | domain/unsent-attempts.ts, ui/attempt-sender.ts | 서버 멱등은 없다 |
 | 진행 스냅샷 | QuizSnapshot | 탭 세션 저장소에 남기는 풀이 진행(위치·답·시간·빼기·결과 화면·선지 seed). 문항 목록 해시가 같을 때만 복원 (D-021) | snapshot.ts | 서버의 QuizSession 보다 우선 |
 | 뽑기 시드 | QuizSeed | 퀴즈 주소의 `seed=` 값. 뽑기·순서·선지 섞기를 정해 재로드해도 같은 세트 (D-026) | parseSeed, URL `seed` | 시작 화면·저장함 링크는 seed 없이 → 새 세트 |
 | 회독 | Round | 같은 문항을 k번째 푼 것. k회독 점수 = k번째 풀이들의 정답률 | my_unit_round_scores(round_no) | **`my_unit_rounds` 는 Round 가 아니라 AttemptCount 집계** → 이름 바꿀 것 |

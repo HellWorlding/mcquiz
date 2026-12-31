@@ -1,3 +1,4 @@
+import { OTHER_USER_ATTEMPT } from "../domain/unsent-attempts";
 import { err, ok, type Result } from "@/shared/result";
 import { unitLabel } from "@/shared/labels";
 import { savedBoxFilter } from "../domain/saved-box";
@@ -152,6 +153,8 @@ export type RecordAttemptInput = {
   confused: boolean;
   /** 이 문항에 쓴 시간(초). 0..3600 으로 자른다 */
   elapsedSec?: number | null;
+  /** 기록을 만든 사용자 (화면이 다시 보낼 때). 지금 세션 사용자와 다르면 기록하지 않는다 */
+  expectedUserId?: string;
 };
 
 export const BAD_SELECTION = "고른 선지가 올바르지 않습니다.";
@@ -160,6 +163,7 @@ const MAX_CHOICES = 10;
 /** L2. 답을 고르면 풀이 + 고른 선지를 한 번에 기록한다(채점은 서버). 게스트는 저장하지 않고 null */
 export async function recordAttempt(deps: LearningDeps, input: RecordAttemptInput): Promise<Result<string | null>> {
   if (!deps.user) return ok(null);
+  if (input.expectedUserId !== undefined && input.expectedUserId !== deps.user.id) return err(OTHER_USER_ATTEMPT);
   const ords = Array.isArray(input.selectedOrds) ? [...new Set(input.selectedOrds)] : null;
   if (!ords || ords.length > MAX_CHOICES || !ords.every((o) => Number.isInteger(o) && o >= 1 && o <= MAX_CHOICES)) return err(BAD_SELECTION);
   try {

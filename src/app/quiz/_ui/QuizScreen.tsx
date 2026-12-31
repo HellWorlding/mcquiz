@@ -29,6 +29,7 @@ export async function QuizScreen({ sp }: { sp: QuizSearchParams }) {
       guestQuizKey={quiz.guestQuizKey}
       quizKey={quiz.quizKey}
       isAdmin={user?.isAdmin ?? false}
+      userId={user?.id ?? null}
       backHref={backHref}
       seed={quiz.seed}
       resume={quiz.resume}

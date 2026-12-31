@@ -1,5 +1,6 @@
 "use server";
 import type { Result } from "@/shared/result";
+import { BAD_INPUT_MESSAGE } from "./action-errors";
 import type { Collection } from "@/contexts/catalog";
 import { sessionCatalogApi, sessionLearningDeps } from "../infrastructure/session-deps";
 import { deleteSession, recordAttempt, saveProgress, startSession, toggleConfused, type RecordAttemptInput, type SaveProgressInput, type StartSessionInput } from "../application/quiz";
@@ -14,8 +15,9 @@ import { saveExamAnswer, startExamForSet, submitExam, type SaveExamAnswerInput, 
 /** 답을 고르면 풀이 + 고른 선지를 기록한다(채점은 서버). 게스트는 저장하지 않고 null. 클라이언트 값이라 모양부터 본다 */
 export async function recordAttemptAction(input: RecordAttemptInput): Promise<Result<string | null>> {
   const elapsedOk = input?.elapsedSec === undefined || input.elapsedSec === null || typeof input.elapsedSec === "number";
-  if (!str(input?.questionId) || !Array.isArray(input.selectedOrds) || typeof input.confused !== "boolean" || !elapsedOk) return BAD_INPUT;
-  return recordAttempt(await sessionLearningDeps(), { questionId: input.questionId, selectedOrds: input.selectedOrds, confused: input.confused, elapsedSec: input.elapsedSec });
+  const expectedOk = input?.expectedUserId === undefined || str(input.expectedUserId);
+  if (!str(input?.questionId) || !Array.isArray(input.selectedOrds) || typeof input.confused !== "boolean" || !elapsedOk || !expectedOk) return BAD_INPUT;
+  return recordAttempt(await sessionLearningDeps(), { questionId: input.questionId, selectedOrds: input.selectedOrds, confused: input.confused, elapsedSec: input.elapsedSec, expectedUserId: input.expectedUserId });
 }
 
 export async function setConfusedAction(attemptId: string, confused: boolean): Promise<Result<void>> {
@@ -72,7 +74,7 @@ export async function saveNoteAction(questionId: string, content: string): Promi
 // ---- 모의고사. 응답에 정답·해설을 싣지 않는다 (ME1). 입력은 클라이언트 값이라 모양부터 본다 ----
 
 const str = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 100;
-const BAD_INPUT = { ok: false, error: "입력이 올바르지 않습니다." } as const;
+const BAD_INPUT = { ok: false, error: BAD_INPUT_MESSAGE } as const;
 
 /** 응시 시작. 과목은 서버가 세트에서 구한다 (클라이언트가 보낸 과목을 믿지 않는다) */
 export async function startExamAction(input: { setId: string; durationSec: number }): Promise<Result<{ sittingId: string }>> {
