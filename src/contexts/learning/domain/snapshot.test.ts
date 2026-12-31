@@ -33,6 +33,14 @@ describe("D-021 풀이 스냅샷", () => {
     expect(parseSnapshot(JSON.stringify(snap({ finished: true })), listHashOf(ids), ids.length)).toEqual(snap({ finished: true }));
   });
 
+  it("보내지 못한 풀이 기록과 답의 기록 키도 복원한다 (새로고침 뒤 다시 보내기)", () => {
+    const unsent = [{ key: "k1", questionId: "q2", selectedOrds: [3], confused: true, elapsedSec: 30 }];
+    const withUnsent = snap({ unsent, answers: { q2: { selectedOrds: [3], isCorrect: false, confused: true, attemptId: null, recordKey: "k1" } } });
+    expect(parseSnapshot(JSON.stringify(withUnsent), listHashOf(ids), ids.length)).toEqual(withUnsent);
+    // 옛 스냅샷(줄 없음)은 그대로
+    expect(parseSnapshot(JSON.stringify(snap()), listHashOf(ids), ids.length)?.unsent).toBeUndefined();
+  });
+
   it("목록 해시가 다르면 복구하지 않는다", () => {
     const raw = JSON.stringify(snap());
     expect(parseSnapshot(raw, listHashOf(["q1", "q2"]), 2)).toBeNull();

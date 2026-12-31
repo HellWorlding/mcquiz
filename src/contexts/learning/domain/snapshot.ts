@@ -10,13 +10,14 @@
  */
 import { hashString } from "./shuffle";
 import { selectedOrdsOf } from "./runner";
+import { parseUnsent, type UnsentAttempt } from "./unsent-attempts";
 
 export const SNAPSHOT_PREFIX = "mcquiz.quiz.";
 export const SNAPSHOT_MAX = 5;
 const VERSION = 1;
 
-/** selectedOrds = 고른 선지(원래 ord). 옛 스냅샷의 selectedOrd 하나도 읽는다 */
-export type SnapshotAnswer = { selectedOrds: number[]; isCorrect: boolean | null; confused: boolean; attemptId: string | null };
+/** selectedOrds = 고른 선지(원래 ord). 옛 스냅샷의 selectedOrd 하나도 읽는다. recordKey = 응답을 아직 받지 못한 자기 기록의 키 */
+export type SnapshotAnswer = { selectedOrds: number[]; isCorrect: boolean | null; confused: boolean; attemptId: string | null; recordKey?: string };
 
 export type QuizSnapshot = {
   v: typeof VERSION;
@@ -32,6 +33,8 @@ export type QuizSnapshot = {
   salt: number;
   /** 지운 선지 "문항id:선지ord" (소거법 표시도 복원) */
   struck: string[];
+  /** 보내지 못한 풀이 기록 (새로고침 뒤 다시 보낸다). 없으면 빈 줄 */
+  unsent?: UnsentAttempt[];
 };
 
 /** 문항 id 목록 해시 (순서까지 같아야 같다) */
@@ -80,10 +83,12 @@ export function parseSnapshot(raw: string | null, listHash: string, questionCoun
       isCorrect: typeof a.isCorrect === "boolean" ? a.isCorrect : null,
       confused: a.confused === true,
       attemptId: typeof a.attemptId === "string" ? a.attemptId : null,
+      ...(typeof a.recordKey === "string" && a.recordKey ? { recordKey: a.recordKey } : {}),
     };
   }
   const elapsed: Record<string, number> = {};
   for (const [qid, s] of Object.entries(x.elapsed)) if (isNum(s) && s >= 0) elapsed[qid] = s;
+  const unsent = parseUnsent(x.unsent);
   const idx = Math.min(Math.max(0, Math.floor(x.idx)), Math.max(0, questionCount - 1));
   return {
     v: VERSION,
@@ -97,6 +102,7 @@ export function parseSnapshot(raw: string | null, listHash: string, questionCoun
     finished: x.finished,
     salt: x.salt,
     struck: Array.isArray(x.struck) ? x.struck.filter((d): d is string => typeof d === "string") : [],
+    ...(unsent.length > 0 ? { unsent } : {}),
   };
 }
 

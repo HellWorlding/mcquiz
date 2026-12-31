@@ -1,0 +1,76 @@
+import { expect, test } from "@playwright/test";
+import { USER_EMAIL } from "./env";
+import { QUESTION_COUNT, seed, serviceDb, wrongText } from "./seed";
+import { choice, expectQuestion, login, next, trackPosts } from "./helpers";
+
+const SYNC_ERROR = /앱이 방금 새 버전으로 바뀌어/;
+const attempts = () => serviceDb().schema("learning").from("attempts");
+
+async function userIdOf(email: string): Promise<string> {
+  const r = await serviceDb().schema("access").from("profiles").select("id").eq("email", email).single();
+  expect(r.error).toBeNull();
+  return r.data!.id;
+}
+async function attemptIds(userId: string, questionId: string): Promise<Set<string>> {
+  const r = await attempts().select("id").eq("user_id", userId).eq("question_id", questionId);
+  expect(r.error).toBeNull();
+  return new Set((r.data ?? []).map((x) => x.id));
+}
+
+test.describe("25. 답 기록이 실패해도 다시 보낸다 (2026-12-29 사건)", () => {
+  test("첫 답 기록 요청이 끊긴 뒤 헷갈림 → 다음: 그 문항의 채점 기록은 하나이고 고른 선지·헷갈림이 들어 있다", async ({ page }) => {
+    const s = seed();
+    const settle = trackPosts(page);
+    await login(page, USER_EMAIL);
+    const userId = await userIdOf(USER_EMAIL);
+    const q1 = s.questions[0].id;
+    const before = await attemptIds(userId, q1);
+
+    await page.goto(`/quiz?subject=${s.publicSubject.id}&count=all&order=seq`);
+    await expectQuestion(page, 1, QUESTION_COUNT);
+    await settle();
+
+    // 답 기록 서버 액션(인자에 questionId 하나가 있는 POST — 진행 저장은 questionIds)의 첫 요청만 끊는다
+    let cut = false;
+    await page.route(/\/quiz(\/|\?|$)/, async (route) => {
+      const req = route.request();
+      const body = req.method() === "POST" ? (req.postData() ?? "") : "";
+      if (!cut && req.headers()["next-action"] && body.includes('"questionId":')) {
+        cut = true;
+        await route.abort("failed");
+        return;
+      }
+      await route.continue();
+    });
+
+    try {
+      await choice(page, new RegExp(`${wrongText(1)}$`)).click();
+      await expect(page.getByText("오답", { exact: true })).toBeVisible();
+      await expect.poll(() => cut).toBe(true);
+      await expect(page.getByText(SYNC_ERROR)).toBeVisible();
+
+      // 기록이 없는 채로 헷갈림: 고른 선지를 빼고 새 기록을 남기지 않는다. 보내지 못한 기록을 다시 보내고 안내를 내린다
+      await page.getByRole("button", { name: "헷갈림 체크", exact: true }).click();
+      await expect(page.getByRole("button", { name: "✓ 헷갈림", exact: true })).toBeVisible();
+      await settle();
+      await expect(page.getByText(SYNC_ERROR)).toHaveCount(0);
+      await next(page, false);
+      await expectQuestion(page, 2, QUESTION_COUNT);
+      await settle();
+
+      const after = await attemptIds(userId, q1);
+      const added = [...after].filter((id) => !before.has(id));
+      expect(added).toHaveLength(1);
+      const row = await attempts().select("is_correct, confused, attempt_choices(ord)").eq("id", added[0]).single();
+      expect(row.error).toBeNull();
+      expect(row.data).toMatchObject({ is_correct: false, confused: true, attempt_choices: [{ ord: 2 }] });
+    } finally {
+      await page.unroute(/\/quiz(\/|\?|$)/);
+      const now = await attemptIds(userId, q1);
+      const mine = [...now].filter((id) => !before.has(id));
+      if (mine.length > 0) await attempts().delete().in("id", mine);
+      const sid = new URL(page.url()).pathname.match(/^\/quiz\/([0-9a-f-]{36})$/)?.[1];
+      if (sid) await serviceDb().schema("learning").from("quiz_sessions").delete().eq("id", sid);
+    }
+  });
+});
