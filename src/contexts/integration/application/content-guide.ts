@@ -18,7 +18,7 @@ export function contentGuide(formats: { lesson: string; summary: string }): stri
 
 문항이 아니라 학습 글(레슨)과 키워드 요약을 넣는 형식이다. 문서는 마크다운(앞머리 --- 와 본문) 또는 JSON 으로 보낸다. 그림은 아직 지원하지 않는다(본문 글만).
 쓰기 권한은 관리자 또는 자기 개인 과목의 주인이다 (DB 가 판정한다). 단원은 새로 만들지 않는다: unit_path 가 기존 단원과 맞지 않으면 실패하니 list_units 의 path 를 그대로 쓴다.
-항상 mode=check 로 먼저 검사한 뒤 mode=commit 으로 저장한다. 한 번에 문서 ${CONTENT_IMPORT_MAX_DOCS}편, 본문 합계 3MB, 문서 한 편은 200KB 까지.
+항상 mode=check 로 먼저 검사한 뒤 mode=commit 으로 저장한다. 한 번에 문서 ${CONTENT_IMPORT_MAX_DOCS}편, 본문 합계 ${CONTENT_CALL_MAX_BYTES / 1024 / 1024}MB, 문서 한 편은 200KB 까지.
 
 ## ${formats.lesson} (kind=lesson)
 \`\`\`

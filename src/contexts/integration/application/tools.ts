@@ -571,7 +571,7 @@ const importContentTool = defineTool({
   name: "import_content",
   annotations: WRITE({ destructive: true, idempotent: false }),
   title: "레슨·요약·단원·원자료 넣기",
-  description: "학습 내용(레슨·키워드 요약·단원·원자료 등)을 종류(kind)별로 넣는다. documents = 문서 목록(각각 마크다운 문자열 또는 JSON 객체). 문서에 subject_id 가 없으면 subject_id 인자를 쓴다. mode=check 는 검사만 하고 아무것도 바꾸지 않으며, mode=commit 은 저장한다. 응답 모양은 kind 마다 다르다. 지원 kind·권한·한도·순서는 rules, kind 마다 문서 형식·동작·응답은 get_authoring_guide 끝에 있다. (응답 형식 v2)",
+  description: "학습 내용(레슨·키워드 요약·단원·원자료 등)을 종류(kind)별로 넣는다. documents = 문서 목록(각각 마크다운 문자열 또는 JSON 객체). 문서에 subject_id 가 없으면 subject_id 인자를 쓴다. mode=check 는 검사만 하고 아무것도 바꾸지 않으며, mode=commit 은 저장한다. 응답 모양은 kind 마다 다르다. 지원 kind·권한·한도·순서는 rules, kind 마다 문서 형식·동작은 get_authoring_guide 끝에 있다. (응답 형식 v2)",
   inputSchema: z.object({
     kind: z.string().min(1).max(60).describe("종류 (예: lesson, summary). 지원 목록은 rules"),
     documents: z.array(z.union([z.string().min(1), z.record(z.string(), z.unknown())])).min(1).max(CONTENT_IMPORT_MAX_DOCS),
@@ -582,7 +582,7 @@ const importContentTool = defineTool({
   async run(ctx, { kind, documents, subject_id, mode, embed }) {
     if (!isOwn(IMPORT_KINDS, kind)) return unknownKind(kind, IMPORT_KIND_NAMES);
     const total = documents.reduce((n, d) => n + docSize(d), 0);
-    if (total > CONTENT_CALL_MAX_BYTES) return fail(`문서 합계가 3MB 를 넘습니다 (지금 ${Math.ceil(total / 1024)}KB). 나눠 보내세요. 아무것도 저장하지 않았습니다.`);
+    if (total > CONTENT_CALL_MAX_BYTES) return fail(`문서 합계가 ${CONTENT_CALL_MAX_BYTES / 1024 / 1024}MB 를 넘습니다 (지금 ${Math.ceil(total / 1024)}KB). 나눠 보내세요. 아무것도 저장하지 않았습니다.`);
     return IMPORT_KINDS[kind](ctx, { documents, subjectId: subject_id, mode, embed: embed === true });
   },
 });
@@ -608,7 +608,7 @@ const exportContentTool = defineTool({
     const all = r.data.items;
     const items = all.slice(offset, limit === undefined ? undefined : offset + limit);
     const bytes = items.reduce((n, it) => n + docSize(it.content), 0);
-    if (bytes > CONTENT_CALL_MAX_BYTES) return fail(`본문 합계가 3MB 를 넘습니다 (${Math.ceil(bytes / 1024)}KB, 문서 ${items.length}편). limit 으로 나눠 받으세요 (전체 ${all.length}편).`);
+    if (bytes > CONTENT_CALL_MAX_BYTES) return fail(`본문 합계가 ${CONTENT_CALL_MAX_BYTES / 1024 / 1024}MB 를 넘습니다 (${Math.ceil(bytes / 1024)}KB, 문서 ${items.length}편). limit 으로 나눠 받으세요 (전체 ${all.length}편).`);
     const next = offset + items.length;
     return json({
       kind,
