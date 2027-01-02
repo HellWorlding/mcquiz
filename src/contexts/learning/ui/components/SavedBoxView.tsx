@@ -561,7 +561,7 @@ function SavedList({
           const corrects = q.choices.filter((c) => c.is_correct ?? c.ord === q.correct_choice);
           return (
             <li key={q.id} className={`border-t border-border pt-3 first:border-t-0 first:pt-0 ${selecting && picked.has(q.id) ? "-mx-2 rounded-lg bg-accent-soft/40 px-2" : ""}`}>
-              <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2">
                 {selecting && (
                   <input
                     type="checkbox"
@@ -571,15 +571,18 @@ function SavedList({
                     aria-label={t("saved.pick_one")}
                   />
                 )}
-                <div className="flex min-w-0 flex-1 cursor-default gap-1 font-semibold" onClick={selecting ? () => togglePick(q.id) : undefined}>
-                  <span className="shrink-0 text-accent">{questionNoLabel(units, q)}</span>
-                  <Markdown text={q.prompt} format={formatOf(q)} className="min-w-0 flex-1" />
+                {/* 번호 이름표와 빼기는 윗줄, 문제 글은 아랫줄 전체 폭 (긴 단원 이름이 문제 글을 좁은 칸으로 밀지 않게) */}
+                <div className="min-w-0 flex-1 cursor-default font-semibold" onClick={selecting ? () => togglePick(q.id) : undefined}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 text-sm text-accent">{questionNoLabel(units, q)}</span>
+                    {!selecting && (
+                      <button className="btn-ghost btn-sm shrink-0 text-bad" disabled={pending && removing === q.id} onClick={() => remove(q.id)}>
+                        {removing === q.id ? t("saved.removing") : t("common.remove")}
+                      </button>
+                    )}
+                  </div>
+                  <Markdown text={q.prompt} format={formatOf(q)} className="mt-0.5 min-w-0" />
                 </div>
-                {!selecting && (
-                  <button className="btn-ghost btn-sm shrink-0 text-bad" disabled={pending && removing === q.id} onClick={() => remove(q.id)}>
-                    {removing === q.id ? t("saved.removing") : t("common.remove")}
-                  </button>
-                )}
               </div>
               <p className="mt-1 flex flex-wrap gap-2 text-xs">
                 {showCheckBadge(q.id, checkIds) && <CheckBadge />}
