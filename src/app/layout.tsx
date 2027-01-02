@@ -50,12 +50,19 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <Nav />
           </div>
           <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-8 pt-4">{children}</main>
-          <footer className="mx-auto w-full max-w-3xl truncate px-4 pb-8 text-center text-xs text-muted/70">
-            {t(lang, "footer.disclaimer")}{" "}
+          {/* 웹은 한 줄(안내 · 오류 제보 메일), 폰은 안내 문장이 두 줄로 고르게 접히고 제보 메일이 그 아래 줄 */}
+          <footer className="mx-auto w-full max-w-3xl px-4 pb-8 text-center text-xs leading-relaxed text-muted/70">
+            <span className="block text-balance sm:inline">{t(lang, "footer.disclaimer")}</span>
             {env.adminEmail && (
-              <a href={`mailto:${env.adminEmail}`} className="underline underline-offset-2">
-                {env.adminEmail}
-              </a>
+              <>
+                <span aria-hidden className="mx-1.5 hidden sm:inline">·</span>
+                <span className="block sm:inline">
+                  {t(lang, "footer.report")}{" "}
+                  <a href={`mailto:${env.adminEmail}`} className="hover:underline">
+                    {env.adminEmail}
+                  </a>
+                </span>
+              </>
             )}
           </footer>
         </LangProvider>
