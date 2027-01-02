@@ -160,6 +160,7 @@ function RoundLine({ info, subjectId, unitId, unitName, indent }: { info: RoundI
 export function UnitRow({
   node,
   selected,
+  partial,
   expanded,
   total,
   round,
@@ -169,6 +170,8 @@ export function UnitRow({
 }: {
   node: TreeNode<Unit>;
   selected: Set<string>;
+  /** 일부 하위만 켜진 단원: 체크박스를 "일부"(가로줄)로 보인다 */
+  partial: Set<string>;
   expanded: Set<string>;
   total: Map<string, number>;
   round: Map<string, RoundInfo>;
@@ -178,6 +181,7 @@ export function UnitRow({
   canHide?: boolean;
 }) {
   const isOn = selected.has(node.id);
+  const isPartial = partial.has(node.id);
   const hasKids = node.children.length > 0;
   const open = expanded.has(node.id);
   const info = round.get(node.id);
@@ -192,7 +196,15 @@ export function UnitRow({
           <span className="w-6" />
         )}
         <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
-          <input type="checkbox" className="size-5 accent-accent" checked={isOn} onChange={() => onToggle(node)} />
+          <input
+            type="checkbox"
+            className="size-5 accent-accent"
+            checked={isOn}
+            ref={(el) => {
+              if (el) el.indeterminate = isPartial;
+            }}
+            onChange={() => onToggle(node)}
+          />
           <span className={`min-w-0 flex-1 break-words ${isOn ? "font-semibold" : ""}`}>{unitLabel(node.no, node.title)}</span>
           <PriorityBadge p={node.priority} />
           <span className="ml-auto flex items-center gap-2 text-sm tabular-nums text-muted">
@@ -208,7 +220,7 @@ export function UnitRow({
       {hasKids && open && (
         <ul>
           {node.children.map((c) => (
-            <UnitRow key={c.id} node={c} selected={selected} expanded={expanded} total={total} round={round} onToggle={onToggle} onExpand={onExpand} canHide={canHide} />
+            <UnitRow key={c.id} node={c} selected={selected} partial={partial} expanded={expanded} total={total} round={round} onToggle={onToggle} onExpand={onExpand} canHide={canHide} />
           ))}
         </ul>
       )}

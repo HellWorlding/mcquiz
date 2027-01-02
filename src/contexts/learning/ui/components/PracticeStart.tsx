@@ -9,6 +9,7 @@ import type { UnfinishedSession, UnitAttemptCounts as UnitRounds, UnitProgressRo
 import { DIFFICULTIES, difficultyLabel, isKoreanTitle, rangeLabel } from "@/shared/labels";
 import { useLang, useT } from "@/shared/i18n/client";
 import { unitRoundInfo } from "../../domain/unit-round-info";
+import { partialUnitIds, toggleUnitSelection } from "../../domain/unit-selection";
 import { StartHeader } from "./StartHeader";
 import { UnitRow } from "./UnitRow";
 import { CHECK_PARAM } from "../check-question";
@@ -105,19 +106,12 @@ export function PracticeStart({ subject, units, unitCounts, unitRounds, unitProg
     return { from: f, to: Math.min(to, selectedTotal) };
   })();
 
+  // 하위를 끄면 위 단원도 꺼진다 — 상위가 켜진 채면 끈 하위까지 불려 온다 (unit-selection)
   const toggleUnit = (node: TreeNode<Unit>) => {
-    const ids = subtreeIds(node);
-    setSelected((prev) => {
-      const next = new Set(prev);
-      const on = !next.has(node.id);
-      for (const id of ids) {
-        if (on) next.add(id);
-        else next.delete(id);
-      }
-      return next;
-    });
+    setSelected((prev) => toggleUnitSelection(units, prev, node.id));
     setOffset(0);
   };
+  const partial = useMemo(() => partialUnitIds(units, selected), [units, selected]);
 
   // 상위가 선택된 하위는 빼고 보낸다 (서버가 하위를 다시 펼친다)
   const roots = allUnits.filter((u) => selected.has(u.id) && !(u.parentId && selected.has(u.parentId)));
@@ -189,6 +183,7 @@ export function PracticeStart({ subject, units, unitCounts, unitRounds, unitProg
                   key={u.id}
                   node={u}
                   selected={selected}
+                  partial={partial}
                   expanded={expanded}
                   total={unitTotal}
                   round={unitRound}
